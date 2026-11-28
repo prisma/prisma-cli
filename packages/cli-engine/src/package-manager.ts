@@ -208,24 +208,35 @@ export function isExactSpecifier(specifier: string): boolean {
   );
 }
 
+function requestedName(specifier: string): string {
+  const at = specifier.indexOf("@", 1);
+  return at === -1 ? specifier : specifier.slice(0, at);
+}
+
 /**
  * npm alone saves `name@1.2.3` as `^1.2.3`, and its `--save-exact` also
  * pins ranges and tags to the version it resolved. So a mixed request
  * first runs the plain `npm add` of every specifier, then pins the exact
  * ones with `npm add --save-exact`: the pin cannot change what the plain
- * add resolved, and if it fails every package is still installed.
+ * add resolved, and if it fails every package is still installed. A
+ * package the request names more than once is left out of the pin, since
+ * the plain add keeps whichever of its specifiers came last.
  */
 const npmAddSpelling: Spelling["install"] = (packages, dev) => {
   const add = (flags: readonly string[], specifiers: readonly string[]) =>
     spell("npm", ["add", ...(dev ? ["-D"] : []), ...flags, ...specifiers]);
-  const exact = packages.filter(isExactSpecifier);
-  if (exact.length === 0) {
-    return [add([], packages)];
-  }
-  if (exact.length === packages.length) {
+  if (packages.every(isExactSpecifier) && packages.length > 0) {
     return [add(["--save-exact"], packages)];
   }
-  return [add([], packages), add(["--save-exact"], exact)];
+  const names = packages.map(requestedName);
+  const pin = packages.filter(
+    (specifier, index) =>
+      isExactSpecifier(specifier) &&
+      names.indexOf(names[index]) === names.lastIndexOf(names[index]),
+  );
+  return pin.length === 0
+    ? [add([], packages)]
+    : [add([], packages), add(["--save-exact"], pin)];
 };
 
 /**
