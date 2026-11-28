@@ -8,6 +8,7 @@
  */
 import { CliStructuredError } from "@prisma/cli-engine/protocol";
 import type { ManagementApiClient } from "@prisma/management-api-sdk";
+import { type ApiErrorBody, apiErrorDetail } from "../management-api-error";
 
 // ---------------------------------------------------------------------------
 // Local types that mirror the OpenAPI shapes
@@ -33,8 +34,8 @@ export interface RawVariableGroup {
   rule: VariableGroupRule | null;
   ruleValue: string | null;
   matchedBranchIds: string[];
-  createdAt: string;
-  updatedAt: string;
+  createdAt: string | null;
+  updatedAt: string | null;
 }
 
 export type ResolvedVariableSource =
@@ -64,38 +65,96 @@ export interface ResolvedVariable {
 }
 
 export interface ResolvedVariablesResult {
-  group: { id: string; name: string; class: VariableGroupClass };
-  data: ResolvedVariable[];
-}
-
-interface ApiErrorBody {
-  error?: {
-    code?: string;
-    message?: string;
-    hint?: string;
+  data: {
+    group: { id: string; name: string; class: VariableGroupClass };
+    variables: ResolvedVariable[];
   };
 }
 
 /** The error every failed `prisma project variable` API call raises. */
+// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: status/apiCode dispatch requires several branches; extracting each into its own function would not reduce the total complexity.
 export function variableApiError(
   summary: string,
   response: Response | undefined,
   error: ApiErrorBody | undefined,
 ): CliStructuredError {
   const status = response?.status ?? 0;
-  const apiCode = error?.error?.code;
-  const apiMessage = error?.error?.message;
-  const apiHint = error?.error?.hint;
+  const detail = apiErrorDetail(error);
+  const apiCode = detail.code;
+  const apiMessage = detail.message;
+  const apiHint = detail.hint;
 
-  if (status === 401 || status === 403) {
-    return new CliStructuredError("VARIABLE.API_ERROR", summary, {
-      why: "The Management API rejected the request as unauthorized or forbidden.",
+  if (status === 401) {
+    return new CliStructuredError("VARIABLE.AUTH_ERROR", summary, {
+      why: "The Management API rejected the request as unauthorized.",
       meta: { status },
       nextActions: [
         {
           kind: "run-command",
           label: "prisma auth login",
           command: "prisma auth login",
+        },
+      ],
+    });
+  }
+
+  if (status === 403) {
+    return new CliStructuredError("VARIABLE.FORBIDDEN", summary, {
+      why:
+        apiMessage ?? "The Management API rejected the request as forbidden.",
+      meta: { status },
+      nextActions: [
+        {
+          kind: "user-choice",
+          label: apiHint ?? "Check that your token has access to this project.",
+        },
+      ],
+    });
+  }
+
+  if (status === 409) {
+    if (apiCode === "GROUP_ALREADY_EXISTS") {
+      return new CliStructuredError("VARIABLE.GROUP_ALREADY_EXISTS", summary, {
+        why:
+          apiMessage ??
+          "A variable group with this name already exists in the project.",
+        meta: { status, apiCode },
+        nextActions: [
+          {
+            kind: "user-choice",
+            label:
+              "Run `prisma project variable group list` to see existing groups.",
+          },
+        ],
+      });
+    }
+    if (apiCode === "GROUP_LIMIT") {
+      return new CliStructuredError("VARIABLE.GROUP_LIMIT", summary, {
+        why:
+          apiMessage ??
+          "The project has reached the maximum number of custom variable groups.",
+        meta: { status, apiCode },
+        nextActions: [
+          {
+            kind: "user-choice",
+            label:
+              "Delete an unused group with `prisma project variable group delete` before creating a new one.",
+          },
+        ],
+      });
+    }
+    return new CliStructuredError("VARIABLE.CONFLICT", summary, {
+      why: apiMessage ?? "The request conflicted with the current state.",
+      meta: {
+        status,
+        ...(apiCode !== undefined ? { apiCode } : {}),
+      },
+      nextActions: [
+        {
+          kind: "user-choice",
+          label:
+            apiHint ??
+            "Re-run with --log-level verbose for the underlying API response details.",
         },
       ],
     });
@@ -201,10 +260,9 @@ export async function updateVariableGroup(
 // Presentation helpers
 // ---------------------------------------------------------------------------
 
-/** True for the production and preview groups. Also reads `class`, so a
- *  response without the `builtIn` flag is still handled. */
+/** True for the production and preview groups. */
 export function isBuiltInGroup(group: RawVariableGroup): boolean {
-  return group.builtIn === true || group.class !== "custom";
+  return group.builtIn === true;
 }
 
 /** Format a group's rule for display. */

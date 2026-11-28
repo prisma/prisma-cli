@@ -249,6 +249,10 @@ The `prisma telemetry status|enable|disable` commands could not resolve the user
 
 The typed path routed to no command (stricli's route failure, mapped at the adapter boundary) and no redirect claims it; next actions carry up to three "did you mean" suggestions ranked by edit distance over command paths and their prefixes, plus a pointer to `--help`. Exits 2. Meta: none.
 
+### CLI.USER_CANCELLED
+
+The user chose not to proceed when asked for consent in an interactive prompt — for example, declining to confirm a destructive operation. Settles with exit 3, the cancellation code. Meta: none.
+
 ### CLI.V7_COMMAND
 
 The user typed a Prisma 7 command path that Prisma 8 does not have, such as `prisma bootstrap` or `prisma postgres link`; instead of failing as unknown, the redirect table settles it with the summary "`prisma <path>` is a Prisma 7 command and is not available in Prisma 8". `why` says what the suggested Prisma 8 commands do and what they do not cover, and ends with how to install and run Prisma 7's CLI: "To keep using Prisma 7, install its CLI with `npm install --save-dev @prisma/prisma7@7` and run `prisma7 <path>`." The `prisma7` command line in that sentence has a placeholder for every argument Prisma 7 requires, such as `prisma7 complete <shell>`. The ORM's `migrate dev`, `migrate deploy`, `migrate status`, `migrate reset` and `migrate resolve` entries end with a conditional form instead: "While Prisma 7 still owns this project's migrations, install its CLI with `npm install --save-dev @prisma/prisma7@7` and run `prisma7 <path>` instead." Next actions, in order: the replacement commands as run-command actions (labelled "Use the replacement" for one, "Step 1", "Step 2", … for several), a run-command pointing at the suggested command's `--help`, and an open-url action to the CLI docs when Prisma 8 has no equivalent. Each command family declares the Prisma 7 paths that relate to its own commands. Exits 2. Meta: none.
@@ -547,7 +551,7 @@ The platform rejected creating a project — raised by `prisma project create` a
 
 The Management API answered `prisma project delete` with HTTP 400, which typically means the project still has active deployments; the fix is to delete the project's services first (`prisma service delete --service <name>`) and retry. The API's own message replaces the default `why` when present. Meta: none.
 
-The `PROJECT.ENV_*` codes below come from the `prisma project env` commands, which are deprecated and will be removed in a later release. The per-branch overrides that `prisma project env --branch` writes are deprecated too: move their values into a custom group. `prisma project variable` raises `VARIABLE.*` codes instead.
+The `PROJECT.ENV_*` codes below come from the `prisma project env` commands. `prisma project variable` raises `VARIABLE.*` codes instead.
 
 ### PROJECT.ENV_API_ERROR
 
@@ -757,7 +761,11 @@ A warn diagnostic from the skills sync (`skills sync`, and the sync step of `ini
 
 ### VARIABLE.API_ERROR
 
-A Management API call made by the `prisma project variable` commands (listing groups, reading, writing, or deleting variables, or reading what a branch receives) failed. The summary names the call that failed, for example "Failed to add STRIPE_KEY". An HTTP 401 or 403 raises this code too, with a `why` saying the API rejected the request and a `prisma auth login` next action. Meta: `status`, `apiCode` (the API's own error code, when the response supplied one).
+A Management API call made by the `prisma project variable` commands (listing groups, reading, writing, or deleting variables, or reading what a branch receives) failed. The summary names the call that failed, for example "Failed to add STRIPE_KEY". Meta: `status`, `apiCode` (the API's own error code, when the response supplied one).
+
+### VARIABLE.AUTH_ERROR
+
+A Management API call returned HTTP 401. The request was rejected as unauthorized. The fix is `prisma auth login` to refresh the session token. Meta: `status`.
 
 ### VARIABLE.BRANCH_NOT_FOUND
 
@@ -771,6 +779,10 @@ A Management API call made by the `prisma project variable` commands (listing gr
 
 `prisma project variable group update` named `production` or `preview`. These groups cannot be renamed or given a rule. The fix is to create a custom group with `prisma project variable group create`. Meta: none.
 
+### VARIABLE.CONFLICT
+
+A Management API call for a `prisma project variable` command returned HTTP 409 for a reason other than a known conflict code (such as `GROUP_ALREADY_EXISTS` or `GROUP_LIMIT`). The `why` carries the API's message. Meta: `status`, `apiCode` (when the API supplied one).
+
 ### VARIABLE.CONFLICTING_FLAGS
 
 A `prisma project variable` write or `list` passed both `--group` and `--role`. They select the same thing, so pass one. Meta: none.
@@ -782,6 +794,18 @@ A `prisma project variable` write passed `--role preview` in a project that has 
 ### VARIABLE.FILE_APPLY_FAILED
 
 `prisma project variable add --file` or `update --file` failed while writing one key, after zero or more earlier keys from the file were written. Keys are written one at a time in file order, and the import stops at the first failure. The `why` names the keys already written and the cause. The fix is to remove the written keys from the file, fix the cause, and run the command again. Meta: `file`, `failedKey`, `writtenKeys`.
+
+### VARIABLE.FORBIDDEN
+
+A Management API call returned HTTP 403. The API rejected the request as forbidden — the token does not have permission for this action. The `why` carries the API's message when present. Meta: `status`.
+
+### VARIABLE.GROUP_ALREADY_EXISTS
+
+`prisma project variable group create` or `update --name` named a group whose name is already taken in the project. The fix is to choose a different name or delete the existing group first. Meta: `status`, `apiCode`.
+
+### VARIABLE.GROUP_LIMIT
+
+`prisma project variable group create` would exceed the per-project limit of ten custom groups. Delete an unused group with `prisma project variable group delete` before creating a new one. Meta: `status`, `apiCode`.
 
 ### VARIABLE.GROUP_NOT_FOUND
 
@@ -805,12 +829,16 @@ A `prisma project variable` write was run without `--group` or `--role`. Writes 
 
 ### VARIABLE.NO_BRANCH_WRITE
 
-A `prisma project variable` write passed `--branch`. These commands write branch variables to groups, never to a single branch. A per-branch override, set with `prisma project env --branch`, is deprecated, and so is the whole `prisma project env` group. The recommended fix is to move the value into a group: create a custom group for that branch with `prisma project variable group create <name> --equals <branch>`, then add the value with `prisma project variable add --group <name>`. The new group does not include the `preview` group's values. Add every key the branch needs, or use the Console, which can copy them. In Console, "Move to a custom group" on the service's Variables page does the same. An existing override can still be changed with the deprecated `prisma project env --branch`, which the error's last next action shows. Meta: none.
+A `prisma project variable` write passed `--branch`. These commands write branch variables to groups, never to a single branch. The fix is to use `--group <name>` or `--role production|preview` to target a group: create a custom group for that branch with `prisma project variable group create <name> --equals <branch>`, then add the value with `prisma project variable add --group <name>`. An existing per-branch override can still be changed with `prisma project env --branch`. Meta: none.
 
 ### VARIABLE.NOT_FOUND
 
 `prisma project variable update` or `delete` named a key that does not exist in the target group. With `update --file`, every key in the file is checked before anything is written, and the error lists all missing keys. Nothing is written. The fix for update is `prisma project variable add`; for delete, list the group's keys with `prisma project variable list --group <name>`. Meta: `keys` (update only).
 
+### VARIABLE.SERVICE_NOT_FOUND
+
+`prisma project variable list --branch <name> --service <name>` named a service that does not exist on the branch, or the service listing call failed. The fix is to check the service name with `prisma service list`. Meta: none.
+
 ### VARIABLE.USAGE_ERROR
 
-`prisma project variable add` or `update` got input it cannot use: no `KEY=VALUE` and no `--file`, a key that is not valid (keys contain only uppercase letters, digits, and underscores, and do not start with a digit), an empty value, a key given alone that is not set in the shell, or a dotenv file that cannot be read, has no assignments, sets a key twice, or sets an empty value. The `why` says which. Nothing is written. Meta: none.
+`prisma project variable add` or `update` got input it cannot use: no `KEY=VALUE` and no `--file`, a key that is not valid (keys contain only uppercase letters, digits, and underscores, and do not start with a digit), an empty value, a value that exceeds 8,192 bytes (UTF-8), a key given alone that is not set in the shell, or a dotenv file that cannot be read, has no assignments, sets a key twice, sets an empty value, or sets a value that exceeds 8,192 bytes. The `why` says which. Nothing is written. Meta: none.

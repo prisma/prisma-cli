@@ -9,6 +9,7 @@ import { CliStructuredError, ok } from "@prisma/cli-engine/protocol";
 import {
   createEnvVarInGroup,
   listEnvVarsInGroup,
+  listVariableGroups,
 } from "../../../lib/variable/api";
 import {
   parseAssignment,
@@ -129,6 +130,26 @@ export const projectVariableAddCommand = defineCommand({
   handler: async (args, ctx) => {
     rejectBranchWrite(args.flags.branch, "add");
 
+    if (
+      args.positionals.assignment !== undefined &&
+      args.flags.file !== undefined
+    ) {
+      throw new CliStructuredError(
+        "VARIABLE.USAGE_ERROR",
+        "prisma project variable add accepts KEY=VALUE or --file, not both",
+        {
+          why: "Pass a single assignment as KEY=VALUE, or a dotenv file with --file.",
+          nextActions: [
+            {
+              kind: "user-choice",
+              label:
+                "Remove either the positional argument or the --file flag.",
+            },
+          ],
+        },
+      );
+    }
+
     const target = resolveGroupTarget(args.flags.group, args.flags.role, "add");
     const assignments =
       args.flags.file === undefined
@@ -144,14 +165,9 @@ export const projectVariableAddCommand = defineCommand({
     );
     const projectId = resolved.project.id;
 
-    await enforceRolePreviewCheck(ctx.api, projectId, target, ctx.signal);
-
-    const group = await resolveGroupByTarget(
-      ctx.api,
-      projectId,
-      target,
-      ctx.signal,
-    );
+    const groups = await listVariableGroups(ctx.api, projectId, ctx.signal);
+    enforceRolePreviewCheck(target, groups);
+    const group = resolveGroupByTarget(target, groups);
 
     const existingKeys = new Set(
       (await listEnvVarsInGroup(ctx.api, projectId, group.id, ctx.signal)).map(
@@ -213,6 +229,7 @@ export const projectVariableAddCommand = defineCommand({
         "add",
         assignments,
         create,
+        ctx.signal,
       );
       const result = {
         projectId,

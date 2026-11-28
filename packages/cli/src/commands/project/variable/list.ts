@@ -19,10 +19,10 @@ import { resolvePinnedProject } from "../context";
 import { projectFlag, roleFlag, serviceFlag } from "./shared";
 
 const MANAGED_NOTE = "Managed by Prisma";
-const OVERRIDE_NOTE = "Deprecated override";
+const OVERRIDE_NOTE = "Override";
 
-function isManaged(key: string, isManagedBySystem: boolean | undefined) {
-  return isManagedBySystem === true || key.startsWith("COMPOSER_");
+function isManaged(isManagedBySystem: boolean | undefined): boolean {
+  return isManagedBySystem === true;
 }
 
 interface BranchKey {
@@ -32,9 +32,7 @@ interface BranchKey {
 }
 
 function toBranchKey(item: ResolvedVariable): BranchKey {
-  const note = isManaged(item.key, item.isManagedBySystem)
-    ? MANAGED_NOTE
-    : null;
+  const note = isManaged(item.isManagedBySystem) ? MANAGED_NOTE : null;
   if (item.source.type === "group") {
     return {
       key: item.key,
@@ -76,7 +74,6 @@ function branchPresentations(
     item.source,
     item.note ?? "",
   ]);
-  const hasOverrides = branch.keys.some((item) => item.source === "override");
   return {
     json: () => ({ projectId, branchResolved: branch }),
     next: () => [],
@@ -105,15 +102,6 @@ function branchPresentations(
             columns: ["key", "source", "note"],
             rows,
           },
-      ...(hasOverrides
-        ? [
-            {
-              kind: "summary",
-              status: "warn",
-              text: "Overrides are deprecated. Move each value into a group with `prisma project variable add`, or give this branch its own custom group with `prisma project variable group create`.",
-            } satisfies Block,
-          ]
-        : []),
     ],
   };
 }
@@ -209,7 +197,7 @@ export const projectVariableListCommand = defineCommand({
   help: {
     summary: "List branch variables by group, or what a branch receives",
     description:
-      "Lists keys and ids, never values. Without flags, shows every group with its keys, one section per group. --group or --role shows one group only. --branch shows what one branch receives at its next deploy: the group it gets and where each key comes from. A key marked 'Deprecated override' was set for that one branch with the deprecated 'prisma project env --branch'; move it into a custom group. A key marked 'Managed by Prisma' is set by Prisma. Add --service to include that service's service variables: values stored on that one service, which win over branch variables for it.",
+      "Lists keys and ids, never values. Without flags, shows every group with its keys, one section per group. --group or --role shows one group only. --branch shows what one branch receives at its next deploy: the group it gets and where each key comes from. A key marked 'Override' was set for that one branch with 'prisma project env --branch'. A key marked 'Managed by Prisma' is set by Prisma. Add --service to include that service's service variables: values stored on that one service, which win over branch variables for it.",
     examples: [
       "project variable list",
       "project variable list --role production",
@@ -219,6 +207,7 @@ export const projectVariableListCommand = defineCommand({
     ],
   },
   needs: { credentials: true },
+  // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: the handler covers three distinct list modes (group listing, branch-resolved, and single-group) each requiring validation and a separate API call sequence; splitting them would leave three functions that cannot be tested individually.
   handler: async (args, ctx) => {
     if (args.flags.group !== undefined && args.flags.role !== undefined) {
       throw new CliStructuredError(
@@ -230,6 +219,43 @@ export const projectVariableListCommand = defineCommand({
             {
               kind: "user-choice",
               label: "Pass --group <name>, or --role production or preview.",
+            },
+          ],
+        },
+      );
+    }
+
+    if (
+      args.flags.branch !== undefined &&
+      (args.flags.group !== undefined || args.flags.role !== undefined)
+    ) {
+      throw new CliStructuredError(
+        "VARIABLE.CONFLICTING_FLAGS",
+        "prisma project variable list accepts --branch or --group/--role, not both",
+        {
+          why: "--branch shows the resolved variables for a branch; --group and --role filter the group listing.",
+          nextActions: [
+            {
+              kind: "user-choice",
+              label:
+                "Use --branch to see what a branch receives, or --group/--role to see a group's variables.",
+            },
+          ],
+        },
+      );
+    }
+
+    if (args.flags.service !== undefined && args.flags.branch === undefined) {
+      throw new CliStructuredError(
+        "VARIABLE.USAGE_ERROR",
+        "--service requires --branch",
+        {
+          why: "--service adds the named service's variables to the branch resolved view.",
+          nextActions: [
+            {
+              kind: "user-choice",
+              label:
+                "Pass --branch <git-name> alongside --service to see the resolved view for that branch and service.",
             },
           ],
         },
@@ -266,16 +292,63 @@ export const projectVariableListCommand = defineCommand({
         );
       }
 
+      let serviceId = args.flags.service;
+      if (serviceId !== undefined && !serviceId.startsWith("svc_")) {
+        const { data: svcData, error: svcErr } = await ctx.api.GET(
+          "/v1/services",
+          {
+            params: { query: { projectId, branchId: branch.id } },
+            signal: ctx.signal,
+          },
+        );
+        if (svcErr || !svcData) {
+          throw new CliStructuredError(
+            "VARIABLE.SERVICE_NOT_FOUND",
+            `Service "${serviceId}" not found on branch "${branchName}"`,
+            {
+              why: "No service with this name exists on the branch.",
+              nextActions: [
+                {
+                  kind: "run-command",
+                  label: "prisma service list",
+                  command: "prisma service list",
+                },
+              ],
+            },
+          );
+        }
+        const match = (svcData.data as { id: string; name: string }[]).find(
+          (s) => s.name === serviceId,
+        );
+        if (!match) {
+          throw new CliStructuredError(
+            "VARIABLE.SERVICE_NOT_FOUND",
+            `Service "${serviceId}" not found on branch "${branchName}"`,
+            {
+              why: "No service with this name exists on the branch.",
+              nextActions: [
+                {
+                  kind: "run-command",
+                  label: "prisma service list",
+                  command: "prisma service list",
+                },
+              ],
+            },
+          );
+        }
+        serviceId = match.id;
+      }
+
       const resolvedVars = await getResolvedVariables(ctx.api, projectId, {
         branchId: branch.id,
-        serviceId: args.flags.service,
+        serviceId,
         signal: ctx.signal,
       });
       const branchResolved: BranchResolved = {
         branchName,
-        groupName: resolvedVars.group.name,
-        groupClass: resolvedVars.group.class,
-        keys: resolvedVars.data.map(toBranchKey),
+        groupName: resolvedVars.data.group.name,
+        groupClass: resolvedVars.data.group.class,
+        keys: resolvedVars.data.variables.map(toBranchKey),
       };
       return ok(
         ctx.present(
@@ -325,7 +398,7 @@ export const projectVariableListCommand = defineCommand({
             key: row.key,
             id: row.id,
             updatedAt: row.updatedAt,
-            isManagedBySystem: isManaged(row.key, row.isManagedBySystem),
+            isManagedBySystem: isManaged(row.isManagedBySystem),
           }))
           .sort((a, b) => a.key.localeCompare(b.key)),
       });

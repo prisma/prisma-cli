@@ -14,27 +14,43 @@ import { resolveActiveWorkspace } from "../../resources-shared/workspace";
 import { resolvePinnedProject } from "../context";
 import { projectFlag } from "./shared";
 
+interface GroupListRow {
+  id: string;
+  name: string;
+  class: string;
+  builtIn: boolean;
+  rule: string | null;
+  ruleValue: string | null;
+  displayRule: string;
+  matchedBranchIds: string[];
+}
+
 function listPresentations(result: {
   projectId: string;
-  groups: Array<{
-    id: string;
-    name: string;
-    class: string;
-    rule: string;
-    matchedBranchIds: string[];
-  }>;
+  groups: GroupListRow[];
 }): Presentations {
-  const rows = result.groups.map((g) => [
+  const tableRows = result.groups.map((g) => [
     g.name,
     g.class,
-    g.rule,
+    g.displayRule,
     String(g.matchedBranchIds.length),
   ]);
 
   return {
-    json: () => result,
+    json: () => ({
+      projectId: result.projectId,
+      groups: result.groups.map((g) => ({
+        id: g.id,
+        name: g.name,
+        class: g.class,
+        builtIn: g.builtIn,
+        rule: g.rule,
+        ruleValue: g.ruleValue,
+        matchedBranchIds: g.matchedBranchIds,
+      })),
+    }),
     next: () => [],
-    stdout: () => rows.map((row) => row.join("\t")),
+    stdout: () => tableRows.map((row) => row.join("\t")),
     human: (): Block[] => [
       {
         kind: "summary",
@@ -45,12 +61,12 @@ function listPresentations(result: {
         kind: "fields",
         rows: [{ label: "project", value: result.projectId }],
       },
-      rows.length === 0
+      tableRows.length === 0
         ? { kind: "summary", status: "info", text: "No variable groups found." }
         : {
             kind: "table",
-            columns: ["name", "class", "rule", "branches"],
-            rows,
+            columns: ["name", "type", "rule", "branches"],
+            rows: tableRows,
           },
     ],
   };
@@ -91,7 +107,9 @@ export const projectVariableGroupListCommand = defineCommand({
         name: g.name,
         class: g.class,
         builtIn: isBuiltInGroup(g),
-        rule: formatGroupRule(g),
+        rule: g.rule,
+        ruleValue: g.ruleValue,
+        displayRule: formatGroupRule(g),
         matchedBranchIds: g.matchedBranchIds,
       })),
     };

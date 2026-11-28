@@ -19,11 +19,27 @@ import { projectFlag } from "./shared";
 
 function updatePresentations(result: {
   projectId: string;
-  group: { id: string; name: string; class: string; rule: string };
+  group: {
+    id: string;
+    name: string;
+    class: string;
+    rule: string | null;
+    ruleValue: string | null;
+    displayRule: string;
+  };
 }): Presentations {
   return {
     stdout: () => [result.group.id],
-    json: () => result,
+    json: () => ({
+      projectId: result.projectId,
+      group: {
+        id: result.group.id,
+        name: result.group.name,
+        class: result.group.class,
+        rule: result.group.rule,
+        ruleValue: result.group.ruleValue,
+      },
+    }),
     next: () => [],
     human: (): Block[] => [
       {
@@ -36,8 +52,8 @@ function updatePresentations(result: {
         rows: [
           { label: "project", value: result.projectId },
           { label: "name", value: result.group.name },
-          { label: "class", value: result.group.class },
-          { label: "rule", value: result.group.rule },
+          { label: "type", value: result.group.class },
+          { label: "rule", value: result.group.displayRule },
           { label: "id", value: result.group.id },
         ],
       },
@@ -198,7 +214,9 @@ export const projectVariableGroupUpdateCommand = defineCommand({
         id: updated.id,
         name: updated.name,
         class: updated.class,
-        rule: formatGroupRule(updated),
+        rule: updated.rule,
+        ruleValue: updated.ruleValue,
+        displayRule: formatGroupRule(updated),
       },
     };
 

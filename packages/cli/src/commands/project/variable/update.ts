@@ -9,6 +9,7 @@ import {
 import { CliStructuredError, ok } from "@prisma/cli-engine/protocol";
 import {
   listEnvVarsInGroup,
+  listVariableGroups,
   type RawGroupVariable,
   updateGroupVariable,
 } from "../../../lib/variable/api";
@@ -131,6 +132,26 @@ export const projectVariableUpdateCommand = defineCommand({
   handler: async (args, ctx) => {
     rejectBranchWrite(args.flags.branch, "update");
 
+    if (
+      args.positionals.assignment !== undefined &&
+      args.flags.file !== undefined
+    ) {
+      throw new CliStructuredError(
+        "VARIABLE.USAGE_ERROR",
+        "prisma project variable update accepts KEY=VALUE or --file, not both",
+        {
+          why: "Pass a single assignment as KEY=VALUE, or a dotenv file with --file.",
+          nextActions: [
+            {
+              kind: "user-choice",
+              label:
+                "Remove either the positional argument or the --file flag.",
+            },
+          ],
+        },
+      );
+    }
+
     const target = resolveGroupTarget(
       args.flags.group,
       args.flags.role,
@@ -150,14 +171,9 @@ export const projectVariableUpdateCommand = defineCommand({
     );
     const projectId = resolved.project.id;
 
-    await enforceRolePreviewCheck(ctx.api, projectId, target, ctx.signal);
-
-    const group = await resolveGroupByTarget(
-      ctx.api,
-      projectId,
-      target,
-      ctx.signal,
-    );
+    const groups = await listVariableGroups(ctx.api, projectId, ctx.signal);
+    enforceRolePreviewCheck(target, groups);
+    const group = resolveGroupByTarget(target, groups);
 
     const existing = new Map<string, RawGroupVariable>(
       (await listEnvVarsInGroup(ctx.api, projectId, group.id, ctx.signal)).map(
@@ -214,6 +230,7 @@ export const projectVariableUpdateCommand = defineCommand({
         "update",
         assignments,
         replace,
+        ctx.signal,
       );
       const result = {
         projectId,

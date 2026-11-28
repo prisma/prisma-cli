@@ -1,10 +1,8 @@
 /** Flags and utilities shared across the `prisma project variable` commands. */
 import { flag } from "@prisma/cli-engine";
 import { CliStructuredError } from "@prisma/cli-engine/protocol";
-import type { ManagementApiClient } from "@prisma/management-api-sdk";
 import {
   isBuiltInGroup,
-  listVariableGroups,
   type RawVariableGroup,
 } from "../../../lib/variable/api";
 import type { VariableAssignment } from "../../../lib/variable/assignment";
@@ -97,17 +95,14 @@ export function resolveGroupTarget(
 
 /** Check if a project has any custom groups, and fail if --role preview was
  *  used in such a project: those branches would not all receive the preview group. */
-export async function enforceRolePreviewCheck(
-  client: ManagementApiClient,
-  projectId: string,
+export function enforceRolePreviewCheck(
   target: VariableGroupTarget,
-  signal: AbortSignal,
-): Promise<void> {
+  groups: RawVariableGroup[],
+): void {
   if (target.kind !== "role" || target.role !== "preview") {
     return;
   }
 
-  const groups = await listVariableGroups(client, projectId, signal);
   const hasCustomGroups = groups.some((g) => !isBuiltInGroup(g));
 
   if (hasCustomGroups) {
@@ -129,14 +124,10 @@ export async function enforceRolePreviewCheck(
 }
 
 /** Resolve the group name to a RawVariableGroup object. */
-export async function resolveGroupByTarget(
-  client: ManagementApiClient,
-  projectId: string,
+export function resolveGroupByTarget(
   target: VariableGroupTarget,
-  signal: AbortSignal,
-): Promise<RawVariableGroup> {
-  const groups = await listVariableGroups(client, projectId, signal);
-
+  groups: RawVariableGroup[],
+): RawVariableGroup {
   const name = target.kind === "role" ? target.role : target.name;
 
   const found = groups.find((g) => g.name === name);
@@ -170,18 +161,13 @@ export function rejectBranchWrite(
 
   throw new CliStructuredError(
     "VARIABLE.NO_BRANCH_WRITE",
-    "`prisma project variable` does not manage overrides. Overrides are deprecated.",
+    "`prisma project variable` does not write to individual branches. Use --group or --role to target a variable group.",
     {
-      why: "An override is a value set for one branch with `prisma project env --branch`. Overrides and the `prisma project env` command are deprecated. `prisma project variable` writes branch variables to groups, and each branch receives the one group that matches its name.",
+      why: "`prisma project variable` writes branch variables to groups, and each branch receives the one group that matches its name.",
       nextActions: [
         {
           kind: "user-choice",
-          label: `Recommended: move the value into a group. Create a custom group for this branch with \`prisma project variable group create <name> --equals ${branchName}\`, then add the value with \`prisma project variable add KEY=value --group <name>\`. The new group does not include the \`preview\` group's values. Add every key the branch needs, or use the Console, which can copy them. In Console, use "Move to a custom group" on the service's Variables page.`,
-        },
-        {
-          kind: "run-command",
-          label: `Deprecated, for an existing override only: prisma project env ${command} KEY=value --branch ${branchName}`,
-          command: `prisma project env ${command} KEY=value --branch ${branchName}`,
+          label: `Create a custom group for this branch with \`prisma project variable group create <name> --equals ${branchName}\`, then add the value with \`prisma project variable ${command} KEY=value --group <name>\`.`,
         },
       ],
     },
@@ -191,11 +177,13 @@ export function rejectBranchWrite(
 /** Writes a dotenv file's assignments one at a time, in file order. When a
  *  write fails, the error names the keys already written, so the user knows
  *  what to remove from the file before running the command again. */
+// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: the for/try/catch with contextual error construction is the whole point of this function; splitting it would scatter that context.
 export async function writeFileAssignments<T>(
   filePath: string,
   command: "add" | "update",
   assignments: readonly VariableAssignment[],
   write: (assignment: VariableAssignment) => Promise<T>,
+  signal?: AbortSignal,
 ): Promise<T[]> {
   const written: T[] = [];
   const writtenKeys: string[] = [];
@@ -205,8 +193,12 @@ export async function writeFileAssignments<T>(
       written.push(await write(assignment));
       writtenKeys.push(assignment.key);
     } catch (error) {
+      if (signal?.aborted) {
+        throw error;
+      }
       const cause =
         error instanceof Error ? error.message : "The API call failed.";
+      const structured = error instanceof CliStructuredError ? error : null;
       throw new CliStructuredError(
         "VARIABLE.FILE_APPLY_FAILED",
         `Failed to ${command} "${assignment.key}" from "${filePath}"`,
@@ -215,7 +207,12 @@ export async function writeFileAssignments<T>(
             writtenKeys.length === 0
               ? `No keys were written. ${cause}`
               : `These keys were written before the failure: ${writtenKeys.join(", ")}. ${cause}`,
-          meta: { file: filePath, failedKey: assignment.key, writtenKeys },
+          meta: {
+            file: filePath,
+            failedKey: assignment.key,
+            writtenKeys,
+            ...(structured?.meta as object | undefined),
+          },
           nextActions: [
             {
               kind: "user-choice",

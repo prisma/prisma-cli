@@ -17,11 +17,27 @@ import { projectFlag } from "./shared";
 
 function createPresentations(result: {
   projectId: string;
-  group: { id: string; name: string; class: string; rule: string };
+  group: {
+    id: string;
+    name: string;
+    class: string;
+    rule: string | null;
+    ruleValue: string | null;
+    displayRule: string;
+  };
 }): Presentations {
   return {
     stdout: () => [result.group.id],
-    json: () => result,
+    json: () => ({
+      projectId: result.projectId,
+      group: {
+        id: result.group.id,
+        name: result.group.name,
+        class: result.group.class,
+        rule: result.group.rule,
+        ruleValue: result.group.ruleValue,
+      },
+    }),
     next: () => [],
     human: (): Block[] => [
       {
@@ -34,8 +50,8 @@ function createPresentations(result: {
         rows: [
           { label: "project", value: result.projectId },
           { label: "name", value: result.group.name },
-          { label: "class", value: result.group.class },
-          { label: "rule", value: result.group.rule },
+          { label: "type", value: result.group.class },
+          { label: "rule", value: result.group.displayRule },
           { label: "id", value: result.group.id },
         ],
       },
@@ -140,7 +156,9 @@ export const projectVariableGroupCreateCommand = defineCommand({
         id: group.id,
         name: group.name,
         class: group.class,
-        rule: formatGroupRule(group),
+        rule: group.rule,
+        ruleValue: group.ruleValue,
+        displayRule: formatGroupRule(group),
       },
     };
 

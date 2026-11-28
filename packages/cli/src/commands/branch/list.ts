@@ -21,7 +21,7 @@ function listPresentations(result: BranchListResult): Presentations {
   const rows = result.branches.map((branch) => [
     branch.name,
     branch.role,
-    branch.variableGroup,
+    branch.variableGroup?.name ?? branch.role,
   ]);
   return {
     json: () => result,

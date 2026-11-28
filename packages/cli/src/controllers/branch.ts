@@ -40,6 +40,6 @@ export function toBranchSummary(branch: RawBranchRecord): BranchSummary {
     name: branch.gitName,
     role: branch.role,
     envMap: branch.role,
-    variableGroup: branch.variableGroup?.name ?? branch.role,
+    variableGroup: branch.variableGroup ?? null,
   };
 }

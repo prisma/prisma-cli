@@ -1,6 +1,7 @@
 // biome-ignore-all lint/performance/useTopLevelRegex: The dotenv key scan keeps its regexes next to the code that uses them.
 /** Reads the KEY=VALUE input of `prisma project variable add` and `update`:
  *  one positional assignment, or every assignment in a dotenv file. */
+import { Buffer } from "node:buffer";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { CliStructuredError } from "@prisma/cli-engine/protocol";
@@ -15,6 +16,7 @@ type WriteCommand = "add" | "update";
 
 const KEY_SHAPE = /^[A-Z_][A-Z0-9_]*$/;
 const MAX_KEY_LENGTH = 256;
+const MAX_VALUE_BYTES = 8192;
 
 function usageError(
   summary: string,
@@ -102,6 +104,13 @@ export function parseAssignment(
       "Pass a value, or use prisma project variable delete to remove the variable.",
     );
   }
+  if (Buffer.byteLength(value, "utf8") > MAX_VALUE_BYTES) {
+    throw usageError(
+      `"${key}" exceeds the ${MAX_VALUE_BYTES}-byte UTF-8 value limit`,
+      "The value is too long.",
+      "Shorten the value or store it in a secret manager.",
+    );
+  }
   return { key, value };
 }
 
@@ -168,6 +177,13 @@ export function parseDotenvContents(
         `"${key}" in "${filePath}" has an empty value`,
         `Line ${line} sets ${key} to an empty value.`,
         "Give the key a value, or remove its line from the file.",
+      );
+    }
+    if (Buffer.byteLength(value, "utf8") > MAX_VALUE_BYTES) {
+      throw usageError(
+        `"${key}" in "${filePath}" exceeds the ${MAX_VALUE_BYTES}-byte UTF-8 value limit`,
+        `Line ${line}: the value is too long.`,
+        "Shorten the value or store it in a secret manager.",
       );
     }
     return { key, value };

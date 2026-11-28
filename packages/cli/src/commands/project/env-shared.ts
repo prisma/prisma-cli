@@ -28,8 +28,7 @@ export const projectFlag = flag.string({
 });
 
 export const branchFlag = flag.string({
-  brief:
-    "Deprecated: scope to one preview branch's override. Use only to change an existing override; put new values in a variable group",
+  brief: "Scope to one preview branch's override",
   placeholder: "git-name",
 });
 
@@ -192,18 +191,4 @@ export function previewDefaultDiagnostics(
     summary: warning,
     nextActions: [],
   }));
-}
-
-/** Warns that `prisma project env` will be removed, naming the
- *  `prisma project variable` command that replaces this one. The warning is
- *  commentary, so the command's data output stays unchanged for scripts. */
-export function reportEnvDeprecation(
-  ctx: ProjectCommandContext,
-  command: "add" | "update" | "delete" | "list",
-): void {
-  ctx.report({
-    kind: "message",
-    severity: "warn",
-    text: `\`prisma project env\` is deprecated and will be removed in a later release. Use \`prisma project variable ${command}\` instead.`,
-  });
 }

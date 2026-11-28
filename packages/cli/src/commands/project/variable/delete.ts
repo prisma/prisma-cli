@@ -10,6 +10,7 @@ import { CliStructuredError, ok } from "@prisma/cli-engine/protocol";
 import {
   deleteGroupVariable,
   findEnvVarInGroup,
+  listVariableGroups,
 } from "../../../lib/variable/api";
 import { resolveActiveWorkspace } from "../../resources-shared/workspace";
 import { resolvePinnedProject } from "../context";
@@ -95,14 +96,9 @@ export const projectVariableDeleteCommand = defineCommand({
     );
     const projectId = resolved.project.id;
 
-    await enforceRolePreviewCheck(ctx.api, projectId, target, ctx.signal);
-
-    const group = await resolveGroupByTarget(
-      ctx.api,
-      projectId,
-      target,
-      ctx.signal,
-    );
+    const groups = await listVariableGroups(ctx.api, projectId, ctx.signal);
+    enforceRolePreviewCheck(target, groups);
+    const group = resolveGroupByTarget(target, groups);
 
     const key = args.positionals.key;
 

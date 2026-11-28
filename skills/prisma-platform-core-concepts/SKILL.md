@@ -338,7 +338,7 @@ Every project has two built-in groups, `production` and `preview`. A project
 can also have up to ten **custom groups**. Each custom group has one rule on
 the branch's git name: `equals <name>` matches one branch, and
 `startsWith <prefix>` matches every branch whose name starts with the prefix
-(shown as `feat/*`). A branch receives its group like this:
+(shown as `starts-with feat/`). A branch receives its group like this:
 
 1. The production branch receives `production`.
 2. A preview branch receives the custom group whose `equals` rule matches its
@@ -353,7 +353,7 @@ A deploy builds its variables in three layers. For the same key, a later
 layer wins:
 
 1. the variables of the branch's group;
-2. the branch's overrides, while any still exist (deprecated, see below);
+2. the branch's overrides, if any exist;
 3. the service's own service variables.
 
 **Prefer branch variables.** They follow the branch: a new git branch that a
@@ -381,30 +381,14 @@ Rules that bite:
 5. `project variable list --branch <name>` shows which group a branch
    receives and where each key comes from. Add `--service <name>` to include
    that service's service variables.
-6. `project variable` cannot set service variables. Set them in the Console
-   on the service's Variables page, where Save and Deploy saves the values
-   and deploys the service. Run `prisma deploy --help` to see whether your
-   version can send them with a deploy.
-7. **Overrides are deprecated.** An override is a value for one preview
-   branch, set with `project env --branch`. Existing overrides still apply,
-   but do not create new ones: the Console cannot, and `project variable`
-   refuses `--branch` writes. Move each override into a custom group whose
-   rule matches the branch: run `project variable group create <name>
-   --equals <branch>`, then `project variable add KEY=value --group <name>`.
-   The new group does not include the `preview` group's values. Add every
-   key the branch needs, or use the Console, which can copy them.
-   In the Console, "Move to a custom group" on the service's Variables page
-   does the same, and can first copy the `preview` group's values into the
-   new group.
-8. The `project env` group is deprecated as a whole and will be removed in a
-   later release; each run prints a warning. Use it only to change or delete
-   an override that already exists.
-9. Keys that start with `COMPOSER_` are written by Composer and shown as
+6. `project variable` cannot set service variables. Use `prisma deploy --help`
+   to see whether your version can send service variables with a deploy.
+7. Keys that start with `COMPOSER_` are written by Composer and shown as
    "Managed by Prisma". They are not overrides; do not move or delete them.
-10. `DATABASE_URL` is managed for you when the module declares a database:
-    previews get their own fresh database's URL, production gets the
-    production database's. Only set it yourself for databases the platform
-    does not manage.
+8. `DATABASE_URL` is managed for you when the module declares a database:
+   previews get their own fresh database's URL, production gets the
+   production database's. Only set it yourself for databases the platform
+   does not manage.
 
 ## Local development
 
@@ -496,6 +480,13 @@ Name the gap instead of inventing an API:
 5. **No build on push without a workflow.** The GitHub connection authorises
    deploys and tears previews down; it never starts a build. The
    `prisma/cloud-deploy-action` workflow is the build.
+6. **No `prisma deploy --variable` flag yet.** Service variables can be set
+   with a deploy in a future CLI release. For now, use the Console's service
+   Variables page (not yet shipped) or manage them through the Management API.
+7. **No Console service Variables page yet.** The Save and Deploy workflow and
+   "Move to a custom group" on the service Variables page are not yet live.
+   Until they ship, manage service variables through the Management API and
+   branch variable groups through `prisma project variable`.
 
 For anything else missing, run the nearest group with `--help` before
 concluding it does not exist, and route requests with `prisma feedback`

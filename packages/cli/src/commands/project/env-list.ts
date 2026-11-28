@@ -15,13 +15,13 @@ import {
 } from "../../controllers/app-env";
 import { toMetadata } from "../../controllers/app-env-api";
 import { resolveEnvScope } from "../../lib/app/env-config";
+import { isBuiltInGroup, listVariableGroups } from "../../lib/variable/api";
 import { listTargetLabel, serializeEnvList } from "../../presenters/app-env";
 import type { EnvListResult } from "../../types/app-env";
 import { resolveActiveWorkspace } from "../resources-shared/workspace";
 import { resolvePinnedProject } from "./context";
 import {
   projectFlag,
-  reportEnvDeprecation,
   roleFlag,
   variableRows,
   variableStdoutRows,
@@ -86,10 +86,9 @@ export const projectEnvListCommand = defineCommand({
     },
   },
   help: {
-    summary:
-      "Deprecated. List environment variables in a scope; use 'prisma project variable list' instead",
+    summary: "List environment variables in a scope",
     description:
-      "Deprecated: 'prisma project env' will be removed in a later release. Use 'prisma project variable list', which lists variable groups. Values are write-only through the CLI: listing shows names, ids, and status, never values. Without a scope flag it shows an overview of every scope; --role narrows to the production or preview scope, and --branch shows what one preview branch resolves.",
+      "Values are write-only through the CLI: listing shows names, ids, and status, never values. Without a scope flag it shows an overview of every scope; --role narrows to the production or preview scope, and --branch shows what one preview branch resolves.",
     examples: [
       "project env list",
       "project env list --role production",
@@ -99,8 +98,6 @@ export const projectEnvListCommand = defineCommand({
   },
   needs: { credentials: true },
   handler: async (args, ctx) => {
-    reportEnvDeprecation(ctx, "list");
-
     const explicit = resolveEnvScope(
       { roleName: args.flags.role, branchName: args.flags.branch },
       { requireExplicit: false, command: "list" },
@@ -140,11 +137,33 @@ export const projectEnvListCommand = defineCommand({
       target: resolved.target,
       variables: rows.map((row) => toMetadata(row, resolved.descriptor)),
     };
-    return ok(
-      ctx.present(
-        { data: result },
-        listPresentations(result, formatScopeFlag(resolved.addScope)),
-      ),
+
+    const presentations = listPresentations(
+      result,
+      formatScopeFlag(resolved.addScope),
     );
+
+    if (args.flags.branch !== undefined) {
+      const groups = await listVariableGroups(ctx.api, projectId, ctx.signal);
+      const hasCustomGroups = groups.some((g) => !isBuiltInGroup(g));
+      if (hasCustomGroups) {
+        const branchName = args.flags.branch;
+        const innerHuman = presentations.human;
+        const withNote: typeof presentations = {
+          ...presentations,
+          human: (ui) => [
+            ...innerHuman(ui),
+            {
+              kind: "summary",
+              status: "info",
+              text: `This project has custom variable groups. Run \`prisma project variable list --branch ${branchName}\` to see all variables for this branch.`,
+            },
+          ],
+        };
+        return ok(ctx.present({ data: result }, withNote));
+      }
+    }
+
+    return ok(ctx.present({ data: result }, presentations));
   },
 });

@@ -112,10 +112,20 @@ export const projectVariableGroupDeleteCommand = defineCommand({
       );
     }
 
-    await ctx.prompt.consent(
+    const granted = await ctx.prompt.consent(
       `Delete variable group "${groupName}" and all its branch variables?`,
       { token: groupName },
     );
+    // A token consent resolves to true or throws, so this guard only fires if
+    // that contract ever loosens — never proceed with a destructive call on a
+    // falsy consent.
+    if (!granted) {
+      throw new CliStructuredError(
+        "CLI.USER_CANCELLED",
+        "Group deletion canceled",
+        { why: "The consent was not given." },
+      );
+    }
 
     await deleteVariableGroup(ctx.api, existing.id, ctx.signal);
 
