@@ -17,9 +17,10 @@ export type PackageManagerId = "npm" | "pnpm" | "yarn" | "bun" | "deno";
  */
 export interface PackageOperations {
   /**
-   * Adds dependencies to the project. A specifier naming one exact
-   * version is saved exactly, in package.json and the lockfile; ranges
-   * and tags are saved as the manager saves them. One install may run
+   * Adds dependencies to the project. A specifier `name@<full semver
+   * version>`, prereleases included, is saved at exactly that version in
+   * package.json and the lockfile; ranges, tags, aliases and `v` or `=`
+   * prefixes are saved as the manager saves them. One install may run
    * several manager commands in order, so a failure after the first can
    * leave the project already changed; its next actions list the
    * commands left to run.
@@ -209,10 +210,10 @@ export function isExactSpecifier(specifier: string): boolean {
 
 /**
  * npm alone saves `name@1.2.3` as `^1.2.3`, and its `--save-exact` also
- * pins ranges and tags to the version it resolved. A mixed request runs
- * today's install unchanged, then pins the exact specifiers with a
- * second add: whatever resolved before still resolves, and if pinning
- * fails the project is as today's install left it.
+ * pins ranges and tags to the version it resolved. So a mixed request
+ * first runs the plain `npm add` of every specifier, then pins the exact
+ * ones with `npm add --save-exact`: the pin cannot change what the plain
+ * add resolved, and if it fails every package is still installed.
  */
 const npmAddSpelling: Spelling["install"] = (packages, dev) => {
   const add = (flags: readonly string[], specifiers: readonly string[]) =>
