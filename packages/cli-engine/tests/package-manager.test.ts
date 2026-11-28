@@ -290,7 +290,7 @@ describe("installing exact versions saves them exactly", () => {
     ]);
   });
 
-  test("npm: a package named twice is left out of the pin, because the plain add keeps the specifier that came last", () => {
+  test("npm: for a package named twice, only the specifier that came last is pinned, because the plain add keeps that one", () => {
     expect(
       installCommands("npm", {
         packages: ["is-number@6.0.0", "is-number@^7.0.0", "ms@3.0.0-beta.2"],
@@ -304,6 +304,14 @@ describe("installing exact versions saves them exactly", () => {
         packages: ["is-number@6.0.0", "is-number@^7.0.0"],
       }).map((command) => command.args),
     ).toEqual([["add", "is-number@6.0.0", "is-number@^7.0.0"]]);
+    expect(
+      installCommands("npm", {
+        packages: ["is-number@^7.0.0", "is-number@6.0.0"],
+      }).map((command) => command.args),
+    ).toEqual([
+      ["add", "is-number@^7.0.0", "is-number@6.0.0"],
+      ["add", "--save-exact", "is-number@6.0.0"],
+    ]);
   });
 
   test("npm: dev, mixed, puts -D on both adds", () => {

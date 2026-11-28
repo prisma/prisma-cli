@@ -218,9 +218,9 @@ function requestedName(specifier: string): string {
  * pins ranges and tags to the version it resolved. So a mixed request
  * first runs the plain `npm add` of every specifier, then pins the exact
  * ones with `npm add --save-exact`: the pin cannot change what the plain
- * add resolved, and if it fails every package is still installed. A
- * package the request names more than once is left out of the pin, since
- * the plain add keeps whichever of its specifiers came last.
+ * add resolved, and if it fails every package is still installed. For a
+ * package the request names more than once, the plain add keeps the
+ * specifier that came last, so only that one can be pinned.
  */
 const npmAddSpelling: Spelling["install"] = (packages, dev) => {
   const add = (flags: readonly string[], specifiers: readonly string[]) =>
@@ -231,8 +231,7 @@ const npmAddSpelling: Spelling["install"] = (packages, dev) => {
   const names = packages.map(requestedName);
   const pin = packages.filter(
     (specifier, index) =>
-      isExactSpecifier(specifier) &&
-      names.indexOf(names[index]) === names.lastIndexOf(names[index]),
+      isExactSpecifier(specifier) && names.lastIndexOf(names[index]) === index,
   );
   return pin.length === 0
     ? [add([], packages)]
