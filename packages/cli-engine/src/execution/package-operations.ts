@@ -1,6 +1,6 @@
 import {
   installCommands,
-  type PackageManagerCommand,
+  type PackageManagerCommands,
   type PackageManagerId,
   type PackageManagerRunResult,
   type PackageOperations,
@@ -43,7 +43,7 @@ interface Placement {
 function spell(
   operation: Operation,
   manager: PackageManagerId,
-): readonly PackageManagerCommand[] {
+): PackageManagerCommands {
   return operation.form === "install"
     ? installCommands(manager, {
         packages: operation.packages,
@@ -57,10 +57,9 @@ function spell(
       ];
 }
 
-/** `commands` are what the user has left to run by hand. */
 function failed(
   operation: Operation,
-  commands: readonly PackageManagerCommand[],
+  left: PackageManagerCommands,
   outcome: {
     readonly manager: PackageManagerId;
     readonly exitCode: number;
@@ -68,15 +67,17 @@ function failed(
     readonly reason?: "runner-unavailable";
   },
 ): CliStructuredError {
-  const spelling = redactSecrets(
-    commands.map((command) => command.line).join(" && "),
-  );
+  const [head, ...tail] = left;
+  const commands: [string, ...string[]] = [
+    redactSecrets(head.line),
+    ...tail.map((command) => redactSecrets(command.line)),
+  ];
   return packageManagerFailedError(
     operation.form === "install"
-      ? { ...outcome, command: spelling, form: "install" }
+      ? { ...outcome, commands, form: "install" }
       : {
           ...outcome,
-          command: spelling,
+          commands,
           form: "run",
           package: operation.package,
         },
@@ -179,7 +180,7 @@ async function execute(
       }),
     );
   }
-  for (const command of commands) {
+  for (const [index, command] of commands.entries()) {
     const output = outputChannels(invocation, manager);
     const step = redactSecrets(command.line);
     reportEvent(invocation, { kind: "step-started", step });
@@ -206,7 +207,7 @@ async function execute(
     stopIfCancelled(signal);
     if (result.exitCode !== 0) {
       return notOk(
-        failed(operation, [command], {
+        failed(operation, [command, ...commands.slice(index + 1)], {
           manager,
           exitCode: result.exitCode,
           stderrTail: redactSecrets(result.stderr),

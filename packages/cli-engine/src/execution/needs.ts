@@ -444,9 +444,9 @@ export function missingDependencyError(
   specifier: string,
   manager: PackageManagerId,
 ): CliStructuredError {
-  const install = installCommands(manager, { packages: [specifier] })
-    .map((command) => command.line)
-    .join(" && ");
+  const [{ line: install }] = installCommands(manager, {
+    packages: [specifier],
+  });
   return new CliStructuredError(
     "CLI.MISSING_DEPENDENCY",
     `This command requires the optional dependency '${specifier}', which is not installed in this project.`,

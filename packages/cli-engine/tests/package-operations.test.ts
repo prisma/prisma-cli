@@ -485,8 +485,8 @@ describe("the events an operation frames", () => {
 
 describe("an npm install that mixes exact versions with ranges", () => {
   const MIXED = ["prisma@latest", "@prisma/cli-engine@0.10.4"];
-  const EXACT_LINE = "npm add --save-exact @prisma/cli-engine@0.10.4";
-  const REST_LINE = "npm add prisma@latest";
+  const INSTALL_LINE = "npm add prisma@latest @prisma/cli-engine@0.10.4";
+  const PIN_LINE = "npm add --save-exact @prisma/cli-engine@0.10.4";
 
   function scripted(exitCodes: readonly number[]): {
     readonly runs: string[];
@@ -498,6 +498,7 @@ describe("an npm install that mixes exact versions with ranges", () => {
       runner: async ({ file, args, onOutput }) => {
         const line = [file, ...args].join(" ");
         onOutput("data", `ran ${line}\n`);
+        onOutput("data", `done ${line}`);
         const exitCode = exitCodes[runs.length] ?? 0;
         runs.push(line);
         return { exitCode, stderr: exitCode === 0 ? "" : `failed ${line}` };
@@ -505,44 +506,40 @@ describe("an npm install that mixes exact versions with ranges", () => {
     };
   }
 
-  function mixedInstall(runner: PackageManagerRunner) {
+  function mixedInstall(runner?: PackageManagerRunner) {
     return createTestCli({
       commands: {
         toy: installer((packages) => packages.install({ packages: MIXED })),
       },
       packageManager: "npm",
-      packageManagerRunner: runner,
+      ...(runner === undefined ? {} : { packageManagerRunner: runner }),
     });
   }
 
-  test("runs both adds in order, each in its own step with its own output", async () => {
+  function output(line: string): EngineEvent {
+    return { kind: "output", source: "npm", channel: "data", line };
+  }
+
+  test("runs the install, then the pin, each in its own step, a line with no newline flushed before the next step", async () => {
     const { runs, runner } = scripted([0, 0]);
 
     const { exitCode, events } = await mixedInstall(runner).run(["toy"]);
 
     expect(exitCode).toBe(0);
-    expect(runs).toEqual([EXACT_LINE, REST_LINE]);
+    expect(runs).toEqual([INSTALL_LINE, PIN_LINE]);
     expect(events).toEqual<EngineEvent[]>([
-      { kind: "step-started", step: EXACT_LINE },
-      {
-        kind: "output",
-        source: "npm",
-        channel: "data",
-        line: `ran ${EXACT_LINE}`,
-      },
-      { kind: "step-finished", step: EXACT_LINE, outcome: "ok" },
-      { kind: "step-started", step: REST_LINE },
-      {
-        kind: "output",
-        source: "npm",
-        channel: "data",
-        line: `ran ${REST_LINE}`,
-      },
-      { kind: "step-finished", step: REST_LINE, outcome: "ok" },
+      { kind: "step-started", step: INSTALL_LINE },
+      output(`ran ${INSTALL_LINE}`),
+      output(`done ${INSTALL_LINE}`),
+      { kind: "step-finished", step: INSTALL_LINE, outcome: "ok" },
+      { kind: "step-started", step: PIN_LINE },
+      output(`ran ${PIN_LINE}`),
+      output(`done ${PIN_LINE}`),
+      { kind: "step-finished", step: PIN_LINE, outcome: "ok" },
     ]);
   });
 
-  test("a failure in the first add stops the second and names the first", async () => {
+  test("a failed install stops the pin, and the remedy lists both in order", async () => {
     const { runs, runner } = scripted([1]);
 
     const { exitCode, events, json } = await mixedInstall(runner).run([
@@ -551,23 +548,30 @@ describe("an npm install that mixes exact versions with ranges", () => {
     ]);
 
     expect(exitCode).toBe(2);
-    expect(runs).toEqual([EXACT_LINE]);
+    expect(runs).toEqual([INSTALL_LINE]);
     expect(events.at(-1)).toEqual({
       kind: "step-finished",
-      step: EXACT_LINE,
+      step: INSTALL_LINE,
       outcome: "failed",
     });
     expect(json.find((frame) => frame.kind === "result")).toMatchObject({
       envelope: {
         error: {
-          meta: { command: EXACT_LINE, stderrTail: `failed ${EXACT_LINE}` },
-          nextActions: [{ command: EXACT_LINE }],
+          meta: {
+            command: INSTALL_LINE,
+            commands: [INSTALL_LINE, PIN_LINE],
+            stderrTail: `failed ${INSTALL_LINE}`,
+          },
+          nextActions: [
+            { kind: "run-command", label: "Step 1", command: INSTALL_LINE },
+            { kind: "run-command", label: "Step 2", command: PIN_LINE },
+          ],
         },
       },
     });
   });
 
-  test("a failure in the second add names the second, the one left to run", async () => {
+  test("a failed pin's remedy is the pin alone, the only command left", async () => {
     const { runs, runner } = scripted([0, 1]);
 
     const { exitCode, json } = await mixedInstall(runner).run([
@@ -576,51 +580,66 @@ describe("an npm install that mixes exact versions with ranges", () => {
     ]);
 
     expect(exitCode).toBe(2);
-    expect(runs).toEqual([EXACT_LINE, REST_LINE]);
-    expect(json.find((frame) => frame.kind === "result")).toMatchObject({
+    expect(runs).toEqual([INSTALL_LINE, PIN_LINE]);
+    const envelope = json.find((frame) => frame.kind === "result");
+    expect(envelope).toMatchObject({
       envelope: {
         error: {
-          meta: { command: REST_LINE, stderrTail: `failed ${REST_LINE}` },
-          nextActions: [{ command: REST_LINE }],
+          meta: {
+            command: PIN_LINE,
+            commands: [PIN_LINE],
+            stderrTail: `failed ${PIN_LINE}`,
+          },
         },
       },
     });
+    expect(
+      (envelope as { envelope: { error: { nextActions: unknown } } }).envelope
+        .error.nextActions,
+    ).toEqual([
+      {
+        kind: "run-command",
+        label: "Run the install yourself",
+        command: PIN_LINE,
+      },
+    ]);
   });
 
-  test("a cancel during the first add stops the second", async () => {
+  test.each([
+    ["fails", 1],
+    ["succeeds", 0],
+  ])("a cancel while the install runs stops the pin, whether the install %s", async (_outcome, exitCode) => {
     const controller = new AbortController();
     const runs: string[] = [];
     const runner: PackageManagerRunner = async ({ file, args }) => {
       runs.push([file, ...args].join(" "));
       controller.abort();
-      return { exitCode: 1, stderr: "killed" };
+      return { exitCode, stderr: "" };
     };
 
-    const { exitCode } = await mixedInstall(runner).run(["toy", "--json"], {
+    const result = await mixedInstall(runner).run(["toy", "--json"], {
       abort: controller.signal,
     });
 
-    expect(exitCode).toBe(130);
-    expect(runs).toEqual([EXACT_LINE]);
+    expect(result.exitCode).toBe(130);
+    expect(runs).toEqual([INSTALL_LINE]);
   });
 
-  test("a host with no runner names both adds, since neither ran", async () => {
-    const cli = createTestCli({
-      commands: {
-        toy: installer((packages) => packages.install({ packages: MIXED })),
-      },
-      packageManager: "npm",
-    });
-
-    const { json } = await cli.run(["toy", "--json"]);
+  test("a host with no runner offers both commands as steps, since neither ran", async () => {
+    const { json } = await mixedInstall().run(["toy", "--json"]);
 
     expect(json.find((frame) => frame.kind === "result")).toMatchObject({
       envelope: {
         error: {
           meta: {
-            command: `${EXACT_LINE} && ${REST_LINE}`,
+            command: INSTALL_LINE,
+            commands: [INSTALL_LINE, PIN_LINE],
             reason: "runner-unavailable",
           },
+          nextActions: [
+            { label: "Step 1", command: INSTALL_LINE },
+            { label: "Step 2", command: PIN_LINE },
+          ],
         },
       },
     });
