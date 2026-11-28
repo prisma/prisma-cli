@@ -588,7 +588,7 @@ describe("an npm install that mixes exact versions with ranges", () => {
       envelope: {
         error: {
           summary: "Saving the exact versions with npm failed.",
-          why: "The packages are installed, but npm exited with code 1 while saving the exact versions, so package.json and the lockfile record them with a caret (^).",
+          why: "The packages are installed, but npm exited with code 1 while saving the exact versions, so package.json and the lockfile may record them as ranges, as npm saves them by default.",
           meta: {
             command: PIN_LINE,
             commands: [PIN_LINE],

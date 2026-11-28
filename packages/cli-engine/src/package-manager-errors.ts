@@ -34,7 +34,7 @@ function why(failure: PackageManagerFailure): string {
   }
   const exited = `${failure.manager} exited with code ${failure.exitCode}`;
   if (failure.form === "install" && failure.savingExactVersions) {
-    return `The packages are installed, but ${exited} while saving the exact versions, so package.json and the lockfile record them with a caret (^).`;
+    return `The packages are installed, but ${exited} while saving the exact versions, so package.json and the lockfile may record them as ranges, as npm saves them by default.`;
   }
   return `${exited}.`;
 }
