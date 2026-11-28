@@ -1,7 +1,7 @@
 // biome-ignore-all lint/performance/noAwaitInLoops: Variable list pagination requests must run sequentially.
 /** Typed wrappers for variable-group endpoints not yet in the published SDK.
  *
- *  The @prisma/management-api-sdk v1.80.0 predates these endpoints.
+ *  The @prisma/management-api-sdk v1.101.0 predates these endpoints.
  *  Rather than cast at every call site, this module holds one typed
  *  boundary: local interfaces match the OpenAPI contract, and each
  *  function casts once to call the raw client.
