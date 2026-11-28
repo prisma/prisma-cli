@@ -79,7 +79,7 @@ this install plus `prisma skills sync`, not before.
 
 One config file, `prisma.config.ts`, configures the CLI and every product
 it runs. Each top-level key is a section owned by one product, and this CLI
-recognises exactly three: `orm`, `composer`, and `skills`. The composed
+recognises exactly four: `orm`, `composer`, `app`, and `skills`. The composed
 shape:
 
 ```ts
@@ -103,8 +103,10 @@ export default definePrismaConfig({
 });
 ```
 
-`dev` and `deploy` read the `composer` section and nothing else; what goes
-in it belongs to `prisma-composer-core-concepts`. A separate
+`dev` reads the `composer` section and nothing else; what goes in it belongs
+to `prisma-composer-core-concepts`. `deploy` reads the `composer` section
+when a file declares one. When none does, `deploy` is a single-app deploy
+and reads the `app` section (see below). A separate
 `prisma-composer.config.ts` is no longer read, and the old setup is refused,
 never silently ignored: `CONFIG.SECTION_MISSING` when no loaded
 `prisma.config.ts` declares a `composer` section, `CONFIG.FIELD_RETIRED`
@@ -229,6 +231,33 @@ deployable app.
 
 Both paths converge the same declaration, so they are mutually idempotent:
 a repo can be connected to GitHub and still be deployed from the CLI.
+
+**Single-app deploy.** In a repository with no `composer` section,
+`prisma deploy` deploys the one app in the current folder as a service,
+with no Composer module and no framework rules. It runs the app's own
+commands, called its Build settings: Install (from the lockfile), Build (the
+`build` script), and Start. Start is the first of: the `start` script unless
+it runs a development server, a server file or a static site the build
+wrote, an entry file such as `index.ts`. The app must listen on the port in
+`PORT`. Each setting can be replaced in the `app` section:
+
+```ts
+import { definePrismaConfig } from "prisma/config";
+
+export default definePrismaConfig({
+  app: { build: "npm run docs:build", static: "docs/.vitepress/dist" },
+});
+```
+
+The fields are `install`, `build` (`null` skips the build), `start`,
+`static` (a folder of static files to serve) and `port`. The project is the
+linked one or `--project`; a single-app deploy never creates a project, so
+run `prisma project create` or `prisma project link` first. `--name` names
+the service (default: the `name` in `package.json`, else the folder name),
+and `--environment <name>` deploys to that Branch. The app is started on
+Prisma Cloud before it gets traffic: when it exits (`DEPLOY.APP_EXITED`) or
+opens no port (`DEPLOY.APP_SILENT`), the deploy fails and the live version
+stays. A missing start is `DEPLOY.APP_NO_START`.
 
 ## Services and versions
 

@@ -31,6 +31,7 @@ const NAMESPACES = [
   "BRANCH",
   "BUCKET",
   "CLI",
+  "DEPLOY",
   "FEEDBACK",
   "GIT",
   "INIT",

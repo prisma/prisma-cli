@@ -93,6 +93,26 @@ No current branch command uses `use`; branch targeting follows explicit flags or
 
 Build and release an app into a target branch.
 
+`deploy` has two paths, and the repository decides which one runs:
+
+- **Composer deploy.** A loaded `prisma.config.ts` declares a `composer` section. Composer's own `deploy` command runs, unchanged. The test is Composer's own: its section validator decides whether the section is missing.
+- **Single-app deploy.** No loaded `prisma.config.ts` declares a `composer` section. The CLI deploys the one app in the current folder from the repository's own install, build and start commands. It holds no framework rules.
+
+A repository that shows another sign of a Composer app still takes the Composer path, and fails with Composer's `CONFIG.SECTION_MISSING` error: `--entry` names a file that exists, or a `prisma-composer.config.*` file is present. A single-app deploy ignores an `--entry` that names no file, because prisma/cloud-deploy-action always passes `--entry module.ts`.
+
+A single-app deploy works like this:
+
+- **Build settings.** Install, Build, Start or Static folder, and Port. Each has a Source: `prisma.config.ts`, `package.json`, the lockfile, the build output, an entry file, or a default. The rules live in `@prisma/compute-sdk/app`; the CLI calls `resolveBuildSettings`, `buildApp` and `deployApp` and adds none of its own.
+- **App config.** The `app` section of `prisma.config.ts`: `install`, `build`, `start`, `static`, `port`. Every field is optional and replaces the rule for that setting. An unknown field is an error.
+- **Project.** The project the directory is linked to, or `--project`. It is resolved the way the `service` commands resolve it. A single-app deploy never creates a project.
+- **Branch.** `--environment production` (the default) is the project's default Branch. Any other name is the Branch with that git name, created when it does not exist.
+- **Service.** Named by `--name`, else the `name` in `package.json` without its scope, else the folder name. The service on the Branch with that name is reused; otherwise one is created.
+- **Start check.** The app is started on Prisma Cloud before it gets traffic. The version is promoted only when the app listens on the routed port. When the app listens on another port and no port was stated, the deploy runs once more with that port. An app that exits, or opens no port within 60 seconds, fails the deploy and leaves the live version unchanged.
+- **Environment variables.** The platform gives a new version the project's variables for the Branch's scope. `deploy` sends none of its own.
+- **Exit code.** Every failure is a structured error and exits non-zero: a failed install or build, no start command, a failed start, a failed API call.
+
+Human output is a card with the target and the Build settings, one line per finished step, then the URL. On stdout, a single-app deploy writes the same data line as a Composer deploy: the service name, `compute-service`, the service id and the URL, separated by tabs.
+
 ### `init`
 
 Prepare the current repository for Prisma development, entirely locally: add the `postinstall` script that keeps the Prisma agent skills in sync (`prisma skills sync || exit 0`), add `prisma` to `devDependencies` at the CLI's exact version when no dependency field declares it, scaffold a `prisma.config.ts` recording which agents get skills, then sync the skills once now.

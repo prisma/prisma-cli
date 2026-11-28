@@ -20,7 +20,7 @@ Namespaces:
 | `BUCKET` | Bucket and bucket-key management (`prisma bucket`) |
 | `CLI` | Engine-level invocation: arguments, config loading, prompts, consent, credentials, child processes |
 | `CONFIG` | The `composer` section of `prisma.config.ts` and its `config` and `secrets` adapters (`prisma dev`, `prisma deploy`) |
-| `DEPLOY` | Deploying, listing and destroying a Composer app (`prisma deploy`, `prisma deploy list`, and the `deploy` and `destroy` operations of `@prisma/composer/control`) |
+| `DEPLOY` | Deploying, listing and destroying a Composer app (`prisma deploy`, `prisma deploy list`, and the `deploy` and `destroy` operations of `@prisma/composer/control`), and a single-app deploy (`prisma deploy` in a repository with no Composer config), whose codes start with `DEPLOY.APP_` |
 | `DEV` | Running an app on this machine with Composer (`prisma dev`, `prisma dev url`, `prisma dev stop`, `prisma emulator list`) |
 | `FEEDBACK` | Sending product feedback (`prisma feedback`) |
 | `GIT` | Git repository connections (`prisma git`) |
@@ -319,6 +319,34 @@ These codes come from Composer, the command family behind `prisma deploy`, `pris
 ### DEPLOY.ALCHEMY_BIN_MISSING
 
 Composer starts the deploy engine from the `alchemy` package installed beside `@prisma/composer`, and either `@prisma/composer` itself could not be resolved from the app, or no runnable engine entry could be resolved beside it. Layouts without a `node_modules` directory, such as Yarn Plug'n'Play, are not supported. The fix is to check that the app depends on `@prisma/composer` and to reinstall dependencies so `@prisma/composer` and its `alchemy` dependency sit in a `node_modules` directory. Meta: none.
+
+### DEPLOY.APP_BUILD_FAILED
+
+A single-app deploy ran the app's build command and it exited with an error. Nothing was uploaded. The end of the command's output is printed before the error (in `--json` mode, as `output` events with `source: "build"`). The fix is to run the build command in the app folder and fix what it reports, or to set `build` in the `app` section of `prisma.config.ts`. Meta: `command`, `seconds`.
+
+### DEPLOY.APP_EXITED
+
+A single-app deploy uploaded a version and started it, and the app exited. The version was not promoted, so the version that serves traffic did not change. The app's own output is printed before the error (in `--json` mode, as `output` events with `source: "app"`), and `meta.start.output` carries it. A common cause is an environment variable the app needs: set it with `prisma project env add`, then deploy again. Meta: `serviceId`, `versionId`, `url` (the version's own URL), `port`, `start` (`state`, `code`, `output`).
+
+### DEPLOY.APP_INSTALL_FAILED
+
+A single-app deploy ran the app's install command and it exited with an error. Nothing was built or uploaded. The end of the command's output is printed before the error (in `--json` mode, as `output` events with `source: "install"`). The fix is to run the install command in the app folder and fix what it reports, or to set `install` in the `app` section of `prisma.config.ts`. Meta: `command`, `seconds`.
+
+### DEPLOY.APP_NO_START
+
+A single-app deploy found no way to start the app, so nothing was uploaded. No rule matched: the `start` script is missing or runs a development server, the build wrote no server file and no static site, and the folder holds no entry file such as `index.ts`. The fix is to add a `start` script to `package.json`, or to set `start` (a command) or `static` (a folder of static files) in the `app` section of `prisma.config.ts`. Meta: none.
+
+### DEPLOY.APP_PORT_MISMATCH
+
+A single-app deploy started the app, and the app listens on another port than the one requests are sent to. The version was not promoted. This happens when `port` in the `app` section names a port the app does not use, or when the app picks a different port on each start. The fix is to set `port` to the port the app listens on, or to make the app listen on the port in the `PORT` environment variable. Meta: `serviceId`, `versionId`, `url`, `port` (the routed port), `start` (`state`, `port`).
+
+### DEPLOY.APP_SILENT
+
+A single-app deploy started the app, and the app neither opened a port nor exited within 60 seconds. The version was not promoted. The app's output so far is printed before the error. The fix is to make the app listen on the port in the `PORT` environment variable. Meta: `serviceId`, `versionId`, `url`, `port`, `start` (`state`, `output`).
+
+### DEPLOY.APP_USAGE_ERROR
+
+`--project` was passed to a deploy of a Prisma Composer app. The flag names the Project of a single-app deploy only; a Composer app is deployed into the project named after the app, so the flag is refused instead of ignored. The fix is to remove `--project`, or to pass `--name` to deploy the app under another name. Meta: none.
 
 ### DEPLOY.BUILD_REQUIRED
 

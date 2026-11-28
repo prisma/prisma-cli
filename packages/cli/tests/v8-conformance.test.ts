@@ -21,6 +21,7 @@ import { describe, expect, test } from "vitest";
 import { SHELL_ALLOWED_UNIMPORTED } from "../scripts/shell-conformance-inputs";
 import {
   composerCommandFamily,
+  deployCommandFamily,
   mountedCommands,
   ormCommandFamily,
   platformCommandFamily,
@@ -31,8 +32,12 @@ const HERE = fileURLToPath(new URL(".", import.meta.url));
 
 describe("conformance: validator no-throw", () => {
   const sections = sectionsFrom({
+    // The deploy family comes before Composer's: both declare the `composer`
+    // section, and the deploy family's validator runs Composer's, so checking
+    // it checks both.
     families: [
       platformCommandFamily,
+      deployCommandFamily,
       composerCommandFamily,
       ormCommandFamily,
       skillsCommandFamily,
@@ -45,8 +50,9 @@ describe("conformance: validator no-throw", () => {
    * fails, which is the point: a new validator gets checked rather than
    * silently skipped.
    */
-  test("the shell mounts composer's, orm's and skills' sections, and the platform family declares none", () => {
+  test("the shell mounts the app, composer, orm and skills sections", () => {
     expect(sections.map((section) => section.name)).toEqual([
+      "app",
       "composer",
       "orm",
       "skills",
