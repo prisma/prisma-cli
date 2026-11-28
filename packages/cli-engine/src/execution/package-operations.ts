@@ -65,6 +65,7 @@ function failed(
     readonly exitCode: number;
     readonly stderrTail: string;
     readonly reason?: "runner-unavailable";
+    readonly savingExactVersions?: boolean;
   },
 ): CliStructuredError {
   const [head, ...tail] = left;
@@ -72,11 +73,12 @@ function failed(
     redactSecrets(head.line),
     ...tail.map((command) => redactSecrets(command.line)),
   ];
+  const { savingExactVersions = false, ...rest } = outcome;
   return packageManagerFailedError(
     operation.form === "install"
-      ? { ...outcome, commands, form: "install" }
+      ? { ...rest, commands, form: "install", savingExactVersions }
       : {
-          ...outcome,
+          ...rest,
           commands,
           form: "run",
           package: operation.package,
@@ -211,6 +213,7 @@ async function execute(
           manager,
           exitCode: result.exitCode,
           stderrTail: redactSecrets(result.stderr),
+          savingExactVersions: index > 0,
         }),
       );
     }

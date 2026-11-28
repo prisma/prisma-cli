@@ -557,6 +557,8 @@ describe("an npm install that mixes exact versions with ranges", () => {
     expect(json.find((frame) => frame.kind === "result")).toMatchObject({
       envelope: {
         error: {
+          summary: "Installing packages with npm failed.",
+          why: "npm exited with code 1.",
           meta: {
             command: INSTALL_LINE,
             commands: [INSTALL_LINE, PIN_LINE],
@@ -571,7 +573,7 @@ describe("an npm install that mixes exact versions with ranges", () => {
     });
   });
 
-  test("a failed pin's remedy is the pin alone, the only command left", async () => {
+  test("a failed pin says the packages are installed, and its remedy is the pin alone", async () => {
     const { runs, runner } = scripted([0, 1]);
 
     const { exitCode, json } = await mixedInstall(runner).run([
@@ -585,6 +587,8 @@ describe("an npm install that mixes exact versions with ranges", () => {
     expect(envelope).toMatchObject({
       envelope: {
         error: {
+          summary: "Saving the exact versions with npm failed.",
+          why: "The packages are installed, but npm exited with code 1 while saving the exact versions, so package.json and the lockfile record them with a caret (^).",
           meta: {
             command: PIN_LINE,
             commands: [PIN_LINE],
@@ -599,7 +603,7 @@ describe("an npm install that mixes exact versions with ranges", () => {
     ).toEqual([
       {
         kind: "run-command",
-        label: "Run the install yourself",
+        label: "Save the exact versions yourself",
         command: PIN_LINE,
       },
     ]);
