@@ -11,12 +11,19 @@ export type PackageManagerId = "npm" | "pnpm" | "yarn" | "bun" | "deno";
  * abort reason so the run settles the way Ctrl-C settles everywhere
  * else. Neither may be called while the other is still running.
  *
- * Success carries nothing back: the command line stays with the engine,
- * which announces it, streams the manager's output under it, and puts
- * the redacted spelling on a failure's next action.
+ * Success carries nothing back: the command lines stay with the engine,
+ * which announces each, streams the manager's output under it, and puts
+ * the redacted spelling on a failure's next actions.
  */
 export interface PackageOperations {
-  /** Adds dependencies to the project. */
+  /**
+   * Adds dependencies to the project. A specifier naming one exact
+   * version is saved exactly, in package.json and the lockfile; ranges
+   * and tags are saved as the manager saves them. One install may run
+   * several manager commands in order, so a failure after the first can
+   * leave the project already changed; its next actions list the
+   * commands left to run.
+   */
   install(request: {
     /** Specifiers as the user would type them, e.g. "prisma@latest". */
     readonly packages: readonly string[];
@@ -49,6 +56,12 @@ export interface PackageManagerCommand {
   readonly args: readonly string[];
   readonly line: string;
 }
+
+/** The invocations one operation runs, in order. */
+export type PackageManagerCommands = readonly [
+  PackageManagerCommand,
+  ...PackageManagerCommand[],
+];
 
 /** One package-manager execution, handed to the host to spawn. */
 export interface PackageManagerRunRequest {
@@ -136,7 +149,7 @@ interface Spelling {
   readonly install: (
     packages: readonly string[],
     dev: boolean,
-  ) => readonly PackageManagerCommand[];
+  ) => PackageManagerCommands;
   readonly run: (
     packageName: string,
     args: readonly string[],
@@ -196,23 +209,23 @@ export function isExactSpecifier(specifier: string): boolean {
 
 /**
  * npm alone saves `name@1.2.3` as `^1.2.3`, and its `--save-exact` also
- * pins ranges and tags to the version it resolved. So exact specifiers
- * get the flag in their own invocation, run first so the rest resolve
- * against them, and everything else keeps the range it asked for.
+ * pins ranges and tags to the version it resolved. A mixed request runs
+ * today's install unchanged, then pins the exact specifiers with a
+ * second add: whatever resolved before still resolves, and if pinning
+ * fails the project is as today's install left it.
  */
-function npmAddSpelling(packages: readonly string[], dev: boolean) {
-  const devFlag = dev ? ["-D"] : [];
+const npmAddSpelling: Spelling["install"] = (packages, dev) => {
+  const add = (flags: readonly string[], specifiers: readonly string[]) =>
+    spell("npm", ["add", ...(dev ? ["-D"] : []), ...flags, ...specifiers]);
   const exact = packages.filter(isExactSpecifier);
-  const rest = packages.filter((specifier) => !isExactSpecifier(specifier));
-  return [
-    ...(exact.length > 0
-      ? [spell("npm", ["add", ...devFlag, "--save-exact", ...exact])]
-      : []),
-    ...(rest.length > 0 || exact.length === 0
-      ? [spell("npm", ["add", ...devFlag, ...rest])]
-      : []),
-  ];
-}
+  if (exact.length === 0) {
+    return [add([], packages)];
+  }
+  if (exact.length === packages.length) {
+    return [add(["--save-exact"], packages)];
+  }
+  return [add([], packages), add(["--save-exact"], exact)];
+};
 
 /**
  * Every command line the engine will run, for every manager and both
@@ -257,7 +270,7 @@ export function installCommands(
     readonly packages: readonly string[];
     readonly dev?: boolean;
   },
-): readonly PackageManagerCommand[] {
+): PackageManagerCommands {
   return SPELLINGS[manager].install(request.packages, request.dev ?? false);
 }
 

@@ -279,14 +279,14 @@ describe("installing exact versions saves them exactly", () => {
     ]);
   });
 
-  test("npm: mixed is two adds, exact first, each keeping request order, because --save-exact would pin the ranges and tags too", () => {
+  test("npm: mixed runs the request unchanged, then pins the exact ones, because --save-exact would pin the ranges and tags too", () => {
     expect(
       installCommands("npm", { packages: MIXED }).map(
         (command) => command.args,
       ),
     ).toEqual([
+      ["add", ...MIXED],
       ["add", "--save-exact", "is-number@6.0.0", "ms@3.0.0-beta.2"],
-      ["add", "prisma@latest", "debug@^4.0.0"],
     ]);
   });
 
@@ -296,8 +296,8 @@ describe("installing exact versions saves them exactly", () => {
         (command) => command.line,
       ),
     ).toEqual([
+      "npm add -D prisma@latest is-number@6.0.0 'debug@^4.0.0' ms@3.0.0-beta.2",
       "npm add -D --save-exact is-number@6.0.0 ms@3.0.0-beta.2",
-      "npm add -D prisma@latest 'debug@^4.0.0'",
     ]);
   });
 
