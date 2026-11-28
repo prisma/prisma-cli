@@ -17,7 +17,8 @@ import { join, parse } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import {
-  installCommand,
+  installCommands,
+  isExactSpecifier,
   type PackageManagerCommand,
   type PackageManagerId,
   resolvePackageManager,
@@ -125,7 +126,7 @@ interface SpellingCase extends PackageManagerCommand {
   readonly manager: PackageManagerId;
 }
 
-describe("installCommand", () => {
+describe("installCommands", () => {
   test.each<SpellingCase>([
     {
       manager: "npm",
@@ -158,7 +159,9 @@ describe("installCommand", () => {
       line: "deno add npm:prisma@latest npm:@prisma/client",
     },
   ])("$manager adds dependencies", ({ manager, ...expected }) => {
-    expect(installCommand(manager, { packages: PACKAGES })).toEqual(expected);
+    expect(installCommands(manager, { packages: PACKAGES })).toEqual([
+      expected,
+    ]);
   });
 
   test.each<SpellingCase>([
@@ -193,9 +196,135 @@ describe("installCommand", () => {
       line: "deno add --dev npm:prisma@latest npm:@prisma/client",
     },
   ])("$manager adds dev dependencies", ({ manager, ...expected }) => {
-    expect(installCommand(manager, { packages: PACKAGES, dev: true })).toEqual(
-      expected,
+    expect(installCommands(manager, { packages: PACKAGES, dev: true })).toEqual(
+      [expected],
     );
+  });
+});
+
+describe("isExactSpecifier", () => {
+  test.each([
+    "is-number@6.0.0",
+    "@prisma/cli-engine@0.10.4",
+    "@prisma/orm-postgres@8.0.0-rc.25",
+    "ms@3.0.0-beta.2",
+    "pkg@1.0.0+build.5",
+    "pkg@1.0.0-alpha-1.0+sha.abc-1",
+    "pkg@0.0.0",
+    "Legacy_Name@1.2.3",
+  ])("%s names one exact version", (specifier) => {
+    expect(isExactSpecifier(specifier)).toBe(true);
+  });
+
+  test.each([
+    "prisma",
+    "@prisma/client",
+    "prisma@latest",
+    "debug@^4.0.0",
+    "debug@~4.0.0",
+    "debug@>=4.0.0",
+    "debug@4",
+    "debug@4.0",
+    "debug@4.x",
+    "debug@4.0.0 - 5.0.0",
+    "debug@4.0.0 || 5.0.0",
+    "debug@v4.0.0",
+    "debug@=4.0.0",
+    "debug@01.0.0",
+    "debug@1.0.0-01",
+    "debug@1.0.0-",
+    "debug@1.0.0+",
+    "debug@",
+    "@1.0.0",
+    "@scope@1.0.0",
+    "@scope/@1.0.0",
+    "alias@npm:debug@4.0.0",
+    "npm:debug@4.0.0",
+    "github:acme/pkg@1.0.0",
+    "git+https://github.com/acme/pkg.git#1.0.0",
+    "file:../pkg@1.0.0",
+    "https://registry.acme.dev/pkg-1.0.0.tgz",
+    "acme/pkg@1.0.0",
+  ])("%s is not exact", (specifier) => {
+    expect(isExactSpecifier(specifier)).toBe(false);
+  });
+});
+
+describe("installing exact versions saves them exactly", () => {
+  const EXACT = ["is-number@6.0.0", "@prisma/orm-postgres@8.0.0-rc.25"];
+  const MIXED = [
+    "prisma@latest",
+    "is-number@6.0.0",
+    "debug@^4.0.0",
+    "ms@3.0.0-beta.2",
+  ];
+
+  test("npm: all exact is one add with --save-exact", () => {
+    expect(installCommands("npm", { packages: EXACT })).toEqual([
+      {
+        file: "npm",
+        args: ["add", "--save-exact", ...EXACT],
+        line: "npm add --save-exact is-number@6.0.0 @prisma/orm-postgres@8.0.0-rc.25",
+      },
+    ]);
+  });
+
+  test("npm: dev, all exact, keeps -D before --save-exact", () => {
+    expect(
+      installCommands("npm", { packages: EXACT, dev: true }).map(
+        (command) => command.line,
+      ),
+    ).toEqual([
+      "npm add -D --save-exact is-number@6.0.0 @prisma/orm-postgres@8.0.0-rc.25",
+    ]);
+  });
+
+  test("npm: mixed is two adds, exact first, each keeping request order, because --save-exact would pin the ranges and tags too", () => {
+    expect(
+      installCommands("npm", { packages: MIXED }).map(
+        (command) => command.args,
+      ),
+    ).toEqual([
+      ["add", "--save-exact", "is-number@6.0.0", "ms@3.0.0-beta.2"],
+      ["add", "prisma@latest", "debug@^4.0.0"],
+    ]);
+  });
+
+  test("npm: dev, mixed, puts -D on both adds", () => {
+    expect(
+      installCommands("npm", { packages: MIXED, dev: true }).map(
+        (command) => command.line,
+      ),
+    ).toEqual([
+      "npm add -D --save-exact is-number@6.0.0 ms@3.0.0-beta.2",
+      "npm add -D prisma@latest 'debug@^4.0.0'",
+    ]);
+  });
+
+  test.each<[PackageManagerId, string]>([
+    ["pnpm", "-D"],
+    ["yarn", "-D"],
+    ["bun", "-D"],
+  ])("%s already saves an exact version exactly, so all-exact and mixed requests are one unchanged add", (manager, devFlag) => {
+    const args = (packages: readonly string[], dev: boolean) =>
+      installCommands(manager, { packages, dev }).map(
+        (command) => command.args,
+      );
+
+    expect(args(EXACT, false)).toEqual([["add", ...EXACT]]);
+    expect(args(MIXED, false)).toEqual([["add", ...MIXED]]);
+    expect(args(MIXED, true)).toEqual([["add", devFlag, ...MIXED]]);
+  });
+
+  test("deno already saves an exact version exactly, so all-exact and mixed requests are one unchanged add", () => {
+    const args = (packages: readonly string[], dev: boolean) =>
+      installCommands("deno", { packages, dev }).map((command) => command.args);
+    const prefixed = (packages: readonly string[]) =>
+      packages.map((specifier) => `npm:${specifier}`);
+
+    expect(args(EXACT, false)).toEqual([["add", ...prefixed(EXACT)]]);
+    expect(args(MIXED, false)).toEqual([["add", ...prefixed(MIXED)]]);
+    expect(args(MIXED, true)).toEqual([["add", "--dev", ...prefixed(MIXED)]]);
   });
 });
 
@@ -249,14 +378,16 @@ describe("runCommand", () => {
 describe("the line a user is told to run by hand", () => {
   test("an argument a shell would have re-read is quoted", () => {
     expect(
-      installCommand("npm", {
+      installCommands("npm", {
         packages: ["prisma@>=1 <2", "file:../pkg;rm -rf /", "$HOME/pkg.tgz"],
       }),
-    ).toEqual<PackageManagerCommand>({
-      file: "npm",
-      args: ["add", "prisma@>=1 <2", "file:../pkg;rm -rf /", "$HOME/pkg.tgz"],
-      line: "npm add 'prisma@>=1 <2' 'file:../pkg;rm -rf /' '$HOME/pkg.tgz'",
-    });
+    ).toEqual<PackageManagerCommand[]>([
+      {
+        file: "npm",
+        args: ["add", "prisma@>=1 <2", "file:../pkg;rm -rf /", "$HOME/pkg.tgz"],
+        line: "npm add 'prisma@>=1 <2' 'file:../pkg;rm -rf /' '$HOME/pkg.tgz'",
+      },
+    ]);
   });
 
   test("a single quote in an argument leaves the quoting and re-enters it", () => {

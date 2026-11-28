@@ -483,6 +483,150 @@ describe("the events an operation frames", () => {
   });
 });
 
+describe("an npm install that mixes exact versions with ranges", () => {
+  const MIXED = ["prisma@latest", "@prisma/cli-engine@0.10.4"];
+  const EXACT_LINE = "npm add --save-exact @prisma/cli-engine@0.10.4";
+  const REST_LINE = "npm add prisma@latest";
+
+  function scripted(exitCodes: readonly number[]): {
+    readonly runs: string[];
+    readonly runner: PackageManagerRunner;
+  } {
+    const runs: string[] = [];
+    return {
+      runs,
+      runner: async ({ file, args, onOutput }) => {
+        const line = [file, ...args].join(" ");
+        onOutput("data", `ran ${line}\n`);
+        const exitCode = exitCodes[runs.length] ?? 0;
+        runs.push(line);
+        return { exitCode, stderr: exitCode === 0 ? "" : `failed ${line}` };
+      },
+    };
+  }
+
+  function mixedInstall(runner: PackageManagerRunner) {
+    return createTestCli({
+      commands: {
+        toy: installer((packages) => packages.install({ packages: MIXED })),
+      },
+      packageManager: "npm",
+      packageManagerRunner: runner,
+    });
+  }
+
+  test("runs both adds in order, each in its own step with its own output", async () => {
+    const { runs, runner } = scripted([0, 0]);
+
+    const { exitCode, events } = await mixedInstall(runner).run(["toy"]);
+
+    expect(exitCode).toBe(0);
+    expect(runs).toEqual([EXACT_LINE, REST_LINE]);
+    expect(events).toEqual<EngineEvent[]>([
+      { kind: "step-started", step: EXACT_LINE },
+      {
+        kind: "output",
+        source: "npm",
+        channel: "data",
+        line: `ran ${EXACT_LINE}`,
+      },
+      { kind: "step-finished", step: EXACT_LINE, outcome: "ok" },
+      { kind: "step-started", step: REST_LINE },
+      {
+        kind: "output",
+        source: "npm",
+        channel: "data",
+        line: `ran ${REST_LINE}`,
+      },
+      { kind: "step-finished", step: REST_LINE, outcome: "ok" },
+    ]);
+  });
+
+  test("a failure in the first add stops the second and names the first", async () => {
+    const { runs, runner } = scripted([1]);
+
+    const { exitCode, events, json } = await mixedInstall(runner).run([
+      "toy",
+      "--json",
+    ]);
+
+    expect(exitCode).toBe(2);
+    expect(runs).toEqual([EXACT_LINE]);
+    expect(events.at(-1)).toEqual({
+      kind: "step-finished",
+      step: EXACT_LINE,
+      outcome: "failed",
+    });
+    expect(json.find((frame) => frame.kind === "result")).toMatchObject({
+      envelope: {
+        error: {
+          meta: { command: EXACT_LINE, stderrTail: `failed ${EXACT_LINE}` },
+          nextActions: [{ command: EXACT_LINE }],
+        },
+      },
+    });
+  });
+
+  test("a failure in the second add names the second, the one left to run", async () => {
+    const { runs, runner } = scripted([0, 1]);
+
+    const { exitCode, json } = await mixedInstall(runner).run([
+      "toy",
+      "--json",
+    ]);
+
+    expect(exitCode).toBe(2);
+    expect(runs).toEqual([EXACT_LINE, REST_LINE]);
+    expect(json.find((frame) => frame.kind === "result")).toMatchObject({
+      envelope: {
+        error: {
+          meta: { command: REST_LINE, stderrTail: `failed ${REST_LINE}` },
+          nextActions: [{ command: REST_LINE }],
+        },
+      },
+    });
+  });
+
+  test("a cancel during the first add stops the second", async () => {
+    const controller = new AbortController();
+    const runs: string[] = [];
+    const runner: PackageManagerRunner = async ({ file, args }) => {
+      runs.push([file, ...args].join(" "));
+      controller.abort();
+      return { exitCode: 1, stderr: "killed" };
+    };
+
+    const { exitCode } = await mixedInstall(runner).run(["toy", "--json"], {
+      abort: controller.signal,
+    });
+
+    expect(exitCode).toBe(130);
+    expect(runs).toEqual([EXACT_LINE]);
+  });
+
+  test("a host with no runner names both adds, since neither ran", async () => {
+    const cli = createTestCli({
+      commands: {
+        toy: installer((packages) => packages.install({ packages: MIXED })),
+      },
+      packageManager: "npm",
+    });
+
+    const { json } = await cli.run(["toy", "--json"]);
+
+    expect(json.find((frame) => frame.kind === "result")).toMatchObject({
+      envelope: {
+        error: {
+          meta: {
+            command: `${EXACT_LINE} && ${REST_LINE}`,
+            reason: "runner-unavailable",
+          },
+        },
+      },
+    });
+  });
+});
+
 describe("CLI.PACKAGE_MANAGER_FAILED", () => {
   test("a manager that failed is a value carrying everything the caller needs", async () => {
     const { runner } = recorder({

@@ -1,5 +1,5 @@
 import {
-  installCommand,
+  installCommands,
   type PackageManagerCommand,
   type PackageManagerId,
   type PackageManagerRunResult,
@@ -43,18 +43,24 @@ interface Placement {
 function spell(
   operation: Operation,
   manager: PackageManagerId,
-): PackageManagerCommand {
+): readonly PackageManagerCommand[] {
   return operation.form === "install"
-    ? installCommand(manager, {
+    ? installCommands(manager, {
         packages: operation.packages,
         dev: operation.dev,
       })
-    : runCommand(manager, { package: operation.package, args: operation.args });
+    : [
+        runCommand(manager, {
+          package: operation.package,
+          args: operation.args,
+        }),
+      ];
 }
 
+/** `commands` are what the user has left to run by hand. */
 function failed(
   operation: Operation,
-  command: PackageManagerCommand,
+  commands: readonly PackageManagerCommand[],
   outcome: {
     readonly manager: PackageManagerId;
     readonly exitCode: number;
@@ -62,7 +68,9 @@ function failed(
     readonly reason?: "runner-unavailable";
   },
 ): CliStructuredError {
-  const spelling = redactSecrets(command.line);
+  const spelling = redactSecrets(
+    commands.map((command) => command.line).join(" && "),
+  );
   return packageManagerFailedError(
     operation.form === "install"
       ? { ...outcome, command: spelling, form: "install" }
@@ -159,11 +167,11 @@ async function execute(
     host: runtime.packageManager,
   });
   stopIfCancelled(signal);
-  const command = spell(operation, manager);
+  const commands = spell(operation, manager);
   const runner = runtime.runPackageManager;
   if (runner === undefined) {
     return notOk(
-      failed(operation, command, {
+      failed(operation, commands, {
         manager,
         exitCode: NO_CHILD_EXIT_CODE,
         stderrTail: "",
@@ -171,39 +179,42 @@ async function execute(
       }),
     );
   }
-  const output = outputChannels(invocation, manager);
-  const step = redactSecrets(command.line);
-  reportEvent(invocation, { kind: "step-started", step });
-  let result: PackageManagerRunResult;
-  try {
-    result = await runner({
-      file: command.file,
-      args: command.args,
-      cwd,
-      signal,
-      onOutput: output.push,
+  for (const command of commands) {
+    const output = outputChannels(invocation, manager);
+    const step = redactSecrets(command.line);
+    reportEvent(invocation, { kind: "step-started", step });
+    let result: PackageManagerRunResult;
+    try {
+      // biome-ignore lint/performance/noAwaitInLoops: two managers must never write one project at once, and a failure stops the rest
+      result = await runner({
+        file: command.file,
+        args: command.args,
+        cwd,
+        signal,
+        onOutput: output.push,
+      });
+    } finally {
+      output.flush();
+    }
+    // A cancelled operation ran, so its step closes before the abort
+    // travels: a consumer pairing step events never sees an open one.
+    reportEvent(invocation, {
+      kind: "step-finished",
+      step,
+      outcome: signal.aborted || result.exitCode !== 0 ? "failed" : "ok",
     });
-  } finally {
-    output.flush();
+    stopIfCancelled(signal);
+    if (result.exitCode !== 0) {
+      return notOk(
+        failed(operation, [command], {
+          manager,
+          exitCode: result.exitCode,
+          stderrTail: redactSecrets(result.stderr),
+        }),
+      );
+    }
   }
-  // A cancelled operation ran, so its step closes before the abort
-  // travels: a consumer pairing step events never sees an open one.
-  reportEvent(invocation, {
-    kind: "step-finished",
-    step,
-    outcome: signal.aborted || result.exitCode !== 0 ? "failed" : "ok",
-  });
-  stopIfCancelled(signal);
-  if (result.exitCode === 0) {
-    return okVoid();
-  }
-  return notOk(
-    failed(operation, command, {
-      manager,
-      exitCode: result.exitCode,
-      stderrTail: redactSecrets(result.stderr),
-    }),
-  );
+  return okVoid();
 }
 
 export function makePackageOperations(

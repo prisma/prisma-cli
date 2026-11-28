@@ -7,7 +7,7 @@ import type { ConfigSection, SectionValidation } from "../config-section";
 import { credentialsRequiredError } from "../credential-errors";
 import type { ActiveCredential } from "../credential-manager";
 import {
-  installCommand,
+  installCommands,
   type PackageManagerId,
   resolvePackageManager,
 } from "../package-manager";
@@ -444,7 +444,9 @@ export function missingDependencyError(
   specifier: string,
   manager: PackageManagerId,
 ): CliStructuredError {
-  const install = installCommand(manager, { packages: [specifier] }).line;
+  const install = installCommands(manager, { packages: [specifier] })
+    .map((command) => command.line)
+    .join(" && ");
   return new CliStructuredError(
     "CLI.MISSING_DEPENDENCY",
     `This command requires the optional dependency '${specifier}', which is not installed in this project.`,

@@ -136,7 +136,7 @@ interface Spelling {
   readonly install: (
     packages: readonly string[],
     dev: boolean,
-  ) => PackageManagerCommand;
+  ) => readonly PackageManagerCommand[];
   readonly run: (
     packageName: string,
     args: readonly string[],
@@ -171,8 +171,47 @@ function spell(file: string, args: readonly string[]): PackageManagerCommand {
 }
 
 function addSpelling(file: string): Spelling["install"] {
-  return (packages, dev) =>
-    spell(file, ["add", ...(dev ? ["-D"] : []), ...packages]);
+  return (packages, dev) => [
+    spell(file, ["add", ...(dev ? ["-D"] : []), ...packages]),
+  ];
+}
+
+const SEMVER =
+  /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
+
+const PACKAGE_NAME =
+  /^(?:@[a-z0-9~-][a-z0-9._~-]*\/)?[a-z0-9~-][a-z0-9._~-]*$/i;
+
+/** Whether a specifier names one exact version, as in `name@1.2.3` or
+ *  `@scope/name@1.2.3-rc.1`: a strict semver 2.0 version, never a range,
+ *  tag, alias, git, file or URL spec. */
+export function isExactSpecifier(specifier: string): boolean {
+  const at = specifier.indexOf("@", 1);
+  return (
+    at !== -1 &&
+    PACKAGE_NAME.test(specifier.slice(0, at)) &&
+    SEMVER.test(specifier.slice(at + 1))
+  );
+}
+
+/**
+ * npm alone saves `name@1.2.3` as `^1.2.3`, and its `--save-exact` also
+ * pins ranges and tags to the version it resolved. So exact specifiers
+ * get the flag in their own invocation, run first so the rest resolve
+ * against them, and everything else keeps the range it asked for.
+ */
+function npmAddSpelling(packages: readonly string[], dev: boolean) {
+  const devFlag = dev ? ["-D"] : [];
+  const exact = packages.filter(isExactSpecifier);
+  const rest = packages.filter((specifier) => !isExactSpecifier(specifier));
+  return [
+    ...(exact.length > 0
+      ? [spell("npm", ["add", ...devFlag, "--save-exact", ...exact])]
+      : []),
+    ...(rest.length > 0 || exact.length === 0
+      ? [spell("npm", ["add", ...devFlag, ...rest])]
+      : []),
+  ];
 }
 
 /**
@@ -181,7 +220,7 @@ function addSpelling(file: string): Spelling["install"] {
  */
 const SPELLINGS: Readonly<Record<PackageManagerId, Spelling>> = {
   npm: {
-    install: addSpelling("npm"),
+    install: npmAddSpelling,
     run: (packageName, args) => spell("npx", [packageName, ...args]),
   },
   pnpm: {
@@ -197,25 +236,28 @@ const SPELLINGS: Readonly<Record<PackageManagerId, Spelling>> = {
     run: (packageName, args) => spell("bunx", [packageName, ...args]),
   },
   deno: {
-    install: (packages, dev) =>
+    install: (packages, dev) => [
       spell("deno", [
         "add",
         ...(dev ? ["--dev"] : []),
         ...packages.map((specifier) => `npm:${specifier}`),
       ]),
+    ],
     run: (packageName, args) =>
       spell("deno", ["run", "-A", `npm:${packageName}`, ...args]),
   },
 };
 
-/** Adds dependencies to the project. */
-export function installCommand(
+/** Adds dependencies to the project: the invocations to run in order,
+ *  more than one only where a manager cannot save every specifier as
+ *  given in one. */
+export function installCommands(
   manager: PackageManagerId,
   request: {
     readonly packages: readonly string[];
     readonly dev?: boolean;
   },
-): PackageManagerCommand {
+): readonly PackageManagerCommand[] {
   return SPELLINGS[manager].install(request.packages, request.dev ?? false);
 }
 
