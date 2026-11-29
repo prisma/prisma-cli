@@ -12,6 +12,7 @@ import {
   listVariableGroups,
   type RawGroupVariable,
   updateGroupVariable,
+  variableErrorToStructured,
 } from "../../../lib/variable/api";
 import {
   parseAssignment,
@@ -171,14 +172,35 @@ export const projectVariableUpdateCommand = defineCommand({
     );
     const projectId = resolved.project.id;
 
-    const groups = await listVariableGroups(ctx.api, projectId, ctx.signal);
+    const groupsResult = await listVariableGroups(
+      ctx.api,
+      projectId,
+      ctx.signal,
+    );
+    if (groupsResult.isErr()) {
+      throw variableErrorToStructured(
+        "Failed to list variable groups",
+        groupsResult.error,
+      );
+    }
+    const groups = groupsResult.value;
     enforceRolePreviewCheck(target, groups);
     const group = resolveGroupByTarget(target, groups);
 
+    const existingResult = await listEnvVarsInGroup(
+      ctx.api,
+      projectId,
+      group.id,
+      ctx.signal,
+    );
+    if (existingResult.isErr()) {
+      throw variableErrorToStructured(
+        "Failed to list existing variables",
+        existingResult.error,
+      );
+    }
     const existing = new Map<string, RawGroupVariable>(
-      (await listEnvVarsInGroup(ctx.api, projectId, group.id, ctx.signal)).map(
-        (row) => [row.key, row],
-      ),
+      existingResult.value.map((row) => [row.key, row]),
     );
     const missing = assignments
       .map((a) => a.key)
@@ -214,14 +236,24 @@ export const projectVariableUpdateCommand = defineCommand({
     }): Promise<WrittenVariable> => {
       // biome-ignore lint/style/noNonNullAssertion: every key was checked against the group above.
       const row = existing.get(key)!;
-      const updated = await updateGroupVariable(
+      const result = await updateGroupVariable(
         ctx.api,
         group.id,
         row.id,
         value,
         ctx.signal,
       );
-      return { key: updated.key, id: updated.id, updatedAt: updated.updatedAt };
+      if (result.isErr()) {
+        throw variableErrorToStructured(
+          `Failed to update ${key}`,
+          result.error,
+        );
+      }
+      return {
+        key: result.value.key,
+        id: result.value.id,
+        updatedAt: result.value.updatedAt,
+      };
     };
 
     if (args.flags.file !== undefined) {

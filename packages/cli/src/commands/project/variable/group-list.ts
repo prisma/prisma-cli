@@ -9,6 +9,7 @@ import {
   formatGroupRule,
   isBuiltInGroup,
   listVariableGroups,
+  variableErrorToStructured,
 } from "../../../lib/variable/api";
 import { resolveActiveWorkspace } from "../../resources-shared/workspace";
 import { resolvePinnedProject } from "../context";
@@ -98,7 +99,18 @@ export const projectVariableGroupListCommand = defineCommand({
     );
     const projectId = resolved.project.id;
 
-    const groups = await listVariableGroups(ctx.api, projectId, ctx.signal);
+    const groupsResult = await listVariableGroups(
+      ctx.api,
+      projectId,
+      ctx.signal,
+    );
+    if (groupsResult.isErr()) {
+      throw variableErrorToStructured(
+        "Failed to list variable groups",
+        groupsResult.error,
+      );
+    }
+    const groups = groupsResult.value;
 
     const data = {
       projectId,

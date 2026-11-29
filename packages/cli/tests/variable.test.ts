@@ -1565,7 +1565,7 @@ describe("project variable list filters", () => {
           }),
           "GET /v1/services": () => ({
             data: {
-              data: [{ id: "svc_api", name: "api" }],
+              data: [{ id: "cps_api", name: "api" }],
               pagination: { hasMore: false, nextCursor: null },
             },
           }),
@@ -1602,11 +1602,11 @@ describe("project variable list filters", () => {
       (c) => c.path === "/v1/projects/{projectId}/resolved-variables",
     );
     expect(resolvedCall?.init.params?.query).toMatchObject({
-      serviceId: "svc_api",
+      serviceId: "cps_api",
     });
   });
 
-  it("passes a svc_ id directly to resolved-variables without a service lookup", async () => {
+  it("passes a cps_ id directly to resolved-variables without a service lookup", async () => {
     const calls: Call[] = [];
     await makeCli(
       variableClient({
@@ -1647,7 +1647,7 @@ describe("project variable list filters", () => {
         "--branch",
         "main",
         "--service",
-        "svc_api123",
+        "cps_api123",
         "--json",
       ],
       { cwd: await pinnedCwd() },
@@ -1658,7 +1658,143 @@ describe("project variable list filters", () => {
       (c) => c.path === "/v1/projects/{projectId}/resolved-variables",
     );
     expect(resolvedCall?.init.params?.query).toMatchObject({
-      serviceId: "svc_api123",
+      serviceId: "cps_api123",
+    });
+  });
+
+  it("fails with VARIABLE.SERVICE_NOT_FOUND when no service matches the name", async () => {
+    const result = await makeCli(
+      variableClient({
+        routes: {
+          "GET /v1/projects/{projectId}/branches": () => ({
+            data: {
+              data: [
+                {
+                  id: "br_main",
+                  gitName: "main",
+                  role: "production",
+                  isDefault: true,
+                },
+              ],
+              pagination: { hasMore: false, nextCursor: null },
+            },
+          }),
+          "GET /v1/services": () => ({
+            data: {
+              data: [{ id: "cps_other", name: "other" }],
+              pagination: { hasMore: false, nextCursor: null },
+            },
+          }),
+        },
+      }),
+    ).run(
+      [
+        "project",
+        "variable",
+        "list",
+        "--branch",
+        "main",
+        "--service",
+        "api",
+        "--json",
+      ],
+      { cwd: await pinnedCwd() },
+    );
+
+    expect(resultFrame(result.json).envelope).toMatchObject({
+      ok: false,
+      error: { code: "VARIABLE.SERVICE_NOT_FOUND" },
+    });
+  });
+
+  it("fails with VARIABLE.API_ERROR when the services API call fails", async () => {
+    const result = await makeCli(
+      variableClient({
+        routes: {
+          "GET /v1/projects/{projectId}/branches": () => ({
+            data: {
+              data: [
+                {
+                  id: "br_main",
+                  gitName: "main",
+                  role: "production",
+                  isDefault: true,
+                },
+              ],
+              pagination: { hasMore: false, nextCursor: null },
+            },
+          }),
+          "GET /v1/services": () => ({
+            error: { error: { message: "Internal error" } },
+            response: new Response(null, { status: 500 }),
+          }),
+        },
+      }),
+    ).run(
+      [
+        "project",
+        "variable",
+        "list",
+        "--branch",
+        "main",
+        "--service",
+        "api",
+        "--json",
+      ],
+      { cwd: await pinnedCwd() },
+    );
+
+    expect(resultFrame(result.json).envelope).toMatchObject({
+      ok: false,
+      error: { code: "VARIABLE.API_ERROR" },
+    });
+  });
+
+  it("fails with VARIABLE.USAGE_ERROR when multiple services share the same name", async () => {
+    const result = await makeCli(
+      variableClient({
+        routes: {
+          "GET /v1/projects/{projectId}/branches": () => ({
+            data: {
+              data: [
+                {
+                  id: "br_main",
+                  gitName: "main",
+                  role: "production",
+                  isDefault: true,
+                },
+              ],
+              pagination: { hasMore: false, nextCursor: null },
+            },
+          }),
+          "GET /v1/services": () => ({
+            data: {
+              data: [
+                { id: "cps_api1", name: "api" },
+                { id: "cps_api2", name: "api" },
+              ],
+              pagination: { hasMore: false, nextCursor: null },
+            },
+          }),
+        },
+      }),
+    ).run(
+      [
+        "project",
+        "variable",
+        "list",
+        "--branch",
+        "main",
+        "--service",
+        "api",
+        "--json",
+      ],
+      { cwd: await pinnedCwd() },
+    );
+
+    expect(resultFrame(result.json).envelope).toMatchObject({
+      ok: false,
+      error: { code: "VARIABLE.USAGE_ERROR" },
     });
   });
 });
@@ -1730,13 +1866,16 @@ describe("variable API error mapping", () => {
     });
   });
 
-  it("maps 409 GROUP_ALREADY_EXISTS to VARIABLE.GROUP_ALREADY_EXISTS", async () => {
+  it("maps 409 client-error from group-create to VARIABLE.GROUP_ALREADY_EXISTS", async () => {
     const result = await makeCli(
       variableClient({
         routes: {
           "POST /v1/variable-groups": () => ({
             error: {
-              error: { code: "GROUP_ALREADY_EXISTS", message: "Name taken." },
+              error: {
+                code: "client-error",
+                message: "A group with this name already exists.",
+              },
             },
             response: new Response(null, { status: 409 }),
           }),
@@ -1762,13 +1901,16 @@ describe("variable API error mapping", () => {
     });
   });
 
-  it("maps 409 GROUP_LIMIT to VARIABLE.GROUP_LIMIT", async () => {
+  it("maps 409 quota-exceeded from group-create to VARIABLE.GROUP_LIMIT", async () => {
     const result = await makeCli(
       variableClient({
         routes: {
           "POST /v1/variable-groups": () => ({
             error: {
-              error: { code: "GROUP_LIMIT", message: "Quota exceeded." },
+              error: {
+                code: "quota-exceeded",
+                message: "Project has reached the group quota.",
+              },
             },
             response: new Response(null, { status: 409 }),
           }),

@@ -12,6 +12,7 @@ import {
   isBuiltInGroup,
   listVariableGroups,
   updateVariableGroup,
+  variableErrorToStructured,
 } from "../../../lib/variable/api";
 import { resolveActiveWorkspace } from "../../resources-shared/workspace";
 import { resolvePinnedProject } from "../context";
@@ -147,8 +148,18 @@ export const projectVariableGroupUpdateCommand = defineCommand({
     );
     const projectId = resolved.project.id;
 
-    const groups = await listVariableGroups(ctx.api, projectId, ctx.signal);
-    const existing = groups.find(
+    const groupsResult = await listVariableGroups(
+      ctx.api,
+      projectId,
+      ctx.signal,
+    );
+    if (groupsResult.isErr()) {
+      throw variableErrorToStructured(
+        "Failed to list variable groups",
+        groupsResult.error,
+      );
+    }
+    const existing = groupsResult.value.find(
       (g) => g.name === args.positionals.currentName,
     );
 
@@ -201,12 +212,19 @@ export const projectVariableGroupUpdateCommand = defineCommand({
       patch.rule = { type: "startsWith", value: args.flags.startsWith };
     }
 
-    const updated = await updateVariableGroup(
+    const updateResult = await updateVariableGroup(
       ctx.api,
       existing.id,
       patch,
       ctx.signal,
     );
+    if (updateResult.isErr()) {
+      throw variableErrorToStructured(
+        "Failed to update variable group",
+        updateResult.error,
+      );
+    }
+    const updated = updateResult.value;
 
     const data = {
       projectId,

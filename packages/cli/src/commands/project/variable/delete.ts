@@ -11,6 +11,7 @@ import {
   deleteGroupVariable,
   findEnvVarInGroup,
   listVariableGroups,
+  variableErrorToStructured,
 } from "../../../lib/variable/api";
 import { resolveActiveWorkspace } from "../../resources-shared/workspace";
 import { resolvePinnedProject } from "../context";
@@ -96,17 +97,35 @@ export const projectVariableDeleteCommand = defineCommand({
     );
     const projectId = resolved.project.id;
 
-    const groups = await listVariableGroups(ctx.api, projectId, ctx.signal);
+    const groupsResult = await listVariableGroups(
+      ctx.api,
+      projectId,
+      ctx.signal,
+    );
+    if (groupsResult.isErr()) {
+      throw variableErrorToStructured(
+        "Failed to list variable groups",
+        groupsResult.error,
+      );
+    }
+    const groups = groupsResult.value;
     enforceRolePreviewCheck(target, groups);
     const group = resolveGroupByTarget(target, groups);
 
     const key = args.positionals.key;
 
-    const existing = await findEnvVarInGroup(
+    const findResult = await findEnvVarInGroup(
       ctx.api,
       { projectId, groupId: group.id, key },
       ctx.signal,
     );
+    if (findResult.isErr()) {
+      throw variableErrorToStructured(
+        `Failed to look up ${key}`,
+        findResult.error,
+      );
+    }
+    const existing = findResult.value;
 
     if (!existing) {
       throw new CliStructuredError(
@@ -124,7 +143,18 @@ export const projectVariableDeleteCommand = defineCommand({
       );
     }
 
-    await deleteGroupVariable(ctx.api, group.id, existing.id, ctx.signal);
+    const deleteResult = await deleteGroupVariable(
+      ctx.api,
+      group.id,
+      existing.id,
+      ctx.signal,
+    );
+    if (deleteResult.isErr()) {
+      throw variableErrorToStructured(
+        `Failed to delete ${key}`,
+        deleteResult.error,
+      );
+    }
 
     const result = { projectId, groupName: group.name, key };
     return ok(ctx.present({ data: result }, deletePresentations(result)));

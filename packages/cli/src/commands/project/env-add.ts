@@ -20,6 +20,11 @@ import {
 import { runEnvAddFile } from "../../controllers/app-env-file";
 import { formatScopeLabel } from "../../lib/app/env-config";
 import { runCommand, userChoice } from "../../lib/app/env-errors";
+import {
+  isBuiltInGroup,
+  listVariableGroups,
+  variableErrorToStructured,
+} from "../../lib/variable/api";
 import type { EnvAddResult, EnvSingleWriteResult } from "../../types/app-env";
 import { operationContext } from "./context";
 import {
@@ -105,6 +110,26 @@ export const projectEnvAddCommand = defineCommand({
       true,
     );
 
+    const previewGroupWarnings: string[] = [];
+    if (scope.kind === "role" && scope.role === "preview") {
+      const groupsResult = await listVariableGroups(
+        ctx.api,
+        projectId,
+        ctx.signal,
+      );
+      if (groupsResult.isErr()) {
+        throw variableErrorToStructured(
+          "Failed to list variable groups",
+          groupsResult.error,
+        );
+      }
+      if (groupsResult.value.some((g) => !isBuiltInGroup(g))) {
+        previewGroupWarnings.push(
+          "This project has custom variable groups. Variables added to the preview group do not reach branches that match a custom group. Use `prisma project variable add` with --group to target a specific group.",
+        );
+      }
+    }
+
     if (input.kind === "file") {
       const written = await runEnvAddFile(
         operationContext(ctx),
@@ -127,7 +152,10 @@ export const projectEnvAddCommand = defineCommand({
         ctx.present(
           {
             data: result,
-            diagnostics: previewDefaultDiagnostics(written.warnings),
+            diagnostics: previewDefaultDiagnostics([
+              ...previewGroupWarnings,
+              ...written.warnings,
+            ]),
           },
           fileWritePresentations(
             {
@@ -216,7 +244,10 @@ export const projectEnvAddCommand = defineCommand({
       ctx.present(
         {
           data: result,
-          diagnostics: previewDefaultDiagnostics(warnings),
+          diagnostics: previewDefaultDiagnostics([
+            ...previewGroupWarnings,
+            ...warnings,
+          ]),
         },
         singlePresentations(result),
       ),

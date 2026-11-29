@@ -1120,6 +1120,12 @@ interface EnvClientSpec {
   failWriteStatus?: number;
   createdBranch?: BranchRow;
   failListStatus?: number;
+  customGroups?: {
+    id: string;
+    name: string;
+    class: string;
+    builtIn: boolean;
+  }[];
 }
 
 function envClient(spec: EnvClientSpec = {}): ManagementApiClient {
@@ -1145,6 +1151,19 @@ function envClient(spec: EnvClientSpec = {}): ManagementApiClient {
             pagination: page,
           },
         };
+      }
+      if (apiPath === "/v1/variable-groups") {
+        const groups = [
+          {
+            id: "production",
+            name: "production",
+            class: "production",
+            builtIn: true,
+          },
+          { id: "preview", name: "preview", class: "preview", builtIn: true },
+          ...(spec.customGroups ?? []),
+        ];
+        return { data: { data: groups, pagination: page } };
       }
       if (spec.failListStatus !== undefined) {
         return {
@@ -1679,6 +1698,42 @@ describe("prisma project env add", () => {
     expect(resultFrame(result.json).envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.CREDENTIALS_REQUIRED" },
+    });
+  });
+
+  it("warns when --role preview is used in a project with custom variable groups", async () => {
+    const result = await makeCli(
+      envClient({
+        customGroups: [
+          {
+            id: "vgrp_staging",
+            name: "staging",
+            class: "custom",
+            builtIn: false,
+          },
+        ],
+      }),
+    ).run(
+      [
+        "project",
+        "env",
+        "add",
+        "STRIPE_KEY=sk_test",
+        "--role",
+        "preview",
+        "--json",
+      ],
+      { cwd: await pinnedCwd() },
+    );
+
+    expect(result.exitCode).toBe(0);
+    expect(resultFrame(result.json).envelope).toMatchObject({
+      ok: true,
+      diagnostics: expect.arrayContaining([
+        expect.objectContaining({
+          summary: expect.stringContaining("custom variable groups"),
+        }),
+      ]),
     });
   });
 });

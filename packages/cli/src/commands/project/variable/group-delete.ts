@@ -11,6 +11,7 @@ import {
   deleteVariableGroup,
   isBuiltInGroup,
   listVariableGroups,
+  variableErrorToStructured,
 } from "../../../lib/variable/api";
 import { resolveActiveWorkspace } from "../../resources-shared/workspace";
 import { resolvePinnedProject } from "../context";
@@ -75,8 +76,18 @@ export const projectVariableGroupDeleteCommand = defineCommand({
     );
     const projectId = resolved.project.id;
 
-    const groups = await listVariableGroups(ctx.api, projectId, ctx.signal);
-    const existing = groups.find((g) => g.name === groupName);
+    const groupsResult = await listVariableGroups(
+      ctx.api,
+      projectId,
+      ctx.signal,
+    );
+    if (groupsResult.isErr()) {
+      throw variableErrorToStructured(
+        "Failed to list variable groups",
+        groupsResult.error,
+      );
+    }
+    const existing = groupsResult.value.find((g) => g.name === groupName);
 
     if (!existing) {
       throw new CliStructuredError(
@@ -127,7 +138,17 @@ export const projectVariableGroupDeleteCommand = defineCommand({
       );
     }
 
-    await deleteVariableGroup(ctx.api, existing.id, ctx.signal);
+    const deleteResult = await deleteVariableGroup(
+      ctx.api,
+      existing.id,
+      ctx.signal,
+    );
+    if (deleteResult.isErr()) {
+      throw variableErrorToStructured(
+        "Failed to delete variable group",
+        deleteResult.error,
+      );
+    }
 
     const result = { projectId, groupName };
     return ok(ctx.present({ data: result }, deletePresentations(result)));

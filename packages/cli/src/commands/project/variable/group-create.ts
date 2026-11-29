@@ -10,6 +10,7 @@ import { CliStructuredError, ok } from "@prisma/cli-engine/protocol";
 import {
   createVariableGroup,
   formatGroupRule,
+  variableErrorToStructured,
 } from "../../../lib/variable/api";
 import { resolveActiveWorkspace } from "../../resources-shared/workspace";
 import { resolvePinnedProject } from "../context";
@@ -144,11 +145,18 @@ export const projectVariableGroupCreateCommand = defineCommand({
     );
     const projectId = resolved.project.id;
 
-    const group = await createVariableGroup(
+    const groupResult = await createVariableGroup(
       ctx.api,
       { projectId, name: args.positionals.name, rule },
       ctx.signal,
     );
+    if (groupResult.isErr()) {
+      throw variableErrorToStructured(
+        "Failed to create variable group",
+        groupResult.error,
+      );
+    }
+    const group = groupResult.value;
 
     const data = {
       projectId,

@@ -13,6 +13,7 @@ import {
   listVariableGroups,
   type RawVariableGroup,
   type ResolvedVariable,
+  variableErrorToStructured,
 } from "../../../lib/variable/api";
 import { resolveActiveWorkspace } from "../../resources-shared/workspace";
 import { resolvePinnedProject } from "../context";
@@ -293,20 +294,81 @@ export const projectVariableListCommand = defineCommand({
       }
 
       let serviceId = args.flags.service;
-      if (serviceId !== undefined && !serviceId.startsWith("svc_")) {
-        const { data: svcData, error: svcErr } = await ctx.api.GET(
-          "/v1/services",
-          {
-            params: { query: { projectId, branchId: branch.id } },
-            signal: ctx.signal,
-          },
-        );
-        if (svcErr || !svcData) {
+      if (serviceId !== undefined && !serviceId.startsWith("cps_")) {
+        const serviceName = serviceId;
+        const allServices: { id: string; name: string }[] = [];
+        let cursor: string | undefined;
+
+        while (true) {
+          const query: Record<string, string | undefined> = {
+            projectId,
+            branchId: branch.id,
+          };
+          if (cursor !== undefined) {
+            query.cursor = cursor;
+          }
+          // biome-ignore lint/performance/noAwaitInLoops: service pagination must run sequentially.
+          // biome-ignore lint/suspicious/noExplicitAny: /v1/services is not in the published SDK yet
+          const { data: svcData, error: svcErr } = await (ctx.api.GET as any)(
+            "/v1/services",
+            { params: { query }, signal: ctx.signal },
+          );
+          if (svcErr || !svcData) {
+            throw new CliStructuredError(
+              "VARIABLE.API_ERROR",
+              `Failed to list services on branch "${branchName}"`,
+              {
+                why: "The API call to list services failed.",
+                nextActions: [
+                  {
+                    kind: "run-command",
+                    label: "prisma service list",
+                    command: "prisma service list",
+                  },
+                ],
+              },
+            );
+          }
+          const page = svcData as {
+            data: { id: string; name: string }[];
+            pagination: { hasMore: boolean; nextCursor: string | null };
+          };
+          allServices.push(...page.data);
+          if (!page.pagination.hasMore || !page.pagination.nextCursor) {
+            break;
+          }
+          cursor = page.pagination.nextCursor;
+        }
+
+        const byId = allServices.find((s) => s.id === serviceName);
+        const byName = allServices.filter((s) => s.name === serviceName);
+
+        if (byId !== undefined) {
+          serviceId = byId.id;
+        } else if (byName.length > 1) {
+          throw new CliStructuredError(
+            "VARIABLE.USAGE_ERROR",
+            `"${serviceName}" matches ${byName.length} services on branch "${branchName}"`,
+            {
+              why: "Service names are not guaranteed to be unique. Use the service id to target one precisely.",
+              nextActions: [
+                {
+                  kind: "run-command",
+                  label: "prisma service list",
+                  command: "prisma service list",
+                },
+              ],
+            },
+          );
+        } else if (byName.length === 1) {
+          // biome-ignore lint/style/noNonNullAssertion: byName.length === 1 guarantees the element exists.
+          serviceId = byName[0]!.id;
+        } else {
           throw new CliStructuredError(
             "VARIABLE.SERVICE_NOT_FOUND",
-            `Service "${serviceId}" not found on branch "${branchName}"`,
+            `Service "${serviceName}" not found on branch "${branchName}"`,
             {
-              why: "No service with this name exists on the branch.",
+              why: "No service with this name or id exists on the branch.",
               nextActions: [
                 {
                   kind: "run-command",
@@ -317,38 +379,24 @@ export const projectVariableListCommand = defineCommand({
             },
           );
         }
-        const match = (svcData.data as { id: string; name: string }[]).find(
-          (s) => s.name === serviceId,
-        );
-        if (!match) {
-          throw new CliStructuredError(
-            "VARIABLE.SERVICE_NOT_FOUND",
-            `Service "${serviceId}" not found on branch "${branchName}"`,
-            {
-              why: "No service with this name exists on the branch.",
-              nextActions: [
-                {
-                  kind: "run-command",
-                  label: "prisma service list",
-                  command: "prisma service list",
-                },
-              ],
-            },
-          );
-        }
-        serviceId = match.id;
       }
 
-      const resolvedVars = await getResolvedVariables(ctx.api, projectId, {
+      const resolvedResult = await getResolvedVariables(ctx.api, projectId, {
         branchId: branch.id,
         serviceId,
         signal: ctx.signal,
       });
+      if (resolvedResult.isErr()) {
+        throw variableErrorToStructured(
+          "Failed to get resolved variables",
+          resolvedResult.error,
+        );
+      }
       const branchResolved: BranchResolved = {
         branchName,
-        groupName: resolvedVars.data.group.name,
-        groupClass: resolvedVars.data.group.class,
-        keys: resolvedVars.data.variables.map(toBranchKey),
+        groupName: resolvedResult.value.data.group.name,
+        groupClass: resolvedResult.value.data.group.class,
+        keys: resolvedResult.value.data.variables.map(toBranchKey),
       };
       return ok(
         ctx.present(
@@ -358,7 +406,18 @@ export const projectVariableListCommand = defineCommand({
       );
     }
 
-    const allGroups = await listVariableGroups(ctx.api, projectId, ctx.signal);
+    const allGroupsResult = await listVariableGroups(
+      ctx.api,
+      projectId,
+      ctx.signal,
+    );
+    if (allGroupsResult.isErr()) {
+      throw variableErrorToStructured(
+        "Failed to list variable groups",
+        allGroupsResult.error,
+      );
+    }
+    const allGroups = allGroupsResult.value;
     const groupName = args.flags.group ?? args.flags.role;
     let targetGroups = allGroups;
     if (groupName !== undefined) {
@@ -385,15 +444,21 @@ export const projectVariableListCommand = defineCommand({
     const groups: GroupWithVariables[] = [];
     for (const group of targetGroups) {
       // biome-ignore lint/performance/noAwaitInLoops: sequential group fetches are acceptable for a list command.
-      const rows = await listEnvVarsInGroup(
+      const rowsResult = await listEnvVarsInGroup(
         ctx.api,
         projectId,
         group.id,
         ctx.signal,
       );
+      if (rowsResult.isErr()) {
+        throw variableErrorToStructured(
+          `Failed to list variables for group "${group.name}"`,
+          rowsResult.error,
+        );
+      }
       groups.push({
         group,
-        variables: rows
+        variables: rowsResult.value
           .map((row) => ({
             key: row.key,
             id: row.id,

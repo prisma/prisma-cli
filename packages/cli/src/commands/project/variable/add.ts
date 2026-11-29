@@ -10,6 +10,7 @@ import {
   createEnvVarInGroup,
   listEnvVarsInGroup,
   listVariableGroups,
+  variableErrorToStructured,
 } from "../../../lib/variable/api";
 import {
   parseAssignment,
@@ -165,15 +166,34 @@ export const projectVariableAddCommand = defineCommand({
     );
     const projectId = resolved.project.id;
 
-    const groups = await listVariableGroups(ctx.api, projectId, ctx.signal);
+    const groupsResult = await listVariableGroups(
+      ctx.api,
+      projectId,
+      ctx.signal,
+    );
+    if (groupsResult.isErr()) {
+      throw variableErrorToStructured(
+        "Failed to list variable groups",
+        groupsResult.error,
+      );
+    }
+    const groups = groupsResult.value;
     enforceRolePreviewCheck(target, groups);
     const group = resolveGroupByTarget(target, groups);
 
-    const existingKeys = new Set(
-      (await listEnvVarsInGroup(ctx.api, projectId, group.id, ctx.signal)).map(
-        (row) => row.key,
-      ),
+    const existingResult = await listEnvVarsInGroup(
+      ctx.api,
+      projectId,
+      group.id,
+      ctx.signal,
     );
+    if (existingResult.isErr()) {
+      throw variableErrorToStructured(
+        "Failed to list existing variables",
+        existingResult.error,
+      );
+    }
+    const existingKeys = new Set(existingResult.value.map((row) => row.key));
     const conflicts = assignments
       .map((a) => a.key)
       .filter((key) => existingKeys.has(key));
@@ -215,12 +235,19 @@ export const projectVariableAddCommand = defineCommand({
       key: string;
       value: string;
     }): Promise<WrittenVariable> => {
-      const row = await createEnvVarInGroup(
+      const result = await createEnvVarInGroup(
         ctx.api,
         { projectId, groupId: group.id, key, value },
         ctx.signal,
       );
-      return { key: row.key, id: row.id, updatedAt: row.updatedAt };
+      if (result.isErr()) {
+        throw variableErrorToStructured(`Failed to add ${key}`, result.error);
+      }
+      return {
+        key: result.value.key,
+        id: result.value.id,
+        updatedAt: result.value.updatedAt,
+      };
     };
 
     if (args.flags.file !== undefined) {

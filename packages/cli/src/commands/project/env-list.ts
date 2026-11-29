@@ -15,7 +15,11 @@ import {
 } from "../../controllers/app-env";
 import { toMetadata } from "../../controllers/app-env-api";
 import { resolveEnvScope } from "../../lib/app/env-config";
-import { isBuiltInGroup, listVariableGroups } from "../../lib/variable/api";
+import {
+  isBuiltInGroup,
+  listVariableGroups,
+  variableErrorToStructured,
+} from "../../lib/variable/api";
 import { listTargetLabel, serializeEnvList } from "../../presenters/app-env";
 import type { EnvListResult } from "../../types/app-env";
 import { resolveActiveWorkspace } from "../resources-shared/workspace";
@@ -144,8 +148,20 @@ export const projectEnvListCommand = defineCommand({
     );
 
     if (args.flags.branch !== undefined) {
-      const groups = await listVariableGroups(ctx.api, projectId, ctx.signal);
-      const hasCustomGroups = groups.some((g) => !isBuiltInGroup(g));
+      const groupsResult = await listVariableGroups(
+        ctx.api,
+        projectId,
+        ctx.signal,
+      );
+      if (groupsResult.isErr()) {
+        throw variableErrorToStructured(
+          "Failed to list variable groups",
+          groupsResult.error,
+        );
+      }
+      const hasCustomGroups = groupsResult.value.some(
+        (g) => !isBuiltInGroup(g),
+      );
       if (hasCustomGroups) {
         const branchName = args.flags.branch;
         const innerHuman = presentations.human;
