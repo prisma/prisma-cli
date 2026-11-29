@@ -8,16 +8,13 @@ import {
 import { ok } from "@prisma/cli-engine/protocol";
 import { CLI_NAME } from "../../cli-name";
 import {
+  collectEnvironmentVariables,
   formatScopeFlag,
   listOverviewVariables,
   listVariables,
   resolveListScopeToApi,
 } from "../../controllers/app-env";
-import {
-  apiCallError,
-  type RawEnvironmentVariable,
-  toMetadata,
-} from "../../controllers/app-env-api";
+import { toMetadata } from "../../controllers/app-env-api";
 import { resolveEnvScope } from "../../lib/app/env-config";
 import {
   getResolvedVariables,
@@ -180,25 +177,17 @@ export const projectEnvListCommand = defineCommand({
           groupVarsResult.value.map((v) => [v.key, v.id]),
         );
 
-        const {
-          data: overrideData,
-          error: overrideErr,
-          response: overrideResp,
-        } = await ctx.api.GET("/v1/environment-variables", {
-          params: { query: { projectId, class: "preview", branchId } },
-          signal: ctx.signal,
-        });
-        if (overrideErr || !overrideData) {
-          throw apiCallError(
-            "Failed to list branch overrides",
-            overrideResp,
-            overrideErr,
-          );
-        }
+        const overrides = await collectEnvironmentVariables(
+          ctx.api,
+          projectId,
+          ctx.signal,
+          {
+            className: "preview",
+            filter: (row) => row.branchId === branchId,
+          },
+        );
         const overrideIdByKey = new Map(
-          (overrideData.data as RawEnvironmentVariable[])
-            .filter((r) => r.branchId !== null)
-            .map((r) => [r.key, r.id]),
+          overrides.map((row) => [row.key, row.id]),
         );
 
         const variables: EnvVariableMetadata[] = resolvedVars.map((rv) => {

@@ -1203,7 +1203,7 @@ function envClient(spec: EnvClientSpec = {}): ManagementApiClient {
         const groupId = (init as any)?.params?.path?.groupId as
           | string
           | undefined;
-        const vars = (spec.groupVariables ?? {})[groupId ?? ""] ?? [];
+        const vars = spec.groupVariables?.[groupId ?? ""] ?? [];
         return { data: { data: vars, pagination: page } };
       }
       if (apiPath === "/v1/variable-groups") {
@@ -2525,6 +2525,69 @@ describe("prisma project env list", () => {
           },
         ],
       },
+    });
+  });
+
+  it("finds an override's id on the second page for a custom-group branch", async () => {
+    const client = envClient({
+      branches: [
+        {
+          id: "br_staging",
+          gitName: "staging",
+          role: "preview",
+          isDefault: false,
+        },
+      ],
+      resolvedVariables: {
+        group: { id: "vgrp_staging", name: "staging", class: "custom" },
+        variables: [
+          {
+            key: "API_URL",
+            source: { type: "override" },
+            isManagedBySystem: false,
+            updatedAt: "2026-01-01T00:00:00.000Z",
+          },
+        ],
+      },
+      groupVariables: { vgrp_staging: [] },
+    });
+    const firstGet = client.GET;
+    client.GET = (async (
+      path: string,
+      init: { params: { query: Record<string, string> } },
+    ) => {
+      if (path !== "/v1/environment-variables") {
+        return firstGet(path as never, init as never);
+      }
+      return init.params.query.cursor === "page2"
+        ? {
+            data: {
+              data: [
+                envRow({
+                  id: "env_ovr",
+                  key: "API_URL",
+                  class: "preview",
+                  branchId: "br_staging",
+                }),
+              ],
+              pagination: { hasMore: false, nextCursor: null },
+            },
+          }
+        : {
+            data: {
+              data: [],
+              pagination: { hasMore: true, nextCursor: "page2" },
+            },
+          };
+    }) as never;
+
+    const result = await makeCli(client).run(
+      ["project", "env", "list", "--branch", "staging", "--json"],
+      { cwd: await pinnedCwd() },
+    );
+
+    expect(resultFrame(result.json).envelope).toMatchObject({
+      result: { variables: [{ id: "env_ovr", source: "branch:staging" }] },
     });
   });
 

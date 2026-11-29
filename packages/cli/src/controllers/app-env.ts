@@ -437,7 +437,7 @@ export async function listOverviewVariables(
   });
 }
 
-async function collectEnvironmentVariables(
+export async function collectEnvironmentVariables(
   client: ManagementApiClient,
   projectId: string,
   signal: AbortSignal,
