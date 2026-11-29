@@ -1112,6 +1112,20 @@ function envRow(overrides: Partial<EnvRow> = {}): EnvRow {
   };
 }
 
+interface ResolvedVariablesResponse {
+  group: {
+    id: string;
+    name: string;
+    class: "preview" | "production" | "custom";
+  };
+  variables: Array<{
+    key: string;
+    updatedAt: string;
+    isManagedBySystem: boolean;
+    source: { type: "group" | "override" | "service" };
+  }>;
+}
+
 interface EnvClientSpec {
   variables?: EnvRow[];
   branches?: BranchRow[];
@@ -1126,6 +1140,19 @@ interface EnvClientSpec {
     class: string;
     builtIn: boolean;
   }[];
+  /** Response for GET /v1/projects/{projectId}/resolved-variables. Pass a
+   *  number (e.g. 404) to simulate that status error. */
+  resolvedVariables?: ResolvedVariablesResponse | number;
+  /** Variables per group id for GET /v1/variable-groups/{groupId}/variables. */
+  groupVariables?: Record<
+    string,
+    Array<{
+      id: string;
+      key: string;
+      updatedAt: string;
+      isManagedBySystem?: boolean;
+    }>
+  >;
 }
 
 function envClient(spec: EnvClientSpec = {}): ManagementApiClient {
@@ -1136,7 +1163,13 @@ function envClient(spec: EnvClientSpec = {}): ManagementApiClient {
   return {
     GET: async (
       apiPath: string,
-      init?: { params?: { query?: Record<string, string> } },
+      init?: {
+        params?: {
+          query?: Record<string, string>;
+          path?: Record<string, string>;
+        };
+      },
+      // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: test-only stub covers several API paths; splitting it would scatter the fixture across many functions and obscure the test setup.
     ) => {
       if (apiPath === "/v1/projects") {
         return { data: { data: API_PROJECTS } };
@@ -1151,6 +1184,27 @@ function envClient(spec: EnvClientSpec = {}): ManagementApiClient {
             pagination: page,
           },
         };
+      }
+      if (apiPath === "/v1/projects/{projectId}/resolved-variables") {
+        if (typeof spec.resolvedVariables === "number") {
+          return {
+            error: { error: { message: "Not Found" } },
+            response: new Response(null, { status: spec.resolvedVariables }),
+          };
+        }
+        const rv = spec.resolvedVariables ?? {
+          group: { id: "preview", name: "preview", class: "preview" as const },
+          variables: [],
+        };
+        return { data: { data: rv } };
+      }
+      if (apiPath === "/v1/variable-groups/{groupId}/variables") {
+        // biome-ignore lint/suspicious/noExplicitAny: test-only cast to reach the groupId path parameter, which is not in the base SDK client type
+        const groupId = (init as any)?.params?.path?.groupId as
+          | string
+          | undefined;
+        const vars = (spec.groupVariables ?? {})[groupId ?? ""] ?? [];
+        return { data: { data: vars, pagination: page } };
       }
       if (apiPath === "/v1/variable-groups") {
         const groups = [
@@ -2278,6 +2332,242 @@ describe("prisma project env list", () => {
     expect(resultFrame(result.json).envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.CREDENTIALS_REQUIRED" },
+    });
+  });
+
+  it("--branch on the preview group: stdout is the branch-override row", async () => {
+    // A branch on the built-in preview group: resolved-variables returns
+    // class "preview", so the command falls through to the existing
+    // preview-plus-overrides merge path. The override row wins over the
+    // shared preview row.
+    const client = envClient({
+      branches: [
+        {
+          id: "br_feature",
+          gitName: "feature/foo",
+          role: "preview",
+          isDefault: false,
+        },
+      ],
+      variables: [
+        envRow({
+          id: "env_prev",
+          key: "STRIPE_KEY",
+          class: "preview",
+          branchId: null,
+        }),
+        envRow({
+          id: "env_ovr",
+          key: "STRIPE_KEY",
+          class: "preview",
+          branchId: "br_feature",
+        }),
+      ],
+      resolvedVariables: {
+        group: { id: "preview", name: "preview", class: "preview" },
+        variables: [],
+      },
+    });
+
+    const stdoutResult = await makeCli(client).run(
+      ["project", "env", "list", "--branch", "feature/foo"],
+      { cwd: await pinnedCwd(), isTty: { stdout: true } },
+    );
+    expect(stdoutResult.exitCode).toBe(0);
+    expect(stdoutResult.presented?.presentation.stdout).toEqual([
+      "STRIPE_KEY\tenv_ovr\t",
+    ]);
+
+    const jsonResult = await makeCli(client).run(
+      ["project", "env", "list", "--branch", "feature/foo", "--json"],
+      { cwd: await pinnedCwd() },
+    );
+    expect(jsonResult.exitCode).toBe(0);
+    expect(resultFrame(jsonResult.json).envelope).toMatchObject({
+      ok: true,
+      result: {
+        scope: {
+          kind: "branch",
+          branchName: "feature/foo",
+          branchId: "br_feature",
+        },
+        variables: [
+          { id: "env_ovr", key: "STRIPE_KEY", source: "branch:feature/foo" },
+        ],
+      },
+    });
+  });
+
+  it("--branch on a custom group lists the group's variables, not the preview group's", async () => {
+    const result = await makeCli(
+      envClient({
+        branches: [
+          {
+            id: "br_staging",
+            gitName: "staging",
+            role: "preview",
+            isDefault: false,
+          },
+        ],
+        variables: [
+          // A preview variable that should NOT appear for this branch.
+          envRow({
+            id: "env_prev",
+            key: "STRIPE_KEY",
+            class: "preview",
+            branchId: null,
+          }),
+          // The override for the branch.
+          envRow({
+            id: "env_ovr",
+            key: "API_URL",
+            class: "preview",
+            branchId: "br_staging",
+          }),
+        ],
+        resolvedVariables: {
+          group: { id: "vgrp_staging", name: "staging", class: "custom" },
+          variables: [
+            {
+              key: "DB_URL",
+              source: { type: "group" },
+              isManagedBySystem: false,
+              updatedAt: "2026-01-01T00:00:00.000Z",
+            },
+            {
+              key: "API_URL",
+              source: { type: "override" },
+              isManagedBySystem: false,
+              updatedAt: "2026-01-01T00:00:00.000Z",
+            },
+          ],
+        },
+        groupVariables: {
+          vgrp_staging: [
+            {
+              id: "gvar_db",
+              key: "DB_URL",
+              updatedAt: "2026-01-01T00:00:00.000Z",
+              isManagedBySystem: false,
+            },
+          ],
+        },
+      }),
+    ).run(["project", "env", "list", "--branch", "staging", "--json"], {
+      cwd: await pinnedCwd(),
+    });
+
+    expect(result.exitCode).toBe(0);
+    // DB_URL (from the custom group) and API_URL (override) must appear;
+    // STRIPE_KEY (from the preview group) must not appear for this branch.
+    expect(resultFrame(result.json).envelope).toMatchObject({
+      ok: true,
+      result: {
+        variables: [{ key: "DB_URL" }, { key: "API_URL" }],
+      },
+    });
+    expect(resultFrame(result.json).envelope).not.toMatchObject({
+      result: { variables: expect.arrayContaining([{ key: "STRIPE_KEY" }]) },
+    });
+  });
+
+  it("shows an override on a custom-group branch with source branch:<name>", async () => {
+    const result = await makeCli(
+      envClient({
+        branches: [
+          {
+            id: "br_staging",
+            gitName: "staging",
+            role: "preview",
+            isDefault: false,
+          },
+        ],
+        variables: [
+          envRow({
+            id: "env_ovr",
+            key: "API_URL",
+            class: "preview",
+            branchId: "br_staging",
+          }),
+        ],
+        resolvedVariables: {
+          group: { id: "vgrp_staging", name: "staging", class: "custom" },
+          variables: [
+            {
+              key: "API_URL",
+              source: { type: "override" },
+              isManagedBySystem: false,
+              updatedAt: "2026-01-01T00:00:00.000Z",
+            },
+          ],
+        },
+        groupVariables: { vgrp_staging: [] },
+      }),
+    ).run(["project", "env", "list", "--branch", "staging", "--json"], {
+      cwd: await pinnedCwd(),
+    });
+
+    expect(result.exitCode).toBe(0);
+    const envelope = resultFrame(result.json).envelope;
+    expect(envelope).toMatchObject({
+      ok: true,
+      result: {
+        variables: [
+          {
+            id: "env_ovr",
+            key: "API_URL",
+            source: "branch:staging",
+            scope: {
+              kind: "branch",
+              branchName: "staging",
+              branchId: "br_staging",
+            },
+          },
+        ],
+      },
+    });
+  });
+
+  it("falls back to preview-plus-overrides when resolved-variables returns 404", async () => {
+    // Simulates an older server that does not have the resolved-variables
+    // endpoint yet. The command must behave as it did before the custom-group
+    // fix: show preview variables merged with any branch overrides.
+    const result = await makeCli(
+      envClient({
+        branches: [
+          {
+            id: "br_feature",
+            gitName: "feature/foo",
+            role: "preview",
+            isDefault: false,
+          },
+        ],
+        variables: [
+          envRow({
+            id: "env_prev",
+            key: "STRIPE_KEY",
+            class: "preview",
+            branchId: null,
+          }),
+        ],
+        resolvedVariables: 404,
+      }),
+    ).run(["project", "env", "list", "--branch", "feature/foo", "--json"], {
+      cwd: await pinnedCwd(),
+    });
+
+    expect(result.exitCode).toBe(0);
+    const envelope = resultFrame(result.json).envelope;
+    expect(envelope).toMatchObject({
+      ok: true,
+      result: {
+        scope: {
+          kind: "branch",
+          branchName: "feature/foo",
+          branchId: "br_feature",
+        },
+        variables: [{ id: "env_prev", key: "STRIPE_KEY", source: "preview" }],
+      },
     });
   });
 });
