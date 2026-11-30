@@ -20,7 +20,7 @@ Inside a project, every ORM and Composer command runs the copy of the product's 
 
 ## Proposed design (2026-11-30, not yet agreed)
 
-The goal is that no package of ours runs as two copies in one process. Different versions are not supported; a second copy fails before any command runs. Earlier drafts loaded a project's toolchain at another version, with a cross-copy engine contract and stand-in commands. Will rejected that on 2026-11-30: "THE GOAL ISN'T TO SUPPORT DIFFERENT VERSIONS, IT'S TO PREVENT MULTIPLE IN PROCESS COPIES OF THE SAME CODE RUNNING".
+The goal is that no package of ours runs as two copies in one process. Different versions are not supported; a second copy fails before any command runs. Earlier drafts loaded a project's toolchain at another version, which needed a promise that two engine copies work together and stand-in commands for missing ones. We dropped that on 2026-11-30: the problem to solve is two copies of the same code in one process, and supporting a second version adds that problem back instead of removing it.
 
 1. **Before an ORM or Composer command, the shell checks it would load the project's copies.** It resolves each of our packages the project's config will load (`@prisma/orm-toolchain`, `@prisma/orm-framework`, `@prisma/cli-engine`; `@prisma/composer` for Composer commands) from the project, and the same package from its own location, and compares the real file paths.
 2. **Same path for every package: the command runs.** The shell's copy is the project's copy, so there is one copy of each.
