@@ -432,6 +432,52 @@ describe("prisma service delete", () => {
     expect(deletes).toEqual([]);
   });
 
+  it("with a mistyped --branch, says the branch is missing and deletes nothing", async () => {
+    const listings: unknown[] = [];
+    const deletes: unknown[] = [];
+    const harness = await makeServiceCli({
+      routes: releaseRoutes({
+        "GET /v1/apps": (init) => {
+          listings.push(init.params?.query?.branchGitName);
+          return { data: page([]) };
+        },
+        "DELETE /v1/apps/{appId}": (init) => {
+          deletes.push(init.params?.path?.appId);
+          return { data: { data: {} } };
+        },
+      }),
+    });
+
+    const result = await harness.cli.run(
+      [
+        "service",
+        "delete",
+        "--project",
+        "acme-app",
+        "hello-world",
+        "--branch",
+        "prodution",
+        "--confirm",
+        "hello-world",
+        "--json",
+      ],
+      { cwd: harness.cwd, env: harness.env },
+    );
+
+    expect(result.exitCode).toBe(2);
+    const frame = result.json.at(-1);
+    if (frame?.kind !== "result" || frame.envelope.ok) {
+      throw new Error("expected an errored envelope");
+    }
+    expect(frame.envelope.error).toMatchObject({
+      code: "SERVICE.BRANCH_NOT_FOUND",
+      summary: 'Project "acme-app" has no branch named "prodution"',
+      meta: { projectId: "proj_1", branchName: "prodution" },
+    });
+    expect(listings).toEqual([]);
+    expect(deletes).toEqual([]);
+  });
+
   it("with --branch naming a preview branch, does not call it production", async () => {
     const harness = await makeServiceCli({
       routes: releaseRoutes(trunkDefaultBranchRoutes([])),
