@@ -863,8 +863,8 @@ describe("running a bin the project installed", () => {
   it.each([
     ["npm", "npx --no-install"],
     ["pnpm", "pnpm exec"],
-    ["yarn", "yarn run"],
-    ["bun", "bun run"],
+    ["yarn", "yarn exec"],
+    ["bun", "bunx --no-install"],
   ] as const)("spells %s as %s", (manager, runner) => {
     expect(installedBinRunner(manager)).toBe(runner);
   });

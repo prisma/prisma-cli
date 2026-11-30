@@ -312,13 +312,16 @@ describe("finding a second copy of an ORM package", () => {
     ).toEqual([]);
   });
 
-  it("reports, and does not compare, a package whose manifest cannot be read", async () => {
+  it.each([
+    "{ not json",
+    "null",
+  ])("reports, and does not compare, a package whose manifest is %s", async (manifest) => {
     const root = await makeRoot();
     const app = await makeRepository(path.join(root, "app"));
     await mkdir(path.join(app, "node_modules", TOOLCHAIN), { recursive: true });
     await writeFile(
       path.join(app, "node_modules", TOOLCHAIN, "package.json"),
-      "{ not json",
+      manifest,
       "utf8",
     );
     const globalPrisma = path.join(

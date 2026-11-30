@@ -170,17 +170,18 @@ function installCommandForPackageManager(
 
 /** How the project's package manager runs a bin the project already
  *  installed. None of these downloads a package that is not installed,
- *  as `npx` without `--no-install` and `bunx` would. */
+ *  and none runs a package.json script of the same name in its place,
+ *  as `yarn run` and `bun run` would. */
 export function installedBinRunner(
   packageManager: AgentPackageManager,
 ): string {
   switch (packageManager) {
     case "bun":
-      return "bun run";
+      return "bunx --no-install";
     case "pnpm":
       return "pnpm exec";
     case "yarn":
-      return "yarn run";
+      return "yarn exec";
     case "npm":
       return "npx --no-install";
   }

@@ -172,10 +172,10 @@ function readCopy(
       }),
     );
     const manifest = yield* Result.try({
-      try: () => JSON.parse(text) as { version?: unknown },
+      try: () => JSON.parse(text) as { version?: unknown } | null,
       catch: unreadable,
     });
-    if (typeof manifest.version !== "string") {
+    if (typeof manifest?.version !== "string") {
       return Result.err(unreadable("package.json has no version"));
     }
     return Result.ok({ version: manifest.version, path: dir });
