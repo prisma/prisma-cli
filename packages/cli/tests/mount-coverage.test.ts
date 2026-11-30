@@ -130,6 +130,8 @@ const EXPECTED_MOUNT_PATHS: readonly string[] = [
   "postgres create",
   "postgres delete",
   "postgres list",
+  "postgres point-in-time restore",
+  "postgres point-in-time show",
   "postgres show",
   "postgres usage",
   "project create",

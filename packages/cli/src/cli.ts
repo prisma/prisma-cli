@@ -36,6 +36,8 @@ import { postgresConnectionRotateCommand } from "./commands/postgres/connection-
 import { postgresCreateCommand } from "./commands/postgres/create";
 import { postgresDeleteCommand } from "./commands/postgres/delete";
 import { postgresListCommand } from "./commands/postgres/list";
+import { postgresPointInTimeRestoreCommand } from "./commands/postgres/point-in-time-restore";
+import { postgresPointInTimeShowCommand } from "./commands/postgres/point-in-time-show";
 import { postgresShowCommand } from "./commands/postgres/show";
 import { postgresUsageCommand } from "./commands/postgres/usage";
 import { projectCreateCommand } from "./commands/project/create";
@@ -96,6 +98,8 @@ export const platformCommandFamily: CommandFamily = defineCommandFamily({
     postgresCreate: postgresCreateCommand,
     postgresUsage: postgresUsageCommand,
     postgresBackupRestore: postgresBackupRestoreCommand,
+    postgresPointInTimeShow: postgresPointInTimeShowCommand,
+    postgresPointInTimeRestore: postgresPointInTimeRestoreCommand,
     postgresDelete: postgresDeleteCommand,
     postgresBackupList: postgresBackupListCommand,
     postgresConnectionList: postgresConnectionListCommand,
@@ -230,6 +234,12 @@ export const cliGroups: Readonly<
       "Inspect and restore database backups. The platform takes them automatically",
     description:
       "The platform takes backups automatically; there is no backup-create command. Restore replaces a database's current state with a backup's contents after exact confirmation of the database's id, or its address when you name it by one.",
+  },
+  "postgres point-in-time": {
+    brief:
+      "Restore a database, as it was at a chosen time, into a new database. Show the available times and restore",
+    description:
+      "A point in time restore creates a new database from a database's data at a chosen time; the source database does not change. 'show' prints the oldest and newest available time, and 'restore' creates the new database. Your workspace needs access to this feature.",
   },
   "postgres connection": {
     brief:
@@ -395,6 +405,8 @@ export const mountedCommands: Readonly<Record<string, AnyCommand>> = {
   "postgres delete": postgresDeleteCommand,
   "postgres backup list": postgresBackupListCommand,
   "postgres backup restore": postgresBackupRestoreCommand,
+  "postgres point-in-time show": postgresPointInTimeShowCommand,
+  "postgres point-in-time restore": postgresPointInTimeRestoreCommand,
   "postgres connection list": postgresConnectionListCommand,
   "postgres connection create": postgresConnectionCreateCommand,
   "postgres connection rotate": postgresConnectionRotateCommand,

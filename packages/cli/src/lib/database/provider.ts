@@ -20,6 +20,8 @@ export interface DatabaseCreateInput {
   name: string;
   branchName?: string;
   region?: string;
+  /** Creates the database from another one's data at a time, instead of empty. */
+  pointInTime?: { databaseId: string; targetTime: string };
   signal?: AbortSignal;
 }
 
@@ -62,6 +64,11 @@ export interface DatabaseBackupListRecord {
   backups: DatabaseBackupRecord[];
   retentionDays: number | null;
   hasMore: boolean;
+}
+
+export interface DatabasePointInTimeRecord {
+  window: { oldest: string; newest: string } | null;
+  retentionDays: number | null;
 }
 
 export interface DatabaseRestoreInput {
@@ -122,6 +129,10 @@ export interface DatabaseProvider {
       signal?: AbortSignal;
     },
   ): Promise<DatabaseBackupListRecord>;
+  getPointInTime(
+    databaseId: string,
+    options?: { signal?: AbortSignal },
+  ): Promise<DatabasePointInTimeRecord>;
   restoreDatabase(options: DatabaseRestoreInput): Promise<DatabaseSummary>;
   rotateConnection(
     connectionId: string,
@@ -311,7 +322,9 @@ export function createManagementDatabaseProvider(
         body: {
           projectId: options.projectId,
           name: options.name,
-          source: { type: "empty" },
+          source: options.pointInTime
+            ? { type: "point-in-time", ...options.pointInTime }
+            : { type: "empty" },
           ...(options.branchName ? { branchGitName: options.branchName } : {}),
           ...(options.region ? { region: options.region } : {}),
         } as never,
@@ -467,6 +480,37 @@ export function createManagementDatabaseProvider(
       }
 
       return normalizeBackupList(result.data as RawDatabaseBackupListBody);
+    },
+
+    async getPointInTime(databaseId, options) {
+      // The published SDK types gain this path when the Management API ships it.
+      const result = (await client.GET(
+        "/v1/databases/{databaseId}/point-in-time-recovery" as never,
+        {
+          params: { path: { databaseId } },
+          signal: options?.signal,
+        } as never,
+      )) as {
+        data?: {
+          data: { window: DatabasePointInTimeRecord["window"] };
+          meta?: { backupRetentionDays?: number | null } | null;
+        };
+        error?: ApiErrorBody;
+        response: Response;
+      };
+      if (result.error || !result.data) {
+        throw await toDatabaseApiError(
+          "Failed to read the restorable times",
+          result.response,
+          result.error,
+          options?.signal,
+        );
+      }
+
+      return {
+        window: result.data.data.window,
+        retentionDays: result.data.meta?.backupRetentionDays ?? null,
+      };
     },
 
     async restoreDatabase(options) {
