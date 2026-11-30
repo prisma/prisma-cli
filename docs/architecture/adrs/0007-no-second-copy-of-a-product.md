@@ -56,6 +56,7 @@ This is a workaround for a missing engine hook. The engine checks a command's pr
 - The check can miss a second copy, and the command then fails as it did before this decision:
   - a copy above the repository boundary, which the project's config can still import;
   - a config further up the chain than the nearest one, or one a `parent` key names, that loads the packages from its own directory;
+  - a file the config points to in another directory, most often the contract source, which loads the packages from where it is;
   - a project that does not list the packages itself under pnpm, where they are not reachable from the project's directory (applications list them since prisma/orm ADR 329);
   - Yarn Plug'n'Play, which has no `node_modules` folders;
   - a package folder the check cannot read. Any file-system error counts as "not found", because the check must never break a command that would otherwise work.
