@@ -239,7 +239,7 @@ export const cliGroups: Readonly<
     brief:
       "Restore a database, as it was at a chosen time, into a new database. Show the available times and restore",
     description:
-      "A point in time restore creates a new database from a database's data at a chosen time; the source database does not change. 'show' prints the oldest and newest available time, and 'restore' creates the new database. Your workspace needs access to this feature.",
+      "A point in time restore creates a new database from a database's data at a chosen time; the source database does not change. 'show' prints the oldest and newest available time, and 'restore' creates the new database.",
   },
   "postgres connection": {
     brief:

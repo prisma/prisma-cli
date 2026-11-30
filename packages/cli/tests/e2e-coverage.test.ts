@@ -100,9 +100,9 @@ const EXCLUSIONS: Readonly<Record<string, string>> = {
   "postgres backup restore":
     "Needs an existing backup. Backups are created on the platform's own schedule, so a database made during the run never has one.",
   "postgres point-in-time show":
-    "Needs a workspace with access to the feature, which the API gates, and the API answers 404 elsewhere.",
+    "The Management API does not serve it yet. Replace this entry with an e2e test once prisma/pdp-control-plane#6260 is deployed.",
   "postgres point-in-time restore":
-    "Needs an existing backup and the same gated access. Backups are created on the platform's own schedule, so a database made during the run never has one.",
+    "Needs an existing backup. Backups are created on the platform's own schedule, so a database made during the run never has one.",
   "git connect":
     "Needs a GitHub App installation on the account under test, which CI cannot provision.",
   "git disconnect":
