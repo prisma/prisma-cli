@@ -41,8 +41,23 @@ const PUBLISH_BOTH_RECORDS = `Publish TXT _prisma-verification.shop.acme.com -> 
 
 const PUBLISH_CNAME = `Publish CNAME shop.acme.com -> switchboard.cdg.prisma.build at your DNS provider, then run prisma service domain retry shop.acme.com --service svc_1 --project proj_1 --branch main. ${APEX_NOTE}`;
 
+/** Every branch these tests name exists, as a preview branch, except
+ *  `main`, the default. */
 function domainRoutes(overrides: Routes = {}): Routes {
   return readFlowRoutes({
+    "GET /v1/projects/{projectId}/branches": (init) => {
+      const gitName = init.params?.query?.gitName ?? "main";
+      return {
+        data: page([
+          {
+            id: `br_${gitName}`,
+            gitName,
+            isDefault: gitName === "main",
+            role: gitName === "main" ? "production" : "preview",
+          },
+        ]),
+      };
+    },
     "GET /v1/services/{serviceId}/urls": () => ({
       data: { data: [domainRecord()] },
     }),
@@ -67,6 +82,50 @@ function fieldRows(presented: PresentedResult<unknown> | undefined) {
 }
 
 const TARGET_ARGS = ["--project", "acme-app", "--service", "hello-world"];
+
+it.each([
+  "add",
+  "show",
+  "retry",
+  "wait",
+  "delete",
+])("with a mistyped --branch, %s says the branch is missing", async (command) => {
+  const listings: unknown[] = [];
+  const harness = await makeServiceCli({
+    routes: domainRoutes({
+      "GET /v1/projects/{projectId}/branches": () => ({ data: page([]) }),
+      "GET /v1/apps": (init) => {
+        listings.push(init.params?.query?.branchGitName);
+        return { data: page([]) };
+      },
+    }),
+  });
+
+  const result = await harness.cli.run(
+    [
+      "service",
+      "domain",
+      command,
+      "shop.acme.com",
+      ...TARGET_ARGS,
+      "--branch",
+      "prodution",
+      "--json",
+      ...(command === "delete" ? ["--confirm", "shop.acme.com"] : []),
+    ],
+    { cwd: harness.cwd, env: harness.env },
+  );
+
+  expect(result.exitCode).toBe(2);
+  const frame = result.json.at(-1);
+  if (frame?.kind !== "result" || frame.envelope.ok)
+    throw new Error("expected an errored envelope");
+  expect(frame.envelope.error).toMatchObject({
+    code: "SERVICE.BRANCH_NOT_FOUND",
+    meta: { projectId: "proj_1", branchName: "prodution" },
+  });
+  expect(listings).toEqual([]);
+});
 
 it.each([
   "add",

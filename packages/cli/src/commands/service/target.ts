@@ -26,6 +26,7 @@ import type { AuthWorkspace } from "../../types/auth";
 import type { BranchKind } from "../../types/branch";
 import type { ProjectResolution, ProjectSummary } from "../../types/project";
 import {
+  branchNotFoundError,
   branchValueEmptyError,
   type DomainCommand,
   defaultBranchMissingError,
@@ -191,13 +192,14 @@ function namedBranch(name: string): ResolvedServiceBranch {
   return { id: null, name, kind: toBranchKind(name), isDefault: false };
 }
 
-/** A Branch named with `--branch`, as the Project lists it. A name the
- *  Project does not have yet is kept as given, so `service create` can
- *  create it. */
+/** A Branch named with `--branch`, as the Project lists it. Only
+ *  `service create` may name a Branch the Project does not have yet,
+ *  because creating the service creates the Branch. */
 async function namedBranchOf(
   ctx: ServiceContext,
   project: ProjectSummary,
   name: string,
+  acceptsUnlistedBranch: boolean,
 ): Promise<ResolvedServiceBranch> {
   const branches = await listProjectBranches(ctx.api, {
     projectId: project.id,
@@ -205,7 +207,13 @@ async function namedBranchOf(
     signal: ctx.signal,
   });
   const listed = branches.find((branch) => branch.gitName === name);
-  return listed ? listedBranch(listed) : namedBranch(name);
+  if (listed) {
+    return listedBranch(listed);
+  }
+  if (acceptsUnlistedBranch) {
+    return namedBranch(name);
+  }
+  throw branchNotFoundError(project, name);
 }
 
 async function defaultBranchOf(
@@ -229,8 +237,18 @@ async function defaultBranchOf(
 /** The Branch a command was pointed at: a `--branch` name to look up, or
  *  one an address already resolved. Neither means the default Branch. */
 type BranchTarget =
-  | { readonly branchName?: string; readonly branch?: undefined }
-  | { readonly branch: ResolvedServiceBranch; readonly branchName?: undefined };
+  | {
+      readonly branchName?: string;
+      readonly branch?: undefined;
+      /** Use a `--branch` the Project does not list as typed, for
+       *  `service create`, which creates it. */
+      readonly acceptsUnlistedBranch?: boolean;
+    }
+  | {
+      readonly branch: ResolvedServiceBranch;
+      readonly branchName?: undefined;
+      readonly acceptsUnlistedBranch?: undefined;
+    };
 
 export async function resolveServiceProjectContext(
   ctx: ServiceContext,
@@ -258,7 +276,12 @@ export async function resolveServiceProjectContext(
   const branch =
     options.branch ??
     (options.branchName !== undefined
-      ? await namedBranchOf(ctx, resolved.project, options.branchName)
+      ? await namedBranchOf(
+          ctx,
+          resolved.project,
+          options.branchName,
+          options.acceptsUnlistedBranch === true,
+        )
       : await defaultBranchOf(ctx, resolved.project));
 
   return {

@@ -92,6 +92,19 @@ describeCommand("service list", () => {
     // Still undeployed, so still no live URL in the listing either.
     expect(found?.liveUrl).toBeNull();
   });
+
+  it("with --branch naming a branch the project lacks, says the branch is missing", async () => {
+    const missing = scratchName("no-such-branch");
+    const run = await scratch.run(["service", "list", "--branch", missing], {
+      expectOk: false,
+    });
+
+    expect(run.envelope.error?.code).toBe("SERVICE.BRANCH_NOT_FOUND");
+    expect(run.envelope.error?.meta).toMatchObject({
+      projectId: scratch.project().id,
+      branchName: missing,
+    });
+  });
 });
 
 describeCommand("service show", () => {
