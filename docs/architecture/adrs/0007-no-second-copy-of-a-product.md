@@ -31,12 +31,14 @@ project/
 ```
 
 - **What is compared.** `@prisma/orm-toolchain` and `@prisma/orm-framework` for ORM and Composer commands, plus `@prisma/composer` for Composer commands. The comparison is of real directory paths, not versions: two installs of one version are still two copies.
-- **Where the project's copy is looked for.** From each directory that holds a `prisma.config.ts` the command would read (or the current directory when there is none, or the directory of the `--config` file), upward through `node_modules` folders to the repository boundary: the first directory with a `.git` entry, the limit config discovery has. A package not found in that range is not compared, so `prisma orm init` in an empty folder runs with the copies `prisma` brought.
-- **When.** Before the project's config is loaded, so a config written for another release is never validated by the wrong toolchain. A run that names no product command never looks.
-- **Which commands.** The ORM and Composer commands that read the project's config. A product command that does not, such as `prisma emulator list`, is not refused.
+- **Where the project's copy is looked for.** From the directory of the nearest `prisma.config.ts` at or above the current directory (the current directory when there is none, or the directory of the `--config` file), upward through `node_modules` folders to the repository boundary: the first directory with a `.git` entry, the limit config discovery has. A package not found in that range is not compared, so `prisma orm init` in an empty folder runs with the copies `prisma` brought. Only the nearest config counts: in a monorepo whose root config holds repository-wide settings and whose packages are on different ORM releases, a copy hoisted to the root belongs to another package and must not refuse this one.
+- **When.** Before the project's config is loaded, so a config written for another release is never validated by the wrong toolchain. A run whose arguments contain no word that begins a product command never looks. A run that contains one by accident, as a value, looks and refuses nothing.
+- **Which commands.** The ORM and Composer commands that read the project's config, and the two that load the project's packages without one: `prisma orm init` and `prisma lsp`. A product command that does neither, `prisma emulator list`, is not refused.
 - **Where the check lives.** In the shell, not in the products and not in the engine.
 
 The reason this is a refusal and not a warning: what a product command writes is read later by the application's own runtime. `contract emit`, migrations and generated files are written by the toolchain that runs the command and read by the release the application installed. A newer toolchain could write output an older runtime does not understand, even if it reads the older project perfectly. Making two copies exchange values safely would not be enough; the command has to be run by the project's own copy.
+
+That reason is about different versions. One version installed twice would be harmless if the framework accepted values across copies, which it does not today. It is refused too: it fails today in the same way, and comparing locations and not version numbers keeps the rule to one sentence (one copy, or stop). If the ORM later accepts values across copies, that case can be allowed.
 
 ### How the shell refuses
 
@@ -49,14 +51,15 @@ This is a workaround for a missing engine hook. The engine checks a command's pr
 - A user who updates `prisma` past their project's ORM or Composer packages can no longer run those product commands in that project with it. They run the project's own `prisma`, or change the project's packages to the version their `prisma` uses. The error says which, with the versions.
 - A global `prisma` works in a project for platform commands, and for product commands only while the project has no copy of the product.
 - The mismatch is reported once, with versions and paths, in place of a failure deep inside the product.
-- A project that installs `prisma` beside its ORM and Composer packages at the versions that `prisma` uses gets one copy of each from npm and from pnpm (checked with real installs of `prisma` 8.0.0-rc.36 on 2026-11-30), so its own `prisma` is never refused.
+- A project that installs `prisma` beside its ORM and Composer packages at the versions that `prisma` uses gets one copy of each from npm, pnpm, Yarn (node-modules linker) and Bun (checked with real installs of `prisma` 8.0.0-rc.36 on 2026-11-30), so its own `prisma` is never refused.
 - `@prisma/cli-engine` is not compared. An application does not list the engine, so from the project it is found only where the package manager happens to hoist it (under pnpm it is not found at all). A development build installs two engine copies on purpose while the products catch up to a new engine (ADR 0004). And when the toolchain is one copy, the engine it resolves is one copy too.
 - The check can miss a second copy, and the command then fails as it did before this decision:
   - a copy above the repository boundary, which the project's config can still import;
+  - a config further up the chain than the nearest one, or one a `parent` key names, that loads the packages from its own directory;
   - a project that does not list the packages itself under pnpm, where they are not reachable from the project's directory (applications list them since prisma/orm ADR 329);
   - Yarn Plug'n'Play, which has no `node_modules` folders;
   - a package folder the check cannot read. Any file-system error counts as "not found", because the check must never break a command that would otherwise work.
-- Which `prisma` and Composer releases work with which ORM releases is still unwritten. It needs a compatibility policy of its own, as the ORM has.
+- What a user is promised when they update is still unwritten: which `prisma` release uses which ORM and Composer versions, how to find the `prisma` that matches a project, and whether `prisma` may move those versions in a patch release. That needs a compatibility policy, as the ORM has.
 
 ## Alternatives considered
 
