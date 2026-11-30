@@ -5,14 +5,17 @@
  * ones installed here, and the project's copies are written in a
  * temporary folder.
  */
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { mkdir, mkdtemp, realpath, symlink, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import type { StreamEvent } from "@prisma/cli-engine";
-import type { Diagnostic } from "@prisma/cli-engine/protocol";
+import { loadConfig, type StreamEvent } from "@prisma/cli-engine";
+import {
+  CliStructuredError,
+  type Diagnostic,
+} from "@prisma/cli-engine/protocol";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -20,24 +23,33 @@ import {
   mountedCommands,
   ormCommandFamily,
 } from "../src/cli";
+import { installedBinRunner } from "../src/lib/agent/package-manager";
 import * as packageCopies from "../src/lib/package-copies";
 import { main } from "../src/main";
 import type { HostProcess } from "../src/runtime";
 import {
-  invokedProductFamily,
+  invokedProductFamilies,
   mountedPathsOf,
   PRODUCT_FAMILIES,
-  secondCopyReplacements,
+  refusedCommandsFor,
+  refusedPathsOf,
 } from "../src/second-copy";
+import {
+  installPackage,
+  isolateModuleResolution,
+  seedSyncedSkill,
+} from "./helpers/skills-fixture";
 
 vi.mock("../src/lib/package-copies", async (importOriginal) => {
   const original =
     await importOriginal<typeof import("../src/lib/package-copies")>();
   return {
     ...original,
-    findSecondPackageCopies: vi.fn(original.findSecondPackageCopies),
+    findMismatchedPackageCopies: vi.fn(original.findMismatchedPackageCopies),
   };
 });
+
+isolateModuleResolution();
 
 const TOOLCHAIN = "@prisma/orm-toolchain";
 const FRAMEWORK = "@prisma/orm-framework";
@@ -64,17 +76,35 @@ async function makeRoot(): Promise<string> {
   );
 }
 
+/** A prisma.config.ts that, when evaluated, writes to `marker` the
+ *  directory of the @prisma/orm-framework it would load, resolved by
+ *  Node from the config file as an import would be. */
+async function writeMarkerConfig(dir: string, marker: string): Promise<void> {
+  await writeFile(
+    path.join(dir, "prisma.config.ts"),
+    [
+      `import { writeFileSync } from "node:fs";`,
+      `import { createRequire } from "node:module";`,
+      `import { dirname } from "node:path";`,
+      `let loaded = "";`,
+      `try {`,
+      `  loaded = dirname(createRequire(import.meta.url).resolve("${FRAMEWORK}/package.json"));`,
+      `} catch {}`,
+      `writeFileSync(${JSON.stringify(marker)}, loaded);`,
+      `export default {};`,
+      ``,
+    ].join("\n"),
+    "utf8",
+  );
+}
+
 /** A project in its own repository, whose prisma.config.ts writes a
  *  marker file when it is evaluated. */
 async function makeProject(): Promise<{ dir: string; marker: string }> {
   const dir = path.join(await makeRoot(), "app");
   await mkdir(path.join(dir, ".git"), { recursive: true });
   const marker = path.join(dir, "config-was-evaluated");
-  await writeFile(
-    path.join(dir, "prisma.config.ts"),
-    `import { writeFileSync } from "node:fs";\nwriteFileSync(${JSON.stringify(marker)}, "");\nexport default {};\n`,
-    "utf8",
-  );
+  await writeMarkerConfig(dir, marker);
   return { dir, marker };
 }
 
@@ -111,31 +141,30 @@ async function makeProjectSharingCliCopies(): Promise<{
   marker: string;
 }> {
   const project = await makeProject();
-  await mkdir(path.join(project.dir, "node_modules", "@prisma"), {
-    recursive: true,
-  });
+  await linkCliCopies(path.join(project.dir, "node_modules"));
+  return project;
+}
+
+async function linkCliCopies(nodeModules: string): Promise<void> {
+  await mkdir(path.join(nodeModules, "@prisma"), { recursive: true });
   await Promise.all(
     [TOOLCHAIN, FRAMEWORK].map(async (name) =>
-      symlink(
-        await cliCopyDir(name),
-        path.join(project.dir, "node_modules", name),
-        "dir",
-      ),
+      symlink(await cliCopyDir(name), path.join(nodeModules, name), "dir"),
     ),
   );
-  return project;
 }
 
 function makeProcess(options: {
   argv: string[];
   cwd: string;
+  skillsCheck?: boolean;
 }): HostProcess & { stdoutText: string; stderrText: string } {
   const configHome = path.join(options.cwd, ".config-home");
   const proc = {
     argv: ["node", "bin.js", ...options.argv],
     env: {
       PRISMA_DISABLE_TELEMETRY: "1",
-      PRISMA_SKILLS_CHECK: "0",
+      PRISMA_SKILLS_CHECK: options.skillsCheck === true ? "1" : "0",
       NO_UPDATE_NOTIFIER: "1",
       XDG_CONFIG_HOME: configHome,
       APPDATA: configHome,
@@ -184,8 +213,45 @@ function resultFailure(stdoutText: string): Diagnostic {
   return last.envelope.error;
 }
 
+/** The error a refused command's stand-in throws. */
+async function refusalOf(
+  refused: Awaited<ReturnType<typeof refusedCommandsFor>>,
+  commandPath: string,
+): Promise<CliStructuredError> {
+  const standIn = refused
+    .map((entry) => entry.commands[commandPath])
+    .find((def) => def !== undefined);
+  if (standIn === undefined) {
+    throw new Error(`'${commandPath}' was not refused`);
+  }
+  try {
+    await (standIn.handler as () => Promise<never>)();
+  } catch (error) {
+    if (error instanceof CliStructuredError) {
+      return error;
+    }
+    throw error;
+  }
+  throw new Error("the stand-in did not refuse");
+}
+
+/** A prisma install outside the project, holding its own copies. */
+async function writeOutsidePrisma(
+  root: string,
+  copies: Readonly<Record<string, string>>,
+): Promise<string> {
+  const prismaDir = path.join(root, "global", "lib", "node_modules", "prisma");
+  await writePackage(prismaDir, "prisma", "8.0.0-rc.36");
+  await Promise.all(
+    Object.entries(copies).map(([name, version]) =>
+      writePackage(path.join(prismaDir, "node_modules", name), name, version),
+    ),
+  );
+  return path.join(prismaDir, "dist", "prisma.js");
+}
+
 beforeEach(() => {
-  vi.mocked(packageCopies.findSecondPackageCopies).mockClear();
+  vi.mocked(packageCopies.findMismatchedPackageCopies).mockClear();
 });
 
 const FAMILY_NAMES = new Map([
@@ -212,15 +278,21 @@ describe("which invocations run the check", () => {
     expect(shared).toEqual([]);
   });
 
-  it("finds the family from a product command's path, after leading flags", () => {
-    expect(invokedProductFamily(["db", "migrate"])?.family).toBe(
-      ormCommandFamily,
-    );
-    expect(invokedProductFamily(["--config", "x.ts", "deploy"])?.family).toBe(
+  it("finds every family whose command word the invocation contains", () => {
+    const families = (argv: string[]) =>
+      invokedProductFamilies(argv).map((product) => product.family);
+
+    expect(families(["db", "migrate"])).toEqual([ormCommandFamily]);
+    expect(families(["--config", "x.ts", "deploy"])).toEqual([
       composerCommandFamily,
-    );
-    expect(invokedProductFamily(["auth", "login"])).toBeUndefined();
-    expect(invokedProductFamily(["auth", "login", "--", "db"])).toBeUndefined();
+    ]);
+    expect(families(["--config", "dev", "db", "migrate"])).toEqual([
+      ormCommandFamily,
+      composerCommandFamily,
+    ]);
+    expect(families(["emulator", "list"])).toEqual([]);
+    expect(families(["auth", "login"])).toEqual([]);
+    expect(families(["auth", "login", "--", "db"])).toEqual([]);
   });
 
   it("never runs the check for a platform command", async () => {
@@ -229,7 +301,7 @@ describe("which invocations run the check", () => {
 
     await main(proc, () => ({ run: async () => 0 }));
 
-    expect(packageCopies.findSecondPackageCopies).not.toHaveBeenCalled();
+    expect(packageCopies.findMismatchedPackageCopies).not.toHaveBeenCalled();
   });
 
   it("runs the check for a product command", async () => {
@@ -238,12 +310,25 @@ describe("which invocations run the check", () => {
 
     await main(proc, () => ({ run: async () => 0 }));
 
-    expect(packageCopies.findSecondPackageCopies).toHaveBeenCalledTimes(1);
+    expect(packageCopies.findMismatchedPackageCopies).toHaveBeenCalled();
   });
 });
 
-describe("the commands a second copy replaces", () => {
-  it("replaces every mounted command of the family, and only those", async () => {
+describe("the commands a second copy refuses", () => {
+  it("leaves only these product commands unrefused", () => {
+    const unrefused = PRODUCT_FAMILIES.flatMap((product) => {
+      const refused = new Set(refusedPathsOf(product.family));
+      return mountedPathsOf(product.family).filter(
+        (mountPath) => !refused.has(mountPath),
+      );
+    });
+
+    // A command here reads no project config, loads none of the
+    // project's packages and writes nothing the project's runtime reads.
+    expect(unrefused).toEqual(["emulator list"]);
+  });
+
+  it("replaces each refused command with one of the same kind, help and arguments", async () => {
     const { dir } = await makeProjectWithSecondCopy();
     await writePackage(
       path.join(dir, "node_modules", "@prisma", "composer"),
@@ -251,53 +336,51 @@ describe("the commands a second copy replaces", () => {
       "0.39.0",
     );
 
-    const replacements = await Promise.all(
-      PRODUCT_FAMILIES.map((product) =>
-        secondCopyReplacements({
-          argv: [
-            (mountedPathsOf(product.family)[0] as string).split(
-              " ",
-            )[0] as string,
-          ],
-          cwd: dir,
-        }),
-      ),
-    );
+    const refused = await refusedCommandsFor({
+      argv: ["db", "dev"],
+      cwd: dir,
+    });
 
+    expect(refused.map((entry) => entry.docsBaseUrl)).toEqual(
+      PRODUCT_FAMILIES.map((product) => product.family.docsBaseUrl),
+    );
     for (const [index, product] of PRODUCT_FAMILIES.entries()) {
-      const paths = mountedPathsOf(product.family);
-      const replaced = replacements[index];
-      expect(replaced?.docsBaseUrl).toBe(product.family.docsBaseUrl);
-      expect(Object.keys(replaced?.commands ?? {}).sort()).toEqual(
-        [...paths].sort(),
+      const commands = refused[index]?.commands ?? {};
+      expect(Object.keys(commands).sort()).toEqual(
+        [...refusedPathsOf(product.family)].sort(),
       );
-      const familyDefs = new Set(Object.values(product.family.commands));
-      const mountedFamilyPaths = Object.entries(mountedCommands)
-        .filter(([, def]) => familyDefs.has(def))
-        .map(([mountPath]) => mountPath);
-      expect([...paths].sort()).toEqual(mountedFamilyPaths.sort());
-      for (const mountPath of paths) {
+      for (const [mountPath, standIn] of Object.entries(commands)) {
         const original = mountedCommands[mountPath];
-        const standIn = replaced?.commands[mountPath];
-        expect(standIn?.kind).toBe(original?.kind);
-        expect(standIn?.help).toBe(original?.help);
-        expect(standIn?.args).toBe(original?.args);
-        expect(standIn?.needs.config).toBeUndefined();
-        expect(standIn?.needs.credentials).toBe(false);
+        expect(standIn.kind).toBe(original?.kind);
+        expect(standIn.help).toBe(original?.help);
+        expect(standIn.args).toBe(original?.args);
+        expect(standIn.needs.config).toBeUndefined();
+        expect(standIn.needs.credentials).toBe(false);
       }
     }
   });
 
-  it("anchors at the directory of the --config file", async () => {
+  it("checks the ORM command when a flag value names a Composer word", async () => {
+    const { dir } = await makeProjectWithSecondCopy();
+
+    const refused = await refusedCommandsFor({
+      argv: ["--config", "dev", "db", "migrate"],
+      cwd: dir,
+    });
+
+    expect(refused.some((entry) => "db migrate" in entry.commands)).toBe(true);
+  });
+
+  it("looks from the directory of the --config file", async () => {
     const { dir } = await makeProjectWithSecondCopy();
     const elsewhere = path.join(await makeRoot(), "elsewhere");
     await mkdir(elsewhere, { recursive: true });
 
     expect(
-      await secondCopyReplacements({ argv: ["db", "migrate"], cwd: elsewhere }),
-    ).toBeNull();
+      await refusedCommandsFor({ argv: ["db", "migrate"], cwd: elsewhere }),
+    ).toEqual([]);
     expect(
-      await secondCopyReplacements({
+      await refusedCommandsFor({
         argv: [
           "db",
           "migrate",
@@ -306,7 +389,69 @@ describe("the commands a second copy replaces", () => {
         ],
         cwd: elsewhere,
       }),
-    ).not.toBeNull();
+    ).not.toEqual([]);
+  });
+});
+
+describe("the copy the check compares is the copy the config loads", () => {
+  /** A monorepo whose only config is at its root, run from a package
+   *  that has its own node_modules. */
+  async function makeMonorepo(): Promise<{
+    repo: string;
+    app: string;
+    marker: string;
+  }> {
+    const repo = path.join(await makeRoot(), "repo");
+    await mkdir(path.join(repo, ".git"), { recursive: true });
+    const marker = path.join(repo, "config-was-evaluated");
+    await writeMarkerConfig(repo, marker);
+    const app = path.join(repo, "packages", "app");
+    await mkdir(app, { recursive: true });
+    return { repo, app, marker };
+  }
+
+  it("refuses when the config would load a copy other than the CLI's", async () => {
+    const { repo, app, marker } = await makeMonorepo();
+    await writePackage(
+      path.join(repo, "node_modules", FRAMEWORK),
+      FRAMEWORK,
+      "8.0.0-rc.24",
+    );
+    await linkCliCopies(path.join(app, "node_modules"));
+    const proc = makeProcess({
+      argv: ["migration", "list", "--json"],
+      cwd: app,
+    });
+
+    await main(proc);
+
+    expect(resultFailure(proc.stdoutText).code).toBe("CLI.SECOND_PACKAGE_COPY");
+    expect(existsSync(marker)).toBe(false);
+    await loadConfig(app).catch(() => undefined);
+    expect(await realpath(readFileSync(marker, "utf8"))).not.toBe(
+      await cliCopyDir(FRAMEWORK),
+    );
+  });
+
+  it("runs when the config would load the CLI's own copy", async () => {
+    const { repo, app, marker } = await makeMonorepo();
+    await linkCliCopies(path.join(repo, "node_modules"));
+    await writePackage(
+      path.join(app, "node_modules", FRAMEWORK),
+      FRAMEWORK,
+      "8.0.0-rc.24",
+    );
+    const proc = makeProcess({
+      argv: ["migration", "list", "--json"],
+      cwd: app,
+    });
+
+    await main(proc);
+
+    expect(proc.stdoutText).not.toContain("CLI.SECOND_PACKAGE_COPY");
+    expect(await realpath(readFileSync(marker, "utf8"))).toBe(
+      await cliCopyDir(FRAMEWORK),
+    );
   });
 });
 
@@ -356,31 +501,52 @@ describe("a product command in a project with a second copy", () => {
       nextActions: [
         {
           kind: "user-choice",
-          label: expect.stringContaining("Install prisma in the project"),
+          label:
+            "Install prisma in the project, then run the project's own prisma from the project's directory. If that one is refused too, its error names the versions to change.",
         },
       ],
     });
   });
 
-  it("offers the project's own prisma when the project has one", async () => {
-    const { dir } = await makeProjectWithSecondCopy();
-    await writePackage(
-      path.join(dir, "node_modules", "prisma"),
-      "prisma",
-      "8.0.0-rc.35",
+  it("does not evaluate the config for the skills notice after a refusal", async () => {
+    async function makeStaleSkillsProject(): Promise<{
+      dir: string;
+      marker: string;
+    }> {
+      const project = await makeProjectWithSecondCopy();
+      await installPackage(project.dir, {
+        name: "@prisma/orm-postgres",
+        version: "8.1.0",
+        skills: ["prisma-8"],
+      });
+      await seedSyncedSkill(project.dir, ".claude/skills", {
+        skill: "prisma-8",
+        library: "@prisma/orm-postgres",
+        version: "8.0.0",
+      });
+      return project;
+    }
+
+    const control = await makeStaleSkillsProject();
+    await main(
+      makeProcess({
+        argv: ["auth", "whoami"],
+        cwd: control.dir,
+        skillsCheck: true,
+      }),
+      () => ({ run: async () => 0 }),
     );
-    await writeFile(path.join(dir, "pnpm-lock.yaml"), "", "utf8");
-    const proc = makeProcess({ argv: ["db", "migrate", "--json"], cwd: dir });
+    expect(existsSync(control.marker)).toBe(true);
 
-    await main(proc);
-
-    expect(resultFailure(proc.stdoutText).nextActions).toEqual([
-      {
-        kind: "run-command",
-        label: "Run the project's own prisma instead",
-        command: "pnpm exec prisma db migrate",
-      },
-    ]);
+    const refused = await makeStaleSkillsProject();
+    const proc = makeProcess({
+      argv: ["migration", "list"],
+      cwd: refused.dir,
+      skillsCheck: true,
+    });
+    expect(await main(proc)).toBe(2);
+    expect(proc.stderrText).toContain("CLI.SECOND_PACKAGE_COPY");
+    expect(existsSync(refused.marker)).toBe(false);
   });
 
   it("refuses a session command and a server command too", async () => {
@@ -421,30 +587,234 @@ describe("a product command in a project with a second copy", () => {
   });
 });
 
-describe("a product command where the project's copy is the CLI's own", () => {
-  it("is not refused, and goes on to read the project's config", async () => {
-    const { dir, marker } = await makeProjectSharingCliCopies();
-    const proc = makeProcess({
-      argv: ["migration", "list", "--json"],
-      cwd: dir,
-    });
+describe("what the error says", () => {
+  it("offers the project's own prisma, which would pass, as a command that never downloads", async () => {
+    const { dir } = await makeProjectWithSecondCopy();
+    await writePackage(
+      path.join(dir, "node_modules", "prisma"),
+      "prisma",
+      "8.0.0-rc.35",
+    );
+    await writeFile(path.join(dir, "pnpm-lock.yaml"), "", "utf8");
+    const proc = makeProcess({ argv: ["db", "migrate", "--json"], cwd: dir });
 
     await main(proc);
 
-    expect(proc.stdoutText).not.toContain("CLI.SECOND_PACKAGE_COPY");
-    expect(existsSync(marker)).toBe(true);
+    expect(resultFailure(proc.stdoutText).nextActions).toEqual([
+      {
+        kind: "run-command",
+        label:
+          "Run the project's own prisma instead, adding your own arguments after the command",
+        command: "pnpm exec prisma db migrate",
+      },
+    ]);
   });
 
-  it("builds the shipped tree unchanged", async () => {
-    const { dir } = await makeProjectSharingCliCopies();
-    const options: unknown[] = [];
-    const proc = makeProcess({ argv: ["db", "migrate"], cwd: dir });
+  it("names the versions to change when the project's own prisma would be refused too", async () => {
+    const { dir } = await makeProjectWithSecondCopy();
+    const projectPrisma = path.join(dir, "node_modules", "prisma");
+    await writePackage(projectPrisma, "prisma", "8.0.0-rc.37");
+    await writePackage(
+      path.join(projectPrisma, "node_modules", TOOLCHAIN),
+      TOOLCHAIN,
+      "8.0.0-rc.26",
+    );
 
-    await main(proc, (built) => {
+    const error = await refusalOf(
+      await refusedCommandsFor({ argv: ["db", "migrate"], cwd: dir }),
+      "db migrate",
+    );
+
+    expect(error.nextActions).toEqual([
+      {
+        kind: "user-choice",
+        label:
+          "Change the project's @prisma/orm-toolchain to 8.0.0-rc.26, the version the project's own prisma uses, then run the command again.",
+      },
+      {
+        kind: "user-choice",
+        label:
+          "Or install a release of prisma in the project that uses @prisma/orm-toolchain 8.0.0-rc.24, the version the project has.",
+      },
+    ]);
+  });
+
+  it("names the versions to change when the running prisma is the project's own", async () => {
+    const root = await makeRoot();
+    const app = path.join(root, "app");
+    await mkdir(path.join(app, ".git"), { recursive: true });
+    const projectPrisma = path.join(app, "node_modules", "prisma");
+    await writePackage(projectPrisma, "prisma", "8.0.0-rc.36");
+    await writePackage(
+      path.join(app, "node_modules", TOOLCHAIN),
+      TOOLCHAIN,
+      "8.0.0-rc.24",
+    );
+    await writePackage(
+      path.join(app, "node_modules", FRAMEWORK),
+      FRAMEWORK,
+      "8.0.0-rc.24",
+    );
+    await writePackage(
+      path.join(projectPrisma, "node_modules", TOOLCHAIN),
+      TOOLCHAIN,
+      "8.0.0-rc.25",
+    );
+    await writePackage(
+      path.join(projectPrisma, "node_modules", FRAMEWORK),
+      FRAMEWORK,
+      "8.0.0-rc.25",
+    );
+
+    const error = await refusalOf(
+      await refusedCommandsFor({
+        argv: ["db", "migrate"],
+        cwd: app,
+        shellModuleFile: path.join(projectPrisma, "dist", "prisma.js"),
+      }),
+      "db migrate",
+    );
+
+    expect(error.why).toContain(
+      `The project's ${TOOLCHAIN} 8.0.0-rc.24 is at ${path.join(app, "node_modules", TOOLCHAIN)}.`,
+    );
+    expect(error.why).toContain(
+      `This prisma's ${FRAMEWORK} 8.0.0-rc.25 is at ${path.join(projectPrisma, "node_modules", FRAMEWORK)}.`,
+    );
+    expect(
+      (error.meta?.packages as { name: string }[]).map((copy) => copy.name),
+    ).toEqual([TOOLCHAIN, FRAMEWORK]);
+    expect(error.nextActions[0]?.label).toBe(
+      "Change the project's @prisma/orm-toolchain to 8.0.0-rc.25 and @prisma/orm-framework to 8.0.0-rc.25, the versions this prisma uses, then run the command again.",
+    );
+  });
+
+  it("says when both copies are the same version", async () => {
+    const root = await makeRoot();
+    const app = path.join(root, "app");
+    await mkdir(path.join(app, ".git"), { recursive: true });
+    await writePackage(
+      path.join(app, "node_modules", TOOLCHAIN),
+      TOOLCHAIN,
+      "8.0.0-rc.25",
+    );
+    const shell = await writeOutsidePrisma(root, {
+      [TOOLCHAIN]: "8.0.0-rc.25",
+    });
+
+    const error = await refusalOf(
+      await refusedCommandsFor({
+        argv: ["db", "migrate"],
+        cwd: app,
+        shellModuleFile: shell,
+      }),
+      "db migrate",
+    );
+
+    expect(error.message).toBe(
+      "prisma db migrate cannot run here: the project and this prisma each have their own copy of @prisma/orm-toolchain 8.0.0-rc.25.",
+    );
+    expect(error.why).toContain(
+      "They are the same version installed twice, and two installed copies do not work together even then.",
+    );
+  });
+
+  it("says to reinstall when the project's prisma holds the same version twice", async () => {
+    const root = await makeRoot();
+    const app = path.join(root, "app");
+    await mkdir(path.join(app, ".git"), { recursive: true });
+    const projectPrisma = path.join(app, "node_modules", "prisma");
+    await writePackage(projectPrisma, "prisma", "8.0.0-rc.36");
+    await writePackage(
+      path.join(app, "node_modules", TOOLCHAIN),
+      TOOLCHAIN,
+      "8.0.0-rc.25",
+    );
+    await writePackage(
+      path.join(projectPrisma, "node_modules", TOOLCHAIN),
+      TOOLCHAIN,
+      "8.0.0-rc.25",
+    );
+
+    const error = await refusalOf(
+      await refusedCommandsFor({
+        argv: ["db", "migrate"],
+        cwd: app,
+        shellModuleFile: path.join(projectPrisma, "dist", "prisma.js"),
+      }),
+      "db migrate",
+    );
+
+    expect(error.nextActions).toEqual([
+      {
+        kind: "user-choice",
+        label:
+          "Reinstall the project's dependencies so that this prisma and the project share one copy of @prisma/orm-toolchain, then run the command again.",
+      },
+    ]);
+  });
+
+  it("says in words to run the project's prisma when only --config reaches it", async () => {
+    const root = await makeRoot();
+    const app = path.join(root, "app");
+    await mkdir(path.join(app, ".git"), { recursive: true });
+    await writeFile(path.join(app, "prisma.config.ts"), "", "utf8");
+    await writePackage(
+      path.join(app, "node_modules", TOOLCHAIN),
+      TOOLCHAIN,
+      "8.0.0-rc.24",
+    );
+    const projectPrisma = path.join(app, "node_modules", "prisma");
+    await writePackage(projectPrisma, "prisma", "8.0.0-rc.35");
+    const elsewhere = path.join(root, "elsewhere");
+    await mkdir(elsewhere, { recursive: true });
+    const shell = await writeOutsidePrisma(root, {
+      [TOOLCHAIN]: "8.0.0-rc.25",
+    });
+
+    const error = await refusalOf(
+      await refusedCommandsFor({
+        argv: ["db", "migrate", "--config", "../app/prisma.config.ts"],
+        cwd: elsewhere,
+        shellModuleFile: shell,
+      }),
+      "db migrate",
+    );
+
+    expect(error.nextActions).toEqual([
+      {
+        kind: "user-choice",
+        label: `From the project's directory, run the project's own prisma (installed at ${projectPrisma}) with the same command and arguments.`,
+      },
+    ]);
+  });
+});
+
+describe("running a bin the project installed", () => {
+  it.each([
+    ["npm", "npx --no-install"],
+    ["pnpm", "pnpm exec"],
+    ["yarn", "yarn run"],
+    ["bun", "bun run"],
+  ] as const)("spells %s as %s", (manager, runner) => {
+    expect(installedBinRunner(manager)).toBe(runner);
+  });
+});
+
+describe("a product command where the project's copy is the CLI's own", () => {
+  it("builds the shipped tree unchanged and reads the project's config", async () => {
+    const { dir, marker } = await makeProjectSharingCliCopies();
+    const options: unknown[] = [];
+
+    await main(makeProcess({ argv: ["db", "migrate"], cwd: dir }), (built) => {
       options.push(built);
       return { run: async () => 0 };
     });
+    await main(
+      makeProcess({ argv: ["migration", "list", "--json"], cwd: dir }),
+    );
 
     expect(options).toEqual([undefined]);
+    expect(existsSync(marker)).toBe(true);
   });
 });

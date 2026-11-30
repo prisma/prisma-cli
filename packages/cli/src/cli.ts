@@ -4,6 +4,7 @@ import {
   type CommandFamily,
   createCli,
   defineCommandFamily,
+  type MountedTree,
   telemetryCommandGroup,
   type WorkflowStep,
 } from "@prisma/cli-engine";
@@ -471,13 +472,27 @@ export const mountedCommands: Readonly<Record<string, AnyCommand>> = {
   ...telemetry.commands,
 };
 
+/** One product family's commands refused for this run, keyed by mount
+ *  path, with the family's docs base so their help links where the
+ *  product's does. */
+export interface RefusedCommands {
+  readonly commands: MountedTree;
+  readonly docsBaseUrl: string | undefined;
+}
+
 export interface BuildCliOptions {
-  /** A family whose commands, keyed by mount path, are mounted in place
-   *  of the commands at those paths. */
-  readonly replacements?: CommandFamily;
+  /**
+   * Commands refused for this run. The tree's shape is unchanged: each
+   * one is mounted at a path the shipped tree already has, with that
+   * command's help and arguments, and a handler that refuses. The
+   * product families stay mounted, so their config sections and
+   * redirects are unchanged.
+   */
+  readonly refusedCommands?: readonly RefusedCommands[];
 }
 
 export function buildCli(options: BuildCliOptions = {}): Cli {
+  const refused = options.refusedCommands ?? [];
   return createCli({
     name: CLI_NAME,
     version: getCliVersion(),
@@ -487,10 +502,18 @@ export function buildCli(options: BuildCliOptions = {}): Cli {
       ormCommandFamily,
       skillsCommandFamily,
       v7CommandFamily,
-      ...(options.replacements === undefined ? [] : [options.replacements]),
+      ...refused.map((entry) =>
+        defineCommandFamily({
+          commands: entry.commands,
+          docsBaseUrl: entry.docsBaseUrl,
+        }),
+      ),
     ],
     groups: cliGroups,
-    commands: { ...mountedCommands, ...options.replacements?.commands },
+    commands: Object.assign(
+      { ...mountedCommands },
+      ...refused.map((entry) => entry.commands),
+    ),
     help: {
       tagline: "The Prisma Developer Platform, from your terminal",
       description:
