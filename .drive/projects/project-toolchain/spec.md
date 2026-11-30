@@ -32,7 +32,10 @@ The goal is that no package of ours runs as two copies in one process. Different
 ## Open questions
 
 - Project 13's plan gave as its reason that updating `prisma` must not lock a user out of their project, and rejected "install the matching `prisma`". This design reverses that. The plan and rollout item 19 must say so.
-- Why an application lists `@prisma/orm-toolchain` at all (asked by Will, 2026-11-30). Its config imports the facade's config entrypoint, which uses the toolchain (prisma/orm ADR 329, package table), so the config itself loads a toolchain into the CLI process.
+- Why an application lists `@prisma/orm-toolchain` at all. Investigated 2026-11-30 (prisma/orm main 50f1da8e14); splitting the config out of the toolchain does not remove the second copy:
+  - The config entrypoint (`packages/3-targets/postgres/9-facade/src/exports/config.ts`) imports no toolchain module directly. It reaches the toolchain's migration code through the control descriptors it puts in the config: `@internal/family-sql/control` → `control-instance.ts` → `@internal/migration-tools/spaces`, and the same from the target, the adapter and extensions such as pgvector.
+  - The application also needs the toolchain outside the config: its migration files import `@prisma/orm-postgres/migration`, which runs the toolchain's migration code when the file is executed, and the vite plugin is toolchain code.
+  - The failure is between two copies of `@prisma/orm-framework`, not of the toolchain. The config builds data-type values and descriptors with the application's framework; the CLI's toolchain reads them with the framework it resolves. A toolchain installed in the application resolves the application's framework (it is a peer); one carried by a separate `prisma` install resolves that install's framework. So the second copy goes away only when the toolchain the CLI runs is the application's copy, which is what the check above requires.
 
 ## Out of scope
 
