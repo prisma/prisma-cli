@@ -12,9 +12,10 @@ import { describe, expect, it } from "vitest";
 
 import {
   COMPOSER_COMMAND_PACKAGES,
-  findMismatchedPackageCopies,
+  findSecondCopies,
   ORM_COMMAND_PACKAGES,
-  projectPackageDirs,
+  projectPackageDir,
+  type SecondCopy,
 } from "../src/lib/package-copies";
 
 const TOOLCHAIN = "@prisma/orm-toolchain";
@@ -59,6 +60,12 @@ async function writePrisma(
   return bin;
 }
 
+async function secondCopiesOf(
+  request: Parameters<typeof findSecondCopies>[0],
+): Promise<readonly SecondCopy[]> {
+  return (await findSecondCopies(request)).secondCopies;
+}
+
 async function makeRepository(dir: string): Promise<string> {
   await mkdir(path.join(dir, ".git"), { recursive: true });
   return dir;
@@ -83,8 +90,8 @@ describe("finding a second copy of an ORM package", () => {
     );
 
     expect(
-      await findMismatchedPackageCopies({
-        projectDirs: [path.join(app, "src")],
+      await secondCopiesOf({
+        projectDir: path.join(app, "src"),
         shellModuleFile: shell,
         packages: ORM_COMMAND_PACKAGES,
       }),
@@ -107,8 +114,8 @@ describe("finding a second copy of an ORM package", () => {
     );
 
     expect(
-      await findMismatchedPackageCopies({
-        projectDirs: [app],
+      await secondCopiesOf({
+        projectDir: app,
         shellModuleFile: shell,
         packages: ORM_COMMAND_PACKAGES,
       }),
@@ -144,8 +151,8 @@ describe("finding a second copy of an ORM package", () => {
     );
 
     expect(
-      await findMismatchedPackageCopies({
-        projectDirs: [app],
+      await secondCopiesOf({
+        projectDir: app,
         shellModuleFile: shell,
         packages: ORM_COMMAND_PACKAGES,
       }),
@@ -202,8 +209,8 @@ describe("finding a second copy of an ORM package", () => {
     );
 
     expect(
-      await findMismatchedPackageCopies({
-        projectDirs: [app],
+      await secondCopiesOf({
+        projectDir: app,
         shellModuleFile: path.join(
           app,
           "node_modules",
@@ -234,8 +241,8 @@ describe("finding a second copy of an ORM package", () => {
     );
 
     expect(
-      await findMismatchedPackageCopies({
-        projectDirs: [app],
+      await secondCopiesOf({
+        projectDir: app,
         shellModuleFile: shell,
         packages: ORM_COMMAND_PACKAGES,
       }),
@@ -265,8 +272,8 @@ describe("finding a second copy of an ORM package", () => {
     );
 
     expect(
-      await findMismatchedPackageCopies({
-        projectDirs: [path.join(app, "packages", "api")],
+      await secondCopiesOf({
+        projectDir: path.join(app, "packages", "api"),
         shellModuleFile: shell,
         packages: ORM_COMMAND_PACKAGES,
       }),
@@ -297,15 +304,15 @@ describe("finding a second copy of an ORM package", () => {
     );
 
     expect(
-      await findMismatchedPackageCopies({
-        projectDirs: [app],
+      await secondCopiesOf({
+        projectDir: app,
         shellModuleFile: shell,
         packages: ORM_COMMAND_PACKAGES,
       }),
     ).toEqual([]);
   });
 
-  it("skips a package whose manifest cannot be read", async () => {
+  it("reports, and does not compare, a package whose manifest cannot be read", async () => {
     const root = await makeRoot();
     const app = await makeRepository(path.join(root, "app"));
     await mkdir(path.join(app, "node_modules", TOOLCHAIN), { recursive: true });
@@ -328,13 +335,16 @@ describe("finding a second copy of an ORM package", () => {
       "8.0.0-rc.25",
     );
 
-    expect(
-      await findMismatchedPackageCopies({
-        projectDirs: [app],
-        shellModuleFile: shell,
-        packages: ORM_COMMAND_PACKAGES,
-      }),
-    ).toEqual([]);
+    const search = await findSecondCopies({
+      projectDir: app,
+      shellModuleFile: shell,
+      packages: ORM_COMMAND_PACKAGES,
+    });
+
+    expect(search.secondCopies).toEqual([]);
+    expect(search.unreadable.map((error) => error.packageDir)).toEqual([
+      path.join(app, "node_modules", TOOLCHAIN),
+    ]);
   });
 
   it("resolves the CLI's composer through composer-cli, which carries it", async () => {
@@ -365,8 +375,8 @@ describe("finding a second copy of an ORM package", () => {
     );
 
     expect(
-      await findMismatchedPackageCopies({
-        projectDirs: [app],
+      await secondCopiesOf({
+        projectDir: app,
         shellModuleFile: shell,
         packages: COMPOSER_COMMAND_PACKAGES,
       }),
@@ -380,7 +390,7 @@ describe("finding a second copy of an ORM package", () => {
   });
 });
 
-describe("finding a mismatch across several packages and directories", () => {
+describe("finding second copies of several packages", () => {
   it("reports every package that differs", async () => {
     const app = await makeRepository(path.join(await makeRoot(), "app"));
     const prismaDir = path.join(app, "node_modules", "prisma");
@@ -407,8 +417,8 @@ describe("finding a mismatch across several packages and directories", () => {
     );
 
     expect(
-      await findMismatchedPackageCopies({
-        projectDirs: [app],
+      await secondCopiesOf({
+        projectDir: app,
         shellModuleFile: shell,
         packages: ORM_COMMAND_PACKAGES,
       }),
@@ -425,71 +435,31 @@ describe("finding a mismatch across several packages and directories", () => {
       },
     ]);
   });
-
-  it("finds a mismatch seen from any of the project's directories", async () => {
-    const repo = await makeRepository(path.join(await makeRoot(), "repo"));
-    const prismaDir = path.join(repo, "node_modules", "prisma");
-    const shell = await writePrisma(prismaDir, "8.0.0-rc.36");
-    await writePackage(
-      path.join(repo, "node_modules", TOOLCHAIN),
-      TOOLCHAIN,
-      "8.0.0-rc.25",
-    );
-    const app = path.join(repo, "packages", "app");
-    const appCopy = await writePackage(
-      path.join(app, "node_modules", TOOLCHAIN),
-      TOOLCHAIN,
-      "8.0.0-rc.24",
-    );
-
-    expect(
-      await findMismatchedPackageCopies({
-        projectDirs: [repo],
-        shellModuleFile: shell,
-        packages: ORM_COMMAND_PACKAGES,
-      }),
-    ).toEqual([]);
-    expect(
-      await findMismatchedPackageCopies({
-        projectDirs: [app, repo],
-        shellModuleFile: shell,
-        packages: ORM_COMMAND_PACKAGES,
-      }),
-    ).toEqual([
-      expect.objectContaining({
-        name: TOOLCHAIN,
-        project: { version: "8.0.0-rc.24", path: appCopy },
-      }),
-    ]);
-  });
 });
 
-describe("the directories the project's packages are loaded from", () => {
+describe("the directory the project's packages are loaded from", () => {
   async function writeConfig(dir: string): Promise<void> {
     await mkdir(dir, { recursive: true });
     await writeFile(path.join(dir, "prisma.config.ts"), "", "utf8");
   }
 
-  it("is each directory with a config file up to the repository root", async () => {
+  it("is the nearest directory with a config file", async () => {
     const repo = await makeRepository(path.join(await makeRoot(), "repo"));
     const app = path.join(repo, "packages", "app");
     await writeConfig(repo);
     await writeConfig(app);
     await mkdir(path.join(app, "src"), { recursive: true });
 
-    expect(projectPackageDirs(path.join(app, "src"), undefined)).toEqual([
-      app,
-      repo,
-    ]);
+    expect(projectPackageDir(path.join(app, "src"), undefined)).toBe(app);
   });
 
-  it("is the config file's directory in a monorepo package without one", async () => {
+  it("is the root's config directory in a monorepo package without one", async () => {
     const repo = await makeRepository(path.join(await makeRoot(), "repo"));
     const app = path.join(repo, "packages", "app");
     await mkdir(app, { recursive: true });
     await writeConfig(repo);
 
-    expect(projectPackageDirs(app, undefined)).toEqual([repo]);
+    expect(projectPackageDir(app, undefined)).toBe(repo);
   });
 
   it("is the start directory when there is no config file", async () => {
@@ -497,19 +467,16 @@ describe("the directories the project's packages are loaded from", () => {
     const app = path.join(repo, "packages", "app");
     await mkdir(app, { recursive: true });
 
-    expect(projectPackageDirs(app, undefined)).toEqual([app]);
+    expect(projectPackageDir(app, undefined)).toBe(app);
   });
 
-  it("starts at the directory of the file --config names", async () => {
+  it("is the directory of the file --config names", async () => {
     const repo = await makeRepository(path.join(await makeRoot(), "repo"));
     const tools = path.join(repo, "tools");
     await mkdir(tools, { recursive: true });
     await writeFile(path.join(tools, "orm.config.ts"), "", "utf8");
     await writeConfig(repo);
 
-    expect(projectPackageDirs(repo, "tools/orm.config.ts")).toEqual([
-      tools,
-      repo,
-    ]);
+    expect(projectPackageDir(repo, "tools/orm.config.ts")).toBe(tools);
   });
 });

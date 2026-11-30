@@ -45,7 +45,7 @@ vi.mock("../src/lib/package-copies", async (importOriginal) => {
     await importOriginal<typeof import("../src/lib/package-copies")>();
   return {
     ...original,
-    findMismatchedPackageCopies: vi.fn(original.findMismatchedPackageCopies),
+    findSecondCopies: vi.fn(original.findSecondCopies),
   };
 });
 
@@ -251,7 +251,7 @@ async function writeOutsidePrisma(
 }
 
 beforeEach(() => {
-  vi.mocked(packageCopies.findMismatchedPackageCopies).mockClear();
+  vi.mocked(packageCopies.findSecondCopies).mockClear();
 });
 
 const FAMILY_NAMES = new Map([
@@ -301,7 +301,7 @@ describe("which invocations run the check", () => {
 
     await main(proc, () => ({ run: async () => 0 }));
 
-    expect(packageCopies.findMismatchedPackageCopies).not.toHaveBeenCalled();
+    expect(packageCopies.findSecondCopies).not.toHaveBeenCalled();
   });
 
   it("runs the check for a product command", async () => {
@@ -310,7 +310,7 @@ describe("which invocations run the check", () => {
 
     await main(proc, () => ({ run: async () => 0 }));
 
-    expect(packageCopies.findMismatchedPackageCopies).toHaveBeenCalled();
+    expect(packageCopies.findSecondCopies).toHaveBeenCalled();
   });
 });
 
@@ -394,6 +394,39 @@ describe("the commands a second copy refuses", () => {
 });
 
 describe("the copy the check compares is the copy the config loads", () => {
+  it("does not refuse a package's own prisma because of a copy beside a repository-wide config", async () => {
+    const repo = path.join(await makeRoot(), "repo");
+    await mkdir(path.join(repo, ".git"), { recursive: true });
+    await writeFile(
+      path.join(repo, "prisma.config.ts"),
+      "export default {};\n",
+      "utf8",
+    );
+    await writePackage(
+      path.join(repo, "node_modules", TOOLCHAIN),
+      TOOLCHAIN,
+      "8.0.0-rc.24",
+    );
+    const b = path.join(repo, "packages", "b");
+    await mkdir(b, { recursive: true });
+    await writeMarkerConfig(b, path.join(b, "evaluated"));
+    const bPrisma = path.join(b, "node_modules", "prisma");
+    await writePackage(bPrisma, "prisma", "8.0.0-rc.36");
+    await writePackage(
+      path.join(b, "node_modules", TOOLCHAIN),
+      TOOLCHAIN,
+      "8.0.0-rc.25",
+    );
+
+    expect(
+      await refusedCommandsFor({
+        argv: ["db", "migrate"],
+        cwd: b,
+        shellModuleFile: path.join(bPrisma, "dist", "prisma.js"),
+      }),
+    ).toEqual([]);
+  });
+
   /** A monorepo whose only config is at its root, run from a package
    *  that has its own node_modules. */
   async function makeMonorepo(): Promise<{
@@ -604,8 +637,44 @@ describe("what the error says", () => {
       {
         kind: "run-command",
         label:
-          "Run the project's own prisma instead, adding your own arguments after the command",
+          "Run the project's own prisma instead, adding your other arguments after the command",
         command: "pnpm exec prisma db migrate",
+      },
+    ]);
+  });
+
+  it("keeps the --config the user gave in the suggested command, and nothing else", async () => {
+    const { dir } = await makeProjectWithSecondCopy();
+    await writePackage(
+      path.join(dir, "node_modules", "prisma"),
+      "prisma",
+      "8.0.0-rc.35",
+    );
+    await writeFile(path.join(dir, "package-lock.json"), "{}", "utf8");
+    const configDir = path.join(dir, "config dir");
+    await mkdir(configDir, { recursive: true });
+    await writeMarkerConfig(configDir, path.join(configDir, "evaluated"));
+    const proc = makeProcess({
+      argv: [
+        "migration",
+        "show",
+        "20261130_init",
+        "--config",
+        "config dir/prisma.config.ts",
+        "--json",
+      ],
+      cwd: dir,
+    });
+
+    await main(proc);
+
+    expect(resultFailure(proc.stdoutText).nextActions).toEqual([
+      {
+        kind: "run-command",
+        label:
+          "Run the project's own prisma instead, adding your other arguments after the command",
+        command:
+          "npx --no-install prisma migration show --config 'config dir/prisma.config.ts'",
       },
     ]);
   });

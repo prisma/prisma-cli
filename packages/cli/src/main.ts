@@ -18,10 +18,11 @@ export async function main(
   // Before the CLI is built, so a refused command never reaches the
   // engine's config loading, which evaluates the project's config with
   // the project's packages.
+  // A check that fails refuses nothing.
   const refusedCommands = await refusedCommandsFor({
     argv: proc.argv.slice(2),
     cwd: proc.cwd(),
-  });
+  }).catch(() => []);
   let cli: Cli;
   try {
     cli = buildCliForRun(

@@ -17,11 +17,19 @@ export interface PackageCopy {
   readonly path: string;
 }
 
-/** One package installed twice: the project's copy and the CLI's. */
-export interface MismatchedPackageCopies {
+/** A package the project has a second copy of: the project's copy and
+ *  the CLI's. */
+export interface SecondCopy {
   readonly name: string;
   readonly project: PackageCopy;
   readonly cli: PackageCopy;
+}
+
+/** What a search found: the second copies, and the packages it could
+ *  not compare because a copy could not be read. */
+export interface SecondCopySearch {
+  readonly secondCopies: readonly SecondCopy[];
+  readonly unreadable: readonly PackageCopyUnreadableError[];
 }
 
 export const ORM_COMMAND_PACKAGES: readonly CheckedPackage[] = [
@@ -53,68 +61,68 @@ export class PackageCopyUnreadableError extends TaggedError(
 }
 
 /**
- * The directories the project's packages are loaded from: each one
- * holding a config file that discovery would collect, from the start
- * directory up to the repository boundary, because each config file
- * resolves its imports from its own directory. The start directory is
- * the `--config` file's directory when one is named, otherwise `cwd`;
- * it alone is returned when no config file is found. A `parent` key is
- * not followed: reading it means evaluating the file.
+ * The directory the project's packages are loaded from: the `--config`
+ * file's directory when one is named, otherwise the directory of the
+ * nearest `prisma.config.ts` at or above `cwd` within its repository,
+ * otherwise `cwd`. Config files further up are not searched from: a
+ * repository-wide config may import nothing from a product, and a copy
+ * beside it would refuse a command that works.
  */
-export function projectPackageDirs(
+export function projectPackageDir(
   cwd: string,
   configPath: string | undefined,
-): readonly string[] {
-  const start = realpathOr(
-    configPath === undefined
-      ? path.resolve(cwd)
-      : path.dirname(path.resolve(cwd, configPath)),
-  );
-  const withConfig = searchDirs(start).filter((dir) =>
-    isFile(path.join(dir, CONFIG_FILE_NAME)),
-  );
-  if (configPath !== undefined && withConfig[0] !== start) {
-    return [start, ...withConfig];
+): string {
+  if (configPath !== undefined) {
+    return realpathOr(path.dirname(path.resolve(cwd, configPath)));
   }
-  return withConfig.length === 0 ? [start] : withConfig;
+  const start = realpathOr(path.resolve(cwd));
+  return (
+    searchDirs(start).find((dir) => isFile(path.join(dir, CONFIG_FILE_NAME))) ??
+    start
+  );
 }
 
 /**
- * The packages whose project copy is not the copy the shell would load.
- * The project's copies are looked for from each of `projectDirs`; the
- * shell's copy resolves from `shellModuleFile`. A package missing or
- * unreadable on either side is left out, so the check never stops a
- * command it cannot judge.
+ * The packages the project has a second copy of. The project's copy is
+ * looked for from `projectDir`; the shell's copy resolves from
+ * `shellModuleFile`. A package missing on either side is left out; one
+ * whose copy cannot be read is reported as unreadable instead.
  */
-export async function findMismatchedPackageCopies(request: {
-  readonly projectDirs: readonly string[];
+export async function findSecondCopies(request: {
+  readonly projectDir: string;
   readonly shellModuleFile: string;
   readonly packages: readonly CheckedPackage[];
-}): Promise<readonly MismatchedPackageCopies[]> {
-  const perPackage = await Promise.all(
-    request.packages.map(async (checked) => {
-      const projectCopies = await Promise.all(
-        request.projectDirs.map((dir) => findProjectPackage(dir, checked.name)),
-      );
-      const distinct = new Map<string, PackageCopy>();
-      for (const copy of projectCopies) {
-        if (copy !== null) {
-          distinct.set(copy.path, copy);
+}): Promise<SecondCopySearch> {
+  const results = await Promise.all(
+    request.packages.map((checked) =>
+      Result.gen(async function* () {
+        const project = yield* Result.await(
+          findProjectPackage(request.projectDir, checked.name),
+        );
+        if (project === null) {
+          return Result.ok(null);
         }
-      }
-      if (distinct.size === 0) {
-        return [];
-      }
-      const cli = await findShellPackage(request.shellModuleFile, checked);
-      if (cli === null) {
-        return [];
-      }
-      return [...distinct.values()]
-        .filter((project) => project.path !== cli.path)
-        .map((project) => ({ name: checked.name, project, cli }));
-    }),
+        const cli = yield* Result.await(
+          findShellPackage(request.shellModuleFile, checked),
+        );
+        return Result.ok(
+          cli === null || cli.path === project.path
+            ? null
+            : { name: checked.name, project, cli },
+        );
+      }),
+    ),
   );
-  return perPackage.flat();
+  const secondCopies: SecondCopy[] = [];
+  const unreadable: PackageCopyUnreadableError[] = [];
+  for (const result of results) {
+    if (result.isErr()) {
+      unreadable.push(result.error);
+    } else if (result.value !== null) {
+      secondCopies.push(result.value);
+    }
+  }
+  return { secondCopies, unreadable };
 }
 
 /** The nearest `node_modules/<name>` at or above `dir`, inside its
@@ -124,33 +132,27 @@ export async function findMismatchedPackageCopies(request: {
 export async function findProjectPackage(
   dir: string,
   name: string,
-): Promise<PackageCopy | null> {
+): Promise<Result<PackageCopy | null, PackageCopyUnreadableError>> {
   const packageDir = searchDirs(path.resolve(dir))
     .map((candidate) => path.join(candidate, "node_modules", name))
     .find((candidate) => existsSync(path.join(candidate, "package.json")));
-  return packageDir === undefined ? null : readableCopy(packageDir);
+  return packageDir === undefined ? Result.ok(null) : readCopy(packageDir);
 }
 
 async function findShellPackage(
   shellModuleFile: string,
   checked: CheckedPackage,
-): Promise<PackageCopy | null> {
+): Promise<Result<PackageCopy | null, PackageCopyUnreadableError>> {
   let fromDir = path.dirname(shellModuleFile);
   if (checked.via !== undefined) {
     const carrier = await resolvePackage(fromDir, checked.via);
     if (carrier === null) {
-      return null;
+      return Result.ok(null);
     }
     fromDir = carrier.dir;
   }
   const resolved = await resolvePackage(fromDir, checked.name);
-  return resolved === null ? null : readableCopy(resolved.dir);
-}
-
-/** An unreadable copy counts as absent: the check fails open. */
-async function readableCopy(packageDir: string): Promise<PackageCopy | null> {
-  const copy = await readCopy(packageDir);
-  return copy.isOk() ? copy.value : null;
+  return resolved === null ? Result.ok(null) : readCopy(resolved.dir);
 }
 
 function readCopy(

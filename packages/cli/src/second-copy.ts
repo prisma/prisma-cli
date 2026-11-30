@@ -33,12 +33,14 @@ import { configPathFromArgv, flagTokens } from "./lib/argv";
 import {
   type CheckedPackage,
   COMPOSER_COMMAND_PACKAGES,
-  findMismatchedPackageCopies,
   findProjectPackage,
-  type MismatchedPackageCopies,
+  findSecondCopies,
   ORM_COMMAND_PACKAGES,
-  projectPackageDirs,
+  type PackageCopy,
+  projectPackageDir,
+  type SecondCopy,
 } from "./lib/package-copies";
+import { formatShellCommand } from "./shell-command";
 
 export const SECOND_PACKAGE_COPY_CODE = "CLI.SECOND_PACKAGE_COPY";
 
@@ -116,7 +118,8 @@ export interface SecondCopyCheckRequest {
  * For each invoked product family with a second copy in the project,
  * its refused commands, replaced by stand-ins that keep their help and
  * arguments and fail with CLI.SECOND_PACKAGE_COPY. Empty when nothing
- * is refused.
+ * is refused. A package whose copy cannot be read is not compared: the
+ * check never stops a command it cannot judge.
  */
 export async function refusedCommandsFor(
   request: SecondCopyCheckRequest,
@@ -128,11 +131,11 @@ export async function refusedCommandsFor(
   const shellModuleFile =
     request.shellModuleFile ?? fileURLToPath(import.meta.url);
   const configPath = configPathFromArgv(request.argv) || undefined;
-  const projectDirs = projectPackageDirs(request.cwd, configPath);
+  const projectDir = projectPackageDir(request.cwd, configPath);
   const refused = await Promise.all(
     products.map(async (product) => {
-      const copies = await findMismatchedPackageCopies({
-        projectDirs,
+      const { secondCopies: copies } = await findSecondCopies({
+        projectDir,
         shellModuleFile,
         packages: product.packages,
       });
@@ -141,7 +144,8 @@ export async function refusedCommandsFor(
       }
       const recovery = await recoveryFor({
         cwd: request.cwd,
-        projectDirs,
+        configPath,
+        projectDir,
         shellModuleFile,
         packages: product.packages,
       });
@@ -187,7 +191,13 @@ function refusingStandIn(
 export type SecondCopyRecovery =
   /** The project's own prisma, found from the current directory, would
    *  run the command. */
-  | { readonly kind: "run-project-prisma"; readonly runner: string }
+  | {
+      readonly kind: "run-project-prisma";
+      readonly runner: string;
+      /** The `--config` the user gave, kept so the command reads the
+       *  same config. */
+      readonly configPath: string | undefined;
+    }
   /** The project's own prisma would run the command, but it is not
    *  reachable from the current directory. */
   | { readonly kind: "run-project-prisma-elsewhere"; readonly path: string }
@@ -197,34 +207,31 @@ export type SecondCopyRecovery =
   | {
       readonly kind: "align-versions";
       readonly prisma: "running" | "project";
-      readonly copies: readonly MismatchedPackageCopies[];
+      readonly copies: readonly SecondCopy[];
     };
 
 async function recoveryFor(request: {
   readonly cwd: string;
-  readonly projectDirs: readonly string[];
+  readonly configPath: string | undefined;
+  readonly projectDir: string;
   readonly shellModuleFile: string;
   readonly packages: readonly CheckedPackage[];
 }): Promise<SecondCopyRecovery> {
-  const fromCwd = await findProjectPackage(request.cwd, CLI_NAME);
-  const projectPrisma =
-    fromCwd ?? (await findProjectPrismaFrom(request.projectDirs));
+  const fromCwd = await projectPrismaAt(request.cwd);
+  const projectPrisma = fromCwd ?? (await projectPrismaAt(request.projectDir));
   if (projectPrisma === null) {
     return { kind: "install-project-prisma" };
   }
   if (isInside(realpathOr(request.shellModuleFile), projectPrisma.path)) {
-    return {
-      kind: "align-versions",
-      prisma: "running",
-      copies: await findMismatchedPackageCopies(request),
-    };
+    const { secondCopies } = await findSecondCopies(request);
+    return { kind: "align-versions", prisma: "running", copies: secondCopies };
   }
-  const copies = await findMismatchedPackageCopies({
+  const { secondCopies } = await findSecondCopies({
     ...request,
     shellModuleFile: path.join(projectPrisma.path, "package.json"),
   });
-  if (copies.length > 0) {
-    return { kind: "align-versions", prisma: "project", copies };
+  if (secondCopies.length > 0) {
+    return { kind: "align-versions", prisma: "project", copies: secondCopies };
   }
   if (fromCwd === null) {
     return { kind: "run-project-prisma-elsewhere", path: projectPrisma.path };
@@ -235,14 +242,14 @@ async function recoveryFor(request: {
     runner: installedBinRunner(
       (manager.isOk() ? manager.value : null) ?? "npm",
     ),
+    configPath: request.configPath,
   };
 }
 
-async function findProjectPrismaFrom(dirs: readonly string[]) {
-  const found = await Promise.all(
-    dirs.map((dir) => findProjectPackage(dir, CLI_NAME)),
-  );
-  return found.find((copy) => copy !== null) ?? null;
+/** The project's own prisma; an unreadable one counts as none. */
+async function projectPrismaAt(dir: string): Promise<PackageCopy | null> {
+  const found = await findProjectPackage(dir, CLI_NAME);
+  return found.isOk() ? found.value : null;
 }
 
 function isInside(file: string, dir: string): boolean {
@@ -254,10 +261,10 @@ function isInside(file: string, dir: string): boolean {
 
 export function secondPackageCopyError(input: {
   readonly commandPath: string;
-  readonly copies: readonly MismatchedPackageCopies[];
+  readonly copies: readonly SecondCopy[];
   readonly recovery: SecondCopyRecovery;
 }): CliStructuredError {
-  const [first] = input.copies as [MismatchedPackageCopies];
+  const [first] = input.copies as [SecondCopy];
   const command = `${CLI_NAME} ${input.commandPath}`;
   const summary =
     first.project.version === first.cli.version
@@ -282,7 +289,7 @@ export function secondPackageCopyError(input: {
   });
 }
 
-function describeCopies(copy: MismatchedPackageCopies): string[] {
+function describeCopies(copy: SecondCopy): string[] {
   const lines = [
     `The project's ${copy.name} ${copy.project.version} is at ${copy.project.path}.`,
     `This ${CLI_NAME}'s ${copy.name} ${copy.cli.version} is at ${copy.cli.path}.`,
@@ -304,8 +311,15 @@ function nextActions(
       return [
         {
           kind: "run-command",
-          label: `Run the project's own ${CLI_NAME} instead, adding your own arguments after the command`,
-          command: `${recovery.runner} ${CLI_NAME} ${commandPath}`,
+          label: `Run the project's own ${CLI_NAME} instead, adding your other arguments after the command`,
+          command: formatShellCommand([
+            ...recovery.runner.split(" "),
+            CLI_NAME,
+            ...commandPath.split(" "),
+            ...(recovery.configPath === undefined
+              ? []
+              : ["--config", recovery.configPath]),
+          ]),
         },
       ];
     case "run-project-prisma-elsewhere":
@@ -329,7 +343,7 @@ function nextActions(
 
 function alignActions(recovery: {
   readonly prisma: "running" | "project";
-  readonly copies: readonly MismatchedPackageCopies[];
+  readonly copies: readonly SecondCopy[];
 }): readonly NextAction[] {
   const whose =
     recovery.prisma === "running"
