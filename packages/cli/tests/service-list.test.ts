@@ -182,11 +182,18 @@ describe("prisma service list", () => {
       why: 'Project "acme-app" (proj_1) has no branch named "prodution". The name may be mistyped, or the branch may have been deleted.',
       meta: { projectId: "proj_1", branchName: "prodution" },
     });
-    expect(frame.envelope.error.nextActions).toContainEqual(
-      expect.objectContaining({
+    expect(frame.envelope.error.nextActions).toEqual([
+      {
+        kind: "user-choice",
+        label:
+          "Pass --branch with the name of a branch the project has, or omit it to use the default branch.",
+      },
+      {
+        kind: "run-command",
+        label: "List the project's branches",
         command: "prisma branch list --project proj_1",
-      }),
-    );
+      },
+    ]);
   });
 
   it("emits the completed json envelope with commandId service.list", async () => {
