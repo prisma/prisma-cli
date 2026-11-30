@@ -199,7 +199,7 @@ async function namedBranchOf(
   ctx: ServiceContext,
   project: ProjectSummary,
   name: string,
-  createsBranch: boolean,
+  acceptsUnlistedBranch: boolean,
 ): Promise<ResolvedServiceBranch> {
   const branches = await listProjectBranches(ctx.api, {
     projectId: project.id,
@@ -210,7 +210,7 @@ async function namedBranchOf(
   if (listed) {
     return listedBranch(listed);
   }
-  if (createsBranch) {
+  if (acceptsUnlistedBranch) {
     return namedBranch(name);
   }
   throw branchNotFoundError(project, name);
@@ -237,13 +237,23 @@ async function defaultBranchOf(
 /** The Branch a command was pointed at: a `--branch` name to look up, or
  *  one an address already resolved. Neither means the default Branch. */
 type BranchTarget =
-  | { readonly branchName?: string; readonly branch?: undefined }
-  | { readonly branch: ResolvedServiceBranch; readonly branchName?: undefined };
+  | {
+      readonly branchName?: string;
+      readonly branch?: undefined;
+      /** Use a `--branch` the Project does not list as typed, for
+       *  `service create`, which creates it. */
+      readonly acceptsUnlistedBranch?: boolean;
+    }
+  | {
+      readonly branch: ResolvedServiceBranch;
+      readonly branchName?: undefined;
+      readonly acceptsUnlistedBranch?: undefined;
+    };
 
 export async function resolveServiceProjectContext(
   ctx: ServiceContext,
   explicitProject: string | undefined,
-  options: { commandName: string; createsBranch?: boolean } & BranchTarget,
+  options: { commandName: string } & BranchTarget,
 ): Promise<ResolvedServiceProjectContext> {
   requireBranchFlagValue(options.branchName);
   const workspace = await requireWorkspace(ctx);
@@ -270,7 +280,7 @@ export async function resolveServiceProjectContext(
           ctx,
           resolved.project,
           options.branchName,
-          options.createsBranch === true,
+          options.acceptsUnlistedBranch === true,
         )
       : await defaultBranchOf(ctx, resolved.project));
 

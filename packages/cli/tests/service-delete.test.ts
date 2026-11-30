@@ -464,7 +464,7 @@ describe("prisma service delete", () => {
       { cwd: harness.cwd, env: harness.env },
     );
 
-    expect(result.exitCode).not.toBe(0);
+    expect(result.exitCode).toBe(2);
     const frame = result.json.at(-1);
     if (frame?.kind !== "result" || frame.envelope.ok) {
       throw new Error("expected an errored envelope");

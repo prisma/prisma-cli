@@ -56,7 +56,7 @@ export const serviceCreateCommand = defineCommand({
 
     const target = await resolveServiceProjectContext(ctx, args.flags.project, {
       commandName: "service create",
-      createsBranch: true,
+      acceptsUnlistedBranch: true,
       ...(args.flags.branch !== undefined
         ? { branchName: args.flags.branch }
         : {}),

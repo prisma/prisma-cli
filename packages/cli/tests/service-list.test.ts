@@ -171,13 +171,15 @@ describe("prisma service list", () => {
       { cwd: harness.cwd, env: harness.env },
     );
 
-    expect(result.exitCode).not.toBe(0);
+    expect(result.exitCode).toBe(2);
     const frame = result.json.at(-1);
     if (frame?.kind !== "result" || frame.envelope.ok) {
       throw new Error("expected an errored envelope");
     }
     expect(frame.envelope.error).toMatchObject({
       code: "SERVICE.BRANCH_NOT_FOUND",
+      summary: 'Project "acme-app" has no branch named "prodution"',
+      why: 'Project "acme-app" (proj_1) has no branch named "prodution". The name may be mistyped, or the branch may have been deleted.',
       meta: { projectId: "proj_1", branchName: "prodution" },
     });
     expect(frame.envelope.error.nextActions).toContainEqual(

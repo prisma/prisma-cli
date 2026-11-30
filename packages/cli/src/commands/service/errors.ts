@@ -292,12 +292,12 @@ export function branchNotFoundError(
       why: `Project "${project.name}" (${project.id}) has no branch named "${branchName}". The name may be mistyped, or the branch may have been deleted.`,
       meta: { projectId: project.id, branchName },
       nextActions: [
+        adviceAction(
+          "Pass --branch with the name of a branch the project has, or omit it to use the default branch.",
+        ),
         runCommandAction(
           "List the project's branches",
           `branch list --project ${project.id}`,
-        ),
-        adviceAction(
-          "Pass --branch with a branch from that list, or omit it to use the default branch.",
         ),
       ],
     },

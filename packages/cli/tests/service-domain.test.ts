@@ -89,6 +89,50 @@ it.each([
   "retry",
   "wait",
   "delete",
+])("with a mistyped --branch, %s says the branch is missing", async (command) => {
+  const listings: unknown[] = [];
+  const harness = await makeServiceCli({
+    routes: domainRoutes({
+      "GET /v1/projects/{projectId}/branches": () => ({ data: page([]) }),
+      "GET /v1/apps": (init) => {
+        listings.push(init.params?.query?.branchGitName);
+        return { data: page([]) };
+      },
+    }),
+  });
+
+  const result = await harness.cli.run(
+    [
+      "service",
+      "domain",
+      command,
+      "shop.acme.com",
+      ...TARGET_ARGS,
+      "--branch",
+      "prodution",
+      "--json",
+      ...(command === "delete" ? ["--confirm", "shop.acme.com"] : []),
+    ],
+    { cwd: harness.cwd, env: harness.env },
+  );
+
+  expect(result.exitCode).toBe(2);
+  const frame = result.json.at(-1);
+  if (frame?.kind !== "result" || frame.envelope.ok)
+    throw new Error("expected an errored envelope");
+  expect(frame.envelope.error).toMatchObject({
+    code: "SERVICE.BRANCH_NOT_FOUND",
+    meta: { projectId: "proj_1", branchName: "prodution" },
+  });
+  expect(listings).toEqual([]);
+});
+
+it.each([
+  "add",
+  "show",
+  "retry",
+  "wait",
+  "delete",
 ])("keeps the supplied branch in %s invalid-hostname recovery", async (command) => {
   const harness = await makeServiceCli({ routes: domainRoutes() });
   const result = await harness.cli.run(
