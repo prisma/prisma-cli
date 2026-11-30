@@ -200,7 +200,13 @@ export type SecondCopyRecovery =
     }
   /** The project's own prisma would run the command, but it is not
    *  reachable from the current directory. */
-  | { readonly kind: "run-project-prisma-elsewhere"; readonly path: string }
+  | {
+      readonly kind: "run-project-prisma-elsewhere";
+      readonly path: string;
+      /** The absolute path of the `--config` file, which is how that
+       *  prisma is reached. */
+      readonly configFile: string | undefined;
+    }
   | { readonly kind: "install-project-prisma" }
   /** The prisma the user would run is refused too: these copies differ
    *  between it and the project. */
@@ -234,7 +240,14 @@ async function recoveryFor(request: {
     return { kind: "align-versions", prisma: "project", copies: secondCopies };
   }
   if (fromCwd === null) {
-    return { kind: "run-project-prisma-elsewhere", path: projectPrisma.path };
+    return {
+      kind: "run-project-prisma-elsewhere",
+      path: projectPrisma.path,
+      configFile:
+        request.configPath === undefined
+          ? undefined
+          : path.resolve(request.cwd, request.configPath),
+    };
   }
   const manager = Result.try(() => detectPackageManagerSync(request.cwd));
   return {
@@ -326,7 +339,10 @@ function nextActions(
       return [
         {
           kind: "user-choice",
-          label: `From the project's directory, run the project's own ${CLI_NAME} (installed at ${recovery.path}) with the same command and arguments.`,
+          label:
+            recovery.configFile === undefined
+              ? `From the project's directory, run the project's own ${CLI_NAME} (installed at ${recovery.path}) with the same command and arguments.`
+              : `From the project's directory, run the project's own ${CLI_NAME} (installed at ${recovery.path}) with the same command and arguments, giving --config ${recovery.configFile}.`,
         },
       ];
     case "install-project-prisma":

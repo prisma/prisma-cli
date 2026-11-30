@@ -3,7 +3,7 @@ import { readFile, realpath } from "node:fs/promises";
 import path from "node:path";
 import { realpathOr } from "@prisma/cli-engine";
 import { Result, TaggedError } from "better-result";
-import { resolvePackage } from "./skills/resolve";
+import { resolvePackage } from "./resolve-package";
 
 export interface CheckedPackage {
   readonly name: string;
@@ -61,8 +61,9 @@ export class PackageCopyUnreadableError extends TaggedError(
 }
 
 /**
- * The directory the project's packages are loaded from: the `--config`
- * file's directory when one is named, otherwise the directory of the
+ * The directory the project's packages are loaded from: the directory
+ * of the `--config` file's real path when one is named, because the
+ * engine evaluates the real file, otherwise the directory of the
  * nearest `prisma.config.ts` at or above `cwd` within its repository,
  * otherwise `cwd`. Config files further up are not searched from: a
  * repository-wide config may import nothing from a product, and a copy
@@ -73,7 +74,7 @@ export function projectPackageDir(
   configPath: string | undefined,
 ): string {
   if (configPath !== undefined) {
-    return realpathOr(path.dirname(path.resolve(cwd, configPath)));
+    return path.dirname(realpathOr(path.resolve(cwd, configPath)));
   }
   const start = realpathOr(path.resolve(cwd));
   return (

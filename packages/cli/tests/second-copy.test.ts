@@ -853,7 +853,7 @@ describe("what the error says", () => {
     expect(error.nextActions).toEqual([
       {
         kind: "user-choice",
-        label: `From the project's directory, run the project's own prisma (installed at ${projectPrisma}) with the same command and arguments.`,
+        label: `From the project's directory, run the project's own prisma (installed at ${projectPrisma}) with the same command and arguments, giving --config ${path.join(app, "prisma.config.ts")}.`,
       },
     ]);
   });

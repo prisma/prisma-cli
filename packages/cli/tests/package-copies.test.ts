@@ -470,6 +470,20 @@ describe("the directory the project's packages are loaded from", () => {
     expect(projectPackageDir(app, undefined)).toBe(app);
   });
 
+  it("is the real file's directory when --config names a link", async () => {
+    const repo = await makeRepository(path.join(await makeRoot(), "repo"));
+    const real = path.join(repo, "apps", "api");
+    await writeConfig(real);
+    const links = path.join(repo, "configs");
+    await mkdir(links, { recursive: true });
+    await symlink(
+      path.join(real, "prisma.config.ts"),
+      path.join(links, "api.config.ts"),
+    );
+
+    expect(projectPackageDir(repo, "configs/api.config.ts")).toBe(real);
+  });
+
   it("is the directory of the file --config names", async () => {
     const repo = await makeRepository(path.join(await makeRoot(), "repo"));
     const tools = path.join(repo, "tools");
