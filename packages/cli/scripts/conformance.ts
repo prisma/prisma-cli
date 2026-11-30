@@ -32,6 +32,7 @@ import { realTarballIo } from "@repo/cli-conformance/tarball-io";
 import { checkValidatorNoThrow } from "@repo/cli-conformance/validator-no-throw";
 import {
   composerCommandFamily,
+  deployCommandFamily,
   mountedCommands,
   ormCommandFamily,
   platformCommandFamily,
@@ -88,6 +89,7 @@ function validatorNoThrow(): readonly Finding[] {
     sections: sectionsFrom({
       families: [
         platformCommandFamily,
+        deployCommandFamily,
         composerCommandFamily,
         ormCommandFamily,
       ],

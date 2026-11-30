@@ -20,7 +20,7 @@ Namespaces:
 | `BUCKET` | Bucket and bucket-key management (`prisma bucket`) |
 | `CLI` | Engine-level invocation: arguments, config loading, prompts, consent, credentials, child processes |
 | `CONFIG` | The `composer` section of `prisma.config.ts` and its `config` and `secrets` adapters (`prisma dev`, `prisma deploy`) |
-| `DEPLOY` | Deploying, listing and destroying a Composer app (`prisma deploy`, `prisma deploy list`, and the `deploy` and `destroy` operations of `@prisma/composer/control`) |
+| `DEPLOY` | Deploying, listing and destroying a Composer app (`prisma deploy`, `prisma deploy list`, and the `deploy` and `destroy` operations of `@prisma/composer/control`), and building the one Service of a repository with no Composer config (`prisma deploy`), whose codes start with `DEPLOY.SERVICE_` |
 | `DEV` | Running an app on this machine with Composer (`prisma dev`, `prisma dev url`, `prisma dev stop`, `prisma emulator list`) |
 | `FEEDBACK` | Sending product feedback (`prisma feedback`) |
 | `GIT` | Git repository connections (`prisma git`) |
@@ -355,6 +355,18 @@ Composer starts the deploy engine with Node, and no `node` was found on PATH. Th
 ### DEPLOY.PREFLIGHT_FAILED
 
 An extension's preflight step failed before the engine ran, or the preflight results could not be composed into the engine's environment. On the Prisma Cloud target the preflight is the environment-variable check against the connected project and branch, so this is the code behind a failed `check environment variables` step. The underlying error's message rides in the envelope.
+
+### DEPLOY.SERVICE_BUILD_FAILED
+
+`prisma deploy` in a repository with no `composer` section ran the Service's build command, and it exited with an error. Nothing was deployed. The command's output is printed before the error (in `--json` mode, as `output` events with `source: "build"`), and `meta.output` holds the end of it. The fix is to run the build command in the Service folder and fix what it reports, or to set `build` in the `service` section of `prisma.config.ts`. Meta: `command`, `seconds`, `output`.
+
+### DEPLOY.SERVICE_INSTALL_FAILED
+
+`prisma deploy` in a repository with no `composer` section ran the Service's install command, and it exited with an error. Nothing was built or deployed. The command's output is printed before the error (in `--json` mode, as `output` events with `source: "build"`), and `meta.output` holds the end of it. The fix is to run the install command in the Service folder and fix what it reports, or to set `install` in the `service` section of `prisma.config.ts`. Meta: `command`, `seconds`, `output`.
+
+### DEPLOY.SERVICE_NO_START
+
+`prisma deploy` in a repository with no `composer` section found no way to start the Service, so nothing was deployed. No rule matched: the `start` script is missing or runs a development server, the build created no folder with a server file or a static site, and the folder holds no entry file such as `index.ts`. A build folder that was there before the build does not count, so a second deploy from one checkout fails with this code when the start comes from the build output. The fix is to add a `start` script to `package.json`, or to set `start` (a command) or `static` (a folder of static files) in the `service` section of `prisma.config.ts`, or to delete the output folder of the earlier build. Meta: none.
 
 ### DEPLOY.STACK_WRITE_FAILED
 

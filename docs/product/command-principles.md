@@ -93,6 +93,27 @@ No current branch command uses `use`; branch targeting follows explicit flags or
 
 Build and release an app into a target branch.
 
+`deploy` has two paths, and the repository decides which one runs:
+
+- **Composer deploy.** A loaded `prisma.config.ts` declares a `composer` section. Composer's own `deploy` command runs, unchanged. The test is Composer's own: its section validator decides whether the section is missing.
+- **Service deploy.** No loaded `prisma.config.ts` declares a `composer` section. The CLI deploys the folder as one Service, built from the repository's own install, build and start commands. It holds no framework rules.
+
+A repository that shows another sign of a Composer app still takes the Composer path, and fails with the error for a missing `composer` section, as before: `--entry` names a file that exists, or a `prisma-composer.config.*` file is present. A Service deploy ignores an `--entry` that names no file, because prisma/cloud-deploy-action always passes `--entry module.ts`.
+
+A Service deploy works like this:
+
+- **Build.** `buildService` from `@prisma/compute-sdk/service` runs install and build and decides the start. The rules live in the SDK; the CLI adds none. The commands and their output are streamed. The result is an Artifact: a folder, and the Launcher file that Compute starts in it.
+- **Service config.** The `service` section of `prisma.config.ts`: `install`, `build`, `start`, `static`, `port`. Every field is optional and replaces the rule for that setting. An unknown field is an error.
+- **Build failures.** A failed install, a failed build and a missing start stop the deploy before anything is created, each with its own code: `DEPLOY.SERVICE_INSTALL_FAILED`, `DEPLOY.SERVICE_BUILD_FAILED`, `DEPLOY.SERVICE_NO_START`.
+- **Clean copy.** The CLI copies the Artifact without `.git` and dotenv files (`.env`, `.env.*`), at every depth. `excludedFromArtifact` from the SDK names what is left out. Composer uploads the whole folder it is given, so it is given this copy.
+- **Composer files.** The CLI writes `module.ts` and `service.ts`: a Composer app with one Compute service whose build is the clean copy. It links its own `@prisma/composer` and `@prisma/composer-prisma-cloud` packages next to them.
+- **Where the files go.** `.prisma/deploy/` in the Service folder holds the two files and the clean copy. The folder has its own `.gitignore` with `*`, so git ignores it and no tracked file changes. The paths are the same on every deploy of one checkout: Composer uploads the path of `service.ts` and of the copy, so a path that changed would make a new version on every deploy. Two checkouts each have their own folder. The folder lies inside the checkout so that Composer finds the commit and the branch to record the deploy under.
+- **Deploy.** Composer's own `deploy` command runs on that folder, in the same process. It prints the result and writes the run report (`--report`, `PRISMA_COMPOSER_REPORT_FILE`) as for any Composer app. A relative report path is resolved against the Service folder.
+- **Name.** `--name`, else the `name` in `package.json` made valid for Composer (no scope; letters, digits, `-` and `_`), else the folder name. Composer finds or creates the Project by this name.
+- **Environment.** `--environment` is passed to Composer unchanged.
+- **Port.** A `port` in the Service config becomes the port of the Composer service. Without one, Composer's default applies, and the Service gets it as `PORT`.
+- **Region.** The first deploy of a name creates its Project, which needs a region. It comes from the `PRISMA_REGION` environment variable.
+
 ### `init`
 
 Prepare the current repository for Prisma development, entirely locally: add the `postinstall` script that keeps the Prisma agent skills in sync (`prisma skills sync || exit 0`), add `prisma` to `devDependencies` at the CLI's exact version when no dependency field declares it, scaffold a `prisma.config.ts` recording which agents get skills, then sync the skills once now.
