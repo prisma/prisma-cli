@@ -18,6 +18,7 @@ import {
   type ProjectConfigLoader,
   readProjectSkillsConfig,
 } from "./commands/skills/config";
+import { configPathFromArgv, flagTokens } from "./lib/argv";
 import { agentSkillDirs, DEFAULT_AGENTS } from "./lib/skills/allowlist";
 import { readSkillsCheckDisabled } from "./lib/skills/opt-out";
 import {
@@ -182,13 +183,6 @@ function invokedGroup(argv: readonly string[]): string | undefined {
   return undefined;
 }
 
-/** Tokens before a bare `--`; everything after it is positional data,
- *  never a flag. */
-function flagTokens(argv: readonly string[]): readonly string[] {
-  const end = argv.indexOf("--");
-  return end === -1 ? argv : argv.slice(0, end);
-}
-
 /** The off switches that cost nothing to read. */
 function isSuppressedByInvocation(runtime: SkillsCheckRuntime): boolean {
   const env = runtime.env;
@@ -227,20 +221,4 @@ function isFormat(tokens: readonly string[], format: string): boolean {
       token === `--format=${format}` ||
       (token === "--format" && tokens[index + 1] === format),
   );
-}
-
-/** The file an explicit --config names, so the check anchors the same
- *  chain the command did. Discovery otherwise anchors at cwd. */
-function configPathFromArgv(argv: readonly string[]): string | undefined {
-  const tokens = flagTokens(argv);
-  for (let index = 0; index < tokens.length; index += 1) {
-    const token = tokens[index] as string;
-    if (token === "--config") {
-      return tokens[index + 1];
-    }
-    if (token.startsWith("--config=")) {
-      return token.slice("--config=".length);
-    }
-  }
-  return undefined;
 }

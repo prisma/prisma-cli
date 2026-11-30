@@ -168,6 +168,23 @@ function installCommandForPackageManager(
   }
 }
 
+/** How the project's package manager runs a bin the project already
+ *  installed, without downloading anything. */
+export function installedBinRunner(
+  packageManager: AgentPackageManager,
+): string {
+  switch (packageManager) {
+    case "bun":
+      return "bunx";
+    case "pnpm":
+      return "pnpm exec";
+    case "yarn":
+      return "yarn";
+    case "npm":
+      return "npx";
+  }
+}
+
 function packageRunnerForPackageManager(
   packageManager: AgentPackageManager,
 ): string[] {

@@ -236,6 +236,10 @@ An answer could not be interpreted: not a yes/no for a confirm, not one of a sel
 
 A prompt with no declared default was reached where it cannot be shown — under `--yes` or in a non-interactive session — so the run halts; the fix is to run from an interactive terminal or pass a flag that answers the prompt. Meta: none.
 
+### CLI.SECOND_PACKAGE_COPY
+
+An ORM or Composer command was refused because the project has its own copy of a Prisma package the command loads (`@prisma/orm-toolchain` or `@prisma/orm-framework`, and `@prisma/composer` for Composer commands), and the running `prisma` would load a different copy: another version, or the same version installed in another place, such as a global `prisma`. Values made by one copy are refused by the other, and what the command writes is read later by the project's own copy, so the run stops before the project's `prisma.config.ts` is evaluated. The project's copy is the nearest `node_modules/<package>` from the current directory, or from the directory of the `--config` file, up to the repository root (the first directory with a `.git` entry); a package the project does not install is not checked. The summary names the first package that differs and both versions; `why` gives every differing package with both versions and both locations, and says so when the versions are equal. When the project has its own `prisma` and it is not the one running, the next action is a run-command that runs it through the project's package manager, such as `npx prisma db migrate`; otherwise it is a user-choice to install `prisma` and the project's Prisma packages at the same release. Raised by the shell before the command runs; `--help` is unaffected. Exits 2. Meta: `command` (the command path, such as `db migrate`), `packages` (a list of `{ name, project: { version, path }, cli: { version, path } }`).
+
 ### CLI.SPAWN_FAILED
 
 `ctx.spawn` could not start the requested program, or the child's lifecycle promise rejected; the first line of the underlying failure is in `why`, and the guidance is to check the program is installed and on PATH. Meta: `command`.

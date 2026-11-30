@@ -1,6 +1,7 @@
 import type { Cli } from "@prisma/cli-engine";
-import { buildCli } from "./cli";
+import { type BuildCliOptions, buildCli } from "./cli";
 import { assembleRuntime, type HostProcess } from "./runtime";
+import { secondCopyReplacements } from "./second-copy";
 import { maybeWriteSkillsStaleNotice } from "./skills-check";
 import { maybeWriteCachedUpdateNotification } from "./update-check";
 
@@ -12,11 +13,18 @@ import { maybeWriteCachedUpdateNotification } from "./update-check";
  *  sender. */
 export async function main(
   proc: HostProcess,
-  buildCliForRun: () => Cli = buildCli,
+  buildCliForRun: (options?: BuildCliOptions) => Cli = buildCli,
 ): Promise<number> {
+  // Before the CLI is built, so a refused command never reaches the
+  // engine's config loading, which evaluates the project's config with
+  // the project's packages.
+  const replacements = await secondCopyReplacements({
+    argv: proc.argv.slice(2),
+    cwd: proc.cwd(),
+  });
   let cli: Cli;
   try {
-    cli = buildCliForRun();
+    cli = buildCliForRun(replacements === null ? undefined : { replacements });
   } catch (cause) {
     proc.stderr.write(
       `${cause instanceof Error ? cause.message : String(cause)}\n`,

@@ -471,7 +471,13 @@ export const mountedCommands: Readonly<Record<string, AnyCommand>> = {
   ...telemetry.commands,
 };
 
-export function buildCli(): Cli {
+export interface BuildCliOptions {
+  /** A family whose commands, keyed by mount path, are mounted in place
+   *  of the commands at those paths. */
+  readonly replacements?: CommandFamily;
+}
+
+export function buildCli(options: BuildCliOptions = {}): Cli {
   return createCli({
     name: CLI_NAME,
     version: getCliVersion(),
@@ -481,9 +487,10 @@ export function buildCli(): Cli {
       ormCommandFamily,
       skillsCommandFamily,
       v7CommandFamily,
+      ...(options.replacements === undefined ? [] : [options.replacements]),
     ],
     groups: cliGroups,
-    commands: mountedCommands,
+    commands: { ...mountedCommands, ...options.replacements?.commands },
     help: {
       tagline: "The Prisma Developer Platform, from your terminal",
       description:
