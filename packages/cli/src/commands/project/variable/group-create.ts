@@ -64,7 +64,8 @@ export const projectVariableGroupCreateCommand = defineCommand({
   args: {
     positionals: {
       name: positional.string({
-        brief: "Group name: lowercase letters, digits, and hyphens",
+        brief:
+          "Group name: lowercase letters and digits, with - or / between them",
         placeholder: "name",
       }),
     },
