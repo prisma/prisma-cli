@@ -16,17 +16,20 @@ Supporting two versions side by side is not a goal.
 ## Design
 
 1. Before an ORM or Composer command, the shell finds each checked package in the project and in its own install, and compares real directory paths. Checked: `@prisma/orm-toolchain` and `@prisma/orm-framework`; plus `@prisma/composer` for Composer commands.
-2. The project's copy is looked for from the current directory, or the directory of the `--config` file, upward through `node_modules` folders to the repository boundary (the first directory with `.git`).
+2. The project's copy is looked for from each directory holding a `prisma.config.ts` the command would read (the current directory when there is none, or the directory of the `--config` file), upward through `node_modules` folders to the repository boundary (the first directory with `.git`).
 3. Same path for every package: the command runs.
-4. Any different path: the command fails before the project's config is loaded, with `CLI.SECOND_PACKAGE_COPY`. It names the package, both versions and both locations. Next action: run the project's own `prisma` when the project has one and it is not the one running; otherwise put `prisma` and the project's packages on one release.
+4. Any different path: the command fails before the project's config is loaded, with `CLI.SECOND_PACKAGE_COPY`. It names the package, both versions and both locations. Next action: run the project's own `prisma` when the project has one, it is not the one running, and it would itself pass; otherwise change the project's packages to the version this `prisma` uses, or use a `prisma` that uses the project's version.
 5. A package the project does not have is skipped. `orm init` in an empty folder runs with the shell's copies.
 6. The shell decides the command tree, as before. A refused command keeps its help.
-7. The check is the shell's and runs only for product commands. It is not a guard inside our packages, so Composer's deploy, which loads its own ORM copy on purpose, is unaffected.
+7. The check is the shell's and applies only to the ORM and Composer commands that read the project's config. It is not a guard inside our packages, so Composer's deploy, which loads its own ORM copy on purpose, is unaffected.
 
 ## Decided while building
 
 - **`@prisma/cli-engine` is not compared**, though the handover listed it. An application does not list the engine, so from the project it is found only when the package manager hoists it. A development build installs two engine copies on purpose while the products catch up to a new engine (prisma-cli ADR 0004), and the comparison would refuse every ORM command in such a build. And when the toolchain is one copy, the engine it resolves is one copy.
 - **The project's copy is found by walking `node_modules` folders, not by `require.resolve`.** `require.resolve` returns real paths, so the repository boundary could not be applied to where the package was found. The cost: under Yarn Plug'n'Play the check finds nothing and the command runs as before.
+
+- **Only commands that read the project's config are refused.** A code review pointed out that a command such as `emulator list` neither reads the config nor writes files the runtime reads. Every other ORM and Composer command is refused: they declare a config section, or (`lsp`, `orm init`) load the project's config or packages themselves.
+- **Checked against real installs.** With `prisma` 8.0.0-rc.36 beside the ORM and Composer packages at the versions it uses, npm and pnpm each install one copy of the toolchain, the framework and `@prisma/composer`. Under pnpm the engine is not reachable from the project at all.
 
 ## Cost
 
