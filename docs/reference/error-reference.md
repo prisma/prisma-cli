@@ -624,6 +624,10 @@ A `project` or `branch` group command was invoked with unusable arguments — fo
 
 A `--branch` flag was passed with an empty or whitespace-only value to a service command; the check runs before any resolution because a blank value must never fall through to the default-branch behavior of omitting the flag. The fix is to pass a non-empty branch name, or omit `--branch` to target the default branch. Meta: none.
 
+### SERVICE.BRANCH_NOT_FOUND
+
+A `service` command was run with `--branch` naming a branch the project does not have, for example a mistyped name. The command stops before it lists or changes any service, so a mistyped branch is not reported as a missing service. `service create` never raises it, because it creates a branch it does not find. The fix is to pass a branch the project has, or omit `--branch` to use the default branch; the next actions offer `branch list` for the project. Meta: `projectId`, `branchName`.
+
 ### SERVICE.DEFAULT_BRANCH_MISSING
 
 A `service` command was run without `--branch` on a project that has branches but none marked as its default, so there is no branch it can safely act on. It never guesses a branch by name. The fix is to pass `--branch` with the branch to use; the next actions also offer `branch list` for the project. Meta: `projectId`.

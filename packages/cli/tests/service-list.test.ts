@@ -155,6 +155,38 @@ describe("prisma service list", () => {
     expect(result.presented?.data).toMatchObject({ branch: "staging" });
   });
 
+  it("with --branch naming a branch the project lacks, fails with SERVICE.BRANCH_NOT_FOUND", async () => {
+    const harness = await makeServiceCli({ routes: readFlowRoutes() });
+
+    const result = await harness.cli.run(
+      [
+        "service",
+        "list",
+        "--project",
+        "acme-app",
+        "--branch",
+        "prodution",
+        "--json",
+      ],
+      { cwd: harness.cwd, env: harness.env },
+    );
+
+    expect(result.exitCode).not.toBe(0);
+    const frame = result.json.at(-1);
+    if (frame?.kind !== "result" || frame.envelope.ok) {
+      throw new Error("expected an errored envelope");
+    }
+    expect(frame.envelope.error).toMatchObject({
+      code: "SERVICE.BRANCH_NOT_FOUND",
+      meta: { projectId: "proj_1", branchName: "prodution" },
+    });
+    expect(frame.envelope.error.nextActions).toContainEqual(
+      expect.objectContaining({
+        command: "prisma branch list --project proj_1",
+      }),
+    );
+  });
+
   it("emits the completed json envelope with commandId service.list", async () => {
     const harness = await makeServiceCli({ routes: listRoutes() });
 

@@ -186,6 +186,18 @@ export function readFlowRoutes(overrides: Routes = {}): Routes {
     "GET /v1/projects/{projectId}/branches": () => ({
       data: page([
         { id: "br_1", gitName: "main", isDefault: true, role: "production" },
+        {
+          id: "br_staging",
+          gitName: "staging",
+          isDefault: false,
+          role: "preview",
+        },
+        {
+          id: "br_feature_foo",
+          gitName: "feature/foo",
+          isDefault: false,
+          role: "preview",
+        },
       ]),
     }),
     "GET /v1/apps": () => ({ data: page([SERVICE]) }),

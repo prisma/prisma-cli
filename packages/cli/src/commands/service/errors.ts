@@ -281,6 +281,29 @@ export function branchValueEmptyError(): CliStructuredError {
   );
 }
 
+export function branchNotFoundError(
+  project: { id: string; name: string },
+  branchName: string,
+): CliStructuredError {
+  return new CliStructuredError(
+    "SERVICE.BRANCH_NOT_FOUND",
+    `Project "${project.name}" has no branch named "${branchName}"`,
+    {
+      why: `Project "${project.name}" (${project.id}) has no branch named "${branchName}". The name may be mistyped, or the branch may have been deleted.`,
+      meta: { projectId: project.id, branchName },
+      nextActions: [
+        runCommandAction(
+          "List the project's branches",
+          `branch list --project ${project.id}`,
+        ),
+        adviceAction(
+          "Pass --branch with a branch from that list, or omit it to use the default branch.",
+        ),
+      ],
+    },
+  );
+}
+
 export function defaultBranchMissingError(project: {
   id: string;
   name: string;
