@@ -1,6 +1,7 @@
 import type { Cli } from "@prisma/cli-engine";
-import { buildCli } from "./cli";
+import { type BuildCliOptions, buildCli } from "./cli";
 import { assembleRuntime, type HostProcess } from "./runtime";
+import { refusedCommandsFor } from "./second-copy";
 import { maybeWriteSkillsStaleNotice } from "./skills-check";
 import { maybeWriteCachedUpdateNotification } from "./update-check";
 
@@ -12,11 +13,21 @@ import { maybeWriteCachedUpdateNotification } from "./update-check";
  *  sender. */
 export async function main(
   proc: HostProcess,
-  buildCliForRun: () => Cli = buildCli,
+  buildCliForRun: (options?: BuildCliOptions) => Cli = buildCli,
 ): Promise<number> {
+  // Before the CLI is built, so a refused command never reaches the
+  // engine's config loading, which evaluates the project's config with
+  // the project's packages.
+  // A check that fails refuses nothing.
+  const refusedCommands = await refusedCommandsFor({
+    argv: proc.argv.slice(2),
+    cwd: proc.cwd(),
+  }).catch(() => []);
   let cli: Cli;
   try {
-    cli = buildCliForRun();
+    cli = buildCliForRun(
+      refusedCommands.length === 0 ? undefined : { refusedCommands },
+    );
   } catch (cause) {
     proc.stderr.write(
       `${cause instanceof Error ? cause.message : String(cause)}\n`,
@@ -37,7 +48,12 @@ export async function main(
   // without touching the exit code: the skills being stale is not a
   // failure of the command that reported it. It lives here rather than
   // in the engine because every mounted family dispatches through this
-  // one call, so one check covers all of them.
+  // one call, so one check covers all of them. Not after a run with
+  // refused commands: the notice can evaluate the project's config,
+  // loading the project's second copy into this process.
+  if (refusedCommands.length > 0) {
+    return exitCode;
+  }
   await maybeWriteSkillsStaleNotice({
     env: proc.env,
     argv: proc.argv.slice(2),

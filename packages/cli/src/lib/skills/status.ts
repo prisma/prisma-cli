@@ -1,7 +1,7 @@
 // biome-ignore-all lint/performance/noAwaitInLoops: the allowlist is walked in order — a package resolved from an earlier directory decides what a later one is compared against — and the reads are a handful of stats on small files.
 import { lstat, readdir, realpath, stat } from "node:fs/promises";
 import path from "node:path";
-
+import { type ResolvedPackage, resolvePackage } from "../resolve-package";
 import { compareVersionStrings } from "../semver-order";
 import {
   AGENT_SKILL_DIRS,
@@ -15,7 +15,6 @@ import {
 } from "./allowlist";
 import { readSkillStamp, type SkillStamp } from "./frontmatter";
 import { readSkillsCheckDisabled } from "./opt-out";
-import { type ResolvedPackage, resolvePackage } from "./resolve";
 import { workspaceMemberDirs } from "./workspace-members";
 
 export interface InstalledSourcePackage {
