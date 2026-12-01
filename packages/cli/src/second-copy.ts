@@ -20,6 +20,7 @@ import {
 import { Result } from "better-result";
 import {
   composerCommandFamily,
+  deployCommand,
   mountedCommands,
   ormCommandFamily,
   type RefusedCommands,
@@ -66,12 +67,19 @@ const REFUSED_WITHOUT_CONFIG_SECTION: ReadonlySet<string> = new Set([
   "lsp",
 ]);
 
-/** The mount paths of a family's commands, read from the mount table. */
+/**
+ * The mount paths of a family's commands, read from the mount table.
+ * The shell's `deploy` counts as Composer's: it reads the project's
+ * config and runs Composer's deploy.
+ */
 export function mountedPathsOf(
   family: CommandFamily,
   commands: MountedTree = mountedCommands,
 ): readonly string[] {
-  const owned = new Set(Object.values(family.commands));
+  const owned = new Set<AnyCommand>(Object.values(family.commands));
+  if (family === composerCommandFamily) {
+    owned.add(deployCommand);
+  }
   return Object.keys(commands).filter((mountPath) =>
     owned.has(commands[mountPath] as AnyCommand),
   );
