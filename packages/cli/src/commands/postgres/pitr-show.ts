@@ -18,7 +18,7 @@ export const postgresPitrShowCommand = defineCommand({
   help: {
     summary: "Show the oldest and newest time a database can be restored to",
     description:
-      "Restore to any time in this range with 'postgres pitr restore'. The range is empty until the platform has taken the database's first backup.",
+      "Restore to any time in this range with 'postgres pitr restore'. The range is empty until the platform has taken the database's first backup. Needs the Pro plan or higher.",
     examples: ["postgres pitr show db_123"],
   },
   needs: { credentials: true },
@@ -30,10 +30,11 @@ export const postgresPitrShowCommand = defineCommand({
         args.positionals.database,
         "postgres pitr show",
       );
-    const { window, retentionDays } = await provider.getPointInTime(
-      database.id,
-      { signal: ctx.signal },
-    );
+    const { window, retentionDays, availableOnPlan } =
+      await provider.getPointInTime(database.id, { signal: ctx.signal });
+    const unavailable = availableOnPlan
+      ? "The database has no time that can be restored yet."
+      : "Point in time recovery requires the Pro plan or higher.";
 
     const result: DatabasePointInTimeResult = {
       projectId,
@@ -41,6 +42,7 @@ export const postgresPitrShowCommand = defineCommand({
       database,
       window,
       retentionDays,
+      availableOnPlan,
     };
     return ok(
       ctx.present(
@@ -52,7 +54,7 @@ export const postgresPitrShowCommand = defineCommand({
               status: "info",
               text: window
                 ? "The database can be restored to any time in this range."
-                : "The database has no time that can be restored yet.",
+                : unavailable,
             },
             {
               kind: "fields",
@@ -69,7 +71,7 @@ export const postgresPitrShowCommand = defineCommand({
           ],
           stdout: window
             ? () => [`${window.oldest}\t${window.newest}`]
-            : noDataLines("The database has no time that can be restored yet."),
+            : noDataLines(unavailable),
           json: () => result,
           next: () => {
             if (!window) {

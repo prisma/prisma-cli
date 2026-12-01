@@ -2879,9 +2879,15 @@ describe("prisma postgres pitr", () => {
     oldest: "2026-11-23T14:09:30.000Z",
     newest: "2026-11-30T14:04:30.000Z",
   };
-  const windowRoute = (window: typeof WINDOW | null) => ({
+  const windowRoute = (
+    window: typeof WINDOW | null,
+    availableOnPlan = true,
+  ) => ({
     "GET /v1/databases/{databaseId}/backups/pitr": () => ({
-      data: { data: { window }, meta: { backupRetentionDays: 7 } },
+      data: {
+        data: { window },
+        meta: { backupRetentionDays: 7, availableOnPlan },
+      },
     }),
   });
 
@@ -2910,6 +2916,20 @@ describe("prisma postgres pitr", () => {
     expect(result.exitCode).toBe(0);
     expect(blocks(result.presented)[0]).toMatchObject({
       text: "The database has no time that can be restored yet.",
+    });
+  });
+
+  it("says when the plan does not include it", async () => {
+    const result = await makeCli(
+      postgresClient({ routes: windowRoute(null, false) }),
+    ).run(["postgres", "pitr", "show", "db_1"], {
+      cwd: await pinnedCwd(),
+      isTty: { stdout: true },
+    });
+
+    expect(result.exitCode).toBe(0);
+    expect(blocks(result.presented)[0]).toMatchObject({
+      text: "Point in time recovery requires the Pro plan or higher.",
     });
   });
 

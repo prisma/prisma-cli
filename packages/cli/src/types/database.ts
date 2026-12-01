@@ -133,6 +133,7 @@ export interface DatabasePointInTimeResult {
   database: DatabaseSummary;
   window: { oldest: string; newest: string } | null;
   retentionDays: number | null;
+  availableOnPlan: boolean;
 }
 
 export interface DatabasePointInTimeRestoreResult extends DatabaseCreateResult {

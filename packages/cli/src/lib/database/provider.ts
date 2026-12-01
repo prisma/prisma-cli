@@ -69,6 +69,7 @@ export interface DatabaseBackupListRecord {
 export interface DatabasePointInTimeRecord {
   window: { oldest: string; newest: string } | null;
   retentionDays: number | null;
+  availableOnPlan: boolean;
 }
 
 export interface DatabaseRestoreInput {
@@ -493,7 +494,10 @@ export function createManagementDatabaseProvider(
       )) as {
         data?: {
           data: { window: DatabasePointInTimeRecord["window"] };
-          meta?: { backupRetentionDays?: number | null } | null;
+          meta?: {
+            backupRetentionDays?: number | null;
+            availableOnPlan?: boolean;
+          } | null;
         };
         error?: ApiErrorBody;
         response: Response;
@@ -510,6 +514,7 @@ export function createManagementDatabaseProvider(
       return {
         window: result.data.data.window,
         retentionDays: result.data.meta?.backupRetentionDays ?? null,
+        availableOnPlan: result.data.meta?.availableOnPlan ?? true,
       };
     },
 
