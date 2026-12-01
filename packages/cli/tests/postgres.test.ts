@@ -2880,7 +2880,7 @@ describe("prisma postgres point-in-time", () => {
     newest: "2026-11-30T14:04:30.000Z",
   };
   const windowRoute = (window: typeof WINDOW | null) => ({
-    "GET /v1/databases/{databaseId}/point-in-time-recovery": () => ({
+    "GET /v1/databases/{databaseId}/backups/pitr": () => ({
       data: { data: { window }, meta: { backupRetentionDays: 7 } },
     }),
   });

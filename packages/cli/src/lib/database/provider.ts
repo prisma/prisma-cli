@@ -485,7 +485,7 @@ export function createManagementDatabaseProvider(
     async getPointInTime(databaseId, options) {
       // The published SDK types gain this path when the Management API ships it.
       const result = (await client.GET(
-        "/v1/databases/{databaseId}/point-in-time-recovery" as never,
+        "/v1/databases/{databaseId}/backups/pitr" as never,
         {
           params: { path: { databaseId } },
           signal: options?.signal,
