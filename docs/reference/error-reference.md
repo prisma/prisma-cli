@@ -526,7 +526,7 @@ A database operation was blocked because the workspace has used up the operation
 
 ### POSTGRES.USAGE_ERROR
 
-A `prisma postgres` subcommand was called with missing or invalid arguments: `create` without a name, `connection delete`/`connection rotate` without a connection id, `backup restore` without `--backup`, `point-in-time restore` without `--name` or without a `--to` time that has a time zone, or `usage` with `--from` later than `--to`. The nextActions show the corrected command form. Meta: none.
+A `prisma postgres` subcommand was called with missing or invalid arguments: `create` without a name, `connection delete`/`connection rotate` without a connection id, `backup restore` without `--backup`, `pitr restore` without `--name` or without a `--to` time that has a time zone, or `usage` with `--from` later than `--to`. The nextActions show the corrected command form. Meta: none.
 
 ## PROJECT
 

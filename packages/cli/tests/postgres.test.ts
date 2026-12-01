@@ -14,8 +14,8 @@ import { postgresConnectionRotateCommand } from "../src/commands/postgres/connec
 import { postgresCreateCommand } from "../src/commands/postgres/create";
 import { postgresDeleteCommand } from "../src/commands/postgres/delete";
 import { postgresListCommand } from "../src/commands/postgres/list";
-import { postgresPointInTimeRestoreCommand } from "../src/commands/postgres/point-in-time-restore";
-import { postgresPointInTimeShowCommand } from "../src/commands/postgres/point-in-time-show";
+import { postgresPitrRestoreCommand } from "../src/commands/postgres/pitr-restore";
+import { postgresPitrShowCommand } from "../src/commands/postgres/pitr-show";
 import { postgresShowCommand } from "../src/commands/postgres/show";
 import { postgresUsageCommand } from "../src/commands/postgres/usage";
 import {
@@ -148,8 +148,8 @@ function makeCli(client: ManagementApiClient, signedIn = true) {
       "postgres create": postgresCreateCommand,
       "postgres usage": postgresUsageCommand,
       "postgres backup restore": postgresBackupRestoreCommand,
-      "postgres point-in-time show": postgresPointInTimeShowCommand,
-      "postgres point-in-time restore": postgresPointInTimeRestoreCommand,
+      "postgres pitr show": postgresPitrShowCommand,
+      "postgres pitr restore": postgresPitrRestoreCommand,
       "postgres delete": postgresDeleteCommand,
       "postgres backup list": postgresBackupListCommand,
       "postgres connection list": postgresConnectionListCommand,
@@ -160,7 +160,7 @@ function makeCli(client: ManagementApiClient, signedIn = true) {
     groups: {
       postgres: { brief: "Manage Prisma Postgres databases for a project" },
       "postgres backup": { brief: "Inspect platform-created database backups" },
-      "postgres point-in-time": { brief: "Restore a database to a time" },
+      "postgres pitr": { brief: "Restore a database to a time" },
       "postgres connection": {
         brief: "Manage one-time-view database connection strings",
       },
@@ -2874,7 +2874,7 @@ describe("postgres commands given an address", () => {
   });
 });
 
-describe("prisma postgres point-in-time", () => {
+describe("prisma postgres pitr", () => {
   const WINDOW = {
     oldest: "2026-11-23T14:09:30.000Z",
     newest: "2026-11-30T14:04:30.000Z",
@@ -2888,7 +2888,7 @@ describe("prisma postgres point-in-time", () => {
   it("shows the available range", async () => {
     const result = await makeCli(
       postgresClient({ routes: windowRoute(WINDOW) }),
-    ).run(["postgres", "point-in-time", "show", "db_1"], {
+    ).run(["postgres", "pitr", "show", "db_1"], {
       cwd: await pinnedCwd(),
       isTty: { stdout: true },
     });
@@ -2902,7 +2902,7 @@ describe("prisma postgres point-in-time", () => {
   it("says when no time is available", async () => {
     const result = await makeCli(
       postgresClient({ routes: windowRoute(null) }),
-    ).run(["postgres", "point-in-time", "show", "db_1"], {
+    ).run(["postgres", "pitr", "show", "db_1"], {
       cwd: await pinnedCwd(),
       isTty: { stdout: true },
     });
@@ -2925,7 +2925,7 @@ describe("prisma postgres point-in-time", () => {
     ).run(
       [
         "postgres",
-        "point-in-time",
+        "pitr",
         "restore",
         "db_1",
         "--to",
@@ -2945,7 +2945,7 @@ describe("prisma postgres point-in-time", () => {
       projectId: "proj_1",
       name: "my-db",
       source: {
-        type: "point-in-time",
+        type: "pitr",
         databaseId: "db_1",
         targetTime: "2026-11-30T12:00:00.000Z",
       },
@@ -2963,7 +2963,7 @@ describe("prisma postgres point-in-time", () => {
   ])("refuses %s before calling the API", async (_, flags) => {
     const calls: Call[] = [];
     const result = await makeCli(postgresClient({ calls })).run(
-      ["postgres", "point-in-time", "restore", "db_1", ...flags],
+      ["postgres", "pitr", "restore", "db_1", ...flags],
       { cwd: await pinnedCwd(), isTty: { stdout: true } },
     );
 

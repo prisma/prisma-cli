@@ -1,4 +1,4 @@
-/** The `postgres point-in-time restore` command. */
+/** The `postgres pitr restore` command. */
 import { defineCommand, flag } from "@prisma/cli-engine";
 import { CliStructuredError, ok } from "@prisma/cli-engine/protocol";
 import { CLI_NAME } from "../../cli-name";
@@ -14,13 +14,13 @@ import { postgresTargetLabel, secretBlocks } from "./presentation";
 
 const TIME_ZONE_SUFFIX = /(?:Z|[+-]\d{2}:?\d{2})$/i;
 
-export const postgresPointInTimeRestoreCommand = defineCommand({
+export const postgresPitrRestoreCommand = defineCommand({
   args: {
     positionals: { database: databasePositional },
     flags: {
       to: flag.string({
         brief:
-          "Time to restore to, with a time zone, such as 2026-11-30T12:00:00Z; list the range with 'postgres point-in-time show'",
+          "Time to restore to, with a time zone, such as 2026-11-30T12:00:00Z; list the range with 'postgres pitr show'",
         placeholder: "time",
       }),
       name: flag.string({
@@ -37,7 +37,7 @@ export const postgresPointInTimeRestoreCommand = defineCommand({
     description:
       "Creates a new database from the source database's data at the given time and prints its connection URL exactly once; store it now, nothing prints it again. The source database keeps running and does not change. The new database is in the same project, Branch, and region as the source.",
     examples: [
-      "postgres point-in-time restore db_123 --to 2026-11-30T12:00:00Z --name orders-restored",
+      "postgres pitr restore db_123 --to 2026-11-30T12:00:00Z --name orders-restored",
     ],
   },
   needs: { credentials: true },
@@ -47,7 +47,7 @@ export const postgresPointInTimeRestoreCommand = defineCommand({
     const hasTimeZone = TIME_ZONE_SUFFIX.test(to);
     const time = Date.parse(to);
     if (!name || !hasTimeZone || Number.isNaN(time)) {
-      const command = `${CLI_NAME} postgres point-in-time show <database>`;
+      const command = `${CLI_NAME} postgres pitr show <database>`;
       throw new CliStructuredError(
         "POSTGRES.USAGE_ERROR",
         name ? "Restore time required" : "Database name required",
@@ -65,7 +65,7 @@ export const postgresPointInTimeRestoreCommand = defineCommand({
         ctx,
         args.flags,
         args.positionals.database,
-        "postgres point-in-time restore",
+        "postgres pitr restore",
       );
     const targetTime = new Date(time).toISOString();
     const created = await provider.createDatabase({

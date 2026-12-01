@@ -323,7 +323,7 @@ export function createManagementDatabaseProvider(
           projectId: options.projectId,
           name: options.name,
           source: options.pointInTime
-            ? { type: "point-in-time", ...options.pointInTime }
+            ? { type: "pitr", ...options.pointInTime }
             : { type: "empty" },
           ...(options.branchName ? { branchGitName: options.branchName } : {}),
           ...(options.region ? { region: options.region } : {}),

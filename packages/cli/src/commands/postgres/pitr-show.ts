@@ -1,4 +1,4 @@
-/** The `postgres point-in-time show` command. */
+/** The `postgres pitr show` command. */
 import { defineCommand, noDataLines } from "@prisma/cli-engine";
 import { ok } from "@prisma/cli-engine/protocol";
 import { CLI_NAME } from "../../cli-name";
@@ -10,7 +10,7 @@ import {
   resolvePostgresDatabase,
 } from "./context";
 
-export const postgresPointInTimeShowCommand = defineCommand({
+export const postgresPitrShowCommand = defineCommand({
   args: {
     positionals: { database: databasePositional },
     flags: { project: projectFlag, branch: branchFlag },
@@ -18,8 +18,8 @@ export const postgresPointInTimeShowCommand = defineCommand({
   help: {
     summary: "Show the oldest and newest time a database can be restored to",
     description:
-      "Restore to any time in this range with 'postgres point-in-time restore'. The range is empty until the platform has taken the database's first backup.",
-    examples: ["postgres point-in-time show db_123"],
+      "Restore to any time in this range with 'postgres pitr restore'. The range is empty until the platform has taken the database's first backup.",
+    examples: ["postgres pitr show db_123"],
   },
   needs: { credentials: true },
   handler: async (args, ctx) => {
@@ -28,7 +28,7 @@ export const postgresPointInTimeShowCommand = defineCommand({
         ctx,
         args.flags,
         args.positionals.database,
-        "postgres point-in-time show",
+        "postgres pitr show",
       );
     const { window, retentionDays } = await provider.getPointInTime(
       database.id,
@@ -76,7 +76,7 @@ export const postgresPointInTimeShowCommand = defineCommand({
               return [];
             }
 
-            const command = `${CLI_NAME} postgres point-in-time restore ${database.id} --to ${window.newest} --name <name>`;
+            const command = `${CLI_NAME} postgres pitr restore ${database.id} --to ${window.newest} --name <name>`;
             return [{ kind: "run-command", label: command, command }];
           },
         },
