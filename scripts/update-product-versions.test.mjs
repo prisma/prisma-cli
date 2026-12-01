@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import {
   applyUpdates,
@@ -238,41 +239,92 @@ describe("publishedVersions", () => {
   };
 
   /**
-   * The toolchain names the framework as an exact peer, so the two pins
-   * must agree. Reading the framework's own tag could catch the ORM
-   * mid-publish with one moved and not the other.
+   * These ORM packages name each other as exact peers, so their pins must
+   * agree with the toolchain's. Reading each package's own tag could catch
+   * the ORM mid-publish with some moved and others not.
    */
-  it("pins the framework at the toolchain's version without asking the registry", () => {
+  const FOLLOWS_TOOLCHAIN = [
+    "@prisma/orm-framework",
+    "@prisma/orm-postgres",
+    "@prisma/orm-family-sql",
+    "@prisma/orm-target-postgres",
+  ];
+
+  it("pins each ORM package at the toolchain's version without asking the registry", () => {
     const asked = [];
     const published = publishedVersions("release", (name) => {
       asked.push(name);
       return registry[name];
     });
-    assert.equal(published.get("@prisma/orm-framework"), "8.0.0-rc.26");
-    assert.equal(asked.includes("@prisma/orm-framework"), false);
+    for (const name of FOLLOWS_TOOLCHAIN) {
+      assert.equal(published.get(name), "8.0.0-rc.26", name);
+      assert.equal(asked.includes(name), false, name);
+    }
   });
 
-  it("moves the framework in the same run as the toolchain", () => {
+  it("moves every ORM package in the same run as the toolchain", () => {
     const updates = computeUpdates(
       [
         {
           path: PRISMA,
           manifest: {
-            dependencies: {
-              "@prisma/orm-framework": "8.0.0-rc.25",
-              "@prisma/orm-toolchain": "8.0.0-rc.25",
-            },
+            dependencies: Object.fromEntries(
+              ["@prisma/orm-toolchain", ...FOLLOWS_TOOLCHAIN].map((name) => [
+                name,
+                "8.0.0-rc.25",
+              ]),
+            ),
           },
         },
       ],
       publishedVersions("release", (name) => registry[name]),
     );
     assert.deepEqual(
-      updates.map(({ name, to }) => [name, to]),
-      [
-        ["@prisma/orm-toolchain", "8.0.0-rc.26"],
-        ["@prisma/orm-framework", "8.0.0-rc.26"],
-      ],
+      updates.map(({ name, to }) => [name, to]).sort(),
+      ["@prisma/orm-toolchain", ...FOLLOWS_TOOLCHAIN]
+        .map((name) => [name, "8.0.0-rc.26"])
+        .sort(),
+    );
+  });
+});
+
+/**
+ * A product package the shell pins but this script does not watch stays on
+ * its old version while the rest move, and one missing from the install-age
+ * exemption fails the release pull request's install for a day.
+ */
+describe("the shell's product pins", () => {
+  const watched = new Set(
+    publishedVersions("release", () => "1.0.0").keys(),
+  );
+  const exempt = readFileSync(
+    new URL("../pnpm-workspace.yaml", import.meta.url),
+    "utf8",
+  );
+  const productPins = [CLI, PRISMA].flatMap((path) => {
+    const manifest = JSON.parse(
+      readFileSync(new URL(`../${path}`, import.meta.url), "utf8"),
+    );
+    return Object.keys(manifest.dependencies ?? {}).filter((name) =>
+      /^@prisma\/(orm-|composer)/.test(name),
+    );
+  });
+
+  it("finds product pins to check", () => {
+    assert.ok(productPins.length > 0);
+  });
+
+  it("watches every product package the shell pins", () => {
+    assert.deepEqual(
+      productPins.filter((name) => !watched.has(name)),
+      [],
+    );
+  });
+
+  it("exempts every product package the shell pins from the install-age quarantine", () => {
+    assert.deepEqual(
+      productPins.filter((name) => !exempt.includes(`- '${name}'\n`)),
+      [],
     );
   });
 });

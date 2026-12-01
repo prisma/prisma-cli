@@ -366,15 +366,16 @@ export const cliGroups: Readonly<
       "A migration is an on-disk package describing one schema change, derived from edits to your contract (the PSL description of your data model). Plan writes one; the rest inspect, check integrity, and track what has run where. Apply them with 'db migrate'.",
   },
   "migration ref": {
-    brief: "Manage refs: named pointers to contracts. Set, list, delete",
+    brief:
+      "Manage refs: named environments, such as staging or production, each pointing to a contract. Set, list, delete, and declare policies",
     description:
-      "A ref is a named pointer to a contract, letting commands target a contract by a stable name. Set, list, and delete refs here.",
+      "A ref names an environment, such as staging or production, and points to the contract its database should be at, so commands can target that contract by the environment's name. A ref can also declare policies: how its database may change. Set, list, and delete refs here; 'policy' reads and writes their policies.",
   },
   "migration ref policy": {
     brief:
       "Manage how a ref's database may change: by migrations or db update, and whether a change may lose data. Set, show, delete",
     description:
-      "A ref names an environment, such as staging or production, and its policies say how that environment's database may change. The change policy says whether it changes through migrations (migrate), through 'db update' (reconcile), or both. The data protection policy says whether a change may lose data, and whether it may widen who can read or write data. A deploy to the ref refuses while the database's policies differ from them, and 'migration plan --to <ref>' refuses a plan that a forbidden setting rules out. These commands edit only the ref's file under migrations/app/refs/ and never connect to a database.",
+      "A ref names an environment, such as staging or production, and its policies say how that environment's database may change. The change policy says whether it changes through migrations (migrate), through 'db update' (reconcile), or both. The data protection policy says whether a change may lose data, and whether it may widen who can read or write data. These commands edit only the ref's file under migrations/app/refs/ and never connect to a database.",
   },
   orm: { brief: "Initialize a Prisma ORM project" },
   deploy: {
