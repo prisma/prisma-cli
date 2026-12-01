@@ -79,7 +79,7 @@ this install plus `prisma skills sync`, not before.
 
 One config file, `prisma.config.ts`, configures the CLI and every product
 it runs. Each top-level key is a section owned by one product, and this CLI
-recognises exactly three: `orm`, `composer`, and `skills`. The composed
+recognises exactly four: `orm`, `composer`, `service`, and `skills`. The composed
 shape:
 
 ```ts
@@ -103,8 +103,10 @@ export default definePrismaConfig({
 });
 ```
 
-`dev` and `deploy` read the `composer` section and nothing else; what goes
-in it belongs to `prisma-composer-core-concepts`. A separate
+`dev` reads the `composer` section and nothing else; what goes in it belongs
+to `prisma-composer-core-concepts`. `deploy` reads the `composer` section
+when a file declares one. When none does, `deploy` deploys the folder as one
+Service and reads the `service` section (see below). A separate
 `prisma-composer.config.ts` is no longer read, and the old setup is refused,
 never silently ignored: `CONFIG.SECTION_MISSING` when no loaded
 `prisma.config.ts` declares a `composer` section, `CONFIG.FIELD_RETIRED`
@@ -229,6 +231,36 @@ deployable app.
 
 Both paths converge the same declaration, so they are mutually idempotent:
 a repo can be connected to GitHub and still be deployed from the CLI.
+
+**A repository with no `composer` section.** `prisma deploy` deploys the
+current folder as one Service, with no Composer files to write and no
+framework rules. It runs the repository's own commands: install (from the
+lockfile), build (the `build` script), and start. Start is the first of: the
+`start` script unless it runs a development server, a server file or a
+static site the build wrote, an entry file such as `index.ts`. The Service
+must listen on the port in `PORT`. Each setting can be replaced in the
+`service` section:
+
+```ts
+import { definePrismaConfig } from "prisma/config";
+
+export default definePrismaConfig({
+  service: { build: "npm run docs:build", static: "docs/.vitepress/dist" },
+});
+```
+
+The fields are `install`, `build` (`null` skips the build), `start`,
+`static` (a folder of static files to serve) and `port`. The Service is
+deployed as a Composer app with one service: the project is the one with
+the Service's name, created on the first deploy, which needs a region in
+`PRISMA_REGION`. `--name` sets the name (default: the `name` in
+`package.json`, else the folder name), and `--environment <name>` deploys a
+preview. `.git` and dotenv files are never uploaded; set the values the
+Service needs with `prisma project env add`. The generated files and a copy
+of what is uploaded go to `.prisma/deploy/`, which git ignores. A failed
+install, a failed build and a missing start stop the deploy before anything
+is created: `DEPLOY.SERVICE_INSTALL_FAILED`, `DEPLOY.SERVICE_BUILD_FAILED`,
+`DEPLOY.SERVICE_NO_START`.
 
 ## Services and versions
 

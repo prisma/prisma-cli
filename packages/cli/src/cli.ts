@@ -24,6 +24,11 @@ import { bucketKeyCreateCommand } from "./commands/bucket/key-create";
 import { bucketKeyDeleteCommand } from "./commands/bucket/key-delete";
 import { bucketKeyListCommand } from "./commands/bucket/key-list";
 import { bucketListCommand } from "./commands/bucket/list";
+import { createDeployCommand } from "./commands/deploy/command";
+import {
+  deployConfigSection,
+  serviceConfigSection,
+} from "./commands/deploy/config";
 import { feedbackCommand } from "./commands/feedback";
 import { gitConnectCommand } from "./commands/git/connect";
 import { gitDisconnectCommand } from "./commands/git/disconnect";
@@ -73,6 +78,9 @@ import { getCliVersion } from "./lib/version";
 import { v7CommandFamily } from "./v7-redirects";
 
 export const platformCommandFamily: CommandFamily = defineCommandFamily({
+  // The `service` section holds the Service config. `deploy` reads it; it
+  // is declared here so prisma.config.ts may carry it.
+  configSection: serviceConfigSection,
   docsBaseUrl: DOCS_ERRORS_BASE_URL,
   commands: {
     login: authLoginCommand,
@@ -141,6 +149,21 @@ export const platformCommandFamily: CommandFamily = defineCommandFamily({
  * mounting costs an unrelated command nothing.
  */
 export const composerCommandFamily: CommandFamily = createComposerFamily();
+
+/**
+ * `deploy` is the shell's own command: Composer's deploy when the
+ * repository has a Composer config, a deploy of the folder as one Service
+ * otherwise. It is a family of its own because it reads the `composer`
+ * section through a validator that accepts a missing section.
+ */
+export const deployCommand = createDeployCommand(
+  composerCommandFamily.commands.deploy,
+);
+export const deployCommandFamily: CommandFamily = defineCommandFamily({
+  configSection: deployConfigSection,
+  docsBaseUrl: DOCS_ERRORS_BASE_URL,
+  commands: { deploy: deployCommand },
+});
 
 /**
  * The ORM commands, contributed by orm-toolchain's own package, mounted
@@ -427,9 +450,10 @@ export const mountedCommands: Readonly<Record<string, AnyCommand>> = {
   "service domain delete": serviceDomainDeleteCommand,
   "service domain retry": serviceDomainRetryCommand,
   "service domain wait": serviceDomainWaitCommand,
-  // Composer's product verbs: deploy and dev at the root, their
-  // children beneath them, and the local emulators under their own group.
-  deploy: composerCommandFamily.commands.deploy,
+  // `deploy` chooses between Composer's deploy and a deploy of one Service.
+  // Composer's other verbs mount as shipped: deploy list, dev and its
+  // children, and the local emulators under their own group.
+  deploy: deployCommand,
   "deploy list": composerCommandFamily.commands["deploy list"],
   dev: composerCommandFamily.commands.dev,
   "dev url": composerCommandFamily.commands["dev url"],
@@ -499,6 +523,7 @@ export function buildCli(options: BuildCliOptions = {}): Cli {
     commandFamilies: [
       platformCommandFamily,
       composerCommandFamily,
+      deployCommandFamily,
       ormCommandFamily,
       skillsCommandFamily,
       v7CommandFamily,

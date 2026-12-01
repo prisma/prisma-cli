@@ -46,10 +46,17 @@ import { fileURLToPath } from "node:url";
 // had, and a missing tag was indistinguishable from a missing package.
 const WATCHED = /** @type {const} */ ([
   { name: "@prisma/composer-cli", release: ["latest"] },
-  // The library, a devDependency here: the startup probe imports it to
-  // prove the eager-loading detector works. It must move with the CLI
-  // package it ships beside, or the fixture resolves a second copy.
+  // The library. `deploy` builds a Composer config with it for a
+  // repository that has none, and the startup probe imports it to prove
+  // the eager-loading detector works. It must move with the CLI package
+  // it ships beside, or the install resolves a second copy.
   { name: "@prisma/composer", release: ["latest"] },
+  // The Prisma Cloud target that the same `deploy` path loads. Composer
+  // publishes it with the CLI package at one version.
+  {
+    name: "@prisma/composer-prisma-cloud",
+    sameVersionAs: "@prisma/composer-cli",
+  },
   { name: "@prisma/orm-toolchain", release: ["latest"] },
   // The shell lists the framework so it does not rely on the toolchain
   // bringing it; from the ORM release after 8.0.0-rc.25 the toolchain
@@ -57,6 +64,8 @@ const WATCHED = /** @type {const} */ ([
   // the toolchain's version rather than reading its own tag, so a run
   // during the ORM's publish cannot pin the two apart.
   { name: "@prisma/orm-framework", sameVersionAs: "@prisma/orm-toolchain" },
+  // A peer of @prisma/composer-prisma-cloud, which imports it when it loads.
+  { name: "@prisma/orm-postgres", sameVersionAs: "@prisma/orm-toolchain" },
 ]);
 
 const MANIFEST_PATHS = [

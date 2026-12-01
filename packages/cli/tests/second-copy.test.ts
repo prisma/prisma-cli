@@ -602,6 +602,18 @@ describe("a product command in a project with a second copy", () => {
     expect(existsSync(marker)).toBe(false);
   });
 
+  it("refuses deploy, also in a project with no composer section", async () => {
+    const { dir, marker } = await makeProjectWithSecondCopy();
+
+    const deploy = makeProcess({ argv: ["deploy", "--json"], cwd: dir });
+    expect(await main(deploy)).toBe(2);
+    expect(resultFailure(deploy.stdoutText).code).toBe(
+      "CLI.SECOND_PACKAGE_COPY",
+    );
+
+    expect(existsSync(marker)).toBe(false);
+  });
+
   it("shows the same help as without a second copy", async () => {
     const { dir } = await makeProjectWithSecondCopy();
     const refused = makeProcess({
