@@ -294,12 +294,20 @@ describe("publishedVersions", () => {
  * exemption fails the release pull request's install for a day.
  */
 const PRODUCT_PACKAGE = /^@prisma\/(orm-|composer)/;
+const EXEMPT_LIST_START = /^minimumReleaseAgeExclude:\n/m;
+const NEXT_TOP_LEVEL_KEY = /^\S/m;
+const EXEMPT_ENTRY = /^ {2}- '([^']+)'$/gm;
 
 describe("the shell's product pins", () => {
   const watched = new Set(publishedVersions("release", () => "1.0.0").keys());
-  const exempt = readFileSync(
+  const workspace = readFileSync(
     new URL("../pnpm-workspace.yaml", import.meta.url),
     "utf8",
+  );
+  const exemptBlock =
+    workspace.split(EXEMPT_LIST_START)[1]?.split(NEXT_TOP_LEVEL_KEY)[0] ?? "";
+  const exempt = [...exemptBlock.matchAll(EXEMPT_ENTRY)].map(
+    (match) => match[1],
   );
   const productPins = [CLI, PRISMA].flatMap((path) => {
     const manifest = JSON.parse(
@@ -323,7 +331,7 @@ describe("the shell's product pins", () => {
 
   it("exempts every product package the shell pins from the install-age quarantine", () => {
     assert.deepEqual(
-      productPins.filter((name) => !exempt.includes(`- '${name}'\n`)),
+      productPins.filter((name) => !exempt.includes(name)),
       [],
     );
   });

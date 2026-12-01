@@ -6,7 +6,7 @@
 // imports it when it loads, so the shell lists it for the `deploy` of a
 // repository with no Composer config. The shell's own code never imports it.
 // @prisma/orm-postgres in turn names @prisma/orm-family-sql and
-// @prisma/orm-target-postgres as exact-version peers, so the shell lists
+// @prisma/orm-target-postgres as peers, so the shell lists
 // them too, at the toolchain's version, so all of them move together.
 export const SHELL_ALLOWED_UNIMPORTED: readonly string[] = [
   "@prisma/orm-family-sql",
