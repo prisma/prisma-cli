@@ -12,6 +12,8 @@ import {
 } from "./context";
 import { postgresTargetLabel, secretBlocks } from "./presentation";
 
+const TIME_ZONE_SUFFIX = /(?:Z|[+-]\d{2}:?\d{2})$/i;
+
 export const postgresPointInTimeRestoreCommand = defineCommand({
   args: {
     positionals: { database: databasePositional },
@@ -42,7 +44,7 @@ export const postgresPointInTimeRestoreCommand = defineCommand({
   handler: async (args, ctx) => {
     const name = args.flags.name?.trim();
     const to = args.flags.to?.trim() ?? "";
-    const hasTimeZone = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(to);
+    const hasTimeZone = TIME_ZONE_SUFFIX.test(to);
     const time = Date.parse(to);
     if (!name || !hasTimeZone || Number.isNaN(time)) {
       const command = `${CLI_NAME} postgres point-in-time show <database>`;
