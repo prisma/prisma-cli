@@ -15,7 +15,7 @@ const SERVICE_BUILD_FAILURES = {
   },
   no_start: {
     code: "DEPLOY.SERVICE_NO_START",
-    why: "No start rule matched: package.json has no start script that runs the Service in production, the build created no folder with a server file or a static site, and the folder holds no entry file. A build folder that was there before the build does not count. Nothing was deployed.",
+    why: "No start rule matched: package.json has no start script that runs the Service in production, the build wrote no folder with a server file or a static site, and the folder holds no entry file. Nothing was deployed.",
     setting: "start",
   },
 } as const;
@@ -37,7 +37,7 @@ export function serviceBuildError(
     nextActions: [
       adviceAction(
         failedStep === undefined
-          ? "Add a start script to package.json, or set start (a command) or static (a folder of static files) in the service section of prisma.config.ts. If an earlier build left its output folder, delete that folder and deploy again."
+          ? "Add a start script to package.json, or set start (a command) or static (a folder of static files) in the service section of prisma.config.ts."
           : `Run ${failedStep.command} in this folder and fix what it reports. Or set ${failure.setting} in the service section of prisma.config.ts.`,
       ),
     ],

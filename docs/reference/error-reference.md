@@ -366,7 +366,7 @@ An extension's preflight step failed before the engine ran, or the preflight res
 
 ### DEPLOY.SERVICE_NO_START
 
-`prisma deploy` in a repository with no `composer` section found no way to start the Service, so nothing was deployed. No rule matched: the `start` script is missing or runs a development server, the build created no folder with a server file or a static site, and the folder holds no entry file such as `index.ts`. A build folder that was there before the build does not count, so a second deploy from one checkout fails with this code when the start comes from the build output. The fix is to add a `start` script to `package.json`, or to set `start` (a command) or `static` (a folder of static files) in the `service` section of `prisma.config.ts`, or to delete the output folder of the earlier build. Meta: none.
+`prisma deploy` in a repository with no `composer` section found no way to start the Service, so nothing was deployed. No rule matched: the `start` script is missing or runs a development server, the build wrote no folder with a server file or a static site, and the folder holds no entry file such as `index.ts`. A folder counts when the build created it or wrote a file in it. The fix is to add a `start` script to `package.json`, or to set `start` (a command) or `static` (a folder of static files) in the `service` section of `prisma.config.ts`. Meta: none.
 
 ### DEPLOY.STACK_WRITE_FAILED
 
