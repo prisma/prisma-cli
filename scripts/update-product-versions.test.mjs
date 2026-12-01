@@ -293,10 +293,10 @@ describe("publishedVersions", () => {
  * its old version while the rest move, and one missing from the install-age
  * exemption fails the release pull request's install for a day.
  */
+const PRODUCT_PACKAGE = /^@prisma\/(orm-|composer)/;
+
 describe("the shell's product pins", () => {
-  const watched = new Set(
-    publishedVersions("release", () => "1.0.0").keys(),
-  );
+  const watched = new Set(publishedVersions("release", () => "1.0.0").keys());
   const exempt = readFileSync(
     new URL("../pnpm-workspace.yaml", import.meta.url),
     "utf8",
@@ -306,7 +306,7 @@ describe("the shell's product pins", () => {
       readFileSync(new URL(`../${path}`, import.meta.url), "utf8"),
     );
     return Object.keys(manifest.dependencies ?? {}).filter((name) =>
-      /^@prisma\/(orm-|composer)/.test(name),
+      PRODUCT_PACKAGE.test(name),
     );
   });
 
