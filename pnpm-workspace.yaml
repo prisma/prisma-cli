@@ -29,6 +29,8 @@ minimumReleaseAgeExclude:
   - '@prisma/orm-toolchain'
   - '@prisma/orm-framework'
   - '@prisma/orm-postgres'
+  - '@prisma/orm-family-sql'
+  - '@prisma/orm-target-postgres'
   - '@alchemy.run/cloudflare-runtime@2.0.0-beta.74'
   - '@alchemy.run/floci@2.0.0-beta.74'
   - '@alchemy.run/node-utils@2.0.0-beta.74'

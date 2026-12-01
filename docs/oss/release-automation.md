@@ -6,7 +6,7 @@ The unified CLI is assembled from three repositories. This page explains how a n
 | --- | --- | --- |
 | `prisma/prisma-cli` (this one) | `@prisma/cli-engine`, `@prisma/cli`, `prisma` | — |
 | `prisma/composer` | `@prisma/composer-cli` (and the `@prisma/composer` library) | a dependency of the shell |
-| `prisma/prisma` | `@prisma/orm-toolchain` (and `@prisma/orm-framework`, listed so the shell does not rely on the toolchain bringing it; the toolchain names it as a peer from the ORM release after 8.0.0-rc.25) | dependencies of the shell, always at the same version |
+| `prisma/prisma` | `@prisma/orm-toolchain` (and `@prisma/orm-framework`, listed so the shell does not rely on the toolchain bringing it; the toolchain names it as a peer from the ORM release after 8.0.0-rc.25. Also `@prisma/orm-postgres`, which Composer's Prisma Cloud target names as a peer, and `@prisma/orm-family-sql` and `@prisma/orm-target-postgres`, which `@prisma/orm-postgres` names as peers from that same release) | dependencies of the shell, always at the same version |
 
 One more repository depends on this CLI instead of feeding it: `prisma/cloud-deploy-action`, whose test this repository runs (see [Keeping `prisma/cloud-deploy-action` working](#keeping-prismacloud-deploy-action-working)).
 

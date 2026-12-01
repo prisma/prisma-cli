@@ -66,6 +66,13 @@ const WATCHED = /** @type {const} */ ([
   { name: "@prisma/orm-framework", sameVersionAs: "@prisma/orm-toolchain" },
   // A peer of @prisma/composer-prisma-cloud, which imports it when it loads.
   { name: "@prisma/orm-postgres", sameVersionAs: "@prisma/orm-toolchain" },
+  // Peers of @prisma/orm-postgres from the ORM release after 8.0.0-rc.25,
+  // which imports them when it loads.
+  { name: "@prisma/orm-family-sql", sameVersionAs: "@prisma/orm-toolchain" },
+  {
+    name: "@prisma/orm-target-postgres",
+    sameVersionAs: "@prisma/orm-toolchain",
+  },
 ]);
 
 const MANIFEST_PATHS = [
