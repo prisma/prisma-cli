@@ -175,6 +175,24 @@ describe("planPromotion", () => {
   });
 });
 
+describe("a finished rollback", () => {
+  it("passes a repeat run, so the second run is harmless as promised", () => {
+    const promotion = planPromotion({
+      packages: release.map(({ name }) => ({ name, version: "8.0.0-rc.35" })),
+      registry: onRegistry("8.0.0-rc.35"),
+      pins: [
+        {
+          name: "@prisma/orm-toolchain",
+          pinned: "8.0.0-rc.25",
+          latest: "8.0.0-rc.26",
+        },
+      ],
+      allowDowngrade: true,
+    });
+    assert.equal(promotion.moves.length, 0);
+  });
+});
+
 describe("registryStateFrom", () => {
   it("reads versions and latest", () => {
     assert.deepEqual(

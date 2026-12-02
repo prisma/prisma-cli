@@ -142,7 +142,8 @@ export function planPromotion(options: {
   }
   const pinProblems = productPinProblems(
     options.pins,
-    options.allowDowngrade && backwards.length > 0,
+    // A rollback, or a repeat run of one that already finished: nothing moves forward.
+    options.allowDowngrade && moves.every(({ back }) => back),
   );
   if (pinProblems.length > 0) {
     throw new PromotionError(pinProblems.join("\n"));
