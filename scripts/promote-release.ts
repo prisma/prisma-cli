@@ -17,6 +17,7 @@ import {
   type Promotion,
   PromotionError,
   planPromotion,
+  productPinsOf,
   promotionPlan,
   registryStateFrom,
   releaseRootMismatch,
@@ -29,7 +30,6 @@ const PROMOTED_MANIFESTS = [
   "packages/cli/package.json",
   "packages/prisma/package.json",
 ];
-const PRODUCT_PIN = /^@prisma\/(orm|composer)/;
 const LATEST_LINE = /^latest: (\S+)$/m;
 
 function readJson(path: string) {
@@ -109,20 +109,19 @@ function main(args: readonly string[]): number {
     readJson(join(options.releaseRoot, path)),
   );
   const packages = manifests.map(({ name, version }) => ({ name, version }));
-  const pinned: Record<string, string> = manifests[0].dependencies ?? {};
 
   let promotion: Promotion;
   try {
     const registry = new Map(
       packages.map(({ name }) => [name, readRegistry(name)]),
     );
-    const pins: ProductPin[] = Object.entries(pinned)
-      .filter(([name]) => PRODUCT_PIN.test(name))
-      .map(([name, version]) => ({
+    const pins: ProductPin[] = [...productPinsOf(manifests)].map(
+      ([name, version]) => ({
         name,
         pinned: version,
         latest: readLatest(name),
-      }));
+      }),
+    );
     promotion = planPromotion({
       packages,
       registry,

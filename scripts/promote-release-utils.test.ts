@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import {
   PromotionError,
   planPromotion,
+  productPinsOf,
   promotionPlan,
   type RegistryState,
   registryStateFrom,
@@ -14,6 +15,9 @@ const MOVES_BACK = /back to an older version/;
 const PRODUCTS_FIRST = /Promote the ORM and Composer releases first/;
 const OLDER_PIN = /older than its latest, 8\.0\.0-rc\.26/;
 const COULD_NOT_READ = /Could not read prisma/;
+const NOT_EXACT = /not an exact version/;
+const PINS_DIFFER =
+  /pin different versions of:\n {2}@prisma\/composer: 0\.41\.0 and 0\.40\.0/;
 const NAMES_CLI = /@prisma\/cli@8\.0\.0-rc\.37/;
 const NAMES_TAG = /v8\.0\.0-rc\.37/;
 
@@ -172,6 +176,60 @@ describe("planPromotion", () => {
       allowDowngrade: true,
     });
     assert.equal(rollback.moves.length, 2);
+  });
+});
+
+describe("product pins", () => {
+  it("refuses a pin that is not an exact version", () => {
+    assert.match(
+      refusal(() =>
+        planPromotion({
+          packages: release,
+          registry: onRegistry("8.0.0-rc.36"),
+          pins: [
+            { name: "@prisma/composer", pinned: "^0.40.0", latest: "0.41.0" },
+          ],
+          allowDowngrade: false,
+        }),
+      ),
+      NOT_EXACT,
+    );
+  });
+
+  it("reads only ORM and Composer pins, from both prisma and @prisma/cli", () => {
+    const pins = productPinsOf([
+      {
+        name: "@prisma/cli",
+        dependencies: {
+          "@prisma/orm-toolchain": "8.0.0-rc.26",
+          "@prisma/cli-engine": "0.10.4",
+          effect: "4.1.4",
+        },
+      },
+      { name: "prisma", dependencies: { "@prisma/composer": "0.41.0" } },
+    ]);
+    assert.deepEqual(
+      [...pins],
+      [
+        ["@prisma/orm-toolchain", "8.0.0-rc.26"],
+        ["@prisma/composer", "0.41.0"],
+      ],
+    );
+  });
+
+  it("refuses when prisma and @prisma/cli pin different versions", () => {
+    assert.match(
+      refusal(() =>
+        productPinsOf([
+          {
+            name: "@prisma/cli",
+            dependencies: { "@prisma/composer": "0.41.0" },
+          },
+          { name: "prisma", dependencies: { "@prisma/composer": "0.40.0" } },
+        ]),
+      ),
+      PINS_DIFFER,
+    );
   });
 });
 

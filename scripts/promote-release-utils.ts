@@ -46,6 +46,8 @@ export class PromotionError extends Error {}
 const EMPTY: RegistryState = { versions: [], latest: undefined };
 const NOT_FOUND = /E404|404 Not Found/;
 const DEVELOPMENT_BUILD = /-dev\.\d+$/;
+const EXACT_VERSION = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
+const PRODUCT_PIN = /^@prisma\/(orm|composer)/;
 
 /**
  * A package's state from the output of `npm view <name> versions dist-tags --json`. A package
@@ -157,7 +159,11 @@ function productPinProblems(
 ): string[] {
   const problems: string[] = [];
   for (const { name, pinned, latest } of pins) {
-    if (latest === undefined || compareVersions(pinned, latest) > 0) {
+    if (!EXACT_VERSION.test(pinned)) {
+      problems.push(
+        `The release pins ${name} as "${pinned}", which is not an exact version, so it cannot be compared with latest.`,
+      );
+    } else if (latest === undefined || compareVersions(pinned, latest) > 0) {
       problems.push(
         `The release pins ${name}@${pinned}, but its latest is ${latest ?? "unset"}. Promote the ORM and Composer releases first.`,
       );
@@ -168,6 +174,38 @@ function productPinProblems(
     }
   }
   return problems;
+}
+
+/**
+ * The ORM and Composer versions the release pins, from the dependencies of its `prisma` and
+ * `@prisma/cli` manifests. Both packages ship the same CLI, so they must pin the same versions.
+ */
+export function productPinsOf(
+  manifests: readonly {
+    readonly name: string;
+    readonly dependencies?: Readonly<Record<string, string>>;
+  }[],
+): Map<string, string> {
+  const pins = new Map<string, string>();
+  const differ: string[] = [];
+  for (const manifest of manifests) {
+    for (const [name, version] of Object.entries(manifest.dependencies ?? {})) {
+      if (!PRODUCT_PIN.test(name)) continue;
+      const seen = pins.get(name);
+      if (seen !== undefined && seen !== version) {
+        differ.push(`  ${name}: ${seen} and ${version}`);
+      }
+      pins.set(name, version);
+    }
+  }
+  if (differ.length > 0) {
+    throw new PromotionError(
+      ["prisma and @prisma/cli pin different versions of:", ...differ].join(
+        "\n",
+      ),
+    );
+  }
+  return pins;
 }
 
 export function formatPromotion(promotion: Promotion): string {

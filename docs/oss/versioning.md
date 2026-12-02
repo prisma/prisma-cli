@@ -91,9 +91,9 @@ If the publish needs to be re-run (transient registry failure, etc.), a maintain
 
 ## Procedure: promote a release to `latest`
 
-[`promote.yml`](../../.github/workflows/promote.yml) is dispatched by hand with the version to promote. It has the same shape as the ORM's and Composer's promotion workflows, in three jobs:
+[`promote.yml`](../../.github/workflows/promote.yml) is dispatched by hand with the version to promote. It has the same shape as the ORM's (prisma/orm#31329), in three jobs:
 
-1. `check` holds no token and only reads. It checks out the release's git tag `v<version>` as data, confirms that the tag's commit is on `main`, and runs this workflow's own [`scripts/promote-release.ts`](../../scripts/promote-release.ts) on it. Nothing changes unless every check passes:
+1. `check` holds no token and only reads. It checks out the release's git tag `v<version>`, which the publish workflow creates with the release, as data, confirms that the tag's commit is on `main` and, for a stable version, that its GitHub Release is published, and runs this workflow's own [`scripts/promote-release.ts`](../../scripts/promote-release.ts) on it. Nothing changes unless every check passes:
    - `prisma` and `@prisma/cli` are on npm at that version.
    - The move does not take `latest` back to an older version. To roll back, run with `allow-downgrade` on. A rollback leaves `next` on the withdrawn release, and the version-follow script follows `next`, so ship a fixed release soon after; for an ORM or Composer rollback, the CLI cannot be promoted until that product's fix release is followed.
    - Every ORM and Composer version that `@prisma/cli` pins at that version is exactly `latest`. A CLI promoted ahead of its products would give `npm install prisma` users a CLI whose ORM and Composer are not `latest` yet, so promote the ORM and Composer releases first. A CLI that pins older products than `latest` is refused too, except in a rollback.
@@ -114,7 +114,7 @@ For each promotion:
 4. Dispatch `promote.yml` again with `dry-run` off.
 5. Delete the secret from the environment and revoke the token on npm.
 
-The token is not a dispatch input, because dispatch inputs on a public repository are not treated as secrets. The workflow reads it only in the step that moves the tags.
+The token is not a dispatch input, because dispatch inputs on a public repository are not treated as secrets. Only the `promote` job reads it: one step checks it is there and masks it in the log, and the next moves the tags.
 
 ## Procedure: validate publish changes
 

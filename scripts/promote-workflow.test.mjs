@@ -139,6 +139,14 @@ describe("the move step", () => {
       [{ name: "left-pad", version: "8.1.0" }],
     ],
     [
+      "a package of ours that is not promoted",
+      [{ name: "@prisma/cli-engine", version: "8.1.0" }],
+    ],
+    [
+      "a name that only starts like ours",
+      [{ name: "prismax", version: "8.1.0" }],
+    ],
+    [
       "a version that is not a version",
       [{ name: "prisma", version: "8.1.0 --tag x" }],
     ],
