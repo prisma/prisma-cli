@@ -17,8 +17,10 @@ Prisma skills:
 - Cursor: `.cursor/mcp.json` and `.cursor/skills`
 
 Projects that already run `prisma skills sync` should keep their `prisma`
-dependency on a version that ships `prisma-agent-enrollment` so `skills sync`
-retains and upgrades the enrollment skill automatically.
+dependency on a version that ships `prisma-agent-enrollment`, and if
+`prisma.config.ts` sets `skills.agents`, include the matching skill agent
+(`agents` for Codex or Pi, `claude` for Claude Code, `cursor` for Cursor) so
+`skills sync` retains and upgrades the enrollment skill instead of pruning it.
 
 `--url` selects another HTTPS MCP endpoint, such as a preview server, or a
 loopback HTTP endpoint (`http://localhost`, `http://127.0.0.1`, `http://[::1]`)

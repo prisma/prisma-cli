@@ -777,8 +777,11 @@ A warn diagnostic from the skills sync (`skills sync`, and the sync step of `ini
 
 ### CLI.AGENT_INSTALL_CONFIG
 
-The MCP configuration could not be parsed. Fix the named file and rerun
-`prisma agent install`.
+The MCP configuration could not be parsed or extended safely. A valid Codex
+TOML file that defines `mcp_servers` as an inline table, or a JSON config with
+duplicate `mcpServers` containers, can also trigger this error during
+validation. Fix the named file (for Codex, convert inline `mcp_servers` tables
+to normal TOML tables) and rerun `prisma agent install`.
 
 ### CLI.AGENT_INSTALL_CONFLICT
 

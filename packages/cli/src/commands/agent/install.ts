@@ -219,6 +219,28 @@ interface ConfigChange {
   readonly content: string;
 }
 
+function extendMcpConfiguration(
+  client: ClientName,
+  original: string | null,
+  url: string,
+  expected: Record<string, unknown>,
+): string {
+  if (client === "codex") {
+    return `${original ?? ""}\n[mcp_servers.prisma]\nurl = ${JSON.stringify(url)}\n`;
+  }
+  const originalText = original ?? "{}\n";
+  return applyEdits(
+    originalText,
+    modify(originalText, ["mcpServers", "prisma"], expected, {
+      formattingOptions: {
+        insertSpaces: true,
+        tabSize: 2,
+        eol: "\n",
+      },
+    }),
+  );
+}
+
 function prepareMcpConfiguration(
   projectRoot: string,
   client: ClientName,
@@ -230,7 +252,6 @@ function prepareMcpConfiguration(
       readInstallTarget(projectRoot, config),
     );
     const existing = yield* parseMcpConfiguration(client, original, config);
-    const key = client === "codex" ? "mcp_servers" : "mcpServers";
     const expected = client === "claude" ? { type: "http", url } : { url };
     if (existing !== undefined) {
       if (!matchesMcpConnection(existing, expected))
@@ -242,26 +263,15 @@ function prepareMcpConfiguration(
         );
       return Result.ok<ConfigChange[]>([]);
     }
-    const originalText = original ?? "{}\n";
-    const content =
-      client === "codex"
-        ? `${original ?? ""}\n[mcp_servers.prisma]\nurl = ${JSON.stringify(url)}\n`
-        : applyEdits(
-            originalText,
-            modify(originalText, [key, "prisma"], expected, {
-              formattingOptions: {
-                insertSpaces: true,
-                tabSize: 2,
-                eol: "\n",
-              },
-            }),
-          );
+    const content = extendMcpConfiguration(client, original, url, expected);
     const proposed = parseMcpConfiguration(client, content, config);
-    if (proposed.isErr())
+    if (proposed.isErr() || !matchesMcpConnection(proposed.value, expected))
       return Result.err(
         new CliStructuredError(
           "CLI.AGENT_INSTALL_CONFIG",
-          `Could not extend ${config} safely. Convert inline MCP tables to normal TOML tables and rerun agent install.`,
+          client === "codex"
+            ? `Could not extend ${config} safely. Convert inline MCP tables to normal TOML tables and rerun agent install.`
+            : `Could not extend ${config} safely. Remove duplicate mcpServers entries or fix the configuration and rerun agent install.`,
         ),
       );
     return Result.ok([{ file: config, original, content }]);
