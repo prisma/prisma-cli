@@ -219,7 +219,7 @@ async function replaceTree(source: string, destination: string): Promise<void> {
   const parent = path.dirname(destination);
   const staging = path.join(
     parent,
-    `.${path.basename(destination)}.${randomUUID()}.tmp`,
+    `.prisma-skill-staging.${path.basename(destination)}.${randomUUID()}.tmp`,
   );
   try {
     await copyTree(source, staging);

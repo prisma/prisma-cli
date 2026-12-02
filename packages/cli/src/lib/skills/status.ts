@@ -524,9 +524,12 @@ export async function harnessLinkTargets(
   return targets;
 }
 
+const SKILL_STAGING_NAME_RE =
+  /^\.prisma-skill-staging\.[^/\\]+\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.tmp$/;
+
 /** Staging directories written by `replaceTree` while swapping a skill copy. */
 export function isSkillStagingName(name: string): boolean {
-  return name.startsWith(".") && name.endsWith(".tmp");
+  return SKILL_STAGING_NAME_RE.test(name);
 }
 
 /** The subdirectories of `dir` that hold a SKILL.md. */
