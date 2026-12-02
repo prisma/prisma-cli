@@ -18,7 +18,7 @@
     "lint:fix": "biome check . --write",
     "bump-version": "node scripts/bump-version.ts",
     "test": "turbo run test",
-    "test:scripts": "node --test scripts/determine-version-utils.test.ts scripts/set-version-utils.test.ts scripts/bump-cli-engine-version-utils.test.ts scripts/resolve-package-version.test.mjs scripts/update-product-versions.test.mjs scripts/verify-published.test.mjs scripts/node-engines.test.mjs scripts/check-cloud-deploy-action.test.mjs scripts/check-promotion.test.mjs",
+    "test:scripts": "node --test scripts/determine-version-utils.test.ts scripts/set-version-utils.test.ts scripts/bump-cli-engine-version-utils.test.ts scripts/resolve-package-version.test.mjs scripts/update-product-versions.test.mjs scripts/verify-published.test.mjs scripts/node-engines.test.mjs scripts/check-cloud-deploy-action.test.mjs scripts/promote-release-utils.test.ts scripts/promote-workflow.test.mjs",
     "typecheck": "turbo run typecheck",
     "prisma-cli": "tsx packages/cli/src/bin.ts",
     "prisma": "tsx packages/cli/src/bin.ts",
@@ -29,6 +29,7 @@
     "@biomejs/biome": "2.4.16",
     "pkg-pr-new": "^0.0.75",
     "tsx": "^4.22.4",
-    "turbo": "^2.10.9"
+    "turbo": "^2.10.9",
+    "yaml": "2.9.1"
   }
 }

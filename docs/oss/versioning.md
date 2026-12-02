@@ -91,14 +91,16 @@ If the publish needs to be re-run (transient registry failure, etc.), a maintain
 
 ## Procedure: promote a release to `latest`
 
-[`promote.yml`](../../.github/workflows/promote.yml) is dispatched by hand from `main` with the version to promote. Its check job runs [`scripts/check-promotion.mjs`](../../scripts/check-promotion.mjs), and nothing changes unless every check passes:
+[`promote.yml`](../../.github/workflows/promote.yml) is dispatched by hand with the version to promote. It has the same shape as the ORM's and Composer's promotion workflows, in three jobs:
 
-- `prisma` and `@prisma/cli` are on npm at that version.
-- The version is not older than their current `latest`. To roll back, run with `allow-older` on. A rollback leaves `next` on the withdrawn release, and the version-follow script follows `next`, so ship a fixed release soon after; for an ORM or Composer rollback, the CLI cannot be promoted until that product's fix release is followed.
-- For a stable version, its GitHub Release is published (not a draft), so marking it Latest cannot fail after npm has changed.
-- Every ORM and Composer version that `@prisma/cli` pins at that version is exactly `latest`. A CLI promoted ahead of its products would give `npm install prisma` users a CLI whose ORM and Composer are not `latest` yet, so promote the ORM and Composer releases first. A CLI that pins older products than `latest` is refused too, except in a rollback.
+1. `check` holds no token and only reads. It checks out the release's git tag `v<version>` as data, confirms that the tag's commit is on `main`, and runs this workflow's own [`scripts/promote-release.ts`](../../scripts/promote-release.ts) on it. Nothing changes unless every check passes:
+   - `prisma` and `@prisma/cli` are on npm at that version.
+   - The move does not take `latest` back to an older version. To roll back, run with `allow-downgrade` on. A rollback leaves `next` on the withdrawn release, and the version-follow script follows `next`, so ship a fixed release soon after; for an ORM or Composer rollback, the CLI cannot be promoted until that product's fix release is followed.
+   - Every ORM and Composer version that `@prisma/cli` pins at that version is exactly `latest`. A CLI promoted ahead of its products would give `npm install prisma` users a CLI whose ORM and Composer are not `latest` yet, so promote the ORM and Composer releases first. A CLI that pins older products than `latest` is refused too, except in a rollback.
+2. `promote` runs only from `main` and only when `dry-run` is off. It is the only job in the `npm-promote` environment and the only one that reads the token; it checks out no code and has no repository permissions. It checks the plan `check` produced, moves `latest` for each package not already there, and says which moved if one fails, so a second run finishes the rest.
+3. `mark-latest` marks the GitHub Release as Latest when it is a stable release. The publish workflow creates every GitHub Release without that mark, so GitHub's latest release matches npm's `latest` (GitHub never lets a pre-release be Latest).
 
-A real run then moves `latest` on both packages and polls the registry until it shows the move. For a stable version a separate job then marks the GitHub Release as Latest (separate so the job that holds the npm token cannot write to the repository): the publish workflow creates every GitHub Release without that mark, so GitHub's latest release matches npm's `latest` (GitHub never marks a pre-release as Latest). Running it twice is harmless. A dry run (the default) only does the check, and needs no token. A run from any branch other than `main` fails.
+Running it twice is harmless. A dry run (the default) only does the check, needs no token, and can run from any branch.
 
 Trusted publishing, which the publish workflow uses, can set a tag only on the version it is publishing, so moving `latest` on a published version needs an npm token. The repository holds none between promotions, because a stored token that can move a tag can also publish.
 
