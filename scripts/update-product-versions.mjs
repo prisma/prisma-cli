@@ -43,9 +43,9 @@ import { fileURLToPath } from "node:url";
 // publish `next` yet.
 //
 // A list rather than a single tag name because asking for one tag is
-// what made the previous version of this script silently never update
-// the ORM: it asked for `next`, which no prisma/prisma package has ever
-// had, and a missing tag was indistinguishable from a missing package.
+// what made an earlier version of this script silently never update the
+// ORM: it asked for `next` before the ORM published that tag, and a
+// missing tag was indistinguishable from a missing package.
 const WATCHED = /** @type {const} */ ([
   { name: "@prisma/composer-cli", release: ["next", "latest"] },
   // The library. `deploy` builds a Composer config with it for a
