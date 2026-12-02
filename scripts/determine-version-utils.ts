@@ -119,7 +119,7 @@ export function assertValidDistTag(tag: string): void {
  * The dist-tag a release publishes under: `rc`. A release reaches npm
  * without moving `latest`, so it can be checked from the registry, with
  * the ORM and Composer releases it ships beside, before users get it.
- * The promote workflow moves `latest` afterwards. From the 2026-08-25
+ * promote.yml moves `latest` afterwards. From the 2026-08-25
  * cutover until December 2026, releases went straight to `latest`.
  */
 export function releaseDistTag(base: string): "rc" {
@@ -129,13 +129,13 @@ export function releaseDistTag(base: string): "rc" {
 
 /**
  * Asserts that a dispatch's dist-tag is a plain word other than
- * `latest`: only the promote workflow moves `latest`.
+ * `latest`: only promote.yml moves `latest`.
  */
 export function assertDispatchDistTag(tag: string): void {
   assertValidDistTag(tag);
   if (tag === "latest") {
     throw new Error(
-      'A publish dispatch cannot use "latest": a release publishes under "rc", and the promote workflow moves "latest" afterwards.',
+      'A publish dispatch cannot use "latest": a release publishes under "rc", and promote.yml moves "latest" afterwards.',
     );
   }
 }

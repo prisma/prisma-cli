@@ -16,7 +16,7 @@ on:
   workflow_dispatch:
     inputs:
       dist-tag:
-        description: "npm dist-tag. Empty = rc, the tag every release publishes under. latest is refused: the promote workflow moves it. Pass another tag (e.g. beta) for a hand-cut preview."
+        description: "npm dist-tag. Empty = rc, the tag every release publishes under. latest is refused: promote.yml moves it. Pass another tag (e.g. beta) for a hand-cut preview."
         required: false
         default: ""
         type: string

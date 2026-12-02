@@ -1,0 +1,90 @@
+name: Promote a release to latest
+
+# A release publishes under `rc` (publish.yml). This moves `latest` for
+# `prisma` and `@prisma/cli` to a version already on npm, once it has
+# been checked. See docs/oss/versioning.md.
+#
+# Trusted publishing cannot move a tag on a published version, so the
+# real run needs an npm token. It comes from the secret NPM_TOKEN in the
+# `npm-promote` environment, which the promoter adds just before a run
+# and deletes after: the repository holds no token between promotions.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to move latest to, e.g. 8.0.0-rc.37. It must already be on npm for prisma and @prisma/cli."
+        required: true
+        type: string
+      dry-run:
+        description: "Check only; change no tags."
+        required: false
+        default: true
+        type: boolean
+
+concurrency:
+  group: npm-promote
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  check:
+    name: Check the version is published
+    runs-on: ubuntu-latest
+    if: ${{ github.ref == 'refs/heads/main' }}
+    steps:
+      - name: Check every package is on npm at the version
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[1-9][0-9]*)?$ ]]; then
+            echo "\"$VERSION\" is not a release version such as 8.0.0-rc.37 or 8.0.0." >&2
+            exit 1
+          fi
+          for pkg in prisma @prisma/cli; do
+            if ! published=$(npm view "$pkg@$VERSION" version 2>/dev/null) || [ "$published" != "$VERSION" ]; then
+              echo "$pkg@$VERSION is not on npm; nothing was changed." >&2
+              exit 1
+            fi
+            echo "$pkg@$VERSION is on npm (latest is now $(npm view "$pkg" dist-tags.latest))."
+          done
+
+  promote:
+    name: Move latest
+    needs: check
+    if: ${{ github.ref == 'refs/heads/main' && !inputs.dry-run }}
+    runs-on: ubuntu-latest
+    environment: npm-promote
+    steps:
+      - name: Set up npm
+        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+
+      - name: Move latest
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          if [ -z "$NODE_AUTH_TOKEN" ]; then
+            echo "The npm-promote environment has no NPM_TOKEN secret. Add a short-lived granular token there, run again, then delete it." >&2
+            exit 1
+          fi
+          for pkg in prisma @prisma/cli; do
+            npm dist-tag add "$pkg@$VERSION" latest
+          done
+
+      - name: Check latest moved
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          for pkg in prisma @prisma/cli; do
+            latest=$(npm view "$pkg" dist-tags.latest)
+            if [ "$latest" != "$VERSION" ]; then
+              echo "$pkg latest is $latest, not $VERSION." >&2
+              exit 1
+            fi
+            echo "$pkg latest is $VERSION."
+          done
