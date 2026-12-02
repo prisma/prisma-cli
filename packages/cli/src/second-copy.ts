@@ -5,6 +5,7 @@
  * writes is read later by the project's own copy, so a second copy
  * stops the command before the project's config is evaluated.
  */
+import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -36,6 +37,7 @@ import {
   COMPOSER_COMMAND_PACKAGES,
   findProjectPackage,
   findSecondCopies,
+  nodeModulesHolding,
   ORM_COMMAND_PACKAGES,
   type PackageCopy,
   projectPackageDir,
@@ -201,7 +203,10 @@ export type SecondCopyRecovery =
    *  run the command. */
   | {
       readonly kind: "run-project-prisma";
-      readonly runner: string;
+      /** The words that run it from the current directory: the package
+       *  manager's runner when that finds this prisma, otherwise the
+       *  path of its bin. */
+      readonly prisma: readonly string[];
       /** The `--config` the user gave, kept so the command reads the
        *  same config. */
       readonly configPath: string | undefined;
@@ -257,14 +262,38 @@ async function recoveryFor(request: {
           : path.resolve(request.cwd, request.configPath),
     };
   }
-  const manager = Result.try(() => detectPackageManagerSync(request.cwd));
   return {
     kind: "run-project-prisma",
-    runner: installedBinRunner(
-      (manager.isOk() ? manager.value : null) ?? "npm",
-    ),
+    prisma: runnerFinds(request.cwd, fromCwd)
+      ? [...runnerAt(request.cwd).split(" "), CLI_NAME]
+      : [projectPrismaBin(request.cwd)],
     configPath: request.configPath,
   };
+}
+
+/**
+ * Whether the package manager's runner, run from `cwd`, runs `prisma`.
+ * The runners do not search the way Node resolves: pnpm 10 looks only
+ * in `cwd`'s own `node_modules/.bin` and then the workspace root's, and
+ * pnpm 11 needs a `package.json` in the directory it runs from. So only
+ * a prisma installed in `cwd`, which holds a `package.json`, is certain.
+ */
+function runnerFinds(cwd: string, prisma: PackageCopy): boolean {
+  return (
+    existsSync(path.join(cwd, "package.json")) &&
+    realpathOr(path.join(cwd, "node_modules", CLI_NAME)) === prisma.path
+  );
+}
+
+function runnerAt(cwd: string): string {
+  const manager = Result.try(() => detectPackageManagerSync(cwd));
+  return installedBinRunner((manager.isOk() ? manager.value : null) ?? "npm");
+}
+
+function projectPrismaBin(cwd: string): string {
+  const nodeModules = nodeModulesHolding(cwd, CLI_NAME) as string;
+  const bin = path.relative(cwd, path.join(nodeModules, ".bin", CLI_NAME));
+  return bin.startsWith("..") ? bin : `.${path.sep}${bin}`;
 }
 
 /** The project's own prisma; an unreadable one counts as none. */
@@ -334,8 +363,7 @@ function nextActions(
           kind: "run-command",
           label: `Run the project's own ${CLI_NAME} instead, adding your other arguments after the command`,
           command: formatShellCommand([
-            ...recovery.runner.split(" "),
-            CLI_NAME,
+            ...recovery.prisma,
             ...commandPath.split(" "),
             ...(recovery.configPath === undefined
               ? []

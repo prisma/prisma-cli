@@ -134,10 +134,23 @@ export async function findProjectPackage(
   dir: string,
   name: string,
 ): Promise<Result<PackageCopy | null, PackageCopyUnreadableError>> {
-  const packageDir = searchDirs(path.resolve(dir))
-    .map((candidate) => path.join(candidate, "node_modules", name))
-    .find((candidate) => existsSync(path.join(candidate, "package.json")));
-  return packageDir === undefined ? Result.ok(null) : readCopy(packageDir);
+  const nodeModules = nodeModulesHolding(dir, name);
+  return nodeModules === undefined
+    ? Result.ok(null)
+    : readCopy(path.join(nodeModules, name));
+}
+
+/** The `node_modules` directory `findProjectPackage` finds `name` in,
+ *  as found, before links are followed. */
+export function nodeModulesHolding(
+  dir: string,
+  name: string,
+): string | undefined {
+  return searchDirs(path.resolve(dir))
+    .map((candidate) => path.join(candidate, "node_modules"))
+    .find((candidate) =>
+      existsSync(path.join(candidate, name, "package.json")),
+    );
 }
 
 async function findShellPackage(

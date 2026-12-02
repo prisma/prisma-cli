@@ -6,7 +6,14 @@
  * temporary folder.
  */
 import { existsSync, readFileSync } from "node:fs";
-import { mkdir, mkdtemp, realpath, symlink, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  realpath,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
@@ -119,6 +126,16 @@ async function writePackage(
     `${JSON.stringify({ name, version })}\n`,
     "utf8",
   );
+}
+
+/** A package at `packageRoot` that installed its own prisma, with the
+ *  bin a package manager links for it. */
+async function writePackageWithPrisma(packageRoot: string): Promise<void> {
+  await writePackage(packageRoot, path.basename(packageRoot), "1.0.0");
+  const nodeModules = path.join(packageRoot, "node_modules");
+  await writePackage(path.join(nodeModules, "prisma"), "prisma", "8.0.0-rc.35");
+  await mkdir(path.join(nodeModules, ".bin"), { recursive: true });
+  await writeFile(path.join(nodeModules, ".bin", "prisma"), "", "utf8");
 }
 
 /** The project installed its own toolchain, at another release than
@@ -635,11 +652,7 @@ describe("a product command in a project with a second copy", () => {
 describe("what the error says", () => {
   it("offers the project's own prisma, which would pass, as a command that never downloads", async () => {
     const { dir } = await makeProjectWithSecondCopy();
-    await writePackage(
-      path.join(dir, "node_modules", "prisma"),
-      "prisma",
-      "8.0.0-rc.35",
-    );
+    await writePackageWithPrisma(dir);
     await writeFile(path.join(dir, "pnpm-lock.yaml"), "", "utf8");
     const proc = makeProcess({ argv: ["db", "migrate", "--json"], cwd: dir });
 
@@ -657,11 +670,7 @@ describe("what the error says", () => {
 
   it("keeps the --config the user gave in the suggested command, and nothing else", async () => {
     const { dir } = await makeProjectWithSecondCopy();
-    await writePackage(
-      path.join(dir, "node_modules", "prisma"),
-      "prisma",
-      "8.0.0-rc.35",
-    );
+    await writePackageWithPrisma(dir);
     await writeFile(path.join(dir, "package-lock.json"), "{}", "utf8");
     const configDir = path.join(dir, "config dir");
     await mkdir(configDir, { recursive: true });
@@ -689,6 +698,82 @@ describe("what the error says", () => {
           "npx --no-install prisma migration show --config 'config dir/prisma.config.ts'",
       },
     ]);
+  });
+
+  describe("from a folder of a workspace package that has no package.json", () => {
+    /** A pnpm workspace whose root and whose package each installed
+     *  prisma, and a folder inside the package holding a config. */
+    async function makeWorkspaceFolder(): Promise<string> {
+      const root = path.join(await makeRoot(), "monorepo");
+      await mkdir(path.join(root, ".git"), { recursive: true });
+      await writePackageWithPrisma(root);
+      await writeFile(
+        path.join(root, "pnpm-workspace.yaml"),
+        "packages:\n  - services/*\n",
+        "utf8",
+      );
+      await writeFile(path.join(root, "pnpm-lock.yaml"), "", "utf8");
+      const service = path.join(root, "services", "control-plane");
+      await writePackageWithPrisma(service);
+      await writePackage(
+        path.join(service, "node_modules", TOOLCHAIN),
+        TOOLCHAIN,
+        "8.0.0-rc.24",
+      );
+      const folder = path.join(service, "scripts", "usage-testing");
+      await mkdir(folder, { recursive: true });
+      await writeFile(path.join(folder, "prisma.config.ts"), "", "utf8");
+      return folder;
+    }
+
+    it("gives the path of the package's prisma, which pnpm exec would not run", async () => {
+      const cwd = await makeWorkspaceFolder();
+
+      const error = await refusalOf(
+        await refusedCommandsFor({ argv: ["contract", "emit"], cwd }),
+        "contract emit",
+      );
+
+      expect(error.nextActions).toEqual([
+        {
+          kind: "run-command",
+          label:
+            "Run the project's own prisma instead, adding your other arguments after the command",
+          command: "../../node_modules/.bin/prisma contract emit",
+        },
+      ]);
+    });
+
+    it("keeps the --config the user gave after that path", async () => {
+      const cwd = await makeWorkspaceFolder();
+
+      const error = await refusalOf(
+        await refusedCommandsFor({
+          argv: ["contract", "emit", "--config", "prisma.config.ts"],
+          cwd,
+        }),
+        "contract emit",
+      );
+
+      expect(error.nextActions[0]?.command).toBe(
+        "../../node_modules/.bin/prisma contract emit --config prisma.config.ts",
+      );
+    });
+  });
+
+  it("gives the path of a prisma installed beside no package.json", async () => {
+    const { dir } = await makeProjectWithSecondCopy();
+    await writePackageWithPrisma(dir);
+    await rm(path.join(dir, "package.json"));
+
+    const error = await refusalOf(
+      await refusedCommandsFor({ argv: ["db", "migrate"], cwd: dir }),
+      "db migrate",
+    );
+
+    expect(error.nextActions[0]?.command).toBe(
+      "./node_modules/.bin/prisma db migrate",
+    );
   });
 
   it("names the versions to change when the project's own prisma would be refused too", async () => {
