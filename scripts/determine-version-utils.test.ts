@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   assertCanonicalBase,
+  assertDispatchDistTag,
   assertValidDistTag,
   computeNextMinor,
   computeNextReleaseVersion,
@@ -13,6 +14,7 @@ import {
 
 const NOT_CANONICAL = /not canonical/;
 const NOT_A_DIST_TAG = /not a valid dist-tag/;
+const LATEST_REFUSED = /cannot use "latest"/;
 
 describe("parseVersion", () => {
   it("parses a clean release", () => {
@@ -142,14 +144,14 @@ describe("assertCanonicalBase", () => {
 });
 
 describe("releaseDistTag", () => {
-  it("sends an RC-line bump to latest — the cutover ruling of 2026-08-25", () => {
-    assert.equal(releaseDistTag("8.0.0-rc.1"), "latest");
-    assert.equal(releaseDistTag("8.0.0-rc.12"), "latest");
+  it("sends an RC-line bump to next, never latest", () => {
+    assert.equal(releaseDistTag("8.0.0-rc.1"), "next");
+    assert.equal(releaseDistTag("8.0.0-rc.12"), "next");
   });
 
-  it("sends a stable bump to latest", () => {
-    assert.equal(releaseDistTag("8.0.0"), "latest");
-    assert.equal(releaseDistTag("8.1.0"), "latest");
+  it("sends a stable bump to next, never latest", () => {
+    assert.equal(releaseDistTag("8.0.0"), "next");
+    assert.equal(releaseDistTag("8.1.0"), "next");
   });
 
   it("refuses a non-canonical base", () => {
@@ -180,13 +182,30 @@ describe("isReleasePublish", () => {
   });
 
   it("a publish under the base's canonical tag is a release", () => {
-    assert.equal(isReleasePublish("8.0.0-rc.2", "latest"), true);
-    assert.equal(isReleasePublish("8.1.0", "latest"), true);
+    assert.equal(isReleasePublish("8.0.0-rc.2", "next"), true);
+    assert.equal(isReleasePublish("8.1.0", "next"), true);
   });
 
   it("a beta or off-tag publish is not a release", () => {
     assert.equal(isReleasePublish("8.0.0-rc.2", "beta"), false);
-    assert.equal(isReleasePublish("8.0.0-rc.2", "next"), false);
+    assert.equal(isReleasePublish("8.0.0-rc.2", "latest"), false);
+    assert.equal(isReleasePublish("8.0.0-rc.2", "rc"), false);
+  });
+});
+
+describe("assertDispatchDistTag", () => {
+  it("refuses latest, which only the promote workflow moves", () => {
+    assert.throws(() => assertDispatchDistTag("latest"), LATEST_REFUSED);
+  });
+
+  it("accepts next and a hand-cut preview tag", () => {
+    for (const tag of ["next", "beta"]) {
+      assert.doesNotThrow(() => assertDispatchDistTag(tag));
+    }
+  });
+
+  it("refuses anything that is not a plain lowercase word", () => {
+    assert.throws(() => assertDispatchDistTag("a tag"), NOT_A_DIST_TAG);
   });
 });
 

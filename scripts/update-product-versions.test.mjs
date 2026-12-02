@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import {
   applyUpdates,
+  compareVersions,
   computeUpdates,
   isPackageAbsent,
   pinChanges,
@@ -50,6 +51,33 @@ describe("selectTag", () => {
         "latest",
       ]),
       { tag: "latest", version: "8.0.0-rc.1" },
+    );
+  });
+
+  it("takes next while a release waits to be promoted", () => {
+    assert.deepEqual(
+      selectTag({ next: "8.0.0-rc.26", latest: "8.0.0-rc.25" }, [
+        "next",
+        "latest",
+      ]),
+      { tag: "next", version: "8.0.0-rc.26" },
+    );
+  });
+
+  it("takes next once it and latest name the same version", () => {
+    assert.deepEqual(
+      selectTag({ next: "0.41.0", latest: "0.41.0" }, ["next", "latest"]),
+      { tag: "next", version: "0.41.0" },
+    );
+  });
+
+  it("never takes a stale next behind latest, so no pin moves backwards", () => {
+    assert.deepEqual(
+      selectTag({ next: "8.0.0-rc.25", latest: "8.0.0-rc.27" }, [
+        "next",
+        "latest",
+      ]),
+      { tag: "latest", version: "8.0.0-rc.27" },
     );
   });
 
@@ -227,6 +255,49 @@ describe("computeUpdates", () => {
       ]),
     );
     assert.equal(updates.length, 2);
+  });
+});
+
+describe("compareVersions", () => {
+  it("orders the version shapes the products publish", () => {
+    const ascending = [
+      "0.40.0",
+      "0.41.0",
+      "8.0.0-rc.2",
+      "8.0.0-rc.10",
+      "8.0.0",
+      "8.0.1-dev.40",
+      "8.0.1",
+      "8.1.0",
+    ];
+    for (let i = 0; i < ascending.length - 1; i++) {
+      assert.ok(
+        compareVersions(ascending[i], ascending[i + 1]) < 0,
+        `${ascending[i]} < ${ascending[i + 1]}`,
+      );
+      assert.ok(compareVersions(ascending[i + 1], ascending[i]) > 0);
+    }
+    assert.equal(compareVersions("8.0.0-rc.26", "8.0.0-rc.26"), 0);
+  });
+});
+
+describe("the release table", () => {
+  /**
+   * The ORM, Composer and this CLI publish a release under `next` and move
+   * `latest` only once the releases are checked together. Following only
+   * `latest` would miss a product release until it is promoted, and open
+   * pull requests that move pins back to the older `latest`.
+   */
+  it("reads next before latest for every product it asks the registry about", () => {
+    const asked = new Map();
+    publishedVersions("release", (name, tags) => {
+      asked.set(name, tags);
+      return "1.0.0";
+    });
+    assert.ok(asked.size > 0);
+    for (const [name, tags] of asked) {
+      assert.deepEqual(tags, ["next", "latest"], name);
+    }
   });
 });
 
