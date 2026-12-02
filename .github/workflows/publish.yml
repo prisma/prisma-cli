@@ -180,7 +180,7 @@ jobs:
         env:
           NPM_CONFIG_PROVENANCE: "true"
           DIST_TAG: ${{ steps.version.outputs.releaseTag }}
-        run: bash scripts/publish-packages.sh "$DIST_TAG" @prisma/cli-engine @prisma/cli prisma
+        run: bash scripts/publish-packages.sh "$DIST_TAG" @prisma/cli prisma
 
       - name: Verify the release resolves
         if: ${{ steps.version.outputs.release == 'true' && (github.event_name != 'workflow_dispatch' || github.event.inputs.dry-run != 'true') }}

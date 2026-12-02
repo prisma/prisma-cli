@@ -93,19 +93,79 @@ export function tagsFor(entry, channel) {
 }
 
 /**
- * The first candidate tag the package actually publishes. Pure;
- * exported for tests.
+ * Semver precedence of two versions: negative when `a` is older.
+ * Build metadata is not used by any watched package. Pure; exported
+ * for tests.
+ *
+ * @param {string} a
+ * @param {string} b
+ * @returns {number}
+ */
+export function compareVersions(a, b) {
+  const [coreA, preA] = splitVersion(a);
+  const [coreB, preB] = splitVersion(b);
+  for (let i = 0; i < 3; i++) {
+    if (coreA[i] !== coreB[i]) return coreA[i] - coreB[i];
+  }
+  // A release is newer than any pre-release of the same core.
+  if (preA === undefined || preB === undefined) {
+    return (preA === undefined ? 1 : 0) - (preB === undefined ? 1 : 0);
+  }
+  const length = Math.max(preA.length, preB.length);
+  for (let i = 0; i < length; i++) {
+    const order = compareIdentifiers(preA[i], preB[i]);
+    if (order !== 0) return order;
+  }
+  return 0;
+}
+
+const NUMERIC = /^\d+$/;
+
+/**
+ * @param {string | undefined} a
+ * @param {string | undefined} b
+ */
+function compareIdentifiers(a, b) {
+  if (a === b) return 0;
+  if (a === undefined) return -1;
+  if (b === undefined) return 1;
+  const numA = NUMERIC.test(a);
+  const numB = NUMERIC.test(b);
+  if (numA && numB) return Number(a) - Number(b);
+  if (numA !== numB) return numA ? -1 : 1;
+  return a < b ? -1 : 1;
+}
+
+/** @param {string} version */
+function splitVersion(version) {
+  const dash = version.indexOf("-");
+  const core = (dash === -1 ? version : version.slice(0, dash))
+    .split(".")
+    .map(Number);
+  const pre = dash === -1 ? undefined : version.slice(dash + 1).split(".");
+  return /** @type {const} */ ([core, pre]);
+}
+
+/**
+ * The newest version among the candidate tags the package publishes,
+ * the earlier candidate winning a tie. Taking the newest rather than the
+ * first tag that exists means a stale `rc` behind `latest` never moves a
+ * pin backwards. Pure; exported for tests.
  *
  * @param {Record<string, string>} distTags
  * @param {readonly string[]} candidates
  * @returns {{ tag: string; version: string } | undefined}
  */
 export function selectTag(distTags, candidates) {
+  let chosen;
   for (const tag of candidates) {
     const version = distTags[tag];
-    if (version !== undefined) return { tag, version };
+    if (version === undefined) continue;
+    if (chosen === undefined || compareVersions(version, chosen.version) > 0) {
+      chosen = { tag, version };
+    }
   }
-  return undefined;
+  return chosen;
 }
 
 /**
