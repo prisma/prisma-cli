@@ -1,5 +1,7 @@
-import { readFile, stat } from "node:fs/promises";
+// biome-ignore-all lint/performance/noAwaitInLoops: a member holds a handful of copies, each resolved once.
+import { readFile, realpath, stat } from "node:fs/promises";
 import path from "node:path";
+import { AGENT_SKILL_DIRS } from "./allowlist";
 import { skillsStatePath } from "./opt-out";
 import { type OrphanedSkill, readSkillsStatus } from "./status";
 
@@ -12,9 +14,10 @@ import { type OrphanedSkill, readSkillsStatus } from "./status";
  */
 export interface MemberLeftovers {
   readonly member: string;
-  /** The copies this CLI stamped. A copy that a link puts inside a
-   *  package's files, or a link target of the member's agent
-   *  directories, is not one of them. */
+  /** The copies this CLI stamped that are really in the member's own
+   *  folder. One a link puts elsewhere, such as in the workspace
+   *  root's agent directories or a package's files, is not one of
+   *  them: deleting it would delete what the link points to. */
   readonly copies: readonly OrphanedSkill[];
   readonly optOutFile: string | null;
   readonly postinstallHook: boolean;
@@ -22,15 +25,64 @@ export interface MemberLeftovers {
 
 export async function readMemberLeftovers(
   member: string,
+  root: string,
 ): Promise<MemberLeftovers> {
   const status = await readSkillsStatus(member, { agents: [], members: [] });
   const optOutFile = skillsStatePath(member);
   return {
     member,
-    copies: status.orphans,
+    copies: await ownCopies(member, root, status.orphans),
     optOutFile: (await exists(optOutFile)) ? optOutFile : null,
     postinstallHook: await hasSkillsSyncHook(member),
   };
+}
+
+async function ownCopies(
+  member: string,
+  root: string,
+  orphans: readonly OrphanedSkill[],
+): Promise<OrphanedSkill[]> {
+  const realMember = await realpathOr(member);
+  const rootAgentDirs = await Promise.all(
+    Object.values(AGENT_SKILL_DIRS).map((dir) =>
+      realpathOr(path.join(root, dir)),
+    ),
+  );
+  const copies: OrphanedSkill[] = [];
+  for (const orphan of orphans) {
+    const dirs: string[] = [];
+    for (const dir of orphan.dirs) {
+      const real = await realpathOr(path.join(member, dir, orphan.skill));
+      if (
+        isSameOrInside(real, realMember) &&
+        !rootAgentDirs.some((rootDir) => isSameOrInside(real, rootDir))
+      ) {
+        dirs.push(dir);
+      }
+    }
+    if (dirs.length > 0) {
+      copies.push({ ...orphan, dirs });
+    }
+  }
+  return copies;
+}
+
+async function realpathOr(target: string): Promise<string> {
+  try {
+    return await realpath(target);
+  } catch {
+    return path.resolve(target);
+  }
+}
+
+function isSameOrInside(target: string, dir: string): boolean {
+  const relative = path.relative(dir, target);
+  return (
+    relative === "" ||
+    (relative !== ".." &&
+      !relative.startsWith(`..${path.sep}`) &&
+      !path.isAbsolute(relative))
+  );
 }
 
 async function exists(target: string): Promise<boolean> {

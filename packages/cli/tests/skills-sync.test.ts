@@ -615,9 +615,16 @@ describe("skills sync", () => {
       await rm(path.join(member, ".claude"), { recursive: true });
       await symlink(path.join(root, ".claude"), path.join(member, ".claude"));
 
-      const run = await makeCli().run(["skills", "sync"], { cwd: member });
+      for (const command of ["list", "sync"]) {
+        const run = await makeCli().run(["skills", command], { cwd: member });
 
-      expect(run.exitCode).toBe(0);
+        expect(run.exitCode).toBe(0);
+        expect(
+          leftoverSummaries(run).filter((summary) =>
+            summary.includes("skill cop"),
+          ),
+        ).toEqual([]);
+      }
       expect(await stampOf(root, ".claude/skills", "prisma-8")).toBe("8.1.0");
     });
   });

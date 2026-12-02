@@ -124,7 +124,7 @@ export const skillsSyncCommand = defineCommand({
       anchor.member === null
         ? []
         : memberLeftoverDiagnostics(
-            await readMemberLeftovers(anchor.member),
+            await readMemberLeftovers(anchor.member, anchor.dir),
             anchor.dir,
           );
 
