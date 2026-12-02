@@ -22,7 +22,7 @@ Will wants four things released only once we are confident they work together: t
 
 ### Draft pull request: [prisma/prisma-cli#420](https://github.com/prisma/prisma-cli/pull/420)
 
-The branch is `claude/follow-orm-composer-main`, at head `04779ef1`, pushed through the `bot` remote. The tree is clean. Auto-fix was on for it in the old session; turn it on again in yours.
+The branch is `claude/follow-orm-composer-main`, at head `e81a1f02`, pushed through the `bot` remote. That head merges in main's #421; the end-to-end runs below were on `04779ef1`, which differs only by that merge. The tree is clean. Auto-fix was on for it in the old session; turn it on again in yours.
 
 What it changes:
 - It mounts the ORM's new commands `migration ref policy set|show|delete` in `packages/cli/src/cli.ts`, and adds help text for the `migration ref policy` group and the updated `migration ref` group. CLI dev builds have failed to publish since 2026-11-27 because these commands were missing.
@@ -134,7 +134,10 @@ This happens after the ORM and Composer have published.
 2. On #420, run `node scripts/update-product-versions.mjs --channel release`, then `pnpm bump-version`. The second should produce 8.0.0-rc.37; if it does not, stop and tell the coordinator. Commit with two sign-offs and push through `bot`.
 3. Retitle it `Release 8.0.0-rc.37: ...`, never `Bump to version ...`, and update the description to match. Use the `write-pr-description` skill, and drop the "draft" and "before marking it ready" parts.
 4. Run `/drive-code-review` on the new commit. Earlier reviews do not cover it, although it should be only the pins and the version.
-5. Mark it ready, wait for CI, get the approval (CodeRabbit, or Will if it does not give one), and merge. Merging to main publishes the release. Check that `prisma@8.0.0-rc.37` is on npm under `latest`.
+5. Mark it ready, wait for CI, get the approval (CodeRabbit, or Will if it does not give one), and merge. Merging to main publishes the release under `next`, not `latest`: main's #421 changed that on 2026-12-02. Check that `prisma@8.0.0-rc.37` is on npm under `next`.
+   - `latest` moves only when a maintainer runs `promote.yml` with a one-run npm token (see "Procedure: promote a release to `latest`" in `docs/oss/versioning.md`). That is Will's step, normally after the ORM, Composer and CLI releases have been checked together.
+   - Tell the coordinator, because the ORM's upgrade guide says "8.0.0-rc.37 or later", and a bare `npm install prisma` gets rc.37 only after promotion.
+   - The ORM and Composer also publish under `next` now. `update-product-versions.mjs` reads both `next` and `latest` and takes the newer, so step 2 picks up their releases as soon as they publish.
 6. Close the automation's own `product-versions/...` release pull request with a comment that #420 superseded it.
 7. Tell the coordinator. Afterwards, the CLI dev publish from main should work again; check the next `publish.yml` run.
 
