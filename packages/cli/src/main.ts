@@ -22,6 +22,7 @@ export async function main(
   const refusedCommands = await refusedCommandsFor({
     argv: proc.argv.slice(2),
     cwd: proc.cwd(),
+    platform: proc.platform,
   }).catch(() => []);
   let cli: Cli;
   try {
