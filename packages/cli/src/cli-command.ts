@@ -1,8 +1,8 @@
 import { CLI_NAME } from "./cli-name";
 
 export const PRISMA_CLI_PACKAGE_NAME = "@prisma/cli";
-// `latest` is where every release publishes, RC line included; `next` is
-// moved by hand and can lag (docs/oss/versioning.md).
+// `latest` is the release a maintainer has checked and promoted; `next` can
+// hold a newer release still waiting for that check (docs/oss/versioning.md).
 export const PRISMA_CLI_PACKAGE_SPEC = `${PRISMA_CLI_PACKAGE_NAME}@latest`;
 export const DEFAULT_PRISMA_CLI_PACKAGE_RUNNER = ["npx", "-y"];
 export const PRISMA_CLI_BINARY = CLI_NAME;

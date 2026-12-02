@@ -16,7 +16,7 @@ on:
   workflow_dispatch:
     inputs:
       dist-tag:
-        description: "npm dist-tag. Empty = latest, the canonical tag for every release since the 2026-08-25 cutover. Pass another tag (e.g. beta) for a hand-cut preview."
+        description: "npm dist-tag. Empty = next, the tag every release publishes under. latest is refused: promote.yml moves it. Pass another tag (e.g. beta) for a hand-cut preview."
         required: false
         default: ""
         type: string
@@ -38,7 +38,7 @@ jobs:
     # from any branch.
     if: ${{ github.ref == 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && github.event.inputs.dry-run == 'true') }}
     permissions:
-      contents: write # Required to create the GitHub Release + tag for latest publishes
+      contents: write # Required to create the GitHub Release + tag for releases
       id-token: write # Required for npm OIDC Trusted Publishing
 
     steps:
@@ -180,7 +180,7 @@ jobs:
         env:
           NPM_CONFIG_PROVENANCE: "true"
           DIST_TAG: ${{ steps.version.outputs.releaseTag }}
-        run: bash scripts/publish-packages.sh "$DIST_TAG" @prisma/cli-engine @prisma/cli prisma
+        run: bash scripts/publish-packages.sh "$DIST_TAG" @prisma/cli prisma
 
       - name: Verify the release resolves
         if: ${{ steps.version.outputs.release == 'true' && (github.event_name != 'workflow_dispatch' || github.event.inputs.dry-run != 'true') }}
@@ -224,6 +224,7 @@ jobs:
             -f name="v$VERSION" \
             -F draft=true \
             -F prerelease=$PRERELEASE \
+            -f make_latest=false \
             -F generate_release_notes=true \
             --jq .id)
           if [ -z "$release_id" ]; then
@@ -237,6 +238,7 @@ jobs:
               "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$release_id/assets?name=$(basename "$tarball")" \
               --input "$tarball" >/dev/null
           done
+          # promote.yml marks it Latest when it moves npm's latest.
           gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$release_id" \
-            -F draft=false >/dev/null
+            -F draft=false -f make_latest=false >/dev/null
           echo "Published release v$VERSION with $(find artifacts/tarballs -name '*.tgz' | wc -l | tr -d ' ') asset(s)."
