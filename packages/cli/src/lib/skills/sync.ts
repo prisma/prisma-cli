@@ -1,11 +1,9 @@
-// biome-ignore-all lint/performance/noAwaitInLoops: one skill tree is written at a time; an interrupted copy can leave a staging directory beside its destination, and the next sync prunes one that holds a stamped SKILL.md as a copy nothing provides.
-import { randomUUID } from "node:crypto";
+// biome-ignore-all lint/performance/noAwaitInLoops: one skill tree is written at a time; an interrupted copy can leave one partial tree, which reads as absent (no SKILL.md yet) and is repaired by the next sync.
 import {
   mkdir,
   readdir,
   readFile,
   realpath,
-  rename,
   rm,
   rmdir,
   writeFile,
@@ -200,47 +198,18 @@ async function writeCopies(
  * because under Yarn PnP the source lives inside a zip and only the
  * patched read path can see it.
  *
- * The tree is written beside the destination and swapped in by
- * renames, never removed or written in place, because every workspace
- * member's postinstall hook syncs the same root and a package manager
- * runs those hooks in parallel. The old copy is renamed aside, then
- * the new tree is renamed in. When another run's tree lands first,
- * this run's rename fails and its tree, identical, is dropped. Either
- * way the destination only ever holds a complete tree.
+ * This is not the only writer: every workspace member's postinstall
+ * hook syncs the same workspace root, and package managers run those
+ * hooks in parallel. The runs write identical content, so the copy
+ * normally ends complete. A run can fail when another removes the tree
+ * it is writing, which the hook's `|| exit 0` hides; in a rare
+ * interleaving that removal can also take a reference file another run
+ * already wrote, leaving a copy whose SKILL.md reads as current until
+ * the next version change rewrites it.
  */
 async function replaceTree(source: string, destination: string): Promise<void> {
-  const staging = path.join(
-    path.dirname(destination),
-    `.${path.basename(destination)}.sync-${process.pid}-${randomUUID()}`,
-  );
-  const aside = `${staging}.old`;
-  try {
-    await copyTree(source, staging);
-    await renameUnlessMissing(destination, aside);
-    await rename(staging, destination);
-  } catch (error) {
-    if (!isDestinationTaken(error)) {
-      throw error;
-    }
-  } finally {
-    await rm(staging, { recursive: true, force: true });
-    await rm(aside, { recursive: true, force: true });
-  }
-}
-
-async function renameUnlessMissing(from: string, to: string): Promise<void> {
-  try {
-    await rename(from, to);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
-      throw error;
-    }
-  }
-}
-
-function isDestinationTaken(error: unknown): boolean {
-  const code = (error as NodeJS.ErrnoException).code;
-  return code === "ENOTEMPTY" || code === "EEXIST";
+  await rm(destination, { recursive: true, force: true });
+  await copyTree(source, destination);
 }
 
 async function copyTree(source: string, destination: string): Promise<void> {

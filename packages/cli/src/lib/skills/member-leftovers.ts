@@ -1,11 +1,7 @@
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { skillsStatePath } from "./opt-out";
-import {
-  type OrphanedSkill,
-  readSkillsStatus,
-  type SkillsStatus,
-} from "./status";
+import { type OrphanedSkill, readSkillsStatus } from "./status";
 
 /**
  * What an earlier CLI, which anchored skills at the directory it ran
@@ -16,12 +12,10 @@ import {
  */
 export interface MemberLeftovers {
   readonly member: string;
-  /** The copies this CLI stamped, which sync removes. A copy that a
-   *  link puts inside a package's files, or a link target of the
-   *  member's agent directories, is not one of them. */
+  /** The copies this CLI stamped. A copy that a link puts inside a
+   *  package's files, or a link target of the member's agent
+   *  directories, is not one of them. */
   readonly copies: readonly OrphanedSkill[];
-  /** The member's state, for sync to remove `copies` with. */
-  readonly status: SkillsStatus;
   readonly optOutFile: string | null;
   readonly postinstallHook: boolean;
 }
@@ -34,7 +28,6 @@ export async function readMemberLeftovers(
   return {
     member,
     copies: status.orphans,
-    status,
     optOutFile: (await exists(optOutFile)) ? optOutFile : null,
     postinstallHook: await hasSkillsSyncHook(member),
   };

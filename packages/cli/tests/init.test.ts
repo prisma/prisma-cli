@@ -1216,6 +1216,25 @@ describe("init inside a workspace member", () => {
     ]);
   });
 
+  it("reads a broken root config only when the sync runs", async () => {
+    const { root, member } = await makeWorkspace();
+    await writeFile(
+      path.join(root, "prisma.config.ts"),
+      'throw new Error("broken root config");\n',
+      "utf8",
+    );
+
+    const plain = await runInit(member);
+    const syncing = await runInit(path.join(root, "packages", "db"), [
+      "--skills=claude",
+    ]);
+
+    expect(plain.exitCode).toBe(0);
+    expect(plain.result.skills.reason).toBe("workspace-member");
+    expect(syncing.exitCode).not.toBe(0);
+    expect(await exists(path.join(root, ".claude"))).toBe(false);
+  });
+
   it("leaves a member's existing config alone without advising a skills section", async () => {
     const { member } = await makeWorkspace();
     await writeConfigFile(member, {});

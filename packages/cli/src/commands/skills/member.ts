@@ -4,13 +4,12 @@ import type { MemberLeftovers } from "../../lib/skills/member-leftovers";
 
 /**
  * What `skills list` and `skills sync` say, run inside a workspace
- * member, about what an earlier CLI left there. `removed` says whether
- * this run removed the copies (sync) or only found them (list).
+ * member, about what an earlier CLI left there. Neither removes
+ * anything: the user decides.
  */
 export function memberLeftoverDiagnostics(
   leftovers: MemberLeftovers,
   root: string,
-  removed: boolean,
 ): Diagnostic[] {
   const diagnostics: Diagnostic[] = [];
   const copies = leftovers.copies.flatMap((copy) =>
@@ -20,17 +19,13 @@ export function memberLeftoverDiagnostics(
     diagnostics.push({
       code: "SKILLS.MEMBER_LEFTOVER",
       severity: "warn",
-      summary: removed
-        ? `Removed ${describeCopies(copies)} that an earlier CLI synced into this workspace member; the skills now live at the workspace root, ${root}.`
-        : `${capitalize(describeCopies(copies))} that an earlier CLI synced into this workspace member ${copies.length === 1 ? "is" : "are"} no longer updated; the skills now live at the workspace root, ${root}.`,
-      nextActions: removed
-        ? []
-        : [
-            {
-              kind: "user-choice",
-              label: "Run skills sync to remove them.",
-            },
-          ],
+      summary: `${capitalize(describeCopies(copies))} that an earlier CLI synced into this workspace member ${copies.length === 1 ? "is" : "are"} no longer updated; the skills now live at the workspace root, ${root}.`,
+      nextActions: [
+        {
+          kind: "user-choice",
+          label: `Delete ${copies.length === 1 ? "it" : "them"}; agents started in this package should read the copies at the workspace root.`,
+        },
+      ],
       meta: { paths: copies },
     });
   }

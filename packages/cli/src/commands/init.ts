@@ -20,11 +20,12 @@ import {
   isKnownAgent,
   KNOWN_AGENTS,
 } from "../lib/skills/allowlist";
-import type { SkillsAnchor } from "../lib/skills/anchor";
+import { resolveSkillsAnchor, type SkillsAnchor } from "../lib/skills/anchor";
 import { readSkillsStatus } from "../lib/skills/status";
 import { syncSkills } from "../lib/skills/sync";
 import { getCliVersion } from "../lib/version";
 import {
+  type AnchoredSkills,
   anchoredSkills,
   type SkillsConfig,
   skillsConfigSection,
@@ -936,6 +937,24 @@ function parseSkillsFlag(
   return { kind: "agents", agents };
 }
 
+/** The skills step when it does not sync: `--skills=none`, or a
+ *  directory whose skills belong at a root, unless `--skills` asks. */
+function skippedSkillsStep(
+  skipFlag: boolean,
+  skillsFlagGiven: boolean,
+  deferral: InitSkipReason | null,
+): Step<InitSkillsReport> | null {
+  if (skipFlag) {
+    return SKIPPED_SKILLS;
+  }
+  if (skillsFlagGiven || deferral === null) {
+    return null;
+  }
+  return deferral === "governing-config"
+    ? ANCESTOR_SKIPPED_SKILLS
+    : MEMBER_SKIPPED_SKILLS;
+}
+
 function skipReason(
   governedByAncestor: boolean,
   inWorkspaceMember: boolean,
@@ -1035,16 +1054,28 @@ export const initCommand = defineCommand({
       return notOk(skillsFlag.error);
     }
 
-    const anchored = await anchoredSkills(ctx);
-    if (anchored.isErr()) {
-      return notOk(skillsConfigUnusableStructuredError(anchored.error));
-    }
-    const { anchor } = anchored.value;
+    const anchor = await resolveSkillsAnchor(ctx.cwd);
     const inWorkspaceMember = anchor.member !== null;
     const deferral = skipReason(
       governedByAncestorConfig(ctx.configFiles, ctx.cwd),
       inWorkspaceMember,
     );
+    const skillsSkip = skippedSkillsStep(
+      skillsFlag.kind === "skip",
+      args.flags.skills !== undefined,
+      deferral,
+    );
+    // The workspace root's config is read only when the sync runs, so a
+    // broken one never fails an init that does not sync, and before
+    // anything is written, so a failure leaves no partial init.
+    let governing: AnchoredSkills | null = null;
+    if (skillsSkip === null && skillsFlag.kind === "agents") {
+      const anchored = await anchoredSkills(ctx);
+      if (anchored.isErr()) {
+        return notOk(skillsConfigUnusableStructuredError(anchored.error));
+      }
+      governing = anchored.value;
+    }
 
     const postinstall = await postinstallStep(
       args.flags.postinstall,
@@ -1060,26 +1091,19 @@ export const initCommand = defineCommand({
       scaffoldAgents(skillsFlag, inWorkspaceMember),
       ctx.config.agentsConfigured,
     );
-    let skills: Step<InitSkillsReport>;
-    if (skillsFlag.kind === "skip") {
-      skills = SKIPPED_SKILLS;
-    } else if (args.flags.skills === undefined && deferral !== null) {
-      skills =
-        deferral === "governing-config"
-          ? ANCESTOR_SKIPPED_SKILLS
-          : MEMBER_SKIPPED_SKILLS;
-    } else {
-      skills = await syncSkillsStep(
-        anchor,
-        syncPlan(
-          skillsFlag.agents,
-          anchored.value.config,
-          inWorkspaceMember,
-          path.join(anchor.dir, "prisma.config.ts"),
-        ),
-        anchored.value.config.check,
-      );
-    }
+    const skills =
+      governing === null || skillsFlag.kind === "skip"
+        ? (skillsSkip ?? SKIPPED_SKILLS)
+        : await syncSkillsStep(
+            anchor,
+            syncPlan(
+              skillsFlag.agents,
+              governing.config,
+              inWorkspaceMember,
+              path.join(anchor.dir, "prisma.config.ts"),
+            ),
+            governing.config.check,
+          );
 
     const result: InitResult = {
       postinstall: postinstall.report,
@@ -1091,7 +1115,7 @@ export const initCommand = defineCommand({
         {
           data: result,
           diagnostics: [
-            ...anchored.value.diagnostics,
+            ...(governing?.diagnostics ?? []),
             ...postinstall.diagnostics,
             ...config.diagnostics,
             ...skills.diagnostics,

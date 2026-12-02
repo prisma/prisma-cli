@@ -37,7 +37,6 @@ export const skillsListCommand = defineCommand({
         : memberLeftoverDiagnostics(
             await readMemberLeftovers(anchor.member),
             anchor.dir,
-            false,
           );
     const result: SkillsListResult = {
       projectRoot: status.projectRoot,

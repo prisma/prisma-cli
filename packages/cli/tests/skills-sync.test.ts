@@ -8,7 +8,6 @@ import {
   chmod,
   lstat,
   mkdir,
-  readdir,
   readFile,
   realpath,
   rm,
@@ -30,8 +29,6 @@ import {
   agentSkillDirs,
   DEFAULT_AGENTS,
 } from "../src/lib/skills/allowlist";
-import { readSkillsStatus } from "../src/lib/skills/status";
-import { syncSkills } from "../src/lib/skills/sync";
 import {
   installPackage,
   isolateModuleResolution,
@@ -538,38 +535,6 @@ describe("skills sync", () => {
     }
   });
 
-  it("leaves one complete copy when several syncs write the same root at once", async () => {
-    // What a package manager does when it runs every member's
-    // postinstall hook in parallel: each run reads the root as stale,
-    // then all of them replace the same copies.
-    const root = await makeProjectRoot();
-    await installPackage(root, {
-      name: "@prisma/orm-postgres",
-      version: "8.1.0",
-      skills: ["prisma-8"],
-    });
-    await seedSyncedSkill(root, ".claude/skills", {
-      skill: "prisma-8",
-      library: "@prisma/orm-postgres",
-      version: "8.0.0",
-    });
-    const statuses = await Promise.all(
-      Array.from({ length: 6 }, () => readSkillsStatus(root)),
-    );
-
-    await Promise.all(statuses.map((status) => syncSkills(status)));
-
-    for (const dir of HARNESS_SKILL_DIRS) {
-      expect(await readdir(path.join(root, dir))).toEqual(["prisma-8"]);
-      expect(await stampOf(root, dir, "prisma-8")).toBe("8.1.0");
-      expect(
-        await exists(
-          path.join(root, dir, "prisma-8", "references", "usage.md"),
-        ),
-      ).toBe(true);
-    }
-  });
-
   describe("what an earlier CLI left in a workspace member", () => {
     async function makeMemberWithLeftovers(): Promise<{
       root: string;
@@ -619,10 +584,13 @@ describe("skills sync", () => {
         .map((diagnostic) => diagnostic.summary);
     }
 
-    it("skills list reports the stamped copies, the opt-out and the hook, and removes nothing", async () => {
+    it.each([
+      "list",
+      "sync",
+    ])("skills %s reports the stamped copies, the opt-out and the hook, and removes nothing", async (command) => {
       const { member } = await makeMemberWithLeftovers();
 
-      const run = await makeCli().run(["skills", "list"], { cwd: member });
+      const run = await makeCli().run(["skills", command], { cwd: member });
 
       expect(run.exitCode).toBe(0);
       expect(leftoverSummaries(run)).toEqual([
@@ -633,26 +601,23 @@ describe("skills sync", () => {
         expect.stringContaining(path.join(member, "package.json")),
       ]);
       expect(await stampOf(member, ".claude/skills", "prisma-8")).toBe("8.0.0");
-    });
-
-    it("skills sync removes the stamped copies and keeps everything else", async () => {
-      const { root, member } = await makeMemberWithLeftovers();
-
-      const run = await makeCli().run(["skills", "sync"], { cwd: member });
-
-      expect(run.exitCode).toBe(0);
-      expect(leftoverSummaries(run)[0]).toContain(
-        `Removed the skill copy ${path.join(member, ".claude/skills", "prisma-8")}`,
-      );
-      expect(
-        await exists(path.join(member, ".claude/skills", "prisma-8")),
-      ).toBe(false);
       expect(await exists(path.join(member, ".claude/skills", "mine"))).toBe(
         true,
       );
       expect(await exists(path.join(member, ".prisma", "skills.json"))).toBe(
         true,
       );
+    });
+
+    it("leaves the root's copies alone when the member's agent directory links to them", async () => {
+      const { root, member } = await makeMemberWithLeftovers();
+      await runSync(root);
+      await rm(path.join(member, ".claude"), { recursive: true });
+      await symlink(path.join(root, ".claude"), path.join(member, ".claude"));
+
+      const run = await makeCli().run(["skills", "sync"], { cwd: member });
+
+      expect(run.exitCode).toBe(0);
       expect(await stampOf(root, ".claude/skills", "prisma-8")).toBe("8.1.0");
     });
   });

@@ -120,12 +120,13 @@ export const skillsSyncCommand = defineCommand({
       members: anchor.members,
     });
     const outcome = await syncSkills(status);
-    let leftovers: Diagnostic[] = [];
-    if (anchor.member !== null) {
-      const found = await readMemberLeftovers(anchor.member);
-      await syncSkills(found.status);
-      leftovers = memberLeftoverDiagnostics(found, anchor.dir, true);
-    }
+    const leftovers =
+      anchor.member === null
+        ? []
+        : memberLeftoverDiagnostics(
+            await readMemberLeftovers(anchor.member),
+            anchor.dir,
+          );
 
     let optedOut = outcome.checkDisabled;
     if (args.flags.disable || args.flags.enable) {

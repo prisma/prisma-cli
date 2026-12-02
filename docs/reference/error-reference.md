@@ -760,11 +760,11 @@ An error diagnostic from validating the `skills` section of `prisma.config.ts`, 
 
 ### SKILLS.MEMBER_CONFIG_IGNORED
 
-A warn diagnostic from `skills sync`, `skills list` and `init` run inside a workspace member: a `prisma.config.ts` on the member's own config chain declares a `skills` section, but the skills settings come from the workspace root's chain, so that section has no effect. The summary names the file; the nextAction names the root config file to move the section to. The staleness notice does not report it. Meta: none.
+A warn diagnostic from `skills sync`, `skills list`, and an `init` whose skills sync runs, inside a workspace member: a `prisma.config.ts` on the member's own config chain declares a `skills` section, but the skills settings come from the workspace root's chain, so that section has no effect. The summary names the file; the nextAction names the root config file to move the section to. The staleness notice does not report it. Meta: none.
 
 ### SKILLS.MEMBER_LEFTOVER
 
-A warn diagnostic from `skills sync` and `skills list` run inside a workspace member, about what an earlier CLI, which kept skills in the directory it ran in, left in the member. One diagnostic per kind: skill copies this CLI stamped (`skills list` reports them and says to run `skills sync`; `skills sync` removes them and says so), a `.prisma/skills.json` opt-out that the check no longer reads, and a postinstall script that runs `skills sync`, which one hook at the workspace root makes redundant. Sync removes only the stamped copies; the opt-out file and the script are left for the user. Meta: `paths`, the files or directories concerned.
+A warn diagnostic from `skills sync` and `skills list` run inside a workspace member, about what an earlier CLI, which kept skills in the directory it ran in, left in the member. One diagnostic per kind: skill copies this CLI stamped, which nothing updates any more, a `.prisma/skills.json` opt-out that the check no longer reads, and a postinstall script that runs `skills sync`, which one hook at the workspace root makes redundant. Neither command removes anything; each nextAction says what to delete or change. Meta: `paths`, the files or directories concerned.
 
 ### SKILLS.UNMANAGED_DIRECTORY
 
