@@ -4,7 +4,7 @@ import {
   type LoadedConfig,
   type LoadedConfigFile,
   loadConfig,
-  resolveConfigSection,
+  resolveSectionOverChain,
 } from "@prisma/cli-engine";
 import type { Diagnostic } from "@prisma/cli-engine/protocol";
 import { CliStructuredError } from "@prisma/cli-engine/protocol";
@@ -179,12 +179,84 @@ export async function loadSkillsConfig(
   configPath?: string,
 ): Promise<Result<LoadedSkillsConfig, SkillsConfigUnusableError>> {
   const loaded = await load(configPath);
-  const resolution = resolveConfigSection(skillsConfigSection, loaded);
-  return resolution.ok
-    ? Result.ok({ config: resolution.value, files: loaded.files })
-    : Result.err(
-        new SkillsConfigUnusableError(resolution.error, resolution.diagnostics),
-      );
+  const fileLevel = loaded.diagnostics
+    .filter((entry) => entry.section === null)
+    .map((entry) => entry.diagnostic);
+  const [firstFileLevel, ...otherFileLevel] = fileLevel;
+  if (firstFileLevel !== undefined) {
+    return Result.err(
+      new SkillsConfigUnusableError(
+        structuredError(firstFileLevel),
+        otherFileLevel,
+      ),
+    );
+  }
+  const resolved = resolveSectionOverChain(skillsConfigSection, loaded.files);
+  if (!resolved.ok) {
+    return Result.err(
+      new SkillsConfigUnusableError(
+        sectionUnreadableError(resolved.file, resolved.cause),
+        [],
+      ),
+    );
+  }
+  const section = skillsConfigSection.validate(
+    resolved.value,
+    resolved.provenance,
+  );
+  if (!section.ok) {
+    return Result.err(
+      new SkillsConfigUnusableError(
+        sectionInvalidError(resolved.contributors),
+        section.diagnostics,
+      ),
+    );
+  }
+  return Result.ok({ config: section.value, files: loaded.files });
+}
+
+/* The engine raises these same failures for needs.config, but exports
+ * no builder for them, so the wording here is this command family's
+ * own. Use the engine's once a release exports one. */
+function structuredError(diagnostic: Diagnostic): CliStructuredError {
+  return new CliStructuredError(diagnostic.code, diagnostic.summary, {
+    severity: diagnostic.severity,
+    why: diagnostic.why,
+    nextActions: diagnostic.nextActions,
+    where: diagnostic.where,
+    meta: diagnostic.meta,
+    docsUrl: diagnostic.docsUrl,
+  });
+}
+
+const FIX_SECTION = {
+  kind: "user-choice" as const,
+  label: "Fix the skills section of that file, then run the command again.",
+};
+
+function sectionUnreadableError(
+  file: string,
+  cause: unknown,
+): CliStructuredError {
+  const message = cause instanceof Error ? cause.message : String(cause);
+  return new CliStructuredError(
+    "CLI.CONFIG_SECTION_INVALID",
+    `The skills section of ${file} could not be read: reading it threw '${message.split("\n", 1)[0]?.trim()}'.`,
+    { nextActions: [FIX_SECTION] },
+  );
+}
+
+function sectionInvalidError(
+  contributors: readonly LoadedConfigFile[],
+): CliStructuredError {
+  const files = contributors.map((file) => file.path);
+  return new CliStructuredError(
+    "CLI.CONFIG_SECTION_INVALID",
+    files.length === 1
+      ? `The skills section of ${files[0]} is invalid.`
+      : `The skills section, merged from ${files.join(", ")}, is invalid.`,
+    { nextActions: [FIX_SECTION] },
+  );
 }
 
 /** Whether the skills settings come from the anchor's chain: inside a

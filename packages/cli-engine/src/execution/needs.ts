@@ -287,9 +287,15 @@ function validateConfigSection(
   loaded: LoadedConfig,
   invocation: Invocation,
 ): NeedsOutcome {
-  let resolution: ConfigSectionResolution<unknown>;
+  const resolved = resolveSectionOverChain(section, loaded.files);
+  if (!resolved.ok) {
+    return needsErrored(
+      sectionUnreadableError(section.name, resolved.file, resolved.cause),
+    );
+  }
+  let validation: SectionValidation<unknown>;
   try {
-    resolution = resolveConfigSection(section, loaded);
+    validation = section.validate(resolved.value, resolved.provenance);
   } catch (cause) {
     return {
       kind: "bug",
@@ -299,82 +305,18 @@ function validateConfigSection(
       ),
     };
   }
-  if (!resolution.ok) {
-    return needsErrored(resolution.error, resolution.diagnostics);
+  if (!validation.ok) {
+    return needsErrored(
+      sectionInvalidError(section.name, resolved.contributors, loaded.files),
+      validation.diagnostics,
+    );
   }
-  writeSectionWarnings(invocation, resolution.warnings);
+  writeSectionWarnings(invocation, validation.diagnostics);
   return {
     kind: "ok",
-    config: resolution.value,
+    config: validation.value,
     configFiles: Object.freeze(loaded.files),
     spawnCredential: undefined,
-  };
-}
-
-export type ConfigSectionResolution<T> =
-  | {
-      readonly ok: true;
-      readonly value: T;
-      readonly warnings: readonly Diagnostic[];
-    }
-  | {
-      readonly ok: false;
-      readonly error: CliStructuredError;
-      readonly diagnostics: readonly Diagnostic[];
-    };
-
-/**
- * One section resolved and validated over a loaded chain, with the
- * errors the needs check gives: the chain's first file-level problem,
- * then a section that cannot be read or fails validation. For commands
- * that load a second chain out of band. A validator that throws is a
- * bug, and the throw propagates.
- */
-export function resolveConfigSection<T>(
-  section: ConfigSection<T>,
-  loaded: LoadedConfig,
-): ConfigSectionResolution<T> {
-  const fileLevel = loaded.diagnostics
-    .filter((entry) => entry.section === null)
-    .map((entry) => entry.diagnostic);
-  if (fileLevel.length > 0) {
-    return {
-      ok: false,
-      error: structuredErrorFromDiagnostic(fileLevel[0]),
-      diagnostics: fileLevel.slice(1),
-    };
-  }
-  const resolved = resolveSectionOverChain(section, loaded.files);
-  if (!resolved.ok) {
-    return {
-      ok: false,
-      error: sectionUnreadableError(
-        section.name,
-        resolved.file,
-        resolved.cause,
-      ),
-      diagnostics: [],
-    };
-  }
-  const validation: SectionValidation<T> = section.validate(
-    resolved.value,
-    resolved.provenance,
-  );
-  if (!validation.ok) {
-    return {
-      ok: false,
-      error: sectionInvalidError(
-        section.name,
-        resolved.contributors,
-        loaded.files,
-      ),
-      diagnostics: validation.diagnostics,
-    };
-  }
-  return {
-    ok: true,
-    value: validation.value,
-    warnings: validation.diagnostics,
   };
 }
 

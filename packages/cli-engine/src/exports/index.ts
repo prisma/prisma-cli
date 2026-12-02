@@ -108,10 +108,6 @@ export type {
   StreamEvent,
   StreamMeta,
 } from "../events";
-export {
-  type ConfigSectionResolution,
-  resolveConfigSection,
-} from "../execution/needs";
 export type {
   CredentialRefresher,
   CredentialRefreshResult,
