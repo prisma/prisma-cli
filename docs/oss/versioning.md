@@ -87,7 +87,7 @@ The release cadence is one PR per release (on the RC line: one PR per `rc.N`). A
 
 ## Procedure: promote a release to `latest`
 
-[`promote.yml`](../../.github/workflows/promote.yml) is dispatched by hand from `main` with the version to promote. It first checks that `prisma` and `@prisma/cli` are on npm at that version, and changes nothing if either is missing. A real run then moves `latest` on both and checks that it moved. Running it twice is harmless. A dry run (the default) only does the check.
+[`promote.yml`](../../.github/workflows/promote.yml) is dispatched by hand from `main` with the version to promote. It first checks that `prisma` and `@prisma/cli` are on npm at that version, and changes nothing if either is missing. A real run then moves `latest` on both and checks that it moved. For a stable version it also marks the GitHub Release as Latest: the publish workflow creates every GitHub Release without that mark, so GitHub's latest release matches npm's `latest` (GitHub never marks a pre-release as Latest). Running it twice is harmless. A dry run (the default) only does the check.
 
 Trusted publishing, which the publish workflow uses, can set a tag only on the version it is publishing, so moving `latest` on a published version needs an npm token. The repository holds none between promotions, because a stored token that can move a tag can also publish. For each promotion:
 
