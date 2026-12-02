@@ -6,7 +6,7 @@ description: >-
   propagates it to every lockstep workspace package, and opens a PR
   titled "chore(release): bump to <next-version>". When the maintainer
   merges the PR, the `Publish to npm` workflow ships @prisma/cli-engine
-  and @prisma/cli under dist-tag `latest` (RC versions get a
+  and @prisma/cli under dist-tag `rc` (RC versions get a
   pre-release GitHub Release). Use when a maintainer asks to "cut the
   next RC", "cut the next release", "bump to the next version", "open
   a release PR", or "prepare a publish PR".
@@ -92,7 +92,7 @@ succeeds; if not, stop and surface the issue.
    **merging this PR ships the release** — the squashed push to `main`
    changes the root version with the release marker, the `Publish to
    npm` workflow publishes `@prisma/cli-engine` then `@prisma/cli`
-   under `latest`, and a GitHub Release (pre-release on the RC line) is
+   under `rc`, and a GitHub Release (pre-release on the RC line) is
    created with generated notes. This repo has no committed
    release-notes file gate; review the generated notes on the Release
    after merge.

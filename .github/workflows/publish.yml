@@ -16,7 +16,7 @@ on:
   workflow_dispatch:
     inputs:
       dist-tag:
-        description: "npm dist-tag. Empty = latest, the canonical tag for every release since the 2026-08-25 cutover. Pass another tag (e.g. beta) for a hand-cut preview."
+        description: "npm dist-tag. Empty = rc, the tag every release publishes under. latest is refused: the promote workflow moves it. Pass another tag (e.g. beta) for a hand-cut preview."
         required: false
         default: ""
         type: string
@@ -38,7 +38,7 @@ jobs:
     # from any branch.
     if: ${{ github.ref == 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && github.event.inputs.dry-run == 'true') }}
     permissions:
-      contents: write # Required to create the GitHub Release + tag for latest publishes
+      contents: write # Required to create the GitHub Release + tag for releases
       id-token: write # Required for npm OIDC Trusted Publishing
 
     steps:

@@ -116,19 +116,28 @@ export function assertValidDistTag(tag: string): void {
 }
 
 /**
- * The dist-tag a release-bump push publishes under: `latest`, on the
- * RC line included. This is the rollout plan's step-5 cutover, ruled by
- * the operator on 2026-08-25: `npm install prisma` serves the unified
- * v8 CLI from the first release after this widening. Before it, RC
- * releases went to `next` while `latest` kept serving the pre-8 CLI.
- * `next` is not moved by the publish path anymore: it froze at the
- * last pre-cutover RC, and the operator re-points or retires it by
- * hand — npm has no token permission narrower than package write, so
- * an automated sync would mean a standing publish-capable token.
+ * The dist-tag a release publishes under: `rc`. A release reaches npm
+ * without moving `latest`, so it can be checked from the registry, with
+ * the ORM and Composer releases it ships beside, before users get it.
+ * The promote workflow moves `latest` afterwards. From the 2026-08-25
+ * cutover until December 2026, releases went straight to `latest`.
  */
-export function releaseDistTag(base: string): "latest" | "next" {
+export function releaseDistTag(base: string): "rc" {
   assertCanonicalBase(base);
-  return "latest";
+  return "rc";
+}
+
+/**
+ * Asserts that a dispatch's dist-tag is a plain word other than
+ * `latest`: only the promote workflow moves `latest`.
+ */
+export function assertDispatchDistTag(tag: string): void {
+  assertValidDistTag(tag);
+  if (tag === "latest") {
+    throw new Error(
+      'A publish dispatch cannot use "latest": a release publishes under "rc", and the promote workflow moves "latest" afterwards.',
+    );
+  }
 }
 
 /**
