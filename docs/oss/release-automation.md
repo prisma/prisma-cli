@@ -46,7 +46,7 @@ Both checks use the action at `v1`, its moving release tag, which is what users 
 
 ### Changing the `deploy` arguments on purpose
 
-The action chooses the arguments from the CLI's version number. It does not ask the CLI. For example, `takesEnvironmentFlag` in its `cli.mjs` sends `--environment` to 8.0.0-rc.30 and later, and `--stage` to earlier versions. A dev build is a prerelease of the next patch (for example `8.0.1-dev.812` while releases are `8.0.0-rc.N`), and the action's current rule treats any version above `8.0.0` as newer than every RC. So the action sends a dev build the newest arguments it knows.
+The action chooses the arguments from the CLI's version number. It does not ask the CLI. For example, `takesEnvironmentFlag` in its `cli.mjs` sends `--environment` to 8.0.0-rc.30 and later, and `--stage` to earlier versions. A dev build is a prerelease of the next patch (for example `8.0.1-dev.812` while releases are `8.0.0-rc.N`), and the action's current rule treats any version above `8.0.0` as newer than every RC. So on the RC line the action sends a dev build the newest arguments it knows. This holds only while releases are RCs: after 8.0.0, a dev build such as `8.1.1-dev.N` sorts below the next minor release `8.2.0`, so a rule such as "8.2.0 and later" sends that dev build the old arguments.
 
 When a product changes the arguments:
 

@@ -22,9 +22,9 @@ export interface ReleasePinsInput {
 const PRE_RELEASE = /\d+\.\d+\.\d+-([0-9A-Za-z.-]+)/g;
 
 /**
- * `dev` must stand alone between separators: the dev channel stamps
- * `-dev.<run>` onto a base version, so an RC line reads
- * `8.0.0-rc.1-dev.40` — hyphens separate as much as dots do. Splitting
+ * `dev` must stand alone between separators: older dev builds still on
+ * npm put `-dev.<run>` after an RC, as in `8.0.0-rc.1-dev.40`, so
+ * hyphens separate as much as dots do. Splitting
  * on both keeps `1.0.0-development.1` a release.
  */
 const SEPARATORS = /[.-]/;

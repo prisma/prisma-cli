@@ -138,9 +138,7 @@ Release channels:
 
 - `next`: every release, as soon as it publishes (today, the Prisma 8 RC line, `8.0.0-rc.N`). A merged PR that bumps the root version (via `pnpm bump-version`) publishes automatically: a maintainer's release PR, or the version-follow PR a product release opens; `workflow_dispatch` is the manual escape hatch and the dry-run path.
 - `latest`: the release a maintainer has checked and promoted. See [versioning](docs/oss/versioning.md).
-- `dev`: latest successful `main` build. Every push to `main` that does not
-  change the root version publishes `<base>-dev.N` under the `dev` dist-tag.
-  Commit traceability comes from npm provenance and the GitHub Actions run.
+- `dev`: latest successful `main` build. Every push to `main`, including one that cuts a release, publishes a dev build under the `dev` dist-tag, versioned as the next patch's prerelease (`8.0.1-dev.N` while releases are `8.0.0-rc.N`). Commit traceability comes from npm provenance and the GitHub Actions run. See [versioning](docs/oss/versioning.md).
 - PR preview packages: trusted same-repo pull requests get an installable
   pkg.pr.new comment for the exact commit. Fork PRs do not publish preview
   packages automatically. Preview publishing is best-effort and requires the
