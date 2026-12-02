@@ -5,6 +5,7 @@
  * writes is read later by the project's own copy, so a second copy
  * stops the command before the project's config is evaluated.
  */
+import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -34,10 +35,10 @@ import { configPathFromArgv, flagTokens } from "./lib/argv";
 import {
   type CheckedPackage,
   COMPOSER_COMMAND_PACKAGES,
-  findProjectPackage,
+  findProjectInstall,
   findSecondCopies,
   ORM_COMMAND_PACKAGES,
-  type PackageCopy,
+  type ProjectInstall,
   projectPackageDir,
   type SecondCopy,
 } from "./lib/package-copies";
@@ -120,6 +121,8 @@ export interface SecondCopyCheckRequest {
   readonly cwd: string;
   /** The file the shell resolves its own packages from. */
   readonly shellModuleFile?: string;
+  /** The platform whose shells the advice is written for. */
+  readonly platform?: string;
 }
 
 /**
@@ -152,6 +155,7 @@ export async function refusedCommandsFor(
       }
       const recovery = await recoveryFor({
         cwd: request.cwd,
+        platform: request.platform ?? process.platform,
         configPath,
         projectDir,
         shellModuleFile,
@@ -201,7 +205,10 @@ export type SecondCopyRecovery =
    *  run the command. */
   | {
       readonly kind: "run-project-prisma";
-      readonly runner: string;
+      /** What runs it from the current directory, ready to paste: the
+       *  package manager's runner when that finds this prisma, otherwise
+       *  the path of its bin. */
+      readonly invocation: string;
       /** The `--config` the user gave, kept so the command reads the
        *  same config. */
       readonly configPath: string | undefined;
@@ -226,14 +233,16 @@ export type SecondCopyRecovery =
 
 async function recoveryFor(request: {
   readonly cwd: string;
+  readonly platform: string;
   readonly configPath: string | undefined;
   readonly projectDir: string;
   readonly shellModuleFile: string;
   readonly packages: readonly CheckedPackage[];
 }): Promise<SecondCopyRecovery> {
   const fromCwd = await projectPrismaAt(request.cwd);
-  const projectPrisma = fromCwd ?? (await projectPrismaAt(request.projectDir));
-  if (projectPrisma === null) {
+  const projectPrisma = (fromCwd ?? (await projectPrismaAt(request.projectDir)))
+    ?.copy;
+  if (projectPrisma === undefined) {
     return { kind: "install-project-prisma" };
   }
   if (isInside(realpathOr(request.shellModuleFile), projectPrisma.path)) {
@@ -257,19 +266,55 @@ async function recoveryFor(request: {
           : path.resolve(request.cwd, request.configPath),
     };
   }
-  const manager = Result.try(() => detectPackageManagerSync(request.cwd));
   return {
     kind: "run-project-prisma",
-    runner: installedBinRunner(
-      (manager.isOk() ? manager.value : null) ?? "npm",
-    ),
+    invocation: runnerFinds(request.cwd, fromCwd.nodeModules)
+      ? `${runnerAt(request.cwd)} ${CLI_NAME}`
+      : binPathFrom(request.cwd, fromCwd.nodeModules, request.platform),
     configPath: request.configPath,
   };
 }
 
+/**
+ * Whether the package manager's runner, run from `cwd`, runs the prisma
+ * found in `nodeModules`. The runners do not search parent folders the
+ * way Node does. Tried with pnpm 10.27: from a folder with a
+ * `package.json` and no prisma, `pnpm exec` runs the workspace root's
+ * prisma, and from a folder with `node_modules` but no `package.json`
+ * it fails. So only a prisma installed in `cwd`, beside a
+ * `package.json`, is certain.
+ */
+function runnerFinds(cwd: string, nodeModules: string): boolean {
+  return (
+    existsSync(path.join(cwd, "package.json")) &&
+    nodeModules === path.join(path.resolve(cwd), "node_modules")
+  );
+}
+
+function runnerAt(cwd: string): string {
+  const manager = Result.try(() => detectPackageManagerSync(cwd));
+  return installedBinRunner((manager.isOk() ? manager.value : null) ?? "npm");
+}
+
+/** The prisma bin in `nodeModules`, by its path from `cwd`. Its words
+ *  are only `.`, `..`, `node_modules`, `.bin` and `prisma`, so it needs
+ *  no quoting; on Windows the backslash form runs in cmd.exe and
+ *  PowerShell alike. */
+function binPathFrom(
+  cwd: string,
+  nodeModules: string,
+  platform: string,
+): string {
+  const segments = path
+    .relative(path.resolve(cwd), path.join(nodeModules, ".bin", CLI_NAME))
+    .split(path.sep);
+  const fromCwd = segments[0] === ".." ? segments : [".", ...segments];
+  return fromCwd.join(platform === "win32" ? "\\" : "/");
+}
+
 /** The project's own prisma; an unreadable one counts as none. */
-async function projectPrismaAt(dir: string): Promise<PackageCopy | null> {
-  const found = await findProjectPackage(dir, CLI_NAME);
+async function projectPrismaAt(dir: string): Promise<ProjectInstall | null> {
+  const found = await findProjectInstall(dir, CLI_NAME);
   return found.isOk() ? found.value : null;
 }
 
@@ -333,14 +378,15 @@ function nextActions(
         {
           kind: "run-command",
           label: `Run the project's own ${CLI_NAME} instead, adding your other arguments after the command`,
-          command: formatShellCommand([
-            ...recovery.runner.split(" "),
-            CLI_NAME,
-            ...commandPath.split(" "),
-            ...(recovery.configPath === undefined
-              ? []
-              : ["--config", recovery.configPath]),
-          ]),
+          command: [
+            recovery.invocation,
+            formatShellCommand([
+              ...commandPath.split(" "),
+              ...(recovery.configPath === undefined
+                ? []
+                : ["--config", recovery.configPath]),
+            ]),
+          ].join(" "),
         },
       ];
     case "run-project-prisma-elsewhere":
