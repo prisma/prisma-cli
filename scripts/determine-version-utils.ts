@@ -67,9 +67,12 @@ export interface VersionResult {
 }
 
 /**
- * The version a routine main push publishes under the `dev` dist-tag
- * (operator ruling 2026-08-13). The run number makes the suffix monotonic
- * per workflow run without reading the registry.
+ * The version a routine main push publishes under the `dev` dist-tag:
+ * a prerelease of the next patch, `8.0.0-rc.38` -> `8.0.1-dev.<run>`.
+ * A semver range matches a prerelease only on the exact patch it names,
+ * so no range a user writes for a release (`^8.0.0-rc.15`, `^8.0.0`)
+ * matches a dev build. `8.0.0-rc.38-dev.N` would, and would rank above
+ * every later rc. See docs/oss/versioning.md.
  */
 export function devVersion(base: string, runNumber: string): string {
   assertCanonicalBase(base);
@@ -78,7 +81,8 @@ export function devVersion(base: string, runNumber: string): string {
       `dev publishes derive their suffix from the workflow run number; got "${runNumber}"`,
     );
   }
-  return `${base}-dev.${runNumber}`;
+  const { major, minor, patch } = parseVersion(base);
+  return `${major}.${minor}.${patch + 1}-dev.${runNumber}`;
 }
 
 /**

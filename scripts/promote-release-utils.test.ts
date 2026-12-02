@@ -122,16 +122,18 @@ describe("planPromotion", () => {
   });
 
   it("does not count a development build on latest as a move back", () => {
-    const promotion = planPromotion({
-      packages: release,
-      registry: onRegistry("8.0.0-rc.38-dev.4"),
-      pins: promotedPins,
-      allowDowngrade: false,
-    });
-    assert.equal(
-      promotion.moves.every(({ back }) => !back),
-      true,
-    );
+    for (const latest of ["8.0.1-dev.4", "8.0.0-rc.38-dev.4"]) {
+      const promotion = planPromotion({
+        packages: release,
+        registry: onRegistry(latest),
+        pins: promotedPins,
+        allowDowngrade: false,
+      });
+      assert.equal(
+        promotion.moves.every(({ back }) => !back),
+        true,
+      );
+    }
   });
 
   it("refuses a release pinning an ORM or Composer version newer than its latest, or with no latest", () => {

@@ -160,9 +160,11 @@ describe("releaseDistTag", () => {
 });
 
 describe("devVersion", () => {
-  it("suffixes the base with the workflow run number under -dev", () => {
-    assert.equal(devVersion("8.0.0-rc.2", "417"), "8.0.0-rc.2-dev.417");
-    assert.equal(devVersion("0.17.0", "3"), "0.17.0-dev.3");
+  it("is the next patch's prerelease, numbered by the workflow run", () => {
+    assert.equal(devVersion("8.0.0-rc.38", "417"), "8.0.1-dev.417");
+    assert.equal(devVersion("8.0.0", "418"), "8.0.1-dev.418");
+    assert.equal(devVersion("8.1.0", "419"), "8.1.1-dev.419");
+    assert.equal(devVersion("0.17.0", "3"), "0.17.1-dev.3");
   });
 
   it("refuses a missing or malformed run number", () => {
