@@ -20,6 +20,7 @@ export const PROMOTED = ["prisma", "@prisma/cli"];
 
 const RELEASE_VERSION = /^\d+\.\d+\.\d+(-rc\.[1-9]\d*)?$/;
 const PRODUCT_PIN = /^@prisma\/(orm|composer)/;
+const LATEST_LINE = /^latest: (\S+)$/m;
 
 /**
  * Every reason not to promote. Pure; exported for tests.
@@ -38,32 +39,45 @@ export function promotionProblems({ version, allowOlder, cli, pins }) {
       `"${version}" is not a release version such as 8.0.0-rc.37 or 8.0.0.`,
     ];
   }
-  const problems = [];
-  for (const [name, { published, latest }] of Object.entries(cli)) {
-    if (!published) {
-      problems.push(`${name}@${version} is not on npm.`);
-    } else if (
-      !allowOlder &&
-      latest !== undefined &&
-      compareVersions(version, latest) < 0
-    ) {
-      problems.push(
-        `${name}@${version} is older than its latest, ${latest}. Run again with allow-older to roll back.`,
-      );
-    }
+  const isOlder = (latest) =>
+    latest !== undefined && compareVersions(version, latest) < 0;
+  const rollback =
+    allowOlder && Object.values(cli).some(({ latest }) => isOlder(latest));
+  return [
+    ...Object.entries(cli).flatMap(([name, { published, latest }]) => {
+      if (!published) return [`${name}@${version} is not on npm.`];
+      if (!allowOlder && isOlder(latest)) {
+        return [
+          `${name}@${version} is older than its latest, ${latest}. Run again with allow-older to roll back.`,
+        ];
+      }
+      return [];
+    }),
+    ...Object.entries(pins).flatMap(([name, { pinned, latest }]) =>
+      pinProblems(version, name, pinned, latest, rollback),
+    ),
+  ];
+}
+
+/**
+ * @param {string} version
+ * @param {string} name
+ * @param {string} pinned
+ * @param {string | undefined} latest
+ * @param {boolean} rollback
+ */
+function pinProblems(version, name, pinned, latest, rollback) {
+  if (latest === undefined || compareVersions(pinned, latest) > 0) {
+    return [
+      `${version} pins ${name}@${pinned}, but its latest is ${latest ?? "unset"}. Promote the ORM and Composer releases first.`,
+    ];
   }
-  for (const [name, { pinned, latest }] of Object.entries(pins)) {
-    if (latest === undefined || compareVersions(pinned, latest) > 0) {
-      problems.push(
-        `${version} pins ${name}@${pinned}, but its latest is ${latest ?? "unset"}. Promote the ORM and Composer releases first.`,
-      );
-    } else if (!allowOlder && compareVersions(pinned, latest) < 0) {
-      problems.push(
-        `${version} pins ${name}@${pinned}, older than its latest, ${latest}. Promote a CLI release that pins ${latest}, or run with allow-older to roll back.`,
-      );
-    }
+  if (!rollback && compareVersions(pinned, latest) < 0) {
+    return [
+      `${version} pins ${name}@${pinned}, older than its latest, ${latest}. Promote a CLI release that pins ${latest}.`,
+    ];
   }
-  return problems;
+  return [];
 }
 
 /** `npm view <spec> <field>`, or undefined when the package or version does not exist. */
@@ -82,25 +96,46 @@ function npmView(spec, field) {
 }
 
 /**
- * What promotionProblems needs, read through `view`. Exported for tests.
+ * The package's `latest` from `npm dist-tag ls`, which is not cached the
+ * way `npm view` is, so a promotion minutes earlier is already visible.
+ *
+ * @param {string} name
+ */
+function npmLatest(name) {
+  try {
+    const out = execFileSync("npm", ["dist-tag", "ls", name], {
+      encoding: "utf-8",
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    return LATEST_LINE.exec(out)?.[1];
+  } catch (error) {
+    const stderr = typeof error?.stderr === "string" ? error.stderr : "";
+    if (isPackageAbsent(stderr)) return undefined;
+    throw error;
+  }
+}
+
+/**
+ * What promotionProblems needs, read through `view` and `latestOf`.
+ * Exported for tests.
  *
  * @param {string} version
  * @param {boolean} allowOlder
- * @param {(spec: string, field: string) => unknown} view
+ * @param {{ view: (spec: string, field: string) => unknown; latestOf: (name: string) => string | undefined }} registry
  */
-export function readState(version, allowOlder, view) {
+export function readState(version, allowOlder, { view, latestOf }) {
   const cli = {};
   for (const name of PROMOTED) {
     cli[name] = {
       published: view(`${name}@${version}`, "version") === version,
-      latest: view(name, "dist-tags.latest"),
+      latest: latestOf(name),
     };
   }
   const pins = {};
   const dependencies = view(`@prisma/cli@${version}`, "dependencies") ?? {};
   for (const [name, pinned] of Object.entries(dependencies)) {
     if (PRODUCT_PIN.test(name)) {
-      pins[name] = { pinned, latest: view(name, "dist-tags.latest") };
+      pins[name] = { pinned, latest: latestOf(name) };
     }
   }
   return { version, allowOlder, cli, pins };
@@ -116,7 +151,9 @@ function main() {
   }
   const allowOlder = flags.includes("--allow-older");
   const problems = RELEASE_VERSION.test(version)
-    ? promotionProblems(readState(version, allowOlder, npmView))
+    ? promotionProblems(
+        readState(version, allowOlder, { view: npmView, latestOf: npmLatest }),
+      )
     : promotionProblems({ version, allowOlder, cli: {}, pins: {} });
   for (const problem of problems) console.error(problem);
   if (problems.length > 0) {

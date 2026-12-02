@@ -343,8 +343,8 @@ function distTags(name) {
  * A package that exists but publishes none of its candidate tags is a
  * mistake in this script's table, or a product that moved where it
  * publishes. Either way it must fail rather than look like "nothing to
- * move to": the previous version of this script asked for `next` on the
- * ORM, which has never had that tag, and silently never updated it.
+ * move to": a 2026 version of this script asked for `next` on the ORM
+ * before the ORM published that tag, and silently never updated it.
  *
  * @param {readonly string[]} candidates
  */

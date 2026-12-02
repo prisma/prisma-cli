@@ -136,7 +136,7 @@ lockstep) is the release source of truth. The workflow publishes
 
 Release channels:
 
-- `next`: every release on the Prisma 8 RC line (`8.0.0-rc.N`), as soon as it publishes. A merged PR that bumps the root version (via `pnpm bump-version`) publishes automatically: a maintainer's release PR, or the version-follow PR a product release opens; `workflow_dispatch` is the manual escape hatch and the dry-run path.
+- `next`: every release, as soon as it publishes (today, the Prisma 8 RC line, `8.0.0-rc.N`). A merged PR that bumps the root version (via `pnpm bump-version`) publishes automatically: a maintainer's release PR, or the version-follow PR a product release opens; `workflow_dispatch` is the manual escape hatch and the dry-run path.
 - `latest`: the release a maintainer has checked and promoted. See [versioning](docs/oss/versioning.md).
 - `dev`: latest successful `main` build. Every push to `main` that does not
   change the root version publishes `<base>-dev.N` under the `dev` dist-tag.
