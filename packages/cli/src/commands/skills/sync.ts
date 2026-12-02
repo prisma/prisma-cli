@@ -1,11 +1,17 @@
 import { defineCommand, flag } from "@prisma/cli-engine";
 import type { Diagnostic } from "@prisma/cli-engine/protocol";
 import { CliStructuredError, notOk, ok } from "@prisma/cli-engine/protocol";
+import { readMemberLeftovers } from "../../lib/skills/member-leftovers";
 import { writeSkillsCheckDisabled } from "../../lib/skills/opt-out";
 import type { InstalledSourcePackage } from "../../lib/skills/status";
 import { readSkillsStatus } from "../../lib/skills/status";
 import { type RefusedSkill, syncSkills } from "../../lib/skills/sync";
-import { skillsConfigSection } from "./config";
+import {
+  anchoredSkills,
+  skillsConfigSection,
+  skillsConfigUnusableStructuredError,
+} from "./config";
+import { memberLeftoverDiagnostics } from "./member";
 import { syncPresentations } from "./presentation";
 import type { SkillsPackageReport, SkillsSyncResult } from "./results";
 
@@ -83,7 +89,7 @@ export const skillsSyncCommand = defineCommand({
     summary:
       "Copy the AI-agent instruction files (skills) from installed Prisma packages into this project",
     description:
-      "Agent skills are instruction files that teach AI coding agents (Claude Code, Cursor, and others) how to use the installed Prisma packages. They ship inside the packages themselves, so they always describe the version in use. Sync copies them into the skill directories of the agents that skills.agents in prisma.config.ts names (every known agent when unset), and removes copies whose package is gone or whose agent is no longer named there — agents: [] removes them all. It does nothing, and exits 0, when everything is already current.",
+      "Agent skills are instruction files that teach AI coding agents (Claude Code, Cursor, and others) how to use the installed Prisma packages. They ship inside the packages themselves, so they always describe the version in use. Sync copies them into the skill directories of the agents that skills.agents in prisma.config.ts names (every known agent when unset), and removes copies whose package is gone or whose agent is no longer named there — agents: [] removes them all. Run inside a package of a pnpm, npm, Yarn or bun workspace, it works on the workspace root: the copies, and the prisma.config.ts that names the agents, are the root's. It does nothing, and exits 0, when everything is already current.",
     examples: ["skills sync", "skills sync --disable"],
   },
   needs: { config: skillsConfigSection },
@@ -103,10 +109,24 @@ export const skillsSyncCommand = defineCommand({
       return notOk(bothSwitchesError());
     }
 
-    const status = await readSkillsStatus(ctx.cwd, {
-      agents: ctx.config.agents,
+    const anchored = await anchoredSkills(ctx);
+    if (anchored.isErr()) {
+      return notOk(skillsConfigUnusableStructuredError(anchored.error));
+    }
+    const { anchor, config } = anchored.value;
+
+    const status = await readSkillsStatus(anchor.dir, {
+      agents: config.agents,
+      members: anchor.members,
     });
     const outcome = await syncSkills(status);
+    const leftovers =
+      anchor.member === null
+        ? []
+        : memberLeftoverDiagnostics(
+            await readMemberLeftovers(anchor.member, anchor.dir),
+            anchor.dir,
+          );
 
     let optedOut = outcome.checkDisabled;
     if (args.flags.disable || args.flags.enable) {
@@ -115,11 +135,11 @@ export const skillsSyncCommand = defineCommand({
     }
     // Both switches silence the check, so both must show in the state
     // this command reports — as `skills list` reports it.
-    const checkDisabled = optedOut || !ctx.config.check;
+    const checkDisabled = optedOut || !config.check;
 
     const result: SkillsSyncResult = {
       projectRoot: outcome.projectRoot,
-      agents: ctx.config.agents,
+      agents: config.agents,
       packages: packageReports(outcome.packages),
       skills: outcome.skills,
       synced: outcome.synced,
@@ -133,8 +153,10 @@ export const skillsSyncCommand = defineCommand({
         {
           data: result,
           diagnostics: [
+            ...anchored.value.diagnostics,
             ...versionConflictDiagnostics(outcome.packages),
             ...unmanagedDirectoryDiagnostics(outcome.refused),
+            ...leftovers,
           ],
         },
         syncPresentations(result),

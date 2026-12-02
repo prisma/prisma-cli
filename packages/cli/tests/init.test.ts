@@ -20,6 +20,10 @@ import {
   installPackage,
   isolateModuleResolution,
   makeProjectRoot,
+  seedSyncedSkill,
+  writeConfigFile,
+  writeMember,
+  writeWorkspaceConfig,
 } from "./helpers/skills-fixture";
 
 isolateModuleResolution();
@@ -1135,5 +1139,130 @@ describe("init below an ancestor config", () => {
     expect(result.postinstall.outcome).toBe("added");
     expect(result.postinstall.reason).toBeUndefined();
     expect(result.skills.outcome).toBe("no-packages");
+  });
+});
+
+describe("init inside a workspace member", () => {
+  async function makeWorkspace(): Promise<{ root: string; member: string }> {
+    const root = await makeProjectRoot("init-");
+    await writeWorkspaceConfig(root, ["packages/*"]);
+    await writeMember(root, "packages/db");
+    await installPackage(root, {
+      name: "@prisma/orm-postgres",
+      version: "8.1.0",
+      skills: ["prisma-8"],
+      member: "packages/db",
+    });
+    return { root, member: path.join(root, "packages", "db") };
+  }
+
+  it("scaffolds a config without a skills section and leaves the hook and the sync to the root", async () => {
+    const { member } = await makeWorkspace();
+
+    const { exitCode, result } = await runInit(member);
+
+    expect(exitCode).toBe(0);
+    expect(result.postinstall).toEqual({
+      outcome: "skipped",
+      reason: "workspace-member",
+      script: null,
+      dependency: "skipped",
+    });
+    expect(result.skills).toEqual({
+      outcome: "skipped",
+      reason: "workspace-member",
+      sync: null,
+    });
+    expect(result.config).toEqual({ outcome: "created", agents: null });
+    expect(
+      await readFile(path.join(member, "prisma.config.ts"), "utf8"),
+    ).not.toContain("skills");
+    expect(await exists(path.join(member, ".claude"))).toBe(false);
+  });
+
+  it("--skills syncs into the workspace root", async () => {
+    const { root, member } = await makeWorkspace();
+
+    const { exitCode, result } = await runInit(member, ["--skills=claude"]);
+
+    expect(exitCode).toBe(0);
+    expect(result.skills.outcome).toBe("synced");
+    expect(result.skills.sync?.projectRoot).toBe(root);
+    expect(await exists(path.join(root, ".claude/skills/prisma-8"))).toBe(true);
+    expect(await exists(path.join(member, ".claude"))).toBe(false);
+  });
+
+  it("--skills syncs the agents the root config names, and a list that differs removes nothing", async () => {
+    const { root, member } = await makeWorkspace();
+    await writeConfigFile(root, { skills: { agents: ["claude", "cursor"] } });
+    for (const dir of [".claude/skills", ".cursor/skills"]) {
+      await seedSyncedSkill(root, dir, {
+        skill: "prisma-8",
+        library: "@prisma/orm-postgres",
+        version: "8.1.0",
+      });
+    }
+
+    const { exitCode, result, adviceFor } = await runInit(member, [
+      "--skills=claude",
+    ]);
+
+    expect(exitCode).toBe(0);
+    expect(result.skills.sync?.agents).toEqual(["claude", "cursor"]);
+    expect(result.skills.sync?.pruned).toEqual([]);
+    expect(await exists(path.join(root, ".cursor/skills/prisma-8"))).toBe(true);
+    expect(adviceFor("INIT.CONFIG_KEPT")).toEqual([
+      `Add skills: { agents: ["claude"] } to the object passed to definePrismaConfig in ${path.join(root, "prisma.config.ts")}, then run skills sync.`,
+    ]);
+  });
+
+  it("reads a broken root config only when the sync runs", async () => {
+    const { root, member } = await makeWorkspace();
+    await writeFile(
+      path.join(root, "prisma.config.ts"),
+      'throw new Error("broken root config");\n',
+      "utf8",
+    );
+
+    const plain = await runInit(member);
+    const syncing = await runInit(path.join(root, "packages", "db"), [
+      "--skills=claude",
+    ]);
+
+    expect(plain.exitCode).toBe(0);
+    expect(plain.result.skills.reason).toBe("workspace-member");
+    expect(syncing.exitCode).not.toBe(0);
+    expect(await exists(path.join(root, ".claude"))).toBe(false);
+  });
+
+  it("leaves a member's existing config alone without advising a skills section", async () => {
+    const { member } = await makeWorkspace();
+    await writeConfigFile(member, {});
+
+    const { exitCode, result, diagnosticCodes } = await runInit(member);
+
+    expect(exitCode).toBe(0);
+    expect(result.config).toEqual({ outcome: "exists", agents: null });
+    expect(diagnosticCodes).not.toContain("INIT.CONFIG_KEPT");
+  });
+
+  it("reports the governing config, not the workspace, when a member is also below an ancestor config", async () => {
+    const { root, member } = await makeWorkspace();
+    const cli = createTestCli({
+      commands: { init: initCommand },
+      loadConfig: async () => ({
+        files: [{ path: path.join(root, "prisma.config.ts"), sections: {} }],
+        diagnostics: [],
+      }),
+      now: () => new Date(0),
+    });
+
+    const run = await cli.run(["init"], { cwd: member });
+    const result = run.presented?.data as InitResult;
+
+    expect(run.exitCode).toBe(0);
+    expect(result.postinstall.reason).toBe("governing-config");
+    expect(result.skills.reason).toBe("governing-config");
+    expect(result.config.agents).toBeNull();
   });
 });

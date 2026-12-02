@@ -32,6 +32,12 @@ export async function workspaceMemberDirs(root: string): Promise<string[]> {
   return [...dirs].sort();
 }
 
+/** Whether `dir` declares a workspace: a pnpm-workspace.yaml, or a
+ *  package.json with a `workspaces` field. */
+export async function declaresWorkspace(dir: string): Promise<boolean> {
+  return (await hasPnpmWorkspace(dir)) || (await hasPackageJsonWorkspaces(dir));
+}
+
 interface WorkspaceTool {
   getPackages(directory: string): Promise<{
     packages: readonly { dir: string }[];
