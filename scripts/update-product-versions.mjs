@@ -68,6 +68,16 @@ const WATCHED = /** @type {const} */ ([
   { name: "@prisma/orm-framework", sameVersionAs: "@prisma/orm-toolchain" },
   // A peer of @prisma/composer-prisma-cloud, which imports it when it loads.
   { name: "@prisma/orm-postgres", sameVersionAs: "@prisma/orm-toolchain" },
+  // Peers of @prisma/orm-postgres from the ORM release after 8.0.0-rc.25.
+  // Taking the toolchain's version holds while the ORM publishes all of
+  // these packages together at one version. A package published apart
+  // from the toolchain (an Early Access package, or a patch to one
+  // package) would need its own entry.
+  { name: "@prisma/orm-family-sql", sameVersionAs: "@prisma/orm-toolchain" },
+  {
+    name: "@prisma/orm-target-postgres",
+    sameVersionAs: "@prisma/orm-toolchain",
+  },
 ]);
 
 const MANIFEST_PATHS = [
