@@ -1,11 +1,11 @@
 name: Promote a release to latest
 
-# A release publishes under `rc` (publish.yml). This moves `latest` for
+# A release publishes under `next` (publish.yml). This moves `latest` for
 # `prisma` and `@prisma/cli` to a version already on npm, once it has
 # been checked. See docs/oss/versioning.md.
 #
 # Trusted publishing cannot move a tag on a published version, so the
-# real run needs an npm token. It comes from the secret NPM_TOKEN in the
+# real run needs an npm token. It comes from the secret NPM_PROMOTE_TOKEN in the
 # `npm-promote` environment, which the promoter adds just before a run
 # and deletes after: the repository holds no token between promotions.
 
@@ -37,6 +37,8 @@ jobs:
   check:
     name: Check the version can be promoted
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - name: Refuse a branch other than main
         if: ${{ github.ref != 'refs/heads/main' }}
@@ -65,14 +67,27 @@ jobs:
             node scripts/check-promotion.mjs "$VERSION"
           fi
 
+      # Checked here, before npm changes, so a missing release cannot
+      # leave npm and GitHub disagreeing. The by-tag endpoint does not see
+      # drafts, which is right: a draft cannot be marked Latest.
+      - name: Check the stable version's GitHub Release is published
+        if: ${{ !contains(inputs.version, '-') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          if ! gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$VERSION" --jq .id >/dev/null; then
+            echo "GitHub Release v$VERSION is missing or still a draft; nothing was changed." >&2
+            exit 1
+          fi
+
   promote:
     name: Move latest
     needs: check
     if: ${{ github.ref == 'refs/heads/main' && !inputs.dry-run }}
     runs-on: ubuntu-latest
     environment: npm-promote
-    permissions:
-      contents: write # Marks the GitHub Release as Latest
+    permissions: {}
     steps:
       - name: Set up npm
         uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
@@ -82,39 +97,47 @@ jobs:
 
       - name: Move latest
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_PROMOTE_TOKEN }}
           VERSION: ${{ inputs.version }}
         run: |
           if [ -z "$NODE_AUTH_TOKEN" ]; then
-            echo "The npm-promote environment has no NPM_TOKEN secret. Add a short-lived granular token there, run again, then delete it." >&2
+            echo "The npm-promote environment has no NPM_PROMOTE_TOKEN secret. Add a short-lived granular token there, run again, then delete it." >&2
             exit 1
           fi
           for pkg in prisma @prisma/cli; do
             npm dist-tag add "$pkg@$VERSION" latest
           done
 
-      # The registry is eventually consistent: poll before calling it a failure.
+      # `npm dist-tag ls` reads the tags uncached; a failed read is retried.
       - name: Check latest moved
         env:
           VERSION: ${{ inputs.version }}
         run: |
           for pkg in prisma @prisma/cli; do
+            latest=""
             for _ in $(seq 10); do
-              latest=$(npm view "$pkg" dist-tags.latest)
+              latest=$(npm dist-tag ls "$pkg" 2>/dev/null | sed -n 's/^latest: //p') || true
               [ "$latest" = "$VERSION" ] && break
-              sleep 15
+              sleep 30
             done
             if [ "$latest" != "$VERSION" ]; then
-              echo "$pkg latest is $latest, not $VERSION." >&2
+              echo "$pkg latest is ${latest:-unreadable}, not $VERSION." >&2
               exit 1
             fi
             echo "$pkg latest is $VERSION."
           done
 
-      # GitHub never marks a pre-release as Latest, so only a stable
-      # version gets the mark.
+  # Its own job, so the job holding the npm token cannot write to the
+  # repository. GitHub never marks a pre-release as Latest.
+  mark-latest:
+    name: Mark the GitHub Release as Latest
+    needs: promote
+    if: ${{ !contains(inputs.version, '-') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
       - name: Mark the GitHub Release as Latest
-        if: ${{ !contains(inputs.version, '-') }}
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}

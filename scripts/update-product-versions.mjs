@@ -35,31 +35,31 @@ import { fileURLToPath } from "node:url";
 
 // Where each product publishes its releases, most-preferred tag first:
 // the first tag that exists wins. From December 2026 the ORM, Composer
-// and this CLI publish each release under `rc` and move `latest` later,
-// once the releases are checked together. Following `rc` lets a product
+// and this CLI publish each release under `next` and move `latest` later,
+// once the releases are checked together. Following `next` lets a product
 // release reach the CLI when it publishes, and keeps this script from
 // moving pins back to an older `latest` while a release waits to be
 // promoted. `latest` remains the fallback for a product that does not
-// publish `rc` yet.
+// publish `next` yet.
 //
 // A list rather than a single tag name because asking for one tag is
 // what made the previous version of this script silently never update
 // the ORM: it asked for `next`, which no prisma/prisma package has ever
 // had, and a missing tag was indistinguishable from a missing package.
 const WATCHED = /** @type {const} */ ([
-  { name: "@prisma/composer-cli", release: ["rc", "latest"] },
+  { name: "@prisma/composer-cli", release: ["next", "latest"] },
   // The library. `deploy` builds a Composer config with it for a
   // repository that has none, and the startup probe imports it to prove
   // the eager-loading detector works. It must move with the CLI package
   // it ships beside, or the install resolves a second copy.
-  { name: "@prisma/composer", release: ["rc", "latest"] },
+  { name: "@prisma/composer", release: ["next", "latest"] },
   // The Prisma Cloud target that the same `deploy` path loads. Composer
   // publishes it with the CLI package at one version.
   {
     name: "@prisma/composer-prisma-cloud",
     sameVersionAs: "@prisma/composer-cli",
   },
-  { name: "@prisma/orm-toolchain", release: ["rc", "latest"] },
+  { name: "@prisma/orm-toolchain", release: ["next", "latest"] },
   // The shell lists the framework so it does not rely on the toolchain
   // bringing it; from the ORM release after 8.0.0-rc.25 the toolchain
   // names it as an exact peer. It takes
@@ -149,7 +149,7 @@ function splitVersion(version) {
 /**
  * The newest version among the candidate tags the package publishes,
  * the earlier candidate winning a tie. Taking the newest rather than the
- * first tag that exists means a stale `rc` behind `latest` never moves a
+ * first tag that exists means a stale `next` behind `latest` never moves a
  * pin backwards. Pure; exported for tests.
  *
  * @param {Record<string, string>} distTags

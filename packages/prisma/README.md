@@ -104,7 +104,7 @@ npx prisma service version promote VERSION_ID
 
 - Requires Node.js 22.18 or newer on the 22 line, 24.11 or newer on the 24 line, or 26 or newer.
 - This is a release-candidate package and may change quickly.
-- The 8.0.0 release candidates publish as `prisma` on the `rc` dist-tag, and move to `latest` once checked.
+- The 8.0.0 release candidates publish as `prisma` on the `next` dist-tag, and move to `latest` once checked.
 - The package binary is `prisma`.
 - Local project context is cached in `.prisma/local.json`, which is gitignored and not a declarative repo config file.
 

@@ -53,23 +53,29 @@ describe("selectTag", () => {
     );
   });
 
-  it("takes rc while a release waits to be promoted", () => {
+  it("takes next while a release waits to be promoted", () => {
     assert.deepEqual(
-      selectTag({ rc: "8.0.0-rc.26", latest: "8.0.0-rc.25" }, ["rc", "latest"]),
-      { tag: "rc", version: "8.0.0-rc.26" },
+      selectTag({ next: "8.0.0-rc.26", latest: "8.0.0-rc.25" }, [
+        "next",
+        "latest",
+      ]),
+      { tag: "next", version: "8.0.0-rc.26" },
     );
   });
 
-  it("takes rc once it and latest name the same version", () => {
+  it("takes next once it and latest name the same version", () => {
     assert.deepEqual(
-      selectTag({ rc: "0.41.0", latest: "0.41.0" }, ["rc", "latest"]),
-      { tag: "rc", version: "0.41.0" },
+      selectTag({ next: "0.41.0", latest: "0.41.0" }, ["next", "latest"]),
+      { tag: "next", version: "0.41.0" },
     );
   });
 
-  it("never takes a stale rc behind latest, so no pin moves backwards", () => {
+  it("never takes a stale next behind latest, so no pin moves backwards", () => {
     assert.deepEqual(
-      selectTag({ rc: "8.0.0-rc.25", latest: "8.0.0-rc.27" }, ["rc", "latest"]),
+      selectTag({ next: "8.0.0-rc.25", latest: "8.0.0-rc.27" }, [
+        "next",
+        "latest",
+      ]),
       { tag: "latest", version: "8.0.0-rc.27" },
     );
   });
@@ -276,12 +282,12 @@ describe("compareVersions", () => {
 
 describe("the release table", () => {
   /**
-   * The ORM, Composer and this CLI publish a release under `rc` and move
+   * The ORM, Composer and this CLI publish a release under `next` and move
    * `latest` only once the releases are checked together. Following only
    * `latest` would miss a product release until it is promoted, and open
    * pull requests that move pins back to the older `latest`.
    */
-  it("reads rc before latest for every product it asks the registry about", () => {
+  it("reads next before latest for every product it asks the registry about", () => {
     const asked = new Map();
     publishedVersions("release", (name, tags) => {
       asked.set(name, tags);
@@ -289,7 +295,7 @@ describe("the release table", () => {
     });
     assert.ok(asked.size > 0);
     for (const [name, tags] of asked) {
-      assert.deepEqual(tags, ["rc", "latest"], name);
+      assert.deepEqual(tags, ["next", "latest"], name);
     }
   });
 });

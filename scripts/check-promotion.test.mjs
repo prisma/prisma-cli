@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { promotionProblems } from "./check-promotion.mjs";
+import { promotionProblems, readState } from "./check-promotion.mjs";
 
 const PRODUCTS_FIRST = /Promote the ORM and Composer releases first/;
+const OLDER_PIN = /older than its latest, 8.0.0-rc.26/;
 
 const published = (latest) => ({
   prisma: { published: true, latest },
@@ -88,5 +89,67 @@ describe("promotionProblems", () => {
         version,
       );
     }
+  });
+
+  it("refuses a CLI that pins an older product than latest, unless it is a rollback", () => {
+    const state = {
+      version: "8.0.0-rc.37",
+      cli: published("8.0.0-rc.36"),
+      pins: {
+        "@prisma/orm-toolchain": {
+          pinned: "8.0.0-rc.25",
+          latest: "8.0.0-rc.26",
+        },
+      },
+    };
+    const problems = promotionProblems({ ...state, allowOlder: false });
+    assert.equal(problems.length, 1);
+    assert.match(problems[0], OLDER_PIN);
+    assert.deepEqual(promotionProblems({ ...state, allowOlder: true }), []);
+  });
+
+  it("refuses a rollback whose pins are newer than the products' latest", () => {
+    const problems = promotionProblems({
+      version: "8.0.0-rc.30",
+      allowOlder: true,
+      cli: published("8.0.0-rc.36"),
+      pins: {
+        "@prisma/orm-toolchain": {
+          pinned: "8.0.0-rc.27",
+          latest: "8.0.0-rc.26",
+        },
+      },
+    });
+    assert.match(problems[0], PRODUCTS_FIRST);
+  });
+});
+
+describe("readState", () => {
+  const registry = {
+    "prisma@8.0.0-rc.37 version": "8.0.0-rc.37",
+    "prisma dist-tags.latest": "8.0.0-rc.36",
+    "@prisma/cli dist-tags.latest": "8.0.0-rc.36",
+    "@prisma/cli@8.0.0-rc.37 dependencies": {
+      "@prisma/orm-toolchain": "8.0.0-rc.26",
+      "@prisma/composer": "0.41.0",
+      "@prisma/cli-engine": "0.10.4",
+      effect: "4.1.4",
+    },
+    "@prisma/orm-toolchain dist-tags.latest": "8.0.0-rc.26",
+    "@prisma/composer dist-tags.latest": "0.41.0",
+  };
+  const view = (spec, field) => registry[`${spec} ${field}`];
+
+  it("checks only the ORM and Composer pins, not the engine or third-party packages", () => {
+    assert.deepEqual(Object.keys(readState("8.0.0-rc.37", false, view).pins), [
+      "@prisma/orm-toolchain",
+      "@prisma/composer",
+    ]);
+  });
+
+  it("reports a version npm does not have as unpublished", () => {
+    const { cli } = readState("8.0.0-rc.37", false, view);
+    assert.equal(cli.prisma.published, true);
+    assert.equal(cli["@prisma/cli"].published, false);
   });
 });

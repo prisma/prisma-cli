@@ -8,7 +8,7 @@ branches, services, service versions, environment variables, and the Prisma ORM
 schema and migration workflow.
 
 The 8.0.0 release candidates publish as `prisma` (binary `prisma`) and
-`@prisma/cli` (binary `prisma-cli`) on the `rc` dist-tag, and move to `latest`
+`@prisma/cli` (binary `prisma-cli`) on the `next` dist-tag, and move to `latest`
 once checked.
 
 ## Install
@@ -136,7 +136,7 @@ lockstep) is the release source of truth. The workflow publishes
 
 Release channels:
 
-- `rc`: every release on the Prisma 8 RC line (`8.0.0-rc.N`), as soon as it publishes. A merged PR that bumps the root version (via `pnpm bump-version`) publishes automatically: a maintainer's release PR, or the version-follow PR a product release opens; `workflow_dispatch` is the manual escape hatch and the dry-run path.
+- `next`: every release on the Prisma 8 RC line (`8.0.0-rc.N`), as soon as it publishes. A merged PR that bumps the root version (via `pnpm bump-version`) publishes automatically: a maintainer's release PR, or the version-follow PR a product release opens; `workflow_dispatch` is the manual escape hatch and the dry-run path.
 - `latest`: the release a maintainer has checked and promoted. See [versioning](docs/oss/versioning.md).
 - `dev`: latest successful `main` build. Every push to `main` that does not
   change the root version publishes `<base>-dev.N` under the `dev` dist-tag.

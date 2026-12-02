@@ -63,7 +63,7 @@ The CLI must preserve the unified command model:
 Releases use `@prisma/cli` (exposing the `prisma-cli` binary) plus its
 dependency `@prisma/cli-engine`, versioned in lockstep from the root
 `package.json` on the Prisma 8 RC line (`8.0.0-rc.N`). A merged version-bump PR
-publishes under the `rc` dist-tag; `latest` moves when a maintainer promotes the
+publishes under the `next` dist-tag; `latest` moves when a maintainer promotes the
 release with `promote.yml`; see `docs/oss/versioning.md`.
 
 The `dev` dist-tag points at the latest successful `main` build, published as
