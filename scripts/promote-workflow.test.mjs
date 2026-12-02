@@ -86,7 +86,7 @@ function runMove(plan, { latest = {}, missing = [], failing = [] } = {}) {
 // The npm config line refers to the token through the shell's variable syntax.
 const TOKEN_REFERENCE = "$" + "{NODE_AUTH_TOKEN}";
 const DRY_RUN_GROUP =
-  /inputs\.dry-run && format\('npm-promote-dry-run-\{0\}', github\.run_id\) \|\| 'npm-promote'/;
+  /^\$\{\{ \(inputs\.dry-run \|\| github\.ref != 'refs\/heads\/main'\) && format\('npm-promote-dry-run-\{0\}', github\.run_id\) \|\| 'npm-promote' \}\}$/;
 const ON_MAIN = /refs\/heads\/main/;
 const NOT_DRY_RUN = /!inputs\.dry-run/;
 const NOT_ON_REGISTRY = /prisma@8\.1\.0 is not on the registry/;
@@ -116,7 +116,7 @@ describe("promote.yml", () => {
 });
 
 describe("concurrency", () => {
-  it("gives a dry run its own group, so it cannot replace a waiting real promotion", () => {
+  it("gives every run but a real one from main its own group, so it cannot replace a waiting real promotion", () => {
     assert.match(workflow.concurrency.group, DRY_RUN_GROUP);
     assert.equal(workflow.concurrency["cancel-in-progress"], false);
   });
