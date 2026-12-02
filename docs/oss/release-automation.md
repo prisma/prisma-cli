@@ -1,6 +1,6 @@
 # Release automation across the three repositories
 
-The unified CLI is assembled from three repositories. This page explains how a new product version reaches a released CLI without anyone editing a file or approving a release, what the one shared secret is for, and how to repair the machinery when it stops.
+The unified CLI is assembled from three repositories. This page explains how a new product version reaches a CLI release under `rc` without anyone editing a file or approving a release (a maintainer then promotes it to `latest`), what the one shared secret is for, and how to repair the machinery when it stops.
 
 | Repository | Publishes | Consumed by the CLI as |
 | --- | --- | --- |

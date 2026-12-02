@@ -21,6 +21,11 @@ on:
         required: false
         default: true
         type: boolean
+      allow-older:
+        description: "Allow moving latest back to an older version (a rollback)."
+        required: false
+        default: false
+        type: boolean
 
 concurrency:
   group: npm-promote
@@ -30,25 +35,35 @@ permissions: {}
 
 jobs:
   check:
-    name: Check the version is published
+    name: Check the version can be promoted
     runs-on: ubuntu-latest
-    if: ${{ github.ref == 'refs/heads/main' }}
     steps:
-      - name: Check every package is on npm at the version
+      - name: Refuse a branch other than main
+        if: ${{ github.ref != 'refs/heads/main' }}
+        run: |
+          echo "promote.yml runs only from main." >&2
+          exit 1
+
+      - name: Checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version-file: .node-version
+
+      - name: Check the version can be promoted
         env:
           VERSION: ${{ inputs.version }}
+          ALLOW_OLDER: ${{ inputs.allow-older }}
         run: |
-          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[1-9][0-9]*)?$ ]]; then
-            echo "\"$VERSION\" is not a release version such as 8.0.0-rc.37 or 8.0.0." >&2
-            exit 1
+          if [ "$ALLOW_OLDER" = "true" ]; then
+            node scripts/check-promotion.mjs "$VERSION" --allow-older
+          else
+            node scripts/check-promotion.mjs "$VERSION"
           fi
-          for pkg in prisma @prisma/cli; do
-            if ! published=$(npm view "$pkg@$VERSION" version 2>/dev/null) || [ "$published" != "$VERSION" ]; then
-              echo "$pkg@$VERSION is not on npm; nothing was changed." >&2
-              exit 1
-            fi
-            echo "$pkg@$VERSION is on npm (latest is now $(npm view "$pkg" dist-tags.latest))."
-          done
 
   promote:
     name: Move latest
@@ -78,12 +93,17 @@ jobs:
             npm dist-tag add "$pkg@$VERSION" latest
           done
 
+      # The registry is eventually consistent: poll before calling it a failure.
       - name: Check latest moved
         env:
           VERSION: ${{ inputs.version }}
         run: |
           for pkg in prisma @prisma/cli; do
-            latest=$(npm view "$pkg" dist-tags.latest)
+            for _ in $(seq 10); do
+              latest=$(npm view "$pkg" dist-tags.latest)
+              [ "$latest" = "$VERSION" ] && break
+              sleep 15
+            done
             if [ "$latest" != "$VERSION" ]; then
               echo "$pkg latest is $latest, not $VERSION." >&2
               exit 1

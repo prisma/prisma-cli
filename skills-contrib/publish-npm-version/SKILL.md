@@ -101,6 +101,10 @@ succeeds; if not, stop and surface the issue.
    the merge is the human gate that triggers the publish. The
    maintainer removes the worktree after merge
    (`git worktree remove ../release-<version>`).
+10. **After the publish, the release is on `rc` only.** `npm install
+    prisma` keeps the previous release until a maintainer checks the
+    new one and promotes it with `promote.yml`; see "Procedure: promote
+    a release to `latest`" in `docs/oss/versioning.md`.
 
 ## Idempotency
 

@@ -44,7 +44,7 @@ The npm registry exposes the CLI packages under these dist-tags:
 - **`next`** — removed from all three packages on 2026-11-30. After the 2026-08-25 cutover nothing moved it. Pushes to `main` publish under `rc` or `dev`, never `next`. The publish workflow logs in to npm through OIDC trusted publishing, which can set a tag only on the version it is publishing, never on one already on the registry, and a stored token that could re-point a tag would also be able to publish (the promote workflow gets around this with a token added for one run; see [Procedure: promote a release to `latest`](#procedure-promote-a-release-to-latest)). Moving it by hand did not happen, so by November it still pointed at `8.0.0-rc.10` and `npx prisma@next` silently installed a CLI 26 releases old. Without the tag, an old `prisma@next` instruction fails with npm's "No matching version found" error, which is better than an out-of-date CLI installed with no warning. Do not add the tag back for the 8.0.0 line, by hand or by dispatching the publish workflow with `dist-tag: next` (when that version is not on the registry yet, it is published under `next` and the tag comes back; when it is, the workflow skips it and leaves the tags alone); new text should say plain `prisma`.
 - **`beta`** — reserved for hand-cut previews ahead of significant changes, published by dispatching the workflow with that dist-tag. Routine releases do not use this tag.
 
-- **`dev`** — every routine push to `main` publishes `<base>-dev.<run>` here automatically (operator ruling 2026-08-13, superseding the earlier "no dev channel" ruling). The suffix derives from the workflow run number and is stamped ephemerally in CI, never committed, so release versions remain exactly what a commit says. The channel exists so a product's new version reaches a working CLI without a human: every push to `main` ships a dev build. A product release goes further and cuts a real release on its own; see [release automation](./release-automation.md). Only a release for a change in this repository alone is a human act.
+- **`dev`** — every routine push to `main` publishes `<base>-dev.<run>` here automatically (operator ruling 2026-08-13, superseding the earlier "no dev channel" ruling). The suffix derives from the workflow run number and is stamped ephemerally in CI, never committed, so release versions remain exactly what a commit says. The channel exists so a product's new version reaches a working CLI without a human: every push to `main` ships a dev build. A product release goes further and cuts a real release on its own; see [release automation](./release-automation.md). Only a release for a change in this repository alone is a human act, and so is promoting any release to `latest`.
 
   **Every** run of the publish workflow ships a dev build, including the one that cuts a release — the release publish is an additional half, not an alternative (operator ruling 2026-08-18). When they were alternatives, the release commit was the one merge to `main` that never reached the dev channel, so `dev` named an older version than the release until an unrelated commit landed. The dev build is published as its own version rather than by moving the `dev` tag, because OIDC trusted publishing authorises `npm publish` and nothing else. The dev channel covers `@prisma/cli` and `prisma` only. The engine has no dev builds; [Lockstep across the workspace](#lockstep-across-the-workspace) gives the reasons.
 
@@ -56,6 +56,7 @@ Publishing requires:
 
 - **Push access to `main`** — pushing to `main` or merging a release PR is restricted to maintainers.
 - **A green run of the [`Publish to npm`](../../.github/workflows/publish.yml) workflow.** The workflow uses npm OIDC trusted publishing — no long-lived `NPM_TOKEN` exists in repository secrets, so a leaked secret cannot be used to publish out-of-band. Each published tarball carries an [npm provenance attestation](https://docs.npmjs.com/generating-provenance-statements) tying it to this repository and the workflow run that produced it.
+- Moving `latest` takes an npm token that a maintainer adds for one run of [`promote.yml`](../../.github/workflows/promote.yml) and deletes after; see [Procedure: promote a release to `latest`](#procedure-promote-a-release-to-latest).
 - The workflow only publishes from `main`. Dry-runs are permitted from any branch (see "validate publish changes" below); every step that would mutate external state is independently guarded.
 
 ## Mechanism: how we deliver the contract
@@ -85,20 +86,30 @@ The release cadence is one PR per release (on the RC line: one PR per `rc.N`). A
 2. **Reviews and merges the PR.** This is the point where a human verifies the release is intended — merging the bump PR is the deliberate act that publishes. The resulting push to `main` carries the bumped root `version`, the publish workflow detects the change, publishes under `rc`, and creates a matching GitHub Release (marked pre-release on the RC line).
 3. **Checks the published release and promotes it.** Install the new version from npm by its exact number and check it, together with the ORM and Composer releases it ships beside. Then move `latest` to it with [`promote.yml`](../../.github/workflows/promote.yml), as the next section describes.
 
+If the publish needs to be re-run (transient registry failure, etc.), a maintainer can dispatch the [`Publish to npm`](../../.github/workflows/publish.yml) workflow from `main` with an empty `dist-tag` (or `rc`) and `dry-run=false`; the workflow re-publishes the version currently committed at HEAD under `rc`, and because that is the canonical tag it also re-creates the GitHub Release if it is missing. This is the same path used to cut a hand-rolled `beta` (`dist-tag=beta`, no Release).
+
 ## Procedure: promote a release to `latest`
 
-[`promote.yml`](../../.github/workflows/promote.yml) is dispatched by hand from `main` with the version to promote. It first checks that `prisma` and `@prisma/cli` are on npm at that version, and changes nothing if either is missing. A real run then moves `latest` on both and checks that it moved. For a stable version it also marks the GitHub Release as Latest: the publish workflow creates every GitHub Release without that mark, so GitHub's latest release matches npm's `latest` (GitHub never marks a pre-release as Latest). Running it twice is harmless. A dry run (the default) only does the check.
+[`promote.yml`](../../.github/workflows/promote.yml) is dispatched by hand from `main` with the version to promote. Its check job runs [`scripts/check-promotion.mjs`](../../scripts/check-promotion.mjs), and nothing changes unless every check passes:
 
-Trusted publishing, which the publish workflow uses, can set a tag only on the version it is publishing, so moving `latest` on a published version needs an npm token. The repository holds none between promotions, because a stored token that can move a tag can also publish. For each promotion:
+- `prisma` and `@prisma/cli` are on npm at that version.
+- The version is not older than their current `latest`. To roll back, run with `allow-older` on.
+- Every ORM and Composer version that `@prisma/cli` pins at that version is already `latest`. A CLI promoted ahead of its products would give `npm install prisma` users a CLI whose ORM and Composer are not `latest` yet, so promote the ORM and Composer releases first.
 
-1. Create a short-lived granular npm access token with write access to `prisma` and `@prisma/cli` only.
-2. Add it as the secret `NPM_TOKEN` of the GitHub environment `npm-promote` (Settings → Environments).
-3. Dispatch `promote.yml` with the version and `dry-run` off. When the release ships beside ORM and Composer releases, promote those first: a CLI release pins the products' versions exactly, so a promoted CLI ahead of its products would give `npm install prisma` users a CLI whose ORM and Composer are not yet `latest`.
+A real run then moves `latest` on both packages and polls the registry until it shows the move. For a stable version it also marks the GitHub Release as Latest: the publish workflow creates every GitHub Release without that mark, so GitHub's latest release matches npm's `latest` (GitHub never marks a pre-release as Latest). Running it twice is harmless. A dry run (the default) only does the check, and needs no token. A run from any branch other than `main` fails.
+
+Trusted publishing, which the publish workflow uses, can set a tag only on the version it is publishing, so moving `latest` on a published version needs an npm token. The repository holds none between promotions, because a stored token that can move a tag can also publish.
+
+Once per repository, an admin creates the GitHub environment `npm-promote` (Settings → Environments) and limits it to `main` (Deployment branches and tags → Selected branches → `main`). The branch check in `promote.yml` does not protect the token on its own: a workflow on another branch can be edited to name the environment, and only the environment's branch rule stops it reading the secret.
+
+For each promotion:
+
+1. Create a granular npm access token with read and write access to `prisma` and `@prisma/cli` only, expiring in one day. If either package's publishing access setting disallows tokens, the run fails; the setting must allow them.
+2. Add it as the secret `NPM_TOKEN` of the `npm-promote` environment.
+3. Dispatch `promote.yml` with the version and `dry-run` off.
 4. Delete the secret from the environment and revoke the token on npm.
 
 The token is not a dispatch input, because dispatch inputs on a public repository are not treated as secrets. The workflow reads it only in the step that moves the tags.
-
-If the publish needs to be re-run (transient registry failure, etc.), a maintainer can dispatch the [`Publish to npm`](../../.github/workflows/publish.yml) workflow from `main` with an empty `dist-tag` (or `rc`) and `dry-run=false`; the workflow re-publishes the version currently committed at HEAD under `rc`, and because that is the canonical tag it also re-creates the GitHub Release if it is missing. This is the same path used to cut a hand-rolled `beta` (`dist-tag=beta`, no Release).
 
 ## Procedure: validate publish changes
 
