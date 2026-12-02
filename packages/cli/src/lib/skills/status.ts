@@ -245,7 +245,33 @@ export async function readSkillTargets(
       !isSameOrInside(copyDir, realRoot) ||
       isSameOrInside(copyDir, realSourceDir),
   );
-  return status;
+  const targets: SkillTarget[] = [];
+  for (const target of status.targets) {
+    if (
+      target.state === "absent" &&
+      (await hasExistingEntries(target.copyDir))
+    ) {
+      targets.push({ ...target, state: "unmanaged" });
+      continue;
+    }
+    targets.push(target);
+  }
+  return {
+    ...status,
+    targets,
+    upToDate: targets.every(
+      (target) => target.state === "synced" || target.state === "unmanaged",
+    ),
+  };
+}
+
+async function hasExistingEntries(dir: string): Promise<boolean> {
+  try {
+    const entries = await readdir(dir);
+    return entries.length > 0;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code !== "ENOENT";
+  }
 }
 
 async function readSkillStatus(

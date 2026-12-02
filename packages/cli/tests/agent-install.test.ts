@@ -254,6 +254,36 @@ describe("prisma agent install", () => {
     await expect(
       readFile(path.join(internal, ".codex/config.toml")),
     ).rejects.toMatchObject({ code: "ENOENT" });
+
+    // A non-empty skill directory without SKILL.md must be refused so user files
+    // are never removed by replaceTree.
+    const unstamped = await makeTempDir();
+    await mkdir(
+      path.join(unstamped, ".agents/skills/prisma-agent-enrollment"),
+      { recursive: true },
+    );
+    await writeFile(
+      path.join(unstamped, ".agents/skills/prisma-agent-enrollment/notes.txt"),
+      "user notes",
+    );
+
+    const unstampedRun = await makeCli().run(
+      ["agent", "install", "--client", "codex"],
+      { cwd: unstamped },
+    );
+    expect(unstampedRun.exitCode).toBe(2);
+    expect(
+      await readFile(
+        path.join(
+          unstamped,
+          ".agents/skills/prisma-agent-enrollment/notes.txt",
+        ),
+        "utf8",
+      ),
+    ).toBe("user notes");
+    await expect(
+      readFile(path.join(unstamped, ".codex/config.toml")),
+    ).rejects.toMatchObject({ code: "ENOENT" });
   });
 
   it("stays in sync with prisma skills sync when prisma is installed in the project", async () => {
