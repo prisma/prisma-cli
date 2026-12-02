@@ -188,6 +188,7 @@ export function makeContext(
     env: invocation.runtime.env,
     host: invocation.runtime.host,
     isCI: resolveIsCI(invocation.runtime),
+    interactive: state.interactive,
     requireDependency: async (specifier) => {
       if (dependencyResolvable(specifier, invocation.runtime.cwd)) {
         return okVoid();

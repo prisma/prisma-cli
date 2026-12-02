@@ -119,10 +119,6 @@ const PATHS: Readonly<Record<string, readonly NextAction[]>> = {
 };
 
 const INIT_FLAGS: Readonly<Record<string, readonly NextAction[]>> = {
-  db: [
-    step("Use the replacement", "prisma postgres create <name>"),
-    help("postgres create"),
-  ],
   "datasource-provider": ORM_INIT,
   "generator-provider": ORM_INIT,
   "preview-feature": ORM_INIT,
@@ -167,9 +163,6 @@ const INIT_SCHEMA_WHY =
   "`init` prepares this repository for Prisma: it writes prisma.config.ts, adds prisma as a dev dependency and installs the AI-agent skills. It sets up no database schema or client; `orm init` does that.";
 
 const INIT_FLAG_WHY: Readonly<Record<string, string>> = {
-  db:
-    "`init` creates no database. `postgres create` creates a Prisma Postgres database in the Project this directory is linked to." +
-    install("init --db"),
   "datasource-provider":
     INIT_SCHEMA_WHY + install("init --datasource-provider <provider>"),
   "generator-provider":

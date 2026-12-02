@@ -27,6 +27,9 @@ export class AuthError extends Error {
 export interface LoginOptions {
   /** Presentation only, scoped to this invocation; never stored with tokens. */
   uiContext?: "prisma-plugin";
+  /** The sign-in page's utm_medium: which command sent the user there.
+   *  Defaults to "command-login". */
+  utmMedium?: string;
   tokenStorage?: TokenStorage;
   clientId?: string;
   apiBaseUrl?: string;
@@ -68,6 +71,7 @@ export async function login(options: LoginOptions = {}): Promise<void> {
       authBaseUrl: options.authBaseUrl,
       openUrl: options.openUrl,
       onVerificationUrl: options.onVerificationUrl,
+      utmMedium: options.utmMedium,
       env: options.env,
       signal: options.signal,
       output,
@@ -272,6 +276,7 @@ class LoginState {
       authBaseUrl?: string;
       openUrl?: (url: string) => Promise<unknown> | unknown;
       onVerificationUrl?: (url: string) => void;
+      utmMedium?: string;
       env?: NodeJS.ProcessEnv;
       signal?: AbortSignal;
       output?: Writable;
@@ -299,7 +304,7 @@ class LoginState {
       scope: "workspace:admin offline_access",
       additionalParams: {
         utm_source: "prisma-cli",
-        utm_medium: "command-login",
+        utm_medium: this.options.utmMedium ?? "command-login",
         utm_campaign: "prisma-cli",
       },
     });

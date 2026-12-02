@@ -24,7 +24,8 @@ import { projectDirectoryBindingErrorToStructured } from "../../lib/project/setu
 import type { AuthWorkspace } from "../../types/auth";
 import type { ProjectSetupResult, ProjectSummary } from "../../types/project";
 
-export type ProjectCommandContext = CommandContext<undefined, never>;
+/** Any command context: these helpers read no config section. */
+export type ProjectCommandContext = CommandContext<unknown, never>;
 
 /**
  * The controllers' `CommandContext` is typed to the three fields the

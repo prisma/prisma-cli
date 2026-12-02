@@ -23,6 +23,12 @@ import {
 import { readSkillsStatus } from "../lib/skills/status";
 import { syncSkills } from "../lib/skills/sync";
 import { getCliVersion } from "../lib/version";
+import {
+  dbOnlyFlagError,
+  type InitDatabaseReport,
+  initDatabaseBlocks,
+  provisionInitDatabase,
+} from "./init-db";
 import { skillsConfigSection } from "./skills/config";
 import { syncPresentations } from "./skills/presentation";
 import type { SkillsSyncResult } from "./skills/results";
@@ -88,6 +94,8 @@ export interface InitResult {
   readonly postinstall: InitPostinstallReport;
   readonly config: InitConfigReport;
   readonly skills: InitSkillsReport;
+  /** Present only when --db asked for a database. */
+  readonly database?: InitDatabaseReport;
 }
 
 interface Step<TReport> {
@@ -838,9 +846,12 @@ function initPresentations(
   return {
     json: () => result,
     next: () => postinstall.next ?? [],
-    stdout: noDataLines(
-      "init writes files into the project; the card names them, and no value is left to pass on.",
-    ),
+    stdout:
+      result.database === undefined
+        ? noDataLines(
+            "init writes files into the project; the card names them, and no value is left to pass on.",
+          )
+        : () => [result.database?.database.connectionString ?? ""],
     human: (ui) => {
       const skillsBlocks =
         result.skills.sync === null
@@ -850,6 +861,9 @@ function initPresentations(
         ...(postinstall.lines ?? []),
         ...(config.lines ?? []),
         ...(skills.lines ?? skillsBlocks),
+        ...(result.database === undefined
+          ? []
+          : initDatabaseBlocks(result.database)),
       ];
     },
   };
@@ -860,17 +874,36 @@ export const initCommand = defineCommand({
     summary:
       "Prepare this repository for Prisma: config file, dev dependency, AI-agent skills",
     description:
-      "Runs locally and calls no platform API. Adds a postinstall script to package.json that keeps the Prisma agent skills in sync on every install, adds prisma to devDependencies at this CLI's exact version when no dependency field declares it, scaffolds a prisma.config.ts recording which agents to install skills for, then syncs the skills once now. Everything lands in the current directory; a prisma.config.ts or postinstall script that already exists is never edited. Rerunning is safe: each step reports what is already done. In a directory another prisma.config.ts already governs, init writes only the prisma.config.ts scaffold — the postinstall hook, the prisma dev dependency, and the skills sync belong at the repository root and are skipped unless --postinstall or --skills asks for them here.",
+      "Without --db, runs locally and calls no platform API. Adds a postinstall script to package.json that keeps the Prisma agent skills in sync on every install, adds prisma to devDependencies at this CLI's exact version when no dependency field declares it, scaffolds a prisma.config.ts recording which agents to install skills for, then syncs the skills once now. Everything lands in the current directory; a prisma.config.ts or postinstall script that already exists is never edited. Rerunning is safe: each step reports what is already done. In a directory another prisma.config.ts already governs, init writes only the prisma.config.ts scaffold — the postinstall hook, the prisma dev dependency, and the skills sync belong at the repository root and are skipped unless --postinstall or --skills asks for them here. --db then also gives the app a database: it signs you in through the browser if you are not signed in, creates a Project (the container for one app's databases and services) and links this directory to it, so later commands run here act on it, or uses the Project the directory is already linked to, then creates a Prisma Postgres database in that Project and prints its connection URL once. Set DATABASE_URL to that URL; nothing writes it to a .env file. In CI or other non-interactive runs, --db needs PRISMA_SERVICE_TOKEN or an earlier 'auth login', because it cannot open a browser.",
     examples: [
       "init",
+      "init --db",
+      "init --db --name my-app --region eu-central-1",
       "init --skills=claude,cursor",
       "init --skills=none",
       "init --no-postinstall",
     ],
   },
   needs: { config: skillsConfigSection },
+  // --db signs in through the browser when no session is in force,
+  // which writes the session the way `auth login` does.
+  managesCredentials: true,
   args: {
     flags: {
+      db: flag.boolean({
+        brief:
+          "Also create a Prisma Postgres database for this app and print its connection URL; signs you in first if needed",
+      }),
+      name: flag.string({
+        brief:
+          "With --db: name for the new Project and database (default: this directory's name)",
+        placeholder: "name",
+      }),
+      region: flag.string({
+        brief:
+          "With --db: Prisma Postgres region id for the database; set it when the data must live near a location",
+        placeholder: "region",
+      }),
       postinstall: flag.optionalBoolean({
         brief: "Add the skills-sync postinstall hook (--no-postinstall skips)",
       }),
@@ -884,6 +917,14 @@ export const initCommand = defineCommand({
     const skillsFlag = parseSkillsFlag(args.flags.skills, ctx.config.agents);
     if (skillsFlag.kind === "invalid") {
       return notOk(skillsFlag.error);
+    }
+    if (!args.flags.db) {
+      const dbOnly = (["name", "region"] as const).filter(
+        (name) => args.flags[name] !== undefined,
+      );
+      if (dbOnly.length > 0) {
+        return notOk(dbOnlyFlagError(dbOnly));
+      }
     }
 
     const deferToAncestor = governedByAncestorConfig(ctx.configFiles, ctx.cwd);
@@ -915,10 +956,18 @@ export const initCommand = defineCommand({
       );
     }
 
+    const database = args.flags.db
+      ? await provisionInitDatabase(ctx, {
+          name: args.flags.name,
+          region: args.flags.region,
+        })
+      : undefined;
+
     const result: InitResult = {
       postinstall: postinstall.report,
       config: config.report,
       skills: skills.report,
+      ...(database === undefined ? {} : { database }),
     };
     return ok(
       ctx.present(

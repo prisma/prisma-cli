@@ -1,9 +1,10 @@
 /**
  * `prisma init` needs no credential: it edits package.json, scaffolds
  * prisma.config.ts and syncs skills from installed packages, so it runs
- * here whether or not the real-API suite has a token. Covered as an
- * e2e-coverage EXCLUSIONS entry, because `describeCommand` skips
- * without credentials and this must not.
+ * here whether or not the real-API suite has a token, so it uses a
+ * plain `describe`: `describeCommand` skips without credentials and
+ * this must not. The real-API happy path for `init --db`, which is what
+ * marks `init` as covered, lives in e2e/init-db.e2e.ts.
  */
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";

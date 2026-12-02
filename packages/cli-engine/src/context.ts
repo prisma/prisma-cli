@@ -154,6 +154,15 @@ export interface CommandContext<
   readonly isCI: boolean;
 
   /**
+   * Whether this run may ask the user for anything: the engine's own
+   * interactivity decision (a TTY stdin, not CI, and no
+   * --no-interactive), the same one prompts and needs.interaction
+   * follow. A handler whose need for interaction depends on its input,
+   * so it cannot declare needs.interaction, branches on this instead.
+   */
+  readonly interactive: boolean;
+
+  /**
    * Conditional optional-dependency need. Resolves when the
    * optional peer dependency is importable from the user's project;
    * otherwise returns the engine's structured missing-dependency error

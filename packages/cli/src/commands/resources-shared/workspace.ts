@@ -26,7 +26,7 @@ export function workspaceRequiredError(): CliStructuredError {
 }
 
 export async function resolveActiveWorkspace(
-  ctx: CommandContext<undefined, never>,
+  ctx: CommandContext<unknown, never>,
 ): Promise<AuthWorkspace> {
   const credential = await ctx.activeCredential();
   if (credential?.workspaceId === undefined) {

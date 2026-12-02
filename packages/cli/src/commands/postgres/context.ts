@@ -14,7 +14,8 @@ import type { DatabaseSummary } from "../../types/database";
 import { resolvePinnedProject } from "../project/context";
 import { resolveActiveWorkspace } from "../resources-shared/workspace";
 
-export type PostgresCommandContext = CommandContext<undefined, never>;
+/** Any command context: these helpers read no config section. */
+export type PostgresCommandContext = CommandContext<unknown, never>;
 
 export const projectFlag = flag.string({
   brief:

@@ -7,9 +7,57 @@ import {
   projectCreateFailedError,
   projectSetupNameRequiredError,
 } from "../../lib/project/setup";
+import type { AuthWorkspace } from "../../types/auth";
+import type { ProjectSetupResult } from "../../types/project";
 import { resolveActiveWorkspace } from "../resources-shared/workspace";
-import { bindDirectoryToProject } from "./context";
+import { bindDirectoryToProject, type ProjectCommandContext } from "./context";
 import { setupPresentations } from "./presentation";
+
+/** Creates a Project in the workspace and links the current directory
+ *  to it. Shared by `project create` and `init --db`. */
+export async function createAndLinkProject(
+  ctx: ProjectCommandContext,
+  workspace: AuthWorkspace,
+  name: string,
+  region: string | undefined,
+): Promise<ProjectSetupResult> {
+  const created = await createAppProvider(ctx.api)
+    .createProject({
+      name,
+      region,
+      signal: ctx.signal,
+    })
+    .catch((error: unknown) => {
+      /** A cancelled run is cancelled, not a failed creation. The
+       *  provider flattens the underlying AbortError into a plain
+       *  Error, which the engine would settle as a bug, so hand it
+       *  back its own abort reason and let it settle the run as
+       *  cancelled. */
+      if (ctx.signal.aborted) {
+        throw ctx.signal.reason;
+      }
+      throw projectCreateFailedError(error, name, workspace, {
+        nextSteps: ["prisma project list", "prisma project link <id-or-name>"],
+        permissionFix:
+          "Grant the token permission to create Projects in this workspace, or link an existing Project.",
+        fallbackFix:
+          "Retry the command, or choose an existing Project with prisma project link <id-or-name>.",
+      });
+    });
+
+  return bindDirectoryToProject(
+    ctx,
+    workspace,
+    {
+      id: created.id,
+      name: created.name,
+      ...(created.defaultRegion != null
+        ? { defaultRegion: created.defaultRegion }
+        : {}),
+    },
+    "created",
+  );
+}
 
 export const projectCreateCommand = defineCommand({
   args: {
@@ -41,45 +89,11 @@ export const projectCreateCommand = defineCommand({
       throw projectSetupNameRequiredError("project create");
     }
 
-    const name = args.positionals.name.trim();
-    const created = await createAppProvider(ctx.api)
-      .createProject({
-        name,
-        region: args.flags.region,
-        signal: ctx.signal,
-      })
-      .catch((error: unknown) => {
-        /** A cancelled run is cancelled, not a failed creation. The
-         *  provider flattens the underlying AbortError into a plain
-         *  Error, which the engine would settle as a bug, so hand it
-         *  back its own abort reason and let it settle the run as
-         *  cancelled. */
-        if (ctx.signal.aborted) {
-          throw ctx.signal.reason;
-        }
-        throw projectCreateFailedError(error, name, workspace, {
-          nextSteps: [
-            "prisma project list",
-            "prisma project link <id-or-name>",
-          ],
-          permissionFix:
-            "Grant the token permission to create Projects in this workspace, or link an existing Project.",
-          fallbackFix:
-            "Retry the command, or choose an existing Project with prisma project link <id-or-name>.",
-        });
-      });
-
-    const result = await bindDirectoryToProject(
+    const result = await createAndLinkProject(
       ctx,
       workspace,
-      {
-        id: created.id,
-        name: created.name,
-        ...(created.defaultRegion != null
-          ? { defaultRegion: created.defaultRegion }
-          : {}),
-      },
-      "created",
+      args.positionals.name.trim(),
+      args.flags.region,
     );
     return ok(ctx.present({ data: result }, setupPresentations(result)));
   },

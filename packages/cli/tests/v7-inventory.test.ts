@@ -167,12 +167,6 @@ const CASES: readonly V7Case[] = [
     form: "keep",
   },
   {
-    invocation: "init --db",
-    code: "CLI.V7_FLAG",
-    prisma7: "init --db",
-    form: "keep",
-  },
-  {
     invocation: "init --no-skills",
     code: "CLI.V7_FLAG",
     prisma7: "init --no-skills",

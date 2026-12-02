@@ -34,7 +34,7 @@ export interface LoginResult {
 
 /** The minted credential names no workspace, so no session can be
  *  keyed by one. */
-function loginWorkspaceUnknownError(): CliStructuredError {
+export function loginWorkspaceUnknownError(): CliStructuredError {
   return new CliStructuredError(
     "AUTH.LOGIN_WORKSPACE_UNKNOWN",
     "Sign-in produced a credential that names no workspace.",

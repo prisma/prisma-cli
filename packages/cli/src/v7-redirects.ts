@@ -117,12 +117,6 @@ export const v7CommandFamily: CommandFamily = defineCommandFamily({
       reason:
         "Linking and connecting are two commands: `project link` points this directory at an existing Project, so commands run here act on it; `postgres connection create` creates a connection URL for one of its databases. The URL prints once, in that command's output; nothing writes it to a .env file.",
     }),
-    v7Flag("init", "db", {
-      replacement: "{bin} postgres create <name>",
-      help: "postgres create",
-      reason:
-        "`init` creates no database. `postgres create` creates a Prisma Postgres database in the Project this directory is linked to.",
-    }),
     v7Flag("init", "noSkills", {
       replacement: "{bin} init --skills=none",
       help: "init",

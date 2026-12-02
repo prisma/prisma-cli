@@ -91,7 +91,7 @@ class ThrowawayTokenStorage implements TokenStorage {
 export async function performLogin(
   env: NodeJS.ProcessEnv,
   signal?: AbortSignal,
-  options?: Pick<LoginOptions, "onVerificationUrl" | "uiContext">,
+  options?: Pick<LoginOptions, "onVerificationUrl" | "uiContext" | "utmMedium">,
 ): Promise<Credential> {
   const tokenStorage = new ThrowawayTokenStorage();
   await login({
@@ -100,6 +100,7 @@ export async function performLogin(
     signal,
     onVerificationUrl: options?.onVerificationUrl,
     uiContext: options?.uiContext,
+    utmMedium: options?.utmMedium,
   });
 
   const tokens = tokenStorage.tokens;

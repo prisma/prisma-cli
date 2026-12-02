@@ -258,7 +258,7 @@ The user typed a Prisma 7 command path that Prisma 8 does not have, such as `pri
 
 ### CLI.V7_FLAG
 
-The user passed a Prisma 7 flag that the same-named Prisma 8 command does not accept, such as `--datasource-provider` on `prisma init`; instead of failing as an unknown flag, the redirect table settles it with the summary "`--<flag>` on `prisma <command>` is a Prisma 7 flag and is not available in Prisma 8". `why` and the next actions follow `CLI.V7_COMMAND`; the closing install sentence names `prisma7 <command> --<flag>`, plus a placeholder when the flag takes a value, such as `prisma7 init --db` or `prisma7 init --url <url>`. Exits 2. Meta: none.
+The user passed a Prisma 7 flag that the same-named Prisma 8 command does not accept, such as `--datasource-provider` on `prisma init`; instead of failing as an unknown flag, the redirect table settles it with the summary "`--<flag>` on `prisma <command>` is a Prisma 7 flag and is not available in Prisma 8". `why` and the next actions follow `CLI.V7_COMMAND`; the closing install sentence names `prisma7 <command> --<flag>`, plus a placeholder when the flag takes a value, such as `prisma7 init --no-skills` or `prisma7 init --url <url>`. Exits 2. Meta: none.
 
 ## CONFIG
 
