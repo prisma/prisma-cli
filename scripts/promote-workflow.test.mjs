@@ -35,7 +35,7 @@ function runMove(plan, { latest = {}, missing = [], failing = [] } = {}) {
         `echo "$*" >> "${calls}"`,
         'if [ "$1" = view ] && [ "$3" = version ]; then',
         `  for m in ${list(missing)}; do [ "$m" = "$2" ] && exit 0; done`,
-        '  echo "${2##*@}"; exit 0',
+        '  echo "$' + '{2##*@}"; exit 0',
         "fi",
         'if [ "$1" = view ]; then',
         ...Object.entries(latest).map(
@@ -83,6 +83,8 @@ function runMove(plan, { latest = {}, missing = [], failing = [] } = {}) {
   }
 }
 
+// The npm config line refers to the token through the shell's variable syntax.
+const TOKEN_REFERENCE = "$" + "{NODE_AUTH_TOKEN}";
 const ON_MAIN = /refs\/heads\/main/;
 const NOT_DRY_RUN = /!inputs\.dry-run/;
 const NOT_ON_REGISTRY = /prisma@8\.1\.0 is not on the registry/;
@@ -120,7 +122,7 @@ describe("the move step", () => {
         moves: result.moves,
         output: result.output,
         tokenInConfig: result.config.includes("the-token"),
-        reference: result.config.includes("${NODE_AUTH_TOKEN}"),
+        reference: result.config.includes(TOKEN_REFERENCE),
       },
       {
         moves: ["dist-tag add prisma@8.1.0 latest"],
