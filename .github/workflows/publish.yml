@@ -122,8 +122,8 @@ jobs:
 
       # Never a dev build of the engine: the families peer it at an exact
       # release version, so a dev-stamped engine would satisfy none of them.
-      # Both jobs publish it after their own checks; the second finds it
-      # already published.
+      # The dev build needs that version on npm before it publishes, and
+      # the release job may have failed; a version already there is done.
       - name: Publish the engine release
         if: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.dry-run != 'true' }}
         env:
@@ -218,10 +218,8 @@ jobs:
           path: artifacts/tarballs/*.tgz
           if-no-files-found: error
 
-      # Never a dev build of the engine: the families peer it at an exact
-      # release version, so a dev-stamped engine would satisfy none of them.
-      # Both jobs publish it after their own checks; the second finds it
-      # already published.
+      # The release needs its engine version on npm before it publishes,
+      # and the dev job may have failed; a version already there is done.
       - name: Publish the engine release
         if: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.dry-run != 'true' }}
         env:
@@ -233,14 +231,14 @@ jobs:
       # `pnpm publish`, not `npm publish`, or `workspace:` specifiers
       # survive into the published manifest.
       - name: Publish the release
-        if: ${{ (github.event_name != 'workflow_dispatch' || github.event.inputs.dry-run != 'true') }}
+        if: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.dry-run != 'true' }}
         env:
           NPM_CONFIG_PROVENANCE: "true"
           DIST_TAG: ${{ needs.version.outputs.releaseTag }}
         run: bash scripts/publish-packages.sh "$DIST_TAG" @prisma/cli prisma
 
       - name: Verify the release resolves
-        if: ${{ (github.event_name != 'workflow_dispatch' || github.event.inputs.dry-run != 'true') }}
+        if: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.dry-run != 'true' }}
         env:
           RELEASE_VERSION: ${{ needs.version.outputs.releaseVersion }}
         run: |

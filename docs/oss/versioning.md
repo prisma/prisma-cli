@@ -118,7 +118,7 @@ The token is not a dispatch input, because dispatch inputs on a public repositor
 
 ## Procedure: validate publish changes
 
-The publish workflow's `dry-run` mode (the input default) can be invoked from any branch to validate that the publish pipeline still works after touching `publish.yml`, `set-version.ts`, `determine-version.ts`, or the build scripts. A dry-run exercises `pnpm publish --dry-run` against both CLI packages and skips the registry publish + GitHub Release.
+The publish workflow's `dry-run` mode (the input default) can be invoked from any branch to validate that the publish pipeline still works after touching `publish.yml`, `set-version.ts`, `determine-version.ts`, or the build scripts. A dry run builds and checks both the dev build and the release, uploads the release tarballs, and skips every npm publish and the GitHub Release. Read the `dev` and `release` jobs' results separately: the run is red when either fails, and a failing dev build says nothing about the release.
 
 The pure version-computation helpers are covered by `pnpm test:scripts` (run in CI by the PR Quality workflow), including RC-line advancement and dev-counter idempotence.
 
