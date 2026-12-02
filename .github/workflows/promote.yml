@@ -34,8 +34,11 @@ on:
         default: false
         type: boolean
 
+# A group keeps only one pending run, and a newer one replaces it. So a dry run,
+# from any branch, gets a group of its own, and cannot replace a real
+# promotion waiting behind a running one.
 concurrency:
-  group: npm-promote
+  group: ${{ inputs.dry-run && format('npm-promote-dry-run-{0}', github.run_id) || 'npm-promote' }}
   cancel-in-progress: false
 
 permissions: {}
