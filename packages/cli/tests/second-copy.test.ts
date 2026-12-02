@@ -730,7 +730,11 @@ describe("what the error says", () => {
       const cwd = await makeWorkspaceFolder();
 
       const error = await refusalOf(
-        await refusedCommandsFor({ argv: ["contract", "emit"], cwd }),
+        await refusedCommandsFor({
+          argv: ["contract", "emit"],
+          cwd,
+          platform: "linux",
+        }),
         "contract emit",
       );
 
@@ -751,12 +755,48 @@ describe("what the error says", () => {
         await refusedCommandsFor({
           argv: ["contract", "emit", "--config", "prisma.config.ts"],
           cwd,
+          platform: "linux",
         }),
         "contract emit",
       );
 
       expect(error.nextActions[0]?.command).toBe(
         "../../node_modules/.bin/prisma contract emit --config prisma.config.ts",
+      );
+    });
+
+    it("gives the path when the folder has its own package.json but no prisma", async () => {
+      const cwd = await makeWorkspaceFolder();
+      await writePackage(cwd, "usage-testing", "1.0.0");
+
+      const error = await refusalOf(
+        await refusedCommandsFor({
+          argv: ["contract", "emit"],
+          cwd,
+          platform: "linux",
+        }),
+        "contract emit",
+      );
+
+      expect(error.nextActions[0]?.command).toBe(
+        "../../node_modules/.bin/prisma contract emit",
+      );
+    });
+
+    it("gives the path unquoted, with backslashes, on Windows", async () => {
+      const cwd = await makeWorkspaceFolder();
+
+      const error = await refusalOf(
+        await refusedCommandsFor({
+          argv: ["contract", "emit"],
+          cwd,
+          platform: "win32",
+        }),
+        "contract emit",
+      );
+
+      expect(error.nextActions[0]?.command).toBe(
+        "..\\..\\node_modules\\.bin\\prisma contract emit",
       );
     });
   });
@@ -767,7 +807,11 @@ describe("what the error says", () => {
     await rm(path.join(dir, "package.json"));
 
     const error = await refusalOf(
-      await refusedCommandsFor({ argv: ["db", "migrate"], cwd: dir }),
+      await refusedCommandsFor({
+        argv: ["db", "migrate"],
+        cwd: dir,
+        platform: "linux",
+      }),
       "db migrate",
     );
 
