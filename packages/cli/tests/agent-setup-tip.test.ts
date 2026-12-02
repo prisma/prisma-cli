@@ -2,12 +2,21 @@
  * The post-login tip resolves after the credential is stored, so a
  * status scan that throws must yield no tip rather than a failed login.
  */
+import { mkdir } from "node:fs/promises";
+import path from "node:path";
+import { Result } from "better-result";
 import { describe, expect, it, vi } from "vitest";
 
 import { resolveAgentSetupTipCommand } from "../src/commands/auth/agent-setup-tip";
-import { readProjectSkillsConfig } from "../src/commands/skills/config";
+import { loadSkillsConfig } from "../src/commands/skills/config";
 import { resolvePrismaCliPackageCommand } from "../src/lib/agent/cli-command";
 import { readSkillsStatus } from "../src/lib/skills/status";
+import {
+  makeProjectRoot,
+  writeConfigFile,
+  writeMember,
+  writeWorkspaceConfig,
+} from "./helpers/skills-fixture";
 
 vi.mock("../src/lib/skills/status", () => ({
   readSkillsStatus: vi.fn(),
@@ -20,13 +29,13 @@ vi.mock("../src/commands/skills/config", async (importOriginal) => {
     await importOriginal<typeof import("../src/commands/skills/config")>();
   return {
     ...actual,
-    readProjectSkillsConfig: vi.fn(actual.readProjectSkillsConfig),
+    loadSkillsConfig: vi.fn(actual.loadSkillsConfig),
   };
 });
 
 const mockedRead = vi.mocked(readSkillsStatus);
 const mockedResolve = vi.mocked(resolvePrismaCliPackageCommand);
-const mockedConfig = vi.mocked(readProjectSkillsConfig);
+const mockedConfig = vi.mocked(loadSkillsConfig);
 
 function tipContext(cwd: string, configPath?: string) {
   return { cwd, configPath, env: {}, signal: new AbortController().signal };
@@ -90,11 +99,12 @@ describe("resolveAgentSetupTipCommand", () => {
   });
 
   it("reads the project config through the file --config named", async () => {
-    mockedConfig.mockResolvedValueOnce({
-      check: false,
-      agents: [],
-      agentsConfigured: false,
-    });
+    mockedConfig.mockResolvedValueOnce(
+      Result.ok({
+        config: { check: false, agents: [], agentsConfigured: false },
+        files: [],
+      }),
+    );
     const statusScansBefore = mockedRead.mock.calls.length;
 
     await expect(
@@ -107,5 +117,35 @@ describe("resolveAgentSetupTipCommand", () => {
       "custom/prisma.config.ts",
     );
     expect(mockedRead.mock.calls.length).toBe(statusScansBefore);
+  });
+
+  it("reads the workspace root's copies and config from a workspace member", async () => {
+    const root = await makeProjectRoot("tip-");
+    await mkdir(path.join(root, ".git"), { recursive: true });
+    await writeWorkspaceConfig(root, ["packages/*"]);
+    await writeMember(root, "packages/api");
+    const member = path.join(root, "packages", "api");
+    await writeConfigFile(root, { skills: { agents: ["claude"] } });
+    await writeConfigFile(member, {
+      parent: false,
+      skills: { agents: ["cursor"] },
+    });
+    mockedRead.mockResolvedValueOnce({
+      projectRoot: root,
+      checkDisabled: false,
+      packages: [],
+      skills: [],
+      orphans: [],
+      upToDate: true,
+    });
+
+    await expect(
+      resolveAgentSetupTipCommand(tipContext(member)),
+    ).resolves.toBeNull();
+    expect(mockedRead).toHaveBeenLastCalledWith(root, {
+      orphans: false,
+      agents: ["claude"],
+      members: [member],
+    });
   });
 });

@@ -20,12 +20,13 @@ import {
   isKnownAgent,
   KNOWN_AGENTS,
 } from "../lib/skills/allowlist";
-import { skillsAnchor } from "../lib/skills/anchor";
+import type { SkillsAnchor } from "../lib/skills/anchor";
 import { readSkillsStatus } from "../lib/skills/status";
 import { syncSkills } from "../lib/skills/sync";
 import { getCliVersion } from "../lib/version";
 import {
   anchoredSkills,
+  type SkillsConfig,
   skillsConfigSection,
   skillsConfigUnusableStructuredError,
 } from "./skills/config";
@@ -228,6 +229,25 @@ function configKeptDiagnostic(agents: readonly AgentName[]): Diagnostic {
       {
         kind: "user-choice",
         label: `Add ${configSnippet(agents)} to the object passed to definePrismaConfig in prisma.config.ts.`,
+      },
+    ],
+  };
+}
+
+/** In a workspace member, `--skills` named other agents than the
+ *  workspace root's config, which init never edits. */
+function rootAgentsDifferDiagnostic(
+  agents: readonly AgentName[],
+  rootConfigFile: string,
+): Diagnostic {
+  return {
+    code: "INIT.CONFIG_KEPT",
+    severity: "warn",
+    summary: `--skills names other agents than the workspace root's config, which chooses them for the whole workspace, so init synced the root config's agents, removed nothing, and left ${rootConfigFile} alone.`,
+    nextActions: [
+      {
+        kind: "user-choice",
+        label: `Add ${configSnippet(agents)} to the object passed to definePrismaConfig in ${rootConfigFile}, then run skills sync.`,
       },
     ],
   };
@@ -683,14 +703,55 @@ function skillsOutcome(result: SkillsSyncResult): InitSkillsOutcome {
   return "up-to-date";
 }
 
+interface SyncPlan {
+  readonly agents: readonly AgentName[];
+  /** Whether to remove copies the agents no longer call for. */
+  readonly prune: boolean;
+  readonly diagnostics: readonly Diagnostic[];
+}
+
+/**
+ * Outside a workspace member, init syncs the agents `--skills` names
+ * (or the config's), as `skills sync` would after the scaffold. In a
+ * member it syncs the agents the workspace root's config names, because
+ * those copies are the whole workspace's and the member's scaffold
+ * records no agents; a `--skills` list that differs removes nothing and
+ * is reported with the snippet to add to the root's config.
+ */
+function syncPlan(
+  flagAgents: readonly AgentName[],
+  governing: SkillsConfig,
+  inWorkspaceMember: boolean,
+  rootConfigFile: string,
+): SyncPlan {
+  if (!inWorkspaceMember) {
+    return { agents: flagAgents, prune: true, diagnostics: [] };
+  }
+  const differs =
+    flagAgents.length !== governing.agents.length ||
+    flagAgents.some((agent) => !governing.agents.includes(agent));
+  return {
+    agents: governing.agents,
+    prune: !differs,
+    diagnostics: differs
+      ? [rootAgentsDifferDiagnostic(flagAgents, rootConfigFile)]
+      : [],
+  };
+}
+
 async function syncSkillsStep(
-  anchor: string,
-  agents: readonly AgentName[],
+  anchor: SkillsAnchor,
+  plan: SyncPlan,
   checkEnabledByConfig: boolean,
 ): Promise<Step<InitSkillsReport>> {
+  const { agents } = plan;
   try {
     const outcome = await syncSkills(
-      await readSkillsStatus(anchor, { agents }),
+      await readSkillsStatus(anchor.dir, {
+        agents,
+        orphans: plan.prune,
+        members: anchor.members,
+      }),
     );
     const result: SkillsSyncResult = {
       projectRoot: outcome.projectRoot,
@@ -709,6 +770,7 @@ async function syncSkillsStep(
       },
       lines: null,
       diagnostics: [
+        ...plan.diagnostics,
         ...versionConflictDiagnostics(outcome.packages),
         ...unmanagedDirectoryDiagnostics(outcome.refused),
       ],
@@ -962,7 +1024,7 @@ export const initCommand = defineCommand({
         brief: "Add the skills-sync postinstall hook (--no-postinstall skips)",
       }),
       skills: flag.string({
-        brief: `Agents to install skills for (comma-separated: ${KNOWN_AGENTS.join(", ")}); '${SKIP_SENTINEL}' records that no agent skills are wanted`,
+        brief: `Agents to install skills for (comma-separated: ${KNOWN_AGENTS.join(", ")}); '${SKIP_SENTINEL}' records that no agent skills are wanted; inside a workspace package, it turns the sync on, and the workspace root's prisma.config.ts chooses the agents`,
         placeholder: "agents",
       }),
     },
@@ -973,8 +1035,12 @@ export const initCommand = defineCommand({
       return notOk(skillsFlag.error);
     }
 
-    const anchor = await skillsAnchor(ctx.cwd);
-    const inWorkspaceMember = anchor !== path.resolve(ctx.cwd);
+    const anchored = await anchoredSkills(ctx);
+    if (anchored.isErr()) {
+      return notOk(skillsConfigUnusableStructuredError(anchored.error));
+    }
+    const { anchor } = anchored.value;
+    const inWorkspaceMember = anchor.member !== null;
     const deferral = skipReason(
       governedByAncestorConfig(ctx.configFiles, ctx.cwd),
       inWorkspaceMember,
@@ -1003,13 +1069,14 @@ export const initCommand = defineCommand({
           ? ANCESTOR_SKIPPED_SKILLS
           : MEMBER_SKIPPED_SKILLS;
     } else {
-      const anchored = await anchoredSkills(ctx);
-      if (anchored.isErr()) {
-        return notOk(skillsConfigUnusableStructuredError(anchored.error));
-      }
       skills = await syncSkillsStep(
-        anchored.value.anchor,
-        skillsFlag.agents,
+        anchor,
+        syncPlan(
+          skillsFlag.agents,
+          anchored.value.config,
+          inWorkspaceMember,
+          path.join(anchor.dir, "prisma.config.ts"),
+        ),
         anchored.value.config.check,
       );
     }
@@ -1024,6 +1091,7 @@ export const initCommand = defineCommand({
         {
           data: result,
           diagnostics: [
+            ...anchored.value.diagnostics,
             ...postinstall.diagnostics,
             ...config.diagnostics,
             ...skills.diagnostics,

@@ -14,16 +14,15 @@
  * agents run without one and are who this is for.
  */
 
-import path from "node:path";
 import { detectCI } from "@prisma/cli-engine";
 import {
+  loadSkillsConfig,
   type ProjectConfigLoader,
-  projectConfigLoader,
-  readProjectSkillsConfig,
+  skillsConfigLoader,
 } from "./commands/skills/config";
 import { configPathFromArgv, flagTokens } from "./lib/argv";
 import { agentSkillDirs, DEFAULT_AGENTS } from "./lib/skills/allowlist";
-import { skillsAnchor } from "./lib/skills/anchor";
+import { resolveSkillsAnchor } from "./lib/skills/anchor";
 import { readSkillsCheckDisabled } from "./lib/skills/opt-out";
 import {
   readSkillsStatus,
@@ -56,8 +55,8 @@ export async function maybeWriteSkillsStaleNotice(
     // The persisted opt-out is one small file; reading it first spares
     // an opted-out project the package and directory scans, and the
     // notice never reads the orphan list.
-    const anchor = await skillsAnchor(runtime.cwd);
-    if (await readSkillsCheckDisabled(anchor)) {
+    const anchor = await resolveSkillsAnchor(runtime.cwd);
+    if (await readSkillsCheckDisabled(anchor.dir)) {
       return;
     }
     // Read over every known agent's directory first: the configured
@@ -66,24 +65,25 @@ export async function maybeWriteSkillsStaleNotice(
     // config file — a TypeScript transpile, far more than everything
     // else the check does — is evaluated at most once, and only when
     // the full set already reads as out of date.
-    const status = await readSkillsStatus(anchor, {
+    const status = await readSkillsStatus(anchor.dir, {
       orphans: false,
       checkDisabled: false,
+      members: anchor.members,
     });
     if (status.upToDate) {
       return;
     }
     const configPath = configPathFromArgv(runtime.argv);
-    const config = await readProjectSkillsConfig(
-      configPath === undefined && anchor !== path.resolve(runtime.cwd)
-        ? projectConfigLoader(anchor)
-        : runtime.loadConfig,
+    // A broken config falls back to the default agent set rather than
+    // silencing the check; the commands that consume it report it.
+    const loaded = await loadSkillsConfig(
+      skillsConfigLoader(anchor, configPath, runtime.loadConfig),
       configPath,
     );
-    if (config !== null && !config.check) {
+    if (loaded.isOk() && !loaded.value.config.check) {
       return;
     }
-    const agents = config?.agents ?? DEFAULT_AGENTS;
+    const agents = loaded.isOk() ? loaded.value.config.agents : DEFAULT_AGENTS;
     // `agents: []` is the recorded choice to install no agent skills,
     // so there is nothing to keep current.
     if (agents.length === 0) {

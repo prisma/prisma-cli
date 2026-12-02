@@ -1,6 +1,7 @@
 import { defineCommand, flag } from "@prisma/cli-engine";
 import type { Diagnostic } from "@prisma/cli-engine/protocol";
 import { CliStructuredError, notOk, ok } from "@prisma/cli-engine/protocol";
+import { readMemberLeftovers } from "../../lib/skills/member-leftovers";
 import { writeSkillsCheckDisabled } from "../../lib/skills/opt-out";
 import type { InstalledSourcePackage } from "../../lib/skills/status";
 import { readSkillsStatus } from "../../lib/skills/status";
@@ -10,6 +11,7 @@ import {
   skillsConfigSection,
   skillsConfigUnusableStructuredError,
 } from "./config";
+import { memberLeftoverDiagnostics } from "./member";
 import { syncPresentations } from "./presentation";
 import type { SkillsPackageReport, SkillsSyncResult } from "./results";
 
@@ -113,8 +115,17 @@ export const skillsSyncCommand = defineCommand({
     }
     const { anchor, config } = anchored.value;
 
-    const status = await readSkillsStatus(anchor, { agents: config.agents });
+    const status = await readSkillsStatus(anchor.dir, {
+      agents: config.agents,
+      members: anchor.members,
+    });
     const outcome = await syncSkills(status);
+    let leftovers: Diagnostic[] = [];
+    if (anchor.member !== null) {
+      const found = await readMemberLeftovers(anchor.member);
+      await syncSkills(found.status);
+      leftovers = memberLeftoverDiagnostics(found, anchor.dir, true);
+    }
 
     let optedOut = outcome.checkDisabled;
     if (args.flags.disable || args.flags.enable) {
@@ -141,8 +152,10 @@ export const skillsSyncCommand = defineCommand({
         {
           data: result,
           diagnostics: [
+            ...anchored.value.diagnostics,
             ...versionConflictDiagnostics(outcome.packages),
             ...unmanagedDirectoryDiagnostics(outcome.refused),
+            ...leftovers,
           ],
         },
         syncPresentations(result),

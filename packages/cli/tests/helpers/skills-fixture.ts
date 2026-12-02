@@ -77,10 +77,18 @@ export async function makeProjectRoot(prefix = "skills-"): Promise<string> {
   return dir;
 }
 
+/** Declares a pnpm workspace at `root`. It is also made a repository
+ *  root, as a real workspace is, because the skills anchor looks for a
+ *  workspace only inside the repository; `repository: false` leaves
+ *  that out. */
 export async function writeWorkspaceConfig(
   root: string,
   patterns: readonly string[],
+  { repository = true }: { repository?: boolean } = {},
 ): Promise<void> {
+  if (repository) {
+    await mkdir(path.join(root, ".git"), { recursive: true });
+  }
   await writeFile(
     path.join(root, "pnpm-workspace.yaml"),
     `packages:\n${patterns.map((pattern) => `  - "${pattern}"`).join("\n")}\n`,

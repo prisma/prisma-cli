@@ -8,7 +8,9 @@ import {
   chmod,
   lstat,
   mkdir,
+  readdir,
   readFile,
+  realpath,
   rm,
   stat,
   symlink,
@@ -28,6 +30,8 @@ import {
   agentSkillDirs,
   DEFAULT_AGENTS,
 } from "../src/lib/skills/allowlist";
+import { readSkillsStatus } from "../src/lib/skills/status";
+import { syncSkills } from "../src/lib/skills/sync";
 import {
   installPackage,
   isolateModuleResolution,
@@ -499,6 +503,158 @@ describe("skills sync", () => {
     expect(exitCode).toBe(0);
     expect(await exists(path.join(root, ".prisma", "skills.json"))).toBe(true);
     expect(await exists(path.join(member, ".prisma"))).toBe(false);
+  });
+
+  it("warns that a member's own skills section has no effect, naming the root config", async () => {
+    const root = await makeProjectRoot();
+    await writeWorkspaceConfig(root, ["apps/*"]);
+    await writeMember(root, "apps/web");
+    await writeConfigFile(root, { skills: { agents: ["claude"] } });
+    const cli = createTestCli({
+      commandFamilies: [skillsCommandFamily],
+      commands: SKILLS_COMMANDS,
+      groups: { skills: { brief: "Keep Prisma agent skills current" } },
+      config: { skills: { agents: ["cursor"] } },
+      now: () => new Date(0),
+    });
+
+    for (const command of ["sync", "list"]) {
+      const run = await cli.run(["skills", command], {
+        cwd: path.join(root, "apps/web"),
+      });
+      const ignored = (run.presented?.diagnostics ?? []).filter(
+        (diagnostic) => diagnostic.code === "SKILLS.MEMBER_CONFIG_IGNORED",
+      );
+
+      expect(run.exitCode).toBe(0);
+      expect(ignored.map((diagnostic) => diagnostic.summary)).toEqual([
+        expect.stringContaining(
+          path.join(root, "apps/web", "prisma.config.ts"),
+        ),
+      ]);
+      expect(ignored[0]?.nextActions[0]?.label).toBe(
+        `Move the skills section to ${path.join(await realpath(root), "prisma.config.ts")}.`,
+      );
+    }
+  });
+
+  it("leaves one complete copy when several syncs write the same root at once", async () => {
+    // What a package manager does when it runs every member's
+    // postinstall hook in parallel: each run reads the root as stale,
+    // then all of them replace the same copies.
+    const root = await makeProjectRoot();
+    await installPackage(root, {
+      name: "@prisma/orm-postgres",
+      version: "8.1.0",
+      skills: ["prisma-8"],
+    });
+    await seedSyncedSkill(root, ".claude/skills", {
+      skill: "prisma-8",
+      library: "@prisma/orm-postgres",
+      version: "8.0.0",
+    });
+    const statuses = await Promise.all(
+      Array.from({ length: 6 }, () => readSkillsStatus(root)),
+    );
+
+    await Promise.all(statuses.map((status) => syncSkills(status)));
+
+    for (const dir of HARNESS_SKILL_DIRS) {
+      expect(await readdir(path.join(root, dir))).toEqual(["prisma-8"]);
+      expect(await stampOf(root, dir, "prisma-8")).toBe("8.1.0");
+      expect(
+        await exists(
+          path.join(root, dir, "prisma-8", "references", "usage.md"),
+        ),
+      ).toBe(true);
+    }
+  });
+
+  describe("what an earlier CLI left in a workspace member", () => {
+    async function makeMemberWithLeftovers(): Promise<{
+      root: string;
+      member: string;
+    }> {
+      const root = await makeProjectRoot();
+      await writeWorkspaceConfig(root, ["apps/*"]);
+      await writeMember(root, "apps/web");
+      const member = path.join(root, "apps/web");
+      await installPackage(root, {
+        name: "@prisma/orm-postgres",
+        version: "8.1.0",
+        skills: ["prisma-8"],
+        member: "apps/web",
+      });
+      await seedSyncedSkill(member, ".claude/skills", {
+        skill: "prisma-8",
+        library: "@prisma/orm-postgres",
+        version: "8.0.0",
+      });
+      await writeSkillTree(path.join(member, ".claude/skills", "mine"), {
+        skill: "mine",
+        library: "@acme/not-prisma",
+        version: "1.0.0",
+      });
+      await mkdir(path.join(member, ".prisma"), { recursive: true });
+      await writeFile(
+        path.join(member, ".prisma", "skills.json"),
+        `${JSON.stringify({ check: false })}\n`,
+        "utf8",
+      );
+      await writeFile(
+        path.join(member, "package.json"),
+        `${JSON.stringify({ name: "web", scripts: { postinstall: "prisma skills sync || exit 0" } })}\n`,
+        "utf8",
+      );
+      return { root, member };
+    }
+
+    function leftoverSummaries(run: {
+      presented?: {
+        diagnostics?: readonly { code: string; summary: string }[];
+      };
+    }): string[] {
+      return (run.presented?.diagnostics ?? [])
+        .filter((diagnostic) => diagnostic.code === "SKILLS.MEMBER_LEFTOVER")
+        .map((diagnostic) => diagnostic.summary);
+    }
+
+    it("skills list reports the stamped copies, the opt-out and the hook, and removes nothing", async () => {
+      const { member } = await makeMemberWithLeftovers();
+
+      const run = await makeCli().run(["skills", "list"], { cwd: member });
+
+      expect(run.exitCode).toBe(0);
+      expect(leftoverSummaries(run)).toEqual([
+        expect.stringContaining(
+          `The skill copy ${path.join(member, ".claude/skills", "prisma-8")}`,
+        ),
+        expect.stringContaining(path.join(member, ".prisma", "skills.json")),
+        expect.stringContaining(path.join(member, "package.json")),
+      ]);
+      expect(await stampOf(member, ".claude/skills", "prisma-8")).toBe("8.0.0");
+    });
+
+    it("skills sync removes the stamped copies and keeps everything else", async () => {
+      const { root, member } = await makeMemberWithLeftovers();
+
+      const run = await makeCli().run(["skills", "sync"], { cwd: member });
+
+      expect(run.exitCode).toBe(0);
+      expect(leftoverSummaries(run)[0]).toContain(
+        `Removed the skill copy ${path.join(member, ".claude/skills", "prisma-8")}`,
+      );
+      expect(
+        await exists(path.join(member, ".claude/skills", "prisma-8")),
+      ).toBe(false);
+      expect(await exists(path.join(member, ".claude/skills", "mine"))).toBe(
+        true,
+      );
+      expect(await exists(path.join(member, ".prisma", "skills.json"))).toBe(
+        true,
+      );
+      expect(await stampOf(root, ".claude/skills", "prisma-8")).toBe("8.1.0");
+    });
   });
 
   it("anchors at the directory it runs in when no workspace declares it a member", async () => {

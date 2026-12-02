@@ -2,8 +2,9 @@ import path from "node:path";
 import {
   defineConfigSection,
   type LoadedConfig,
+  type LoadedConfigFile,
   loadConfig,
-  resolveSectionOverChain,
+  resolveConfigSection,
 } from "@prisma/cli-engine";
 import type { Diagnostic } from "@prisma/cli-engine/protocol";
 import { CliStructuredError } from "@prisma/cli-engine/protocol";
@@ -14,7 +15,10 @@ import {
   isKnownAgent,
   KNOWN_AGENTS,
 } from "../../lib/skills/allowlist";
-import { skillsAnchor } from "../../lib/skills/anchor";
+import {
+  resolveSkillsAnchor,
+  type SkillsAnchor,
+} from "../../lib/skills/anchor";
 import { getCliVersion } from "../../lib/version";
 
 export interface SkillsConfig {
@@ -96,22 +100,6 @@ function unknownAgent(name: string): Diagnostic {
   };
 }
 
-function unreadableSection(file: string, cause: unknown): Diagnostic {
-  const message = cause instanceof Error ? cause.message : String(cause);
-  return {
-    code: "CLI.CONFIG_SECTION_INVALID",
-    severity: "error",
-    summary: `The 'skills' section of ${file} is invalid: resolving its value threw '${message.split("\n", 1)[0]?.trim()}'.`,
-    nextActions: [
-      {
-        kind: "user-choice",
-        label:
-          "Fix the 'skills' section of that file, then run the command again.",
-      },
-    ],
-  };
-}
-
 function describe(value: unknown): string {
   return value === null ? "null" : typeof value;
 }
@@ -156,113 +144,148 @@ export function projectConfigLoader(cwd: string): ProjectConfigLoader {
   return (configPath) => loadConfig(cwd, configPath, getCliVersion());
 }
 
-/**
- * The project's skills settings, resolved per key over the discovered
- * config chain exactly as the skills commands resolve them, so callers
- * that run outside a command handler (the staleness check, the
- * post-login tip) agree with the commands on the governing config from
- * any directory. `load` is Runtime.loadConfig wherever a Runtime is in
- * scope, so a host-supplied loader governs these reads too. Chain
- * discovery is stat-only until a file exists, so a project without a
- * config never pays a TypeScript transpile.
- *
- * Null means the config is broken or invalid: both callers fall back
- * to the default agent set, so a broken config never silences the
- * check. The commands that consume the config surface the error
- * themselves.
- */
-export async function readProjectSkillsConfig(
-  load: ProjectConfigLoader,
-  configPath?: string,
-): Promise<SkillsConfig | null> {
-  const loaded = await loadSkillsConfig(load, configPath);
-  return loaded.isOk() ? loaded.value : null;
-}
-
 /** A config chain whose skills settings cannot be used: a broken file
- *  on the chain, or a `skills` section that fails validation. */
+ *  on the chain, or a `skills` section that cannot be read or fails
+ *  validation. Carries the error the engine gives for the same chain. */
 export class SkillsConfigUnusableError extends TaggedError(
   "SkillsConfigUnusableError",
 )<{
   message: string;
-  diagnostic: Diagnostic;
+  error: CliStructuredError;
+  diagnostics: readonly Diagnostic[];
 }>() {
-  constructor(diagnostic: Diagnostic) {
-    super({ message: diagnostic.summary, diagnostic });
+  constructor(error: CliStructuredError, diagnostics: readonly Diagnostic[]) {
+    super({ message: error.message, error, diagnostics });
   }
 }
 
-/** The skills settings resolved over the chain `load` discovers, with
- *  the defaults when no file declares them. */
+export interface LoadedSkillsConfig {
+  readonly config: SkillsConfig;
+  /** The chain the settings were resolved over, nearest first. */
+  readonly files: readonly LoadedConfigFile[];
+}
+
+/**
+ * The project's skills settings, resolved per key over the chain
+ * `load` discovers, with the defaults when no file declares them. The
+ * staleness check and the post-login tip call it with the loader
+ * `skillsConfigLoader` picks, so they agree with the commands on the
+ * governing config from any directory. Chain discovery is stat-only
+ * until a file exists, so a project without a config never pays a
+ * TypeScript transpile.
+ */
 export async function loadSkillsConfig(
   load: ProjectConfigLoader,
   configPath?: string,
-): Promise<Result<SkillsConfig, SkillsConfigUnusableError>> {
+): Promise<Result<LoadedSkillsConfig, SkillsConfigUnusableError>> {
   const loaded = await load(configPath);
-  const broken = loaded.diagnostics.find(
-    (entry) => entry.diagnostic.severity === "error",
-  );
-  if (broken !== undefined) {
-    return Result.err(new SkillsConfigUnusableError(broken.diagnostic));
-  }
-  const resolved = resolveSectionOverChain(skillsConfigSection, loaded.files);
-  if (!resolved.ok) {
-    return Result.err(
-      new SkillsConfigUnusableError(
-        unreadableSection(resolved.file, resolved.cause),
-      ),
-    );
-  }
-  const section = skillsConfigSection.validate(
-    resolved.value,
-    resolved.provenance,
-  );
-  if (!section.ok) {
-    return Result.err(
-      new SkillsConfigUnusableError(
-        section.diagnostics[0] ?? invalidSection(resolved.value),
-      ),
-    );
-  }
-  return Result.ok(section.value);
+  const resolution = resolveConfigSection(skillsConfigSection, loaded);
+  return resolution.ok
+    ? Result.ok({ config: resolution.value, files: loaded.files })
+    : Result.err(
+        new SkillsConfigUnusableError(resolution.error, resolution.diagnostics),
+      );
 }
 
-/** What the skills commands act on: the anchor directory and the
- *  skills settings that govern it. */
+/** Whether the skills settings come from the anchor's chain: inside a
+ *  workspace member, unless `--config` named the file to use. Otherwise
+ *  they come from the chain discovered from cwd. */
+export function readsAnchorChain(
+  anchor: SkillsAnchor,
+  configPath: string | undefined,
+): boolean {
+  return anchor.member !== null && configPath === undefined;
+}
+
+/** The loader for the chain that governs the skills settings in the
+ *  directory `fromCwd` loads from. */
+export function skillsConfigLoader(
+  anchor: SkillsAnchor,
+  configPath: string | undefined,
+  fromCwd: ProjectConfigLoader,
+): ProjectConfigLoader {
+  return readsAnchorChain(anchor, configPath)
+    ? projectConfigLoader(anchor.dir)
+    : fromCwd;
+}
+
+/** What the skills commands act on: the anchor and the skills settings
+ *  that govern it, plus warnings about settings that do not. */
 export interface AnchoredSkills {
-  readonly anchor: string;
+  readonly anchor: SkillsAnchor;
   readonly config: SkillsConfig;
+  readonly diagnostics: readonly Diagnostic[];
 }
 
 /**
  * The anchor for a skills command run in `cwd`, and its settings. The
- * engine resolved `config` from cwd's chain; inside a workspace member
- * the anchor is the workspace root, so its chain is read instead,
- * unless `--config` named the file to use.
+ * engine resolved `config` over `configFiles`, the chain from cwd;
+ * inside a workspace member the anchor's chain is read instead, and a
+ * `skills` section the member's chain declares outside it is reported,
+ * because it has no effect.
  */
 export async function anchoredSkills(ctx: {
   readonly cwd: string;
   readonly config: SkillsConfig;
+  readonly configFiles: readonly LoadedConfigFile[];
   readonly configPath: string | undefined;
 }): Promise<Result<AnchoredSkills, SkillsConfigUnusableError>> {
-  const anchor = await skillsAnchor(ctx.cwd);
-  if (anchor === path.resolve(ctx.cwd) || ctx.configPath !== undefined) {
-    return Result.ok({ anchor, config: ctx.config });
+  const anchor = await resolveSkillsAnchor(ctx.cwd);
+  if (!readsAnchorChain(anchor, ctx.configPath)) {
+    return Result.ok({ anchor, config: ctx.config, diagnostics: [] });
   }
-  const config = await loadSkillsConfig(projectConfigLoader(anchor));
-  return config.map((value) => ({ anchor, config: value }));
+  const loaded = await loadSkillsConfig(projectConfigLoader(anchor.dir));
+  return loaded.map(({ config, files }) => ({
+    anchor,
+    config,
+    diagnostics: ignoredSectionDiagnostics(ctx.configFiles, files, anchor),
+  }));
 }
 
+function ignoredSectionDiagnostics(
+  memberChain: readonly LoadedConfigFile[],
+  anchorChain: readonly LoadedConfigFile[],
+  anchor: SkillsAnchor,
+): Diagnostic[] {
+  const governing = new Set(anchorChain.map((file) => file.path));
+  const target =
+    anchorChain[0]?.path ?? path.join(anchor.dir, "prisma.config.ts");
+  return memberChain
+    .filter(
+      (file) =>
+        file.sections[SKILLS_CONFIG_SECTION_NAME] !== undefined &&
+        !governing.has(file.path),
+    )
+    .map((file) => ({
+      code: "SKILLS.MEMBER_CONFIG_IGNORED",
+      severity: "warn" as const,
+      summary: `The skills section in ${file.path} has no effect inside a workspace member: the workspace root's config chooses the agents and the check for the whole workspace.`,
+      nextActions: [
+        {
+          kind: "user-choice" as const,
+          label: `Move the skills section to ${target}.`,
+        },
+      ],
+    }));
+}
+
+/** The command-facing error: the engine's, with the findings that
+ *  accompanied it. */
 export function skillsConfigUnusableStructuredError(
-  error: SkillsConfigUnusableError,
+  unusable: SkillsConfigUnusableError,
 ): CliStructuredError {
-  const { diagnostic } = error;
-  return new CliStructuredError(diagnostic.code, diagnostic.summary, {
-    why: diagnostic.why,
-    nextActions: diagnostic.nextActions,
-    where: diagnostic.where,
-    meta: diagnostic.meta,
-    docsUrl: diagnostic.docsUrl,
+  const { error, diagnostics } = unusable;
+  if (diagnostics.length === 0) {
+    return error;
+  }
+  return new CliStructuredError(error.code, error.message, {
+    severity: error.severity,
+    why: error.why,
+    nextActions: error.nextActions,
+    diagnostics: [...error.diagnostics, ...diagnostics],
+    where: error.where,
+    meta: error.meta,
+    docsUrl: error.docsUrl,
   });
 }
 

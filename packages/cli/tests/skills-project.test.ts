@@ -7,7 +7,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { skillsAnchor } from "../src/lib/skills/anchor";
+import { resolveSkillsAnchor } from "../src/lib/skills/anchor";
 import { parseSkillStamp } from "../src/lib/skills/frontmatter";
 import { workspaceMemberDirs } from "../src/lib/skills/workspace-members";
 import {
@@ -121,14 +121,23 @@ describe("the skills anchor", () => {
     return root;
   }
 
+  async function anchorOf(cwd: string): Promise<string> {
+    return (await resolveSkillsAnchor(cwd)).dir;
+  }
+
   it("is the workspace root from the root, a member, and a directory inside a member", async () => {
     const root = await makeWorkspace();
-    const inside = path.join(root, "packages", "db", "src");
+    const member = path.join(root, "packages", "db");
+    const inside = path.join(member, "src");
     await mkdir(inside, { recursive: true });
 
-    expect(await skillsAnchor(root)).toBe(root);
-    expect(await skillsAnchor(path.join(root, "packages", "db"))).toBe(root);
-    expect(await skillsAnchor(inside)).toBe(root);
+    expect(await anchorOf(root)).toBe(root);
+    expect(await anchorOf(member)).toBe(root);
+    expect(await resolveSkillsAnchor(inside)).toEqual({
+      dir: root,
+      member,
+      members: [member],
+    });
   });
 
   it("is cwd in a directory the workspace does not declare as a member", async () => {
@@ -136,25 +145,47 @@ describe("the skills anchor", () => {
     const scripts = path.join(root, "scripts");
     await mkdir(scripts, { recursive: true });
 
-    expect(await skillsAnchor(scripts)).toBe(scripts);
+    expect(await anchorOf(scripts)).toBe(scripts);
   });
 
   it("is cwd outside any workspace", async () => {
     const root = await makeProjectRoot();
+    await mkdir(path.join(root, ".git"), { recursive: true });
     const nested = path.join(root, "packages", "db");
     await mkdir(nested, { recursive: true });
 
-    expect(await skillsAnchor(nested)).toBe(nested);
+    expect(await anchorOf(nested)).toBe(nested);
+  });
+
+  it("is cwd when the workspace is declared above the repository boundary", async () => {
+    const outer = await makeProjectRoot();
+    await writeWorkspaceConfig(outer, ["*"], { repository: false });
+    await writeMember(outer, "repo");
+    const repo = path.join(outer, "repo");
+    await mkdir(path.join(repo, ".git"), { recursive: true });
+
+    expect(await anchorOf(repo)).toBe(repo);
+  });
+
+  it("is cwd outside a repository, as config discovery is", async () => {
+    const root = await makeProjectRoot();
+    await writeWorkspaceConfig(root, ["packages/*"], {
+      repository: false,
+    });
+    await writeMember(root, "packages/db");
+    const member = path.join(root, "packages", "db");
+
+    expect(await anchorOf(member)).toBe(member);
   });
 
   it("is the nearest workspace root when a member declares its own workspace", async () => {
     const root = await makeWorkspace();
     const member = path.join(root, "packages", "db");
-    await writeWorkspaceConfig(member, ["libs/*"]);
+    await writeWorkspaceConfig(member, ["libs/*"], { repository: false });
     await writeMember(member, "libs/core");
 
-    expect(await skillsAnchor(member)).toBe(member);
-    expect(await skillsAnchor(path.join(member, "libs", "core"))).toBe(member);
+    expect(await anchorOf(member)).toBe(member);
+    expect(await anchorOf(path.join(member, "libs", "core"))).toBe(member);
   });
 });
 

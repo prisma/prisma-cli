@@ -1,5 +1,5 @@
 /**
- * readProjectSkillsConfig resolves the skills section over the
+ * loadSkillsConfig resolves the skills section over the
  * discovered config chain, so the out-of-handler callers (the
  * staleness check, the post-login tip) agree with the skills commands
  * on the governing config from any directory. Every fixture tree lives
@@ -12,11 +12,27 @@ import { PRISMA_CONFIG_VERSION } from "@prisma/cli-engine";
 import { describe, expect, it } from "vitest";
 
 import {
+  loadSkillsConfig,
+  type ProjectConfigLoader,
   projectConfigLoader,
-  readProjectSkillsConfig,
+  type SkillsConfig,
 } from "../src/commands/skills/config";
 import { DEFAULT_AGENTS } from "../src/lib/skills/allowlist";
 import { makeProjectRoot } from "./helpers/skills-fixture";
+
+/** The settings, or null when the chain cannot be used. */
+async function settingsOf(
+  load: ProjectConfigLoader,
+  configPath?: string,
+): Promise<SkillsConfig | null> {
+  const loaded = await loadSkillsConfig(load, configPath);
+  return loaded.isOk() ? loaded.value.config : null;
+}
+
+async function errorCodeOf(load: ProjectConfigLoader): Promise<string | null> {
+  const loaded = await loadSkillsConfig(load);
+  return loaded.isErr() ? loaded.error.error.code : null;
+}
 
 async function makeRepoRoot(): Promise<string> {
   const root = await makeProjectRoot("config-");
@@ -35,14 +51,14 @@ async function writeConfig(dir: string, body: string): Promise<void> {
   );
 }
 
-describe("readProjectSkillsConfig over the config chain", () => {
+describe("loadSkillsConfig over the config chain", () => {
   it("reads a root config's skills section from a subdirectory", async () => {
     const root = await makeRepoRoot();
     await writeConfig(root, `skills: { check: false }`);
     const sub = path.join(root, "packages", "db");
     await mkdir(sub, { recursive: true });
 
-    expect(await readProjectSkillsConfig(projectConfigLoader(sub))).toEqual({
+    expect(await settingsOf(projectConfigLoader(sub))).toEqual({
       check: false,
       agents: DEFAULT_AGENTS,
       agentsConfigured: false,
@@ -55,14 +71,14 @@ describe("readProjectSkillsConfig over the config chain", () => {
     const sub = path.join(root, "packages", "db");
     await writeConfig(sub, `skills: { agents: ["cursor"] }`);
 
-    expect(await readProjectSkillsConfig(projectConfigLoader(sub))).toEqual({
+    expect(await settingsOf(projectConfigLoader(sub))).toEqual({
       check: false,
       agents: ["cursor"],
       agentsConfigured: true,
     });
   });
 
-  it("reads a broken file anywhere on the chain as no config, even when the nearest file is fine", async () => {
+  it("reads a broken file anywhere on the chain as unusable, even when the nearest file is fine", async () => {
     const root = await makeRepoRoot();
     await mkdir(path.join(root, "packages", "db"), { recursive: true });
     await writeFile(
@@ -76,9 +92,7 @@ describe("readProjectSkillsConfig over the config chain", () => {
     );
 
     expect(
-      await readProjectSkillsConfig(
-        projectConfigLoader(path.join(root, "packages", "db")),
-      ),
+      await settingsOf(projectConfigLoader(path.join(root, "packages", "db"))),
     ).toBeNull();
   });
 
@@ -87,7 +101,7 @@ describe("readProjectSkillsConfig over the config chain", () => {
     const sub = path.join(root, "packages", "db");
     await mkdir(sub, { recursive: true });
 
-    expect(await readProjectSkillsConfig(projectConfigLoader(sub))).toEqual({
+    expect(await settingsOf(projectConfigLoader(sub))).toEqual({
       check: true,
       agents: DEFAULT_AGENTS,
       agentsConfigured: false,
@@ -106,10 +120,7 @@ describe("readProjectSkillsConfig over the config chain", () => {
     );
 
     expect(
-      await readProjectSkillsConfig(
-        projectConfigLoader(sub),
-        "elsewhere.config.ts",
-      ),
+      await settingsOf(projectConfigLoader(sub), "elsewhere.config.ts"),
     ).toEqual({
       check: false,
       agents: ["cursor"],
@@ -117,7 +128,7 @@ describe("readProjectSkillsConfig over the config chain", () => {
     });
   });
 
-  it("reads a section whose plain-object getter throws as no config", async () => {
+  it("reads a section whose plain-object getter throws as unusable", async () => {
     // The resolver's snapshot reads each key once and turns the throw
     // into a config error; it never reaches the validator.
     const root = await makeRepoRoot();
@@ -127,10 +138,13 @@ describe("readProjectSkillsConfig over the config chain", () => {
       "utf8",
     );
 
-    expect(await readProjectSkillsConfig(projectConfigLoader(root))).toBeNull();
+    expect(await settingsOf(projectConfigLoader(root))).toBeNull();
+    expect(await errorCodeOf(projectConfigLoader(root))).toBe(
+      "CLI.CONFIG_SECTION_INVALID",
+    );
   });
 
-  it("reads a non-plain section value whose getter throws as no config", async () => {
+  it("reads a non-plain section value whose getter throws as unusable", async () => {
     // A class instance is carried atomically past the resolver's
     // snapshot, so the validator's own guard is what catches this one.
     const root = await makeRepoRoot();
@@ -140,10 +154,10 @@ describe("readProjectSkillsConfig over the config chain", () => {
       "utf8",
     );
 
-    expect(await readProjectSkillsConfig(projectConfigLoader(root))).toBeNull();
+    expect(await settingsOf(projectConfigLoader(root))).toBeNull();
   });
 
-  it("reads an invalid merged section as no config", async () => {
+  it("reads an invalid merged section as unusable", async () => {
     // The invalid check value comes from the child, so the null result
     // is the merged view failing validation, not a single-file read.
     const root = await makeRepoRoot();
@@ -151,6 +165,13 @@ describe("readProjectSkillsConfig over the config chain", () => {
     const sub = path.join(root, "packages", "db");
     await writeConfig(sub, `skills: { check: "yes" }`);
 
-    expect(await readProjectSkillsConfig(projectConfigLoader(sub))).toBeNull();
+    expect(await settingsOf(projectConfigLoader(sub))).toBeNull();
+    const loaded = await loadSkillsConfig(projectConfigLoader(sub));
+    expect(loaded.isErr() && loaded.error.error.code).toBe(
+      "CLI.CONFIG_SECTION_INVALID",
+    );
+    expect(
+      loaded.isErr() && loaded.error.diagnostics.map((entry) => entry.code),
+    ).toEqual(["SKILLS.CONFIG_INVALID"]);
   });
 });
