@@ -375,7 +375,7 @@ export const cliGroups: Readonly<
     brief:
       "Manage how a ref's database may change: by migrations or db update, and whether a change may lose data. Set, show, delete",
     description:
-      "A ref names an environment, such as staging or production, and its policies say how that environment's database may change. The change policy says whether it changes through migrations (migrate), through 'db update' (reconcile), or both. The data protection policy says whether a change may lose data, and whether it may widen who can read or write data. These commands edit only the ref's file under migrations/app/refs/ and never connect to a database.",
+      "A ref names an environment, such as staging or production, and its policies say how that environment's database may change. The change policy says whether it changes through migrations (migrate), through 'db update' (reconcile), or both. The data protection policy says whether a change may lose data, and whether it may widen who can read or write data. A policy the ref does not declare keeps its default: both ways of changing are allowed, and losing data or widening access needs your explicit consent. These commands read and write only the ref's file under migrations/app/refs/, and never connect to a database.",
   },
   orm: { brief: "Initialize a Prisma ORM project" },
   deploy: {
