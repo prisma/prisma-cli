@@ -788,5 +788,7 @@ the named file before rerunning the installer. Other clients remain unchanged.
 
 ### CLI.AGENT_INSTALL_IO
 
-The installer could not read or write a project file. Check file permissions
-and rerun `prisma agent install`.
+The installer could not read or write a project file, or could not load the
+packaged enrollment skill and its version metadata. Check project permissions
+and rerun `prisma agent install`; if the error reports a missing or invalid
+packaged skill, reinstall the Prisma CLI and rerun `prisma agent install`.

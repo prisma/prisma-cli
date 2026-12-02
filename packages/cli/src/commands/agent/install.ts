@@ -37,25 +37,25 @@ const CLIENTS = {
 type ClientName = keyof typeof CLIENTS;
 
 function validateEndpointUrl(raw: string): Result<string, CliStructuredError> {
-  const parsed = Result.try({
-    try: () => new URL(raw),
-    catch: () => invalidUrlError(),
+  return Result.gen(function* () {
+    const url = yield* Result.try({
+      try: () => new URL(raw),
+      catch: () => invalidUrlError(),
+    });
+    const allowedProtocol =
+      url.protocol === "https:" ||
+      (url.protocol === "http:" && LOOPBACK_HOSTS.has(url.hostname));
+    if (
+      !allowedProtocol ||
+      url.username ||
+      url.password ||
+      url.search ||
+      url.hash
+    ) {
+      return Result.err(invalidUrlError());
+    }
+    return Result.ok(url.href);
   });
-  if (parsed.isErr()) return Result.err(parsed.error);
-  const url = parsed.value;
-  const allowedProtocol =
-    url.protocol === "https:" ||
-    (url.protocol === "http:" && LOOPBACK_HOSTS.has(url.hostname));
-  if (
-    !allowedProtocol ||
-    url.username ||
-    url.password ||
-    url.search ||
-    url.hash
-  ) {
-    return Result.err(invalidUrlError());
-  }
-  return Result.ok(url.href);
 }
 
 function invalidUrlError(): CliStructuredError {
@@ -213,52 +213,98 @@ function matchesMcpConnection(
   );
 }
 
-async function prepareMcpConfiguration(
+interface ConfigChange {
+  readonly file: string;
+  readonly original: string | null;
+  readonly content: string;
+}
+
+function prepareMcpConfiguration(
   projectRoot: string,
   client: ClientName,
   url: string,
-) {
-  const { config } = CLIENTS[client];
-  const original = await readInstallTarget(projectRoot, config);
-  if (original.isErr()) return Result.err(original.error);
-  const parsed = parseMcpConfiguration(client, original.value, config);
-  if (parsed.isErr()) return Result.err(parsed.error);
-  const existing = parsed.value;
-  const key = client === "codex" ? "mcp_servers" : "mcpServers";
-  const expected = client === "claude" ? { type: "http", url } : { url };
-  if (existing !== undefined) {
-    if (!matchesMcpConnection(existing, expected))
+): Promise<Result<ConfigChange[], CliStructuredError>> {
+  return Result.gen(async function* () {
+    const { config } = CLIENTS[client];
+    const original = yield* Result.await(
+      readInstallTarget(projectRoot, config),
+    );
+    const existing = yield* parseMcpConfiguration(client, original, config);
+    const key = client === "codex" ? "mcp_servers" : "mcpServers";
+    const expected = client === "claude" ? { type: "http", url } : { url };
+    if (existing !== undefined) {
+      if (!matchesMcpConnection(existing, expected))
+        return Result.err(
+          new CliStructuredError(
+            "CLI.AGENT_INSTALL_CONFLICT",
+            `The Prisma connection in ${config} differs from this installation. Review it before rerunning agent install.`,
+          ),
+        );
+      return Result.ok<ConfigChange[]>([]);
+    }
+    const originalText = original ?? "{}\n";
+    const content =
+      client === "codex"
+        ? `${original ?? ""}\n[mcp_servers.prisma]\nurl = ${JSON.stringify(url)}\n`
+        : applyEdits(
+            originalText,
+            modify(originalText, [key, "prisma"], expected, {
+              formattingOptions: {
+                insertSpaces: true,
+                tabSize: 2,
+                eol: "\n",
+              },
+            }),
+          );
+    const proposed = parseMcpConfiguration(client, content, config);
+    if (proposed.isErr())
       return Result.err(
         new CliStructuredError(
-          "CLI.AGENT_INSTALL_CONFLICT",
-          `The Prisma connection in ${config} differs from this installation. Review it before rerunning agent install.`,
+          "CLI.AGENT_INSTALL_CONFIG",
+          `Could not extend ${config} safely. Convert inline MCP tables to normal TOML tables and rerun agent install.`,
         ),
       );
-    return Result.ok<Array<{ file: string; content: string }>>([]);
-  }
-  const originalText = original.value ?? "{}\n";
-  const content =
-    client === "codex"
-      ? `${original.value ?? ""}\n[mcp_servers.prisma]\nurl = ${JSON.stringify(url)}\n`
-      : applyEdits(
-          originalText,
-          modify(originalText, [key, "prisma"], expected, {
-            formattingOptions: {
-              insertSpaces: true,
-              tabSize: 2,
-              eol: "\n",
-            },
-          }),
-        );
-  const proposed = parseMcpConfiguration(client, content, config);
-  if (proposed.isErr())
-    return Result.err(
-      new CliStructuredError(
-        "CLI.AGENT_INSTALL_CONFIG",
-        `Could not extend ${config} safely. Convert inline MCP tables to normal TOML tables and rerun agent install.`,
-      ),
+    return Result.ok([{ file: config, original, content }]);
+  });
+}
+
+async function assertTargetUnchanged(
+  projectRoot: string,
+  change: ConfigChange,
+): Promise<void> {
+  const current = await readInstallTarget(projectRoot, change.file);
+  if (current.isErr()) throw current.error;
+  if (current.value !== change.original) {
+    throw new CliStructuredError(
+      "CLI.AGENT_INSTALL_CONFLICT",
+      `${change.file} changed while agent install was running. Rerun agent install to merge your edits safely.`,
     );
-  return Result.ok([{ file: config, content }]);
+  }
+}
+
+async function writeConfigChange(
+  projectRoot: string,
+  change: ConfigChange,
+): Promise<void> {
+  const target = path.join(projectRoot, ...change.file.split("/"));
+  await mkdir(path.dirname(target), { recursive: true });
+  await assertTargetUnchanged(projectRoot, change);
+  const info = await lstat(target).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  });
+  const temporary = `${target}.${randomUUID()}.tmp`;
+  try {
+    await using file = await open(temporary, "wx", info?.mode ?? 0o644);
+    await file.writeFile(change.content, "utf8");
+    if (info) await file.chmod(info.mode);
+    await file.sync();
+    await file.close();
+    await assertTargetUnchanged(projectRoot, change);
+    await rename(temporary, target);
+  } finally {
+    await rm(temporary, { force: true });
+  }
 }
 
 export const agentInstallCommand = defineCommand({
@@ -298,7 +344,7 @@ export const agentInstallCommand = defineCommand({
     const anchor = await resolveSkillsAnchor(ctx.cwd);
     const projectRoot = anchor.dir;
 
-    const configChanges: Array<{ file: string; content: string }> = [];
+    const configChanges: ConfigChange[] = [];
     const preparedConfigs = await Promise.all(
       clients.map((client) =>
         prepareMcpConfiguration(projectRoot, client, url),
@@ -324,7 +370,7 @@ export const agentInstallCommand = defineCommand({
       return notOk(
         new CliStructuredError(
           "CLI.AGENT_INSTALL_CONFLICT",
-          `${unmanaged.dir}/${ENROLLMENT_SKILL}/SKILL.md is not a Prisma-managed skill or points outside this project. Move it before rerunning agent install.`,
+          `${unmanaged.dir}/${ENROLLMENT_SKILL}/SKILL.md is not a Prisma-managed skill or is reached through a symbolic link. Move it before rerunning agent install.`,
         ),
       );
     }
@@ -335,35 +381,19 @@ export const agentInstallCommand = defineCommand({
     const written = await Result.tryPromise({
       try: async () => {
         for (const change of configChanges) {
-          const target = path.join(projectRoot, ...change.file.split("/"));
-          await mkdir(path.dirname(target), { recursive: true });
-          const info = await lstat(target).catch(
-            (error: NodeJS.ErrnoException) => {
-              if (error.code === "ENOENT") return null;
-              throw error;
-            },
-          );
-          const temporary = `${target}.${randomUUID()}.tmp`;
-          try {
-            await using file = await open(temporary, "wx", info?.mode ?? 0o644);
-            await file.writeFile(change.content, "utf8");
-            if (info) await file.chmod(info.mode);
-            await file.sync();
-            await file.close();
-            await rename(temporary, target);
-          } finally {
-            await rm(temporary, { force: true });
-          }
+          await writeConfigChange(projectRoot, change);
         }
         return skillTargetsToWrite.length > 0
           ? await writeCopies(skillSource.value.dir, skillTargetsToWrite)
           : [];
       },
-      catch: () =>
-        new CliStructuredError(
-          "CLI.AGENT_INSTALL_IO",
-          "Could not finish installing the agent connection. Check project permissions and rerun agent install.",
-        ),
+      catch: (error) =>
+        error instanceof CliStructuredError
+          ? error
+          : new CliStructuredError(
+              "CLI.AGENT_INSTALL_IO",
+              "Could not finish installing the agent connection. Check project permissions and rerun agent install.",
+            ),
     });
     if (written.isErr()) return notOk(written.error);
 

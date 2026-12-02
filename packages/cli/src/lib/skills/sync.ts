@@ -1,9 +1,11 @@
 // biome-ignore-all lint/performance/noAwaitInLoops: one skill tree is written at a time, in order; how an interrupted or concurrent write can end is described at replaceTree.
+import { randomUUID } from "node:crypto";
 import {
   mkdir,
   readdir,
   readFile,
   realpath,
+  rename,
   rm,
   rmdir,
   writeFile,
@@ -210,8 +212,14 @@ export async function writeCopies(
  * and the next sync rewrites it; one with it reads as current.
  */
 async function replaceTree(source: string, destination: string): Promise<void> {
-  await rm(destination, { recursive: true, force: true });
-  await copyTree(source, destination);
+  const staging = `${destination}.${randomUUID()}.tmp`;
+  try {
+    await copyTree(source, staging);
+    await rm(destination, { recursive: true, force: true });
+    await rename(staging, destination);
+  } finally {
+    await rm(staging, { recursive: true, force: true });
+  }
 }
 
 async function copyTree(source: string, destination: string): Promise<void> {

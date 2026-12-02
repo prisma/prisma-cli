@@ -209,7 +209,7 @@ describe("prisma agent install", () => {
     );
   });
 
-  it("refuses unmanaged skills and symlinks escaping the project root before writing any file", async () => {
+  it("refuses unmanaged skills and symlinks escaping or looping inside the project root before writing any file", async () => {
     const cwd = await makeTempDir();
     const outside = await makeTempDir();
     await mkdir(path.join(cwd, ".claude"), { recursive: true });
@@ -225,6 +225,34 @@ describe("prisma agent install", () => {
     });
     await expect(
       readFile(path.join(outside, "prisma-agent-enrollment/SKILL.md")),
+    ).rejects.toMatchObject({ code: "ENOENT" });
+
+    // An internal symlink pointing back to the project root (even with a stale
+    // Prisma-stamped SKILL.md) must be rejected so replaceTree never deletes
+    // unrelated project files.
+    const internal = await makeTempDir();
+    await writeFile(path.join(internal, "keep.txt"), "do not delete");
+    await writeFile(
+      path.join(internal, "SKILL.md"),
+      '---\nname: prisma-agent-enrollment\nmetadata:\n  library: prisma\n  library_version: "0.0.1"\n---\n',
+    );
+    await mkdir(path.join(internal, ".agents/skills"), { recursive: true });
+    await symlink(
+      internal,
+      path.join(internal, ".agents/skills/prisma-agent-enrollment"),
+      "dir",
+    );
+
+    const internalRun = await makeCli().run(
+      ["agent", "install", "--client", "codex"],
+      { cwd: internal },
+    );
+    expect(internalRun.exitCode).toBe(2);
+    expect(await readFile(path.join(internal, "keep.txt"), "utf8")).toBe(
+      "do not delete",
+    );
+    await expect(
+      readFile(path.join(internal, ".codex/config.toml")),
     ).rejects.toMatchObject({ code: "ENOENT" });
   });
 

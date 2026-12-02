@@ -240,6 +240,7 @@ export async function readSkillTargets(
     dirs,
     source,
     async (copyDir, dir, skill) =>
+      (await reachedThroughLink(projectRoot, path.join(dir, skill))) ||
       (await linkedIntoPackage(copyDir, dir, skill)) ||
       !isSameOrInside(copyDir, realRoot) ||
       isSameOrInside(copyDir, realSourceDir),
