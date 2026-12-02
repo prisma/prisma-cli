@@ -8,6 +8,7 @@ import {
   rename,
   rm,
   rmdir,
+  stat,
   writeFile,
 } from "node:fs/promises";
 import path from "node:path";
@@ -15,6 +16,7 @@ import path from "node:path";
 import {
   harnessLinkTargets,
   type InstalledSourcePackage,
+  isSkillStagingName,
   type SkillsStatus,
   type SkillTarget,
 } from "./status";
@@ -211,14 +213,38 @@ export async function writeCopies(
  * same kind of partial copy: one without its SKILL.md reads as absent
  * and the next sync rewrites it; one with it reads as current.
  */
+const STALE_STAGING_AGE_MS = 5 * 60 * 1000;
+
 async function replaceTree(source: string, destination: string): Promise<void> {
-  const staging = `${destination}.${randomUUID()}.tmp`;
+  const parent = path.dirname(destination);
+  const staging = path.join(
+    parent,
+    `.${path.basename(destination)}.${randomUUID()}.tmp`,
+  );
   try {
     await copyTree(source, staging);
     await rm(destination, { recursive: true, force: true });
     await rename(staging, destination);
   } finally {
     await rm(staging, { recursive: true, force: true });
+  }
+  await sweepStaleStagingDirs(parent);
+}
+
+async function sweepStaleStagingDirs(parent: string): Promise<void> {
+  const entries = await readdir(parent, { withFileTypes: true }).catch(
+    () => [],
+  );
+  const cutoff = Date.now() - STALE_STAGING_AGE_MS;
+  for (const entry of entries) {
+    if (!entry.isDirectory() || !isSkillStagingName(entry.name)) {
+      continue;
+    }
+    const candidate = path.join(parent, entry.name);
+    const info = await stat(candidate).catch(() => null);
+    if (info && info.mtimeMs < cutoff) {
+      await rm(candidate, { recursive: true, force: true }).catch(() => {});
+    }
   }
 }
 

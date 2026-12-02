@@ -524,12 +524,17 @@ export async function harnessLinkTargets(
   return targets;
 }
 
+/** Staging directories written by `replaceTree` while swapping a skill copy. */
+export function isSkillStagingName(name: string): boolean {
+  return name.startsWith(".") && name.endsWith(".tmp");
+}
+
 /** The subdirectories of `dir` that hold a SKILL.md. */
 async function skillDirectories(dir: string): Promise<string[]> {
   let entries: string[];
   try {
     entries = (await readdir(dir, { withFileTypes: true }))
-      .filter((entry) => entry.isDirectory())
+      .filter((entry) => entry.isDirectory() && !isSkillStagingName(entry.name))
       .map((entry) => entry.name);
   } catch {
     return [];

@@ -268,43 +268,82 @@ function prepareMcpConfiguration(
   });
 }
 
-async function assertTargetUnchanged(
-  projectRoot: string,
-  change: ConfigChange,
-): Promise<void> {
-  const current = await readInstallTarget(projectRoot, change.file);
-  if (current.isErr()) throw current.error;
-  if (current.value !== change.original) {
-    throw new CliStructuredError(
-      "CLI.AGENT_INSTALL_CONFLICT",
-      `${change.file} changed while agent install was running. Rerun agent install to merge your edits safely.`,
-    );
-  }
+function installIoError(): CliStructuredError {
+  return new CliStructuredError(
+    "CLI.AGENT_INSTALL_IO",
+    "Could not finish installing the agent connection. Check project permissions and rerun agent install.",
+  );
 }
 
-async function writeConfigChange(
+function assertTargetUnchanged(
   projectRoot: string,
   change: ConfigChange,
-): Promise<void> {
-  const target = path.join(projectRoot, ...change.file.split("/"));
-  await mkdir(path.dirname(target), { recursive: true });
-  await assertTargetUnchanged(projectRoot, change);
-  const info = await lstat(target).catch((error: NodeJS.ErrnoException) => {
-    if (error.code === "ENOENT") return null;
-    throw error;
+): Promise<Result<void, CliStructuredError>> {
+  return Result.gen(async function* () {
+    const current = yield* Result.await(
+      readInstallTarget(projectRoot, change.file),
+    );
+    if (current !== change.original) {
+      return Result.err(
+        new CliStructuredError(
+          "CLI.AGENT_INSTALL_CONFLICT",
+          `${change.file} changed while agent install was running. Rerun agent install to merge your edits safely.`,
+        ),
+      );
+    }
+    return Result.ok(undefined);
   });
-  const temporary = `${target}.${randomUUID()}.tmp`;
-  try {
-    await using file = await open(temporary, "wx", info?.mode ?? 0o644);
-    await file.writeFile(change.content, "utf8");
-    if (info) await file.chmod(info.mode);
-    await file.sync();
-    await file.close();
-    await assertTargetUnchanged(projectRoot, change);
-    await rename(temporary, target);
-  } finally {
-    await rm(temporary, { force: true });
-  }
+}
+
+function writeConfigChange(
+  projectRoot: string,
+  change: ConfigChange,
+): Promise<Result<void, CliStructuredError>> {
+  return Result.gen(async function* () {
+    const target = path.join(projectRoot, ...change.file.split("/"));
+    yield* Result.await(
+      Result.tryPromise({
+        try: () => mkdir(path.dirname(target), { recursive: true }),
+        catch: installIoError,
+      }),
+    );
+    yield* Result.await(assertTargetUnchanged(projectRoot, change));
+    const info = yield* Result.await(
+      Result.tryPromise({
+        try: () =>
+          lstat(target).catch((error: NodeJS.ErrnoException) => {
+            if (error.code === "ENOENT") return null;
+            throw error;
+          }),
+        catch: installIoError,
+      }),
+    );
+    const temporary = `${target}.${randomUUID()}.tmp`;
+    try {
+      yield* Result.await(
+        Result.tryPromise({
+          try: async () => {
+            await using file = await open(temporary, "wx", info?.mode ?? 0o644);
+            await file.writeFile(change.content, "utf8");
+            if (info) await file.chmod(info.mode);
+            await file.sync();
+            await file.close();
+          },
+          catch: installIoError,
+        }),
+      );
+      yield* Result.await(assertTargetUnchanged(projectRoot, change));
+      yield* Result.await(
+        Result.tryPromise({
+          try: () => rename(temporary, target),
+          catch: installIoError,
+        }),
+      );
+      return Result.ok(undefined);
+    } finally {
+      await rm(temporary, { force: true }).catch(() => {});
+    }
+  });
 }
 
 export const agentInstallCommand = defineCommand({
@@ -378,22 +417,21 @@ export const agentInstallCommand = defineCommand({
       (target) => target.state === "stale" || target.state === "absent",
     );
 
-    const written = await Result.tryPromise({
-      try: async () => {
-        for (const change of configChanges) {
-          await writeConfigChange(projectRoot, change);
-        }
-        return skillTargetsToWrite.length > 0
-          ? await writeCopies(skillSource.value.dir, skillTargetsToWrite)
+    const written = await Result.gen(async function* () {
+      for (const change of configChanges) {
+        yield* Result.await(writeConfigChange(projectRoot, change));
+      }
+      const skillDirs =
+        skillTargetsToWrite.length > 0
+          ? yield* Result.await(
+              Result.tryPromise({
+                try: () =>
+                  writeCopies(skillSource.value.dir, skillTargetsToWrite),
+                catch: installIoError,
+              }),
+            )
           : [];
-      },
-      catch: (error) =>
-        error instanceof CliStructuredError
-          ? error
-          : new CliStructuredError(
-              "CLI.AGENT_INSTALL_IO",
-              "Could not finish installing the agent connection. Check project permissions and rerun agent install.",
-            ),
+      return Result.ok(skillDirs);
     });
     if (written.isErr()) return notOk(written.error);
 

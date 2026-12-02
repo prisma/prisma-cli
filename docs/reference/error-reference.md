@@ -783,8 +783,11 @@ The MCP configuration could not be parsed. Fix the named file and rerun
 ### CLI.AGENT_INSTALL_CONFLICT
 
 An existing Prisma MCP connection differs from the requested endpoint, a target
-is a symbolic link, or the enrollment skill belongs to the user. Review or move
-the named file before rerunning the installer. Other clients remain unchanged.
+is a symbolic link, the enrollment skill belongs to the user, or a config file
+changed while installation was running. Review or move the named file before
+rerunning the installer. Preflight conflicts leave all clients unchanged; if a
+file changes mid-write, earlier client updates can remain and rerunning
+completes the installation.
 
 ### CLI.AGENT_INSTALL_IO
 
