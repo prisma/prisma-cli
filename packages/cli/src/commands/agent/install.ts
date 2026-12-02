@@ -1,8 +1,10 @@
 // biome-ignore-all lint/performance/noAwaitInLoops: parent checks and file writes must finish in order.
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import { lstat, mkdir, open, readFile, rename, rm } from "node:fs/promises";
 import path from "node:path";
-import { defineCommand, flag } from "@prisma/cli-engine";
+import { fileURLToPath } from "node:url";
+import { defineCommand, flag, noDataLines } from "@prisma/cli-engine";
 import { CliStructuredError, notOk, ok } from "@prisma/cli-engine/protocol";
 import { Result } from "better-result";
 import {
@@ -12,22 +14,131 @@ import {
   parse as parseJson,
 } from "jsonc-parser";
 import { parse as parseToml } from "smol-toml";
-import { parseSkillStamp } from "../../lib/skills/frontmatter";
+import type { AgentName } from "../../lib/skills/allowlist";
+import { resolveSkillsAnchor } from "../../lib/skills/anchor";
+import { readSkillStamp } from "../../lib/skills/frontmatter";
+import { readSkillTargets, type SkillSource } from "../../lib/skills/status";
+import { writeCopies } from "../../lib/skills/sync";
+
+const DEFAULT_MCP_URL = "https://mcp.prisma.io/mcp";
+const ENROLLMENT_SKILL = "prisma-agent-enrollment";
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
 
 const CLIENTS = {
-  codex: { config: ".codex/config.toml", skills: ".agents/skills" },
-  claude: { config: ".mcp.json", skills: ".claude/skills" },
-  pi: { config: ".pi/mcp.json", skills: ".pi/skills" },
-  cursor: { config: ".cursor/mcp.json", skills: ".cursor/skills" },
-} as const;
+  codex: { config: ".codex/config.toml", skillAgent: "agents" },
+  claude: { config: ".mcp.json", skillAgent: "claude" },
+  pi: { config: ".pi/mcp.json", skillAgent: "agents" },
+  cursor: { config: ".cursor/mcp.json", skillAgent: "cursor" },
+} as const satisfies Record<
+  string,
+  { readonly config: string; readonly skillAgent: AgentName }
+>;
+
+type ClientName = keyof typeof CLIENTS;
+
+function validateEndpointUrl(raw: string): Result<string, CliStructuredError> {
+  const parsed = Result.try({
+    try: () => new URL(raw),
+    catch: () => invalidUrlError(),
+  });
+  if (parsed.isErr()) return Result.err(parsed.error);
+  const url = parsed.value;
+  const allowedProtocol =
+    url.protocol === "https:" ||
+    (url.protocol === "http:" && LOOPBACK_HOSTS.has(url.hostname));
+  if (
+    !allowedProtocol ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash
+  ) {
+    return Result.err(invalidUrlError());
+  }
+  return Result.ok(url.href);
+}
+
+function invalidUrlError(): CliStructuredError {
+  return new CliStructuredError(
+    "CLI.INVALID_ARGUMENTS",
+    "--url must be an HTTPS MCP URL (or http://localhost for local development) without credentials, query parameters, or a fragment.",
+  );
+}
+
+async function isPrismaCliRepoRoot(dir: string): Promise<boolean> {
+  if (!existsSync(path.join(dir, "pnpm-workspace.yaml"))) return false;
+  const manifest = await readFile(path.join(dir, "package.json"), "utf8").catch(
+    () => null,
+  );
+  if (manifest === null) return false;
+  try {
+    return (JSON.parse(manifest) as { name?: unknown }).name === "prisma-cli";
+  } catch {
+    return false;
+  }
+}
+
+async function findBundledSkillDir(skillName: string): Promise<string | null> {
+  const startDir = path.dirname(fileURLToPath(import.meta.url));
+  for (let current = startDir; ; current = path.dirname(current)) {
+    const candidate = path.join(current, "skills", skillName);
+    if (
+      existsSync(path.join(candidate, "SKILL.md")) &&
+      (await isPrismaCliRepoRoot(current))
+    ) {
+      return candidate;
+    }
+    const parent = path.dirname(current);
+    if (parent === current) break;
+  }
+  const staged = path.resolve(startDir, "../skills", skillName);
+  return existsSync(path.join(staged, "SKILL.md")) ? staged : null;
+}
+
+/**
+ * Resolves the bundled enrollment skill directory on disk.
+ * Inside the prisma-cli monorepo, prefers the tracked root `skills/` tree so
+ * local edits are never shadowed by an older staged copy from `pnpm pack`.
+ * Outside the monorepo, reads the sibling `skills/` staged into the tarball.
+ */
+async function resolveBundledSkillSource(
+  skillName: string,
+): Promise<Result<SkillSource, CliStructuredError>> {
+  const skillDir = await findBundledSkillDir(skillName);
+  if (skillDir === null) {
+    return Result.err(
+      new CliStructuredError(
+        "CLI.AGENT_INSTALL_IO",
+        `Could not locate the packaged ${skillName} skill. Reinstall the Prisma CLI and rerun agent install.`,
+      ),
+    );
+  }
+
+  const stamp = await readSkillStamp(path.join(skillDir, "SKILL.md"));
+  if (!stamp?.library || !stamp.libraryVersion) {
+    return Result.err(
+      new CliStructuredError(
+        "CLI.AGENT_INSTALL_IO",
+        `The packaged ${skillName} skill is missing version metadata. Reinstall the Prisma CLI and rerun agent install.`,
+      ),
+    );
+  }
+
+  return Result.ok({
+    skill: skillName,
+    library: stamp.library,
+    version: stamp.libraryVersion,
+    dir: skillDir,
+  });
+}
 
 /** Reads only regular project files, including their parent directories. */
-async function readInstallTarget(cwd: string, relative: string) {
+async function readInstallTarget(projectRoot: string, relative: string) {
   return Result.tryPromise({
     try: async () => {
-      const parts = relative.split(`/`);
+      const parts = relative.split("/");
       for (let i = 1; i <= parts.length; i++) {
-        const target = path.join(cwd, ...parts.slice(0, i));
+        const target = path.join(projectRoot, ...parts.slice(0, i));
         const info = await lstat(target).catch(
           (error: NodeJS.ErrnoException) => {
             if (error.code === "ENOENT") return null;
@@ -41,7 +152,7 @@ async function readInstallTarget(cwd: string, relative: string) {
           );
         if (!info) return null;
       }
-      return await readFile(path.join(cwd, relative), "utf8");
+      return await readFile(path.join(projectRoot, ...parts), "utf8");
     },
     catch: (error) =>
       error instanceof CliStructuredError
@@ -54,7 +165,7 @@ async function readInstallTarget(cwd: string, relative: string) {
 }
 
 function parseMcpConfiguration(
-  client: keyof typeof CLIENTS,
+  client: ClientName,
   original: string | null,
   file: string,
 ) {
@@ -70,20 +181,20 @@ function parseMcpConfiguration(
       if (
         errors.length ||
         !document ||
-        typeof document !== `object` ||
+        typeof document !== "object" ||
         Array.isArray(document)
       )
-        throw new TypeError(`Invalid MCP configuration`);
-      const key = client === `codex` ? `mcp_servers` : `mcpServers`;
+        throw new TypeError("Invalid MCP configuration");
+      const key = client === "codex" ? "mcp_servers" : "mcpServers";
       const servers = (document as Record<string, unknown>)[key];
       if (servers === undefined) return undefined;
-      if (!servers || typeof servers !== `object` || Array.isArray(servers))
-        throw new TypeError(`Invalid MCP servers`);
+      if (!servers || typeof servers !== "object" || Array.isArray(servers))
+        throw new TypeError("Invalid MCP servers");
       return (servers as Record<string, unknown>).prisma;
     },
     catch: () =>
       new CliStructuredError(
-        `CLI.AGENT_INSTALL_CONFIG`,
+        "CLI.AGENT_INSTALL_CONFIG",
         `Could not parse ${file}. Fix the configuration and rerun agent install.`,
       ),
   });
@@ -103,20 +214,19 @@ function matchesMcpConnection(
 }
 
 async function prepareMcpConfiguration(
-  cwd: string,
-  client: keyof typeof CLIENTS,
+  projectRoot: string,
+  client: ClientName,
   url: string,
 ) {
-  const changes: Array<{ file: string; content: string }> = [];
   const { config } = CLIENTS[client];
-  const original = await readInstallTarget(cwd, config);
+  const original = await readInstallTarget(projectRoot, config);
   if (original.isErr()) return Result.err(original.error);
   const parsed = parseMcpConfiguration(client, original.value, config);
   if (parsed.isErr()) return Result.err(parsed.error);
   const existing = parsed.value;
   const key = client === "codex" ? "mcp_servers" : "mcpServers";
+  const expected = client === "claude" ? { type: "http", url } : { url };
   if (existing !== undefined) {
-    const expected = client === "claude" ? { type: "http", url } : { url };
     if (!matchesMcpConnection(existing, expected))
       return Result.err(
         new CliStructuredError(
@@ -124,16 +234,15 @@ async function prepareMcpConfiguration(
           `The Prisma connection in ${config} differs from this installation. Review it before rerunning agent install.`,
         ),
       );
-    return Result.ok(changes);
+    return Result.ok<Array<{ file: string; content: string }>>([]);
   }
-  const server = client === "claude" ? { type: "http", url } : { url };
   const originalText = original.value ?? "{}\n";
   const content =
     client === "codex"
       ? `${original.value ?? ""}\n[mcp_servers.prisma]\nurl = ${JSON.stringify(url)}\n`
       : applyEdits(
           originalText,
-          modify(originalText, [key, "prisma"], server, {
+          modify(originalText, [key, "prisma"], expected, {
             formattingOptions: {
               insertSpaces: true,
               tabSize: 2,
@@ -145,38 +254,11 @@ async function prepareMcpConfiguration(
   if (proposed.isErr())
     return Result.err(
       new CliStructuredError(
-        `CLI.AGENT_INSTALL_CONFIG`,
+        "CLI.AGENT_INSTALL_CONFIG",
         `Could not extend ${config} safely. Convert inline MCP tables to normal TOML tables and rerun agent install.`,
       ),
     );
-  changes.push({ file: config, content });
-  return Result.ok(changes);
-}
-
-async function prepareClient(
-  cwd: string,
-  client: keyof typeof CLIENTS,
-  url: string,
-  enrollmentSkill: string,
-) {
-  const configuration = await prepareMcpConfiguration(cwd, client, url);
-  if (configuration.isErr()) return Result.err(configuration.error);
-  const changes = configuration.value;
-  const skills = CLIENTS[client].skills;
-  const skillFile = `${skills}/prisma-agent-enrollment/SKILL.md`;
-  const skill = await readInstallTarget(cwd, skillFile);
-  if (skill.isErr()) return Result.err(skill.error);
-  if (skill.value !== null && parseSkillStamp(skill.value).library !== "prisma")
-    return Result.err(
-      new CliStructuredError(
-        "CLI.AGENT_INSTALL_CONFLICT",
-        `${skillFile} is not a Prisma-managed skill. Move it before rerunning agent install.`,
-      ),
-    );
-  if (skill.value !== enrollmentSkill)
-    changes.push({ file: skillFile, content: enrollmentSkill });
-
-  return Result.ok(changes);
+  return Result.ok([{ file: config, content }]);
 }
 
 export const agentInstallCommand = defineCommand({
@@ -184,7 +266,7 @@ export const agentInstallCommand = defineCommand({
     summary:
       "Install the Prisma MCP connection and enrollment skill in this project",
     description:
-      "Run this before connecting your AI agent to Prisma. Your MCP client handles sign-in and stores the credential. The command preserves other MCP servers and refuses conflicting Prisma configuration. Restart your client after installation, then ask it to connect to Prisma.",
+      "Run this before connecting your AI agent to Prisma. Your MCP client handles sign-in and stores the credential. The command preserves other MCP servers, refuses conflicting Prisma configuration, and installs the enrollment skill through the shared skills layout. Restart your client after installation, then ask it to connect to Prisma.",
     examples: ["agent install", "agent install --client codex"],
   },
   args: {
@@ -196,75 +278,75 @@ export const agentInstallCommand = defineCommand({
       }),
       url: flag.string({
         brief: "Use another HTTPS MCP endpoint, such as a preview server",
-        default: "https://mcp.prisma.io/mcp",
+        default: DEFAULT_MCP_URL,
       }),
     },
   },
   handler: async (args, ctx) => {
-    const endpoint = Result.try({
-      try: () => new URL(args.flags.url ?? "https://mcp.prisma.io/mcp"),
-      catch: () =>
-        new CliStructuredError(
-          "CLI.INVALID_ARGUMENTS",
-          "--url must be an HTTPS MCP URL without credentials or a fragment.",
-        ),
-    });
+    const endpoint = validateEndpointUrl(args.flags.url ?? DEFAULT_MCP_URL);
     if (endpoint.isErr()) return notOk(endpoint.error);
-    if (
-      endpoint.value.protocol !== "https:" ||
-      endpoint.value.username ||
-      endpoint.value.password ||
-      endpoint.value.hash
-    )
-      return notOk(
-        new CliStructuredError(
-          "CLI.INVALID_ARGUMENTS",
-          "--url must be an HTTPS MCP URL without credentials or a fragment.",
-        ),
-      );
-    const url = endpoint.value.href;
-    const clients =
+    const url = endpoint.value;
+
+    const clients: ClientName[] =
       args.flags.client === "all" || !args.flags.client
-        ? (Object.keys(CLIENTS) as Array<keyof typeof CLIENTS>)
+        ? (Object.keys(CLIENTS) as ClientName[])
         : [args.flags.client];
-    const enrollmentSkill = import.meta.url.endsWith(`.ts`)
-      ? await readFile(
-          new URL(
-            `../../../../../skills/prisma-agent-enrollment/SKILL.md`,
-            import.meta.url,
-          ),
-          `utf8`,
-        )
-      : (
-          await import(
-            `../../../../../skills/prisma-agent-enrollment/SKILL.md?raw`
-          )
-        ).default;
-    const changes: Array<{ file: string; content: string }> = [];
-    const prepared = await Promise.all(
+
+    const skillSource = await resolveBundledSkillSource(ENROLLMENT_SKILL);
+    if (skillSource.isErr()) return notOk(skillSource.error);
+
+    const anchor = await resolveSkillsAnchor(ctx.cwd);
+    const projectRoot = anchor.dir;
+
+    const configChanges: Array<{ file: string; content: string }> = [];
+    const preparedConfigs = await Promise.all(
       clients.map((client) =>
-        prepareClient(ctx.cwd, client, url, enrollmentSkill),
+        prepareMcpConfiguration(projectRoot, client, url),
       ),
     );
-    for (const result of prepared) {
+    for (const result of preparedConfigs) {
       if (result.isErr()) return notOk(result.error);
-      changes.push(...result.value);
+      configChanges.push(...result.value);
     }
+
+    const skillAgents = [
+      ...new Set(clients.map((client) => CLIENTS[client].skillAgent)),
+    ];
+    const skillStatus = await readSkillTargets(
+      projectRoot,
+      skillAgents,
+      skillSource.value,
+    );
+    const unmanaged = skillStatus.targets.find(
+      (target) => target.state === "unmanaged",
+    );
+    if (unmanaged) {
+      return notOk(
+        new CliStructuredError(
+          "CLI.AGENT_INSTALL_CONFLICT",
+          `${unmanaged.dir}/${ENROLLMENT_SKILL}/SKILL.md is not a Prisma-managed skill or points outside this project. Move it before rerunning agent install.`,
+        ),
+      );
+    }
+    const skillTargetsToWrite = skillStatus.targets.filter(
+      (target) => target.state === "stale" || target.state === "absent",
+    );
+
     const written = await Result.tryPromise({
       try: async () => {
-        for (const change of changes) {
-          const target = path.join(ctx.cwd, change.file);
+        for (const change of configChanges) {
+          const target = path.join(projectRoot, ...change.file.split("/"));
           await mkdir(path.dirname(target), { recursive: true });
           const info = await lstat(target).catch(
             (error: NodeJS.ErrnoException) => {
-              if (error.code === `ENOENT`) return null;
+              if (error.code === "ENOENT") return null;
               throw error;
             },
           );
           const temporary = `${target}.${randomUUID()}.tmp`;
           try {
-            await using file = await open(temporary, `wx`, info?.mode ?? 0o644);
-            await file.writeFile(change.content, `utf8`);
+            await using file = await open(temporary, "wx", info?.mode ?? 0o644);
+            await file.writeFile(change.content, "utf8");
             if (info) await file.chmod(info.mode);
             await file.sync();
             await file.close();
@@ -273,6 +355,9 @@ export const agentInstallCommand = defineCommand({
             await rm(temporary, { force: true });
           }
         }
+        return skillTargetsToWrite.length > 0
+          ? await writeCopies(skillSource.value.dir, skillTargetsToWrite)
+          : [];
       },
       catch: () =>
         new CliStructuredError(
@@ -281,22 +366,30 @@ export const agentInstallCommand = defineCommand({
         ),
     });
     if (written.isErr()) return notOk(written.error);
+
+    const changedFiles = [
+      ...configChanges.map((change) => change.file),
+      ...written.value.map((dir) => `${dir}/${ENROLLMENT_SKILL}/SKILL.md`),
+    ];
     const data = {
+      projectRoot,
       url,
       clients,
-      changedFiles: changes.map((change) => change.file),
+      changedFiles,
     };
     return ok(
       ctx.present(
         { data },
         {
           json: () => data,
-          stdout: () => [],
+          stdout: noDataLines(
+            "agent install writes MCP configuration and skill files into the project; the card reports the outcome, and --json exposes changed file paths.",
+          ),
           human: () => [
             {
               kind: "summary",
               status: "ok",
-              text: changes.length
+              text: changedFiles.length
                 ? "Installed the Prisma agent connection."
                 : "The Prisma agent connection is already installed.",
             },

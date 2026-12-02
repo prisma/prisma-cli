@@ -2,8 +2,8 @@
 name: prisma-agent-enrollment
 metadata:
   library: "prisma"
-  library_version: "8.0.0-rc.19"
-  version: 2026.9.30
+  library_version: "8.0.0-rc.37"
+  version: 2026.12.2
 description: >-
   Connect an AI agent to Prisma through the Prisma MCP server. Use for agent
   enrollment, workspace access, approval requests, or any Prisma Platform
@@ -24,17 +24,19 @@ directly to bypass this connection's policy.
    configure only that client. Restart the client if it does not reload MCP
    configuration automatically.
 2. Use the configured Prisma MCP connection's OAuth sign-in. The installer defaults
-   to `https://mcp.prisma.io/mcp`; `--url` can select a preview endpoint. Keep using
+   to `https://mcp.prisma.io/mcp`; `--url` can select a preview or local endpoint. Keep using
    that configured endpoint for sign-in and cloud operations.
-   Present the sign-in link when the client asks. The person signs in and
-   authorizes the connection; the client stores and refreshes its credential.
+   Present the sign-in link when the client asks. The person signs in, selects
+   a workspace, and authorizes the connection; the client stores and refreshes
+   its credential.
 3. Call `get_agent_connection`. This confirms the enrolled agent identity,
-   allowed workspace IDs, and permission policy. Reconnecting the same OAuth
-   client reuses the agent. Do not create another identity to escape a pause
-   or a revoked connection.
-4. Start with the default workspace. Use a different `workspaceId` on tools
-   only when it appears in the connection's allowed workspace list. The sponsor
-   changes this list in Console under Settings → Agents → Permissions.
+   active `workspaceId`, allowed `workspaceIds`, and permission policy.
+   Reconnecting the same OAuth client reuses the agent. Do not create another
+   identity to escape a pause or a revoked connection.
+4. Start with the workspace returned as `workspaceId` (the workspace selected
+   during sign-in). Use a different `workspaceId` on tools only when it appears
+   in the connection's `workspaceIds` list. The sponsor changes this list in
+   Console under Settings → Agents → Permissions.
 
 Discover the available MCP tools and use them for projects, branches,
 databases, compute apps and deployments, buckets, queries, and schema changes.

@@ -34,23 +34,50 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // Where each product publishes its releases, most-preferred tag first:
-// the first tag that exists wins. Every one of these is a NEW package
-// with no pre-8 audience to protect, so its releases go to `latest`,
-// pre-release versions and all (operator, 2026-08-17). Holding `latest`
-// back behind `next` matters only for the bare `prisma` name, which THIS
-// repo publishes and which still serves Prisma 7 there.
+// the first tag that exists wins. From December 2026 the ORM, Composer
+// and this CLI publish each release under `next` and move `latest` later,
+// once the releases are checked together. Following `next` lets a product
+// release reach the CLI when it publishes, and keeps this script from
+// moving pins back to an older `latest` while a release waits to be
+// promoted. `latest` remains the fallback for a product that does not
+// publish `next` yet.
 //
 // A list rather than a single tag name because asking for one tag is
-// what made the previous version of this script silently never update
-// the ORM: it asked for `next`, which no prisma/prisma package has ever
-// had, and a missing tag was indistinguishable from a missing package.
+// what made an earlier version of this script silently never update the
+// ORM: it asked for `next` before the ORM published that tag, and a
+// missing tag was indistinguishable from a missing package.
 const WATCHED = /** @type {const} */ ([
-  { name: "@prisma/composer-cli", release: ["latest"] },
-  // The library, a devDependency here: the startup probe imports it to
-  // prove the eager-loading detector works. It must move with the CLI
-  // package it ships beside, or the fixture resolves a second copy.
-  { name: "@prisma/composer", release: ["latest"] },
-  { name: "@prisma/orm-toolchain", release: ["latest"] },
+  { name: "@prisma/composer-cli", release: ["next", "latest"] },
+  // The library. `deploy` builds a Composer config with it for a
+  // repository that has none, and the startup probe imports it to prove
+  // the eager-loading detector works. It must move with the CLI package
+  // it ships beside, or the install resolves a second copy.
+  { name: "@prisma/composer", release: ["next", "latest"] },
+  // The Prisma Cloud target that the same `deploy` path loads. Composer
+  // publishes it with the CLI package at one version.
+  {
+    name: "@prisma/composer-prisma-cloud",
+    sameVersionAs: "@prisma/composer-cli",
+  },
+  { name: "@prisma/orm-toolchain", release: ["next", "latest"] },
+  // The shell lists the framework so it does not rely on the toolchain
+  // bringing it; from the ORM release after 8.0.0-rc.25 the toolchain
+  // names it as an exact peer. It takes
+  // the toolchain's version rather than reading its own tag, so a run
+  // during the ORM's publish cannot pin the two apart.
+  { name: "@prisma/orm-framework", sameVersionAs: "@prisma/orm-toolchain" },
+  // A peer of @prisma/composer-prisma-cloud, which imports it when it loads.
+  { name: "@prisma/orm-postgres", sameVersionAs: "@prisma/orm-toolchain" },
+  // Peers of @prisma/orm-postgres from the ORM release after 8.0.0-rc.25.
+  // Taking the toolchain's version holds while the ORM publishes all of
+  // these packages together at one version. A package published apart
+  // from the toolchain (an Early Access package, or a patch to one
+  // package) would need its own entry.
+  { name: "@prisma/orm-family-sql", sameVersionAs: "@prisma/orm-toolchain" },
+  {
+    name: "@prisma/orm-target-postgres",
+    sameVersionAs: "@prisma/orm-toolchain",
+  },
 ]);
 
 const MANIFEST_PATHS = [
@@ -76,19 +103,102 @@ export function tagsFor(entry, channel) {
 }
 
 /**
- * The first candidate tag the package actually publishes. Pure;
- * exported for tests.
+ * Semver precedence of two versions: negative when `a` is older.
+ * Build metadata is not used by any watched package. Pure; exported
+ * for tests.
+ *
+ * @param {string} a
+ * @param {string} b
+ * @returns {number}
+ */
+export function compareVersions(a, b) {
+  const [coreA, preA] = splitVersion(a);
+  const [coreB, preB] = splitVersion(b);
+  for (let i = 0; i < 3; i++) {
+    if (coreA[i] !== coreB[i]) return coreA[i] - coreB[i];
+  }
+  // A release is newer than any pre-release of the same core.
+  if (preA === undefined || preB === undefined) {
+    return (preA === undefined ? 1 : 0) - (preB === undefined ? 1 : 0);
+  }
+  const length = Math.max(preA.length, preB.length);
+  for (let i = 0; i < length; i++) {
+    const order = compareIdentifiers(preA[i], preB[i]);
+    if (order !== 0) return order;
+  }
+  return 0;
+}
+
+const NUMERIC = /^\d+$/;
+
+/**
+ * @param {string | undefined} a
+ * @param {string | undefined} b
+ */
+function compareIdentifiers(a, b) {
+  if (a === b) return 0;
+  if (a === undefined) return -1;
+  if (b === undefined) return 1;
+  const numA = NUMERIC.test(a);
+  const numB = NUMERIC.test(b);
+  if (numA && numB) return Number(a) - Number(b);
+  if (numA !== numB) return numA ? -1 : 1;
+  return a < b ? -1 : 1;
+}
+
+/** @param {string} version */
+function splitVersion(version) {
+  const dash = version.indexOf("-");
+  const core = (dash === -1 ? version : version.slice(0, dash))
+    .split(".")
+    .map(Number);
+  const pre = dash === -1 ? undefined : version.slice(dash + 1).split(".");
+  return /** @type {const} */ ([core, pre]);
+}
+
+/**
+ * The newest version among the candidate tags the package publishes,
+ * the earlier candidate winning a tie. Taking the newest rather than the
+ * first tag that exists means a stale `next` behind `latest` never moves a
+ * pin backwards. Pure; exported for tests.
  *
  * @param {Record<string, string>} distTags
  * @param {readonly string[]} candidates
  * @returns {{ tag: string; version: string } | undefined}
  */
 export function selectTag(distTags, candidates) {
+  let chosen;
   for (const tag of candidates) {
     const version = distTags[tag];
-    if (version !== undefined) return { tag, version };
+    if (version === undefined) continue;
+    if (chosen === undefined || compareVersions(version, chosen.version) > 0) {
+      chosen = { tag, version };
+    }
   }
-  return undefined;
+  return chosen;
+}
+
+/**
+ * Each watched package's version on the channel. Pure apart from
+ * `lookup`; exported for tests.
+ *
+ * @param {"release" | "dev"} channel
+ * @param {(name: string, tags: readonly string[]) => string | undefined} lookup
+ * @returns {Map<string, string | undefined>}
+ */
+export function publishedVersions(channel, lookup) {
+  const published = new Map();
+  for (const entry of WATCHED) {
+    if ("release" in entry) {
+      published.set(entry.name, lookup(entry.name, tagsFor(entry, channel)));
+    }
+  }
+  for (const entry of WATCHED) {
+    if ("sameVersionAs" in entry) {
+      published.set(entry.name, published.get(entry.sameVersionAs));
+    }
+  }
+  return published;
 }
 
 /**
@@ -146,6 +256,60 @@ export function applyUpdates(manifests, updates) {
   }
 }
 
+/**
+ * Each watched pin that differs between two sets of manifests, once per
+ * package. Pure; exported for tests.
+ *
+ * @param {ReadonlyArray<{ path: string; manifest: Record<string, unknown> }>} before
+ * @param {ReadonlyArray<{ path: string; manifest: Record<string, unknown> }>} after
+ * @returns {Array<{ name: string; from: string; to: string }>}
+ */
+export function pinChanges(before, after) {
+  const published = new Map();
+  for (const { manifest } of after) {
+    for (const field of FIELDS) {
+      for (const { name } of WATCHED) {
+        const version = manifest[field]?.[name];
+        if (version !== undefined) published.set(name, version);
+      }
+    }
+  }
+  const changes = new Map();
+  for (const { name, from, to } of computeUpdates(before, published)) {
+    if (!changes.has(name)) changes.set(name, { name, from, to });
+  }
+  return [...changes.values()];
+}
+
+/**
+ * The manifests as the last release shipped them, read from its tag, or
+ * undefined while that tag does not exist: publish.yml tags a release only
+ * after it publishes, so a run in between, or after a failed publish, has
+ * nothing to compare with.
+ */
+function releasedManifests() {
+  const { version } = JSON.parse(
+    readFileSync(join(rootDir, "package.json"), "utf-8"),
+  );
+  try {
+    return MANIFEST_PATHS.map((path) => ({
+      path,
+      manifest: JSON.parse(
+        execFileSync("git", ["show", `v${version}:${path}`], {
+          cwd: rootDir,
+          encoding: "utf-8",
+          stdio: ["ignore", "pipe", "pipe"],
+        }),
+      ),
+    }));
+  } catch {
+    console.warn(
+      `::warning::No tag v${version} yet (its publish is still running, or failed), so only the registry's versions are compared.`,
+    );
+    return undefined;
+  }
+}
+
 const PACKAGE_ABSENT = /E404|404 Not Found/;
 
 /**
@@ -189,8 +353,8 @@ function distTags(name) {
  * A package that exists but publishes none of its candidate tags is a
  * mistake in this script's table, or a product that moved where it
  * publishes. Either way it must fail rather than look like "nothing to
- * move to": the previous version of this script asked for `next` on the
- * ORM, which has never had that tag, and silently never updated it.
+ * move to": a 2026 version of this script asked for `next` on the ORM
+ * before the ORM published that tag, and silently never updated it.
  *
  * @param {readonly string[]} candidates
  */
@@ -219,12 +383,7 @@ function main() {
     path,
     manifest: JSON.parse(readFileSync(join(rootDir, path), "utf-8")),
   }));
-  const published = new Map(
-    WATCHED.map((entry) => [
-      entry.name,
-      publishedVersion(entry.name, tagsFor(entry, channel)),
-    ]),
-  );
+  const published = publishedVersions(channel, publishedVersion);
   const updates = computeUpdates(manifests, published);
   applyUpdates(manifests, updates);
 
@@ -244,16 +403,20 @@ function main() {
 
   const outputFile = process.env.GITHUB_OUTPUT;
   if (outputFile) {
-    // One line per package, not per manifest: both manifests carry the
-    // same pins, so naming each twice makes an unreadable PR title.
-    const summary = [
-      ...new Set(
-        updates.map(({ name, from, to }) => `${name} ${from} -> ${to}`),
-      ),
-    ].join("; ");
+    // A release ships what main moved since the last release, which
+    // includes pins a follow pull request merged after a release that
+    // already took its version number.
+    const released = channel === "release" ? releasedManifests() : undefined;
+    const changes =
+      released === undefined
+        ? [...new Map(updates.map((update) => [update.name, update])).values()]
+        : pinChanges(released, manifests);
+    const summary = changes
+      .map(({ name, from, to }) => `${name} ${from} -> ${to}`)
+      .join("; ");
     appendFileSync(
       outputFile,
-      `changed<<EOF\n${String(updates.length > 0)}\nEOF\n`,
+      `changed<<EOF\n${String(changes.length > 0)}\nEOF\n`,
     );
     appendFileSync(outputFile, `summary<<EOF\n${summary}\nEOF\n`);
   }

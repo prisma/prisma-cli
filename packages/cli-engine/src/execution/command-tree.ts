@@ -10,12 +10,14 @@ import { reservedConfigSectionName } from "../config-loader";
 import type { ConfigSection } from "../config-section";
 import type { EngineSpec } from "./engine";
 import { RESERVED_ALIASES, RESERVED_FLAG_NAMES } from "./shared-flags";
+import { declaredStatements, statementsOf } from "./statement-flags";
 
 export function constructionError(message: string): Error {
   return new Error(`@prisma/cli-engine: ${message}`);
 }
 
 const CAMEL_CASE = /^[a-z][a-zA-Z0-9]*$/;
+const ONE_LOWERCASE_WORD = /^[a-z]+$/;
 const INTEGER_LIKE = /^\d+$/;
 
 function validateFlags(path: string, def: AnyCommand): void {
@@ -47,6 +49,31 @@ function validateFlags(path: string, def: AnyCommand): void {
       );
     }
     seenAliases.add(alias);
+  }
+}
+
+function validateStatements(path: string, def: AnyCommand): void {
+  for (const [verb, spec] of Object.entries(statementsOf(def))) {
+    if (!ONE_LOWERCASE_WORD.test(verb)) {
+      throw constructionError(
+        `command '${path}' statement '${verb}' must be one lowercase word (it is both the flag and the word typed at the prompt)`,
+      );
+    }
+    if (RESERVED_FLAG_NAMES.has(verb)) {
+      throw constructionError(
+        `command '${path}' declares statement '${verb}', which is a shared flag`,
+      );
+    }
+    if (def.args.flags[verb] !== undefined) {
+      throw constructionError(
+        `command '${path}' declares both a flag and a statement named '${verb}'`,
+      );
+    }
+    if (!Number.isInteger(spec.arity) || spec.arity < 1) {
+      throw constructionError(
+        `command '${path}' statement '${verb}' declares arity ${spec.arity}; arity is a whole number of values, at least 1`,
+      );
+    }
   }
 }
 
@@ -105,45 +132,62 @@ export interface CommandTreeEntry {
 }
 
 export interface CommandTreeNode {
+  /** The command mounted at this group's own path, such as `dev` beside
+   *  `dev url`. It runs when the next argument names no child. */
+  ownCommand: CommandTreeEntry | undefined;
   readonly commands: Map<string, CommandTreeEntry>;
   readonly children: Map<string, CommandTreeNode>;
 }
 
 function emptyNode(): CommandTreeNode {
-  return { commands: new Map(), children: new Map() };
+  return { ownCommand: undefined, commands: new Map(), children: new Map() };
 }
 
+function childNode(node: CommandTreeNode, segment: string): CommandTreeNode {
+  let child = node.children.get(segment);
+  if (child === undefined) {
+    child = emptyNode();
+    node.children.set(segment, child);
+  }
+  return child;
+}
+
+/** Every path some other mounted path extends: `dev` when `dev url` is
+ *  mounted. */
+function groupPathsOf(paths: readonly string[]): ReadonlySet<string> {
+  const groups = new Set<string>();
+  for (const path of paths) {
+    const segments = path.split(" ");
+    for (let depth = 1; depth < segments.length; depth += 1) {
+      groups.add(segments.slice(0, depth).join(" "));
+    }
+  }
+  return groups;
+}
+
+/** A path that is also a group keeps its command on the group's node,
+ *  so the node's children and its own command meet in one place. */
 function insertCommand(
   root: CommandTreeNode,
   path: string,
   def: AnyCommand,
   docsBaseUrl: string | undefined,
+  isGroup: boolean,
 ): void {
   const segments = path.split(" ");
   if (segments.some((segment) => segment.length === 0)) {
     throw constructionError(`invalid command path '${path}'`);
   }
-  let node = root;
-  for (const segment of segments.slice(0, -1)) {
-    if (node.commands.has(segment)) {
-      throw constructionError(
-        `command path '${path}' collides with a command mounted at a prefix of it`,
-      );
-    }
-    let child = node.children.get(segment);
-    if (child === undefined) {
-      child = emptyNode();
-      node.children.set(segment, child);
-    }
-    node = child;
-  }
+  const entry = { def, id: segments.join("."), docsBaseUrl };
+  const parent = segments
+    .slice(0, -1)
+    .reduce((node, segment) => childNode(node, segment), root);
   const leaf = segments[segments.length - 1];
-  if (node.commands.has(leaf) || node.children.has(leaf)) {
-    throw constructionError(
-      `command path '${path}' collides with another mounted command`,
-    );
+  if (isGroup) {
+    childNode(parent, leaf).ownCommand = entry;
+  } else {
+    parent.commands.set(leaf, entry);
   }
-  node.commands.set(leaf, { def, id: segments.join("."), docsBaseUrl });
 }
 
 /** A command belongs to the family whose commands record contains it
@@ -226,10 +270,12 @@ export function buildCommandTree(spec: EngineSpec): CommandTreeNode {
   }
   validateDocsBaseUrls(spec);
   validateConfigSectionNames(spec);
+  const groupPaths = groupPathsOf(paths);
   const root = emptyNode();
   for (const path of paths) {
     const def = spec.commands[path];
     validateFlags(path, def);
+    validateStatements(path, def);
     validatePositionals(path, def);
     validateExitCodes(path, def);
     validateSpawnDeclarations(path, def);
@@ -243,7 +289,13 @@ export function buildCommandTree(spec: EngineSpec): CommandTreeNode {
         );
       }
     }
-    insertCommand(root, path, def, commandFamilyOf(spec, def)?.docsBaseUrl);
+    insertCommand(
+      root,
+      path,
+      def,
+      commandFamilyOf(spec, def)?.docsBaseUrl,
+      groupPaths.has(path),
+    );
   }
   return root;
 }
@@ -283,7 +335,10 @@ function mountedAs(
 /** Engine-injected shared flags count: a command answers them whether
  *  or not it declared them, so a redirect for one could never fire. */
 function acceptsFlag(def: AnyCommand, flag: string): boolean {
-  if (def.args.flags[flag] !== undefined) {
+  if (
+    def.args.flags[flag] !== undefined ||
+    declaredStatements(def).includes(flag)
+  ) {
     return true;
   }
   return def.kind !== "server-command" && RESERVED_FLAG_NAMES.has(flag);
@@ -337,6 +392,12 @@ function addFlagRedirect(
   table.set(key, redirect);
 }
 
+function describeRedirect(redirect: CommandRedirect): string {
+  return redirect.flag === undefined
+    ? `redirect '${redirect.from}'`
+    : `redirect for flag '${redirect.flag}' on '${redirect.from}'`;
+}
+
 export function buildRedirectTable(spec: EngineSpec): RedirectTable {
   const byPath = new Map<string, CommandRedirect>();
   const byFlag = new Map<string, CommandRedirect>();
@@ -345,6 +406,15 @@ export function buildRedirectTable(spec: EngineSpec): RedirectTable {
       if (redirect.from === "") {
         throw constructionError(
           "redirect declares an empty path, so no invocation can produce it",
+        );
+      }
+      if (
+        redirect.replacement.length === 0 &&
+        redirect.help === undefined &&
+        redirect.docsUrl === undefined
+      ) {
+        throw constructionError(
+          `${describeRedirect(redirect)} names no replacement, help, or docs URL, so it gives the user nowhere to go`,
         );
       }
       if (redirect.flag === undefined) {

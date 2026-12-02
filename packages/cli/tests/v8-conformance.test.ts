@@ -18,8 +18,10 @@ import { sweepBuiltOutput } from "@repo/cli-conformance/module-graph";
 import { sectionsFrom } from "@repo/cli-conformance/subjects";
 import { checkValidatorNoThrow } from "@repo/cli-conformance/validator-no-throw";
 import { describe, expect, test } from "vitest";
+import { SHELL_ALLOWED_UNIMPORTED } from "../scripts/shell-conformance-inputs";
 import {
   composerCommandFamily,
+  deployCommandFamily,
   mountedCommands,
   ormCommandFamily,
   platformCommandFamily,
@@ -30,8 +32,12 @@ const HERE = fileURLToPath(new URL(".", import.meta.url));
 
 describe("conformance: validator no-throw", () => {
   const sections = sectionsFrom({
+    // The deploy family comes before Composer's: both declare the `composer`
+    // section, and the deploy family's validator runs Composer's, so checking
+    // it checks both.
     families: [
       platformCommandFamily,
+      deployCommandFamily,
       composerCommandFamily,
       ormCommandFamily,
       skillsCommandFamily,
@@ -44,8 +50,9 @@ describe("conformance: validator no-throw", () => {
    * fails, which is the point: a new validator gets checked rather than
    * silently skipped.
    */
-  test("the shell mounts composer's, orm's and skills' sections, and the platform family declares none", () => {
+  test("the shell mounts the service, composer, orm and skills sections", () => {
     expect(sections.map((section) => section.name)).toEqual([
+      "service",
       "composer",
       "orm",
       "skills",
@@ -68,6 +75,7 @@ describe("conformance: import purity", () => {
         label: "@prisma/cli",
         output,
         manifest,
+        allowedUnimported: SHELL_ALLOWED_UNIMPORTED,
         // Anti-vacuity, and more: these two are the engine boundary this
         // package exists to compose, so a build that stopped importing
         // either one is a broken shell rather than a tidy one.

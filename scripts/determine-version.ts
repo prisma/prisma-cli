@@ -16,7 +16,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   assertCanonicalBase,
-  assertValidDistTag,
+  assertDispatchDistTag,
   devVersion,
   isReleasePublish,
   releaseDistTag,
@@ -106,7 +106,7 @@ switch (eventName) {
   case "workflow_dispatch":
     // `||`, not `??`: an empty INPUT_DIST_TAG must fall through to the
     // canonical tag, not become `pnpm publish --tag ""`.
-    if (inputDistTag) assertValidDistTag(inputDistTag);
+    if (inputDistTag) assertDispatchDistTag(inputDistTag);
     release = {
       version: baseVersion,
       tag: inputDistTag || releaseDistTag(baseVersion),
@@ -115,7 +115,7 @@ switch (eventName) {
 
   case "push": {
     // An unreadable previous version means no release: a transient git
-    // error must never promote to `latest`.
+    // error must never publish a release.
     const previous = readPreviousRootVersion();
     if (!previous.available) {
       console.log(

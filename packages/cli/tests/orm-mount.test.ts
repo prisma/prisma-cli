@@ -78,7 +78,7 @@ function shell(config?: Readonly<Record<string, unknown>>) {
 describe("the ORM family answers from the assembled tree", () => {
   it("runs migration list against a project directory", async () => {
     const result = await shell({ orm: ORM_SECTION }).run(
-      ["migration", "list"],
+      ["migration", "list", "--json"],
       { cwd: ORM_PROJECT_DIR },
     );
 
@@ -152,6 +152,9 @@ describe("the ORM family answers from the assembled tree", () => {
     [["migration", "ref", "list"], "migration ref list"],
     [["migration", "ref", "set"], "migration ref set"],
     [["migration", "ref", "delete"], "migration ref delete"],
+    [["migration", "ref", "policy", "set"], "migration ref policy set"],
+    [["migration", "ref", "policy", "show"], "migration ref policy show"],
+    [["migration", "ref", "policy", "delete"], "migration ref policy delete"],
     [["orm", "init"], "orm init"],
   ])("renders %j help with the mounted spelling, not the family key", async (path, mounted) => {
     const result = await shell().run([...path, "--help"], {

@@ -16,6 +16,10 @@ import { postgresDeleteCommand } from "../src/commands/postgres/delete";
 import { postgresListCommand } from "../src/commands/postgres/list";
 import { postgresShowCommand } from "../src/commands/postgres/show";
 import { postgresUsageCommand } from "../src/commands/postgres/usage";
+import {
+  type AddressFixture,
+  addressListing,
+} from "./helpers/fake-address-api";
 
 const ACME_SESSION = {
   workspaceId: "ws_1",
@@ -461,6 +465,7 @@ describe("prisma postgres list", () => {
     const result = await makeCli(postgresClient(), false).run([
       "postgres",
       "list",
+      "--json",
     ]);
 
     expect(result.exitCode).toBe(2);
@@ -500,13 +505,13 @@ describe("prisma postgres show", () => {
     // The card shows the reader "unscoped"/"unknown" where a value is
     // absent; stdout mirrors the same labels with raw values.
     expect(result.presented?.presentation.stdout).toEqual([
-      "project: Billing",
-      "database: acme-production",
-      "id: db_1",
-      "branch: main",
-      "region: us-east-1",
-      "status: ready",
-      "connections: 1",
+      "project\tBilling",
+      "database\tacme-production",
+      "id\tdb_1",
+      "branch\tmain",
+      "region\tus-east-1",
+      "status\tready",
+      "connections\t1",
     ]);
   });
 
@@ -547,7 +552,11 @@ describe("prisma postgres show", () => {
         { label: "connections", value: "0" },
       ],
     });
-    expect(result.presented?.presentation.stdout).toContain("status: ");
+    expect(
+      result.presented?.presentation.stdout.some((line) =>
+        line.startsWith("status\t"),
+      ),
+    ).toBe(false);
   });
 
   it("fails when the follow-up read says the database is gone", async () => {
@@ -654,6 +663,7 @@ describe("prisma postgres show", () => {
       "postgres",
       "show",
       "db_1",
+      "--json",
     ]);
 
     expect(result.exitCode).toBe(2);
@@ -888,6 +898,7 @@ describe("prisma postgres create", () => {
       "postgres",
       "create",
       "my-db",
+      "--json",
     ]);
 
     expect(result.exitCode).toBe(2);
@@ -946,14 +957,14 @@ describe("prisma postgres usage", () => {
     // one sentence; stdout carries one raw fact per line, units and all
     // bounds being in the --json record.
     expect(result.presented?.presentation.stdout).toEqual([
-      "project: Billing",
-      "database: acme-production",
-      "id: db_1",
-      "period start: 2026-06-01T00:00:00.000Z",
-      "period end: 2026-06-30T23:59:59.999Z",
-      "operations: 1200",
-      "storage: 3",
-      "generated: 2026-07-01T00:00:00.000Z",
+      "project\tBilling",
+      "database\tacme-production",
+      "id\tdb_1",
+      "period start\t2026-06-01T00:00:00.000Z",
+      "period end\t2026-06-30T23:59:59.999Z",
+      "operations\t1200",
+      "storage\t3",
+      "generated\t2026-07-01T00:00:00.000Z",
     ]);
   });
 
@@ -1118,14 +1129,10 @@ describe("prisma postgres usage", () => {
       ],
     });
     expect(result.presented?.presentation.stdout).toEqual([
-      "project: Billing",
-      "database: acme-production",
-      "id: db_1",
-      "period start: ",
-      "period end: ",
-      "operations: ",
-      "storage: ",
-      "generated: 2026-07-01T00:00:00.000Z",
+      "project\tBilling",
+      "database\tacme-production",
+      "id\tdb_1",
+      "generated\t2026-07-01T00:00:00.000Z",
     ]);
   });
 
@@ -1157,7 +1164,7 @@ describe("prisma postgres usage", () => {
         { label: "storage", value: "0 GiB" },
       ]),
     });
-    expect(result.presented?.presentation.stdout).toContain("operations: 0");
+    expect(result.presented?.presentation.stdout).toContain("operations\t0");
   });
 
   it("carries absent metrics as null in json mode", async () => {
@@ -1188,6 +1195,7 @@ describe("prisma postgres usage", () => {
       "postgres",
       "usage",
       "db_1",
+      "--json",
     ]);
 
     expect(result.exitCode).toBe(2);
@@ -1546,6 +1554,7 @@ describe("prisma postgres backup restore", () => {
       "bkp_1",
       "--confirm",
       "db_1",
+      "--json",
     ]);
 
     expect(result.exitCode).toBe(2);
@@ -1731,6 +1740,7 @@ describe("prisma postgres delete", () => {
       "db_1",
       "--confirm",
       "db_1",
+      "--json",
     ]);
 
     expect(result.exitCode).toBe(2);
@@ -1946,6 +1956,7 @@ describe("prisma postgres backup list", () => {
       "backup",
       "list",
       "db_1",
+      "--json",
     ]);
 
     expect(result.exitCode).toBe(2);
@@ -2048,6 +2059,7 @@ describe("prisma postgres connection list", () => {
       "connection",
       "list",
       "db_1",
+      "--json",
     ]);
 
     expect(result.exitCode).toBe(2);
@@ -2197,6 +2209,7 @@ describe("prisma postgres connection create", () => {
       "connection",
       "create",
       "db_1",
+      "--json",
     ]);
 
     expect(result.exitCode).toBe(2);
@@ -2472,6 +2485,7 @@ describe("prisma postgres connection rotate", () => {
       "conn_1",
       "--confirm",
       "conn_1",
+      "--json",
     ]);
 
     expect(result.exitCode).toBe(2);
@@ -2627,6 +2641,7 @@ describe("prisma postgres connection delete", () => {
       "conn_1",
       "--confirm",
       "conn_1",
+      "--json",
     ]);
 
     expect(result.exitCode).toBe(2);
@@ -2634,6 +2649,222 @@ describe("prisma postgres connection delete", () => {
     expect(resultFrame(result.json).envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.CREDENTIALS_REQUIRED" },
+    });
+  });
+});
+
+describe("postgres commands given an address", () => {
+  const CATALOG_PREVIEW = {
+    id: "db_catalog_pr42",
+    name: "catalog",
+    projectId: "proj_1",
+    branchGitName: "pr-42",
+    branchId: "br_pr42",
+    logicalId: "shop.catalog",
+    region: "us-east-1",
+    status: "ready",
+    isDefault: false,
+  };
+  const CATALOG_MAIN = {
+    ...CATALOG_PREVIEW,
+    id: "db_catalog_main",
+    branchGitName: "main",
+    branchId: "br_main",
+  };
+  const ADDRESSES: AddressFixture = {
+    projects: [{ ...PROJECTS[0], logicalId: "shop" }],
+    branches: {
+      proj_1: [
+        {
+          id: "br_main",
+          gitName: "main",
+          isDefault: true,
+          role: "production",
+        },
+        { id: "br_pr42", gitName: "pr-42", isDefault: false, role: "preview" },
+      ],
+    },
+    databases: [CATALOG_MAIN, CATALOG_PREVIEW],
+    services: [
+      {
+        id: "svc_api_main",
+        name: "api",
+        projectId: "proj_1",
+        branchId: "br_main",
+        logicalId: "shop.api",
+      },
+    ],
+  };
+
+  function addressClient(calls: Call[] = []) {
+    const listing = (call: Call) => ({
+      data: addressListing(ADDRESSES, call.path, call.init.params),
+    });
+    return postgresClient({
+      calls,
+      databases: [CATALOG_MAIN, CATALOG_PREVIEW],
+      routes: {
+        "GET /v1/projects": listing,
+        "GET /v1/projects/{projectId}/branches": listing,
+        "GET /v1/services": listing,
+        "GET /v1/buckets": listing,
+        "GET /v1/databases": (call) => {
+          const query = call.init.params?.query ?? {};
+          if (query.logicalId !== undefined) {
+            return listing(call);
+          }
+          return {
+            data: {
+              data: [CATALOG_MAIN, CATALOG_PREVIEW].filter(
+                (database) =>
+                  query.branchGitName === undefined ||
+                  database.branchGitName === query.branchGitName,
+              ),
+              pagination: { hasMore: false, nextCursor: null },
+            },
+          };
+        },
+      },
+    });
+  }
+
+  it("deletes the database the address names, with the address as the consent token", async () => {
+    const calls: Call[] = [];
+    const result = await makeCli(addressClient(calls)).run(
+      [
+        "postgres",
+        "delete",
+        "@pr-42:shop.catalog",
+        "--confirm",
+        "@pr-42:shop.catalog",
+        "--json",
+      ],
+      { cwd: await unpinnedCwd() },
+    );
+
+    expect(result.exitCode).toBe(0);
+    expect(
+      calls.find(
+        (call) =>
+          call.path === "/v1/databases" &&
+          call.init.params?.query?.branchGitName,
+      )?.init.params?.query,
+    ).toMatchObject({ projectId: "proj_1", branchGitName: "pr-42" });
+    expect(
+      calls
+        .filter((call) => call.method === "DELETE")
+        .map((call) => call.init.params?.path?.databaseId),
+    ).toEqual(["db_catalog_pr42"]);
+  });
+
+  it("refuses the database id as consent when the subject was an address", async () => {
+    const calls: Call[] = [];
+    const result = await makeCli(addressClient(calls)).run(
+      [
+        "postgres",
+        "delete",
+        "@pr-42:shop.catalog",
+        "--confirm",
+        "db_catalog_pr42",
+        "--json",
+      ],
+      { cwd: await unpinnedCwd() },
+    );
+
+    expect(result.exitCode).toBe(2);
+    expect(resultFrame(result.json).envelope).toMatchObject({
+      ok: false,
+      error: {
+        code: "CLI.CONSENT_REQUIRED",
+        why: expect.stringContaining(
+          "database db_catalog_pr42 in environment pr-42 (branch pr-42)",
+        ),
+        meta: { consentToken: "@pr-42:shop.catalog" },
+      },
+    });
+    expect(calls.some((call) => call.method === "DELETE")).toBe(false);
+  });
+
+  it("says production in the consent question, and trims the subject before reading it as an address", async () => {
+    const calls: Call[] = [];
+    const result = await makeCli(addressClient(calls)).run(
+      ["postgres", "delete", " @shop.catalog ", "--json"],
+      { cwd: await unpinnedCwd() },
+    );
+
+    expect(resultFrame(result.json).envelope).toMatchObject({
+      ok: false,
+      error: {
+        code: "CLI.CONSENT_REQUIRED",
+        why: expect.stringContaining(
+          "database db_catalog_main in production (branch main)",
+        ),
+        meta: { consentToken: "@shop.catalog" },
+      },
+    });
+    expect(calls.some((call) => call.method === "DELETE")).toBe(false);
+  });
+
+  it("asks for the address, not the id, at the prompt", async () => {
+    const result = await makeCli(addressClient()).run(
+      ["postgres", "delete", "@shop.catalog"],
+      {
+        cwd: await unpinnedCwd(),
+        answers: ["@shop.catalog"],
+        isTty: { stdin: true, stdout: true },
+      },
+    );
+
+    expect(result.exitCode).toBe(0);
+  });
+
+  it("shows the database on the default branch when the address names no environment", async () => {
+    const result = await makeCli(addressClient()).run(
+      ["postgres", "show", "@shop.catalog", "--json"],
+      { cwd: await unpinnedCwd() },
+    );
+
+    expect(result.exitCode).toBe(0);
+    expect(resultFrame(result.json).envelope).toMatchObject({
+      ok: true,
+      result: { projectId: "proj_1", database: { id: "db_catalog_main" } },
+    });
+  });
+
+  it("refuses --project or --branch alongside an address", async () => {
+    for (const flags of [
+      ["--project", "proj_1"],
+      ["--branch", "pr-42"],
+    ]) {
+      const calls: Call[] = [];
+      // biome-ignore lint/performance/noAwaitInLoops: each run is its own case.
+      const result = await makeCli(addressClient(calls)).run(
+        ["postgres", "show", "@shop.catalog", ...flags, "--json"],
+        { cwd: await pinnedCwd() },
+      );
+
+      expect(result.exitCode).toBe(2);
+      expect(resultFrame(result.json).envelope).toMatchObject({
+        ok: false,
+        error: { code: "ADDRESS.USAGE_ERROR" },
+      });
+      expect(calls).toEqual([]);
+    }
+  });
+
+  it("names the right command group when the address is a service", async () => {
+    const result = await makeCli(addressClient()).run(
+      ["postgres", "show", "@shop.api", "--json"],
+      { cwd: await unpinnedCwd() },
+    );
+
+    expect(result.exitCode).toBe(2);
+    expect(resultFrame(result.json).envelope).toMatchObject({
+      ok: false,
+      error: {
+        code: "ADDRESS.WRONG_KIND",
+        meta: { expected: "database", actual: "service" },
+      },
     });
   });
 });

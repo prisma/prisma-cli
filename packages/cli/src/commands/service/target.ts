@@ -1,4 +1,10 @@
-import type { CommandContext } from "@prisma/cli-engine";
+import { type CommandContext, positional } from "@prisma/cli-engine";
+import {
+  type AddressMatch,
+  describeEnvironment,
+  type ResolvedSubject,
+  resolveBranchScopedSubject,
+} from "../../lib/address/address";
 import {
   type AppProvider,
   type AppRecord,
@@ -6,7 +12,8 @@ import {
   type DeploymentRecord,
   type DomainRecord,
 } from "../../lib/app/app-provider";
-import { resolveReadBranch } from "../../lib/app/read-branch";
+import { resolveDefaultBranch } from "../../lib/branch/default-branch";
+import { type BranchRecord, listProjectBranches } from "../../lib/branch/list";
 import { projectApiError } from "../../lib/project/provider";
 import {
   type ProjectCandidate,
@@ -19,8 +26,10 @@ import type { AuthWorkspace } from "../../types/auth";
 import type { BranchKind } from "../../types/branch";
 import type { ProjectResolution, ProjectSummary } from "../../types/project";
 import {
-  branchNotDeployableError,
+  branchNotFoundError,
   branchValueEmptyError,
+  type DomainCommand,
+  defaultBranchMissingError,
   deployFailedError,
   domainCommandError,
   domainHostnameInvalidError,
@@ -45,6 +54,13 @@ import type {
 const TRAILING_DOT = /\.$/;
 const DNS_LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
+/** The subject of every command that acts on one existing service. */
+export const servicePositional = positional.optionalString({
+  brief:
+    "Service id or name, or its address: @shop.api (production) or @pr-42:shop.api (environment pr-42)",
+  placeholder: "service",
+});
+
 export type ServiceContext = Pick<
   CommandContext,
   | "api"
@@ -60,12 +76,15 @@ export type ServiceContext = Pick<
 export interface ResolvedServiceProjectContext {
   workspace: AuthWorkspace;
   project: ProjectSummary;
-  branch: {
-    id: string | null;
-    name: string;
-    kind: BranchKind;
-  };
+  branch: ResolvedServiceBranch;
   resolution: ProjectResolution;
+}
+
+export interface ResolvedServiceBranch {
+  id: string | null;
+  name: string;
+  kind: BranchKind;
+  isDefault: boolean;
 }
 
 /** The workspace the run is acting as, from the credential the engine
@@ -157,13 +176,84 @@ function requireBranchFlagValue(branchName: string | undefined): void {
   }
 }
 
+/** `service create` on a project with no branches makes its first one under this name. */
+const FIRST_BRANCH_NAME = "main";
+
+function listedBranch(branch: BranchRecord): ResolvedServiceBranch {
+  return {
+    id: branch.id,
+    name: branch.gitName,
+    kind: branch.role,
+    isDefault: branch.isDefault,
+  };
+}
+
+function namedBranch(name: string): ResolvedServiceBranch {
+  return { id: null, name, kind: toBranchKind(name), isDefault: false };
+}
+
+/** A Branch named with `--branch`, as the Project lists it. Only
+ *  `service create` may name a Branch the Project does not have yet,
+ *  because creating the service creates the Branch. */
+async function namedBranchOf(
+  ctx: ServiceContext,
+  project: ProjectSummary,
+  name: string,
+  acceptsUnlistedBranch: boolean,
+): Promise<ResolvedServiceBranch> {
+  const branches = await listProjectBranches(ctx.api, {
+    projectId: project.id,
+    gitName: name,
+    signal: ctx.signal,
+  });
+  const listed = branches.find((branch) => branch.gitName === name);
+  if (listed) {
+    return listedBranch(listed);
+  }
+  if (acceptsUnlistedBranch) {
+    return namedBranch(name);
+  }
+  throw branchNotFoundError(project, name);
+}
+
+async function defaultBranchOf(
+  ctx: ServiceContext,
+  project: ProjectSummary,
+): Promise<ResolvedServiceBranch> {
+  const lookup = await resolveDefaultBranch(ctx.api, {
+    projectId: project.id,
+    signal: ctx.signal,
+  });
+  switch (lookup.kind) {
+    case "found":
+      return { ...lookup.branch, isDefault: true };
+    case "no-branches":
+      return namedBranch(FIRST_BRANCH_NAME);
+    case "no-default":
+      throw defaultBranchMissingError(project);
+  }
+}
+
+/** The Branch a command was pointed at: a `--branch` name to look up, or
+ *  one an address already resolved. Neither means the default Branch. */
+type BranchTarget =
+  | {
+      readonly branchName?: string;
+      readonly branch?: undefined;
+      /** Use a `--branch` the Project does not list as typed, for
+       *  `service create`, which creates it. */
+      readonly acceptsUnlistedBranch?: boolean;
+    }
+  | {
+      readonly branch: ResolvedServiceBranch;
+      readonly branchName?: undefined;
+      readonly acceptsUnlistedBranch?: undefined;
+    };
+
 export async function resolveServiceProjectContext(
   ctx: ServiceContext,
   explicitProject: string | undefined,
-  options: {
-    commandName: string;
-    branchName?: string;
-  },
+  options: { commandName: string } & BranchTarget,
 ): Promise<ResolvedServiceProjectContext> {
   requireBranchFlagValue(options.branchName);
   const workspace = await requireWorkspace(ctx);
@@ -183,27 +273,22 @@ export async function resolveServiceProjectContext(
     throw projectResolutionErrorToStructured(resolvedResult.error);
   }
   const resolved = resolvedResult.value;
-  const requested = options.branchName
-    ? { name: options.branchName, explicit: true }
-    : { name: "main", explicit: false };
-
-  const remoteBranch = requested.explicit
-    ? null
-    : await resolveReadBranch(ctx.api, {
-        projectId: resolved.project.id,
-        branchName: requested.name,
-        signal: ctx.signal,
-      });
+  const branch =
+    options.branch ??
+    (options.branchName !== undefined
+      ? await namedBranchOf(
+          ctx,
+          resolved.project,
+          options.branchName,
+          options.acceptsUnlistedBranch === true,
+        )
+      : await defaultBranchOf(ctx, resolved.project));
 
   return {
     workspace: resolved.workspace,
     project: resolved.project,
     resolution: resolved.resolution,
-    branch: remoteBranch ?? {
-      id: null,
-      name: requested.name,
-      kind: toBranchKind(requested.name),
-    },
+    branch,
   };
 }
 
@@ -252,10 +337,11 @@ export function requireServiceArgument(
   serviceRef: string | undefined,
   commandName: string,
 ): string {
-  if (!serviceRef) {
+  const trimmed = serviceRef?.trim();
+  if (!trimmed) {
     throw serviceTargetRequiredError(commandName);
   }
-  return serviceRef;
+  return trimmed;
 }
 
 /** Matches the service argument against the branch's services: the
@@ -372,30 +458,31 @@ export function toServiceDomainSummary(
 ): ServiceDomainSummary {
   return {
     id: domain.id,
-    type: domain.type,
-    url: domain.url,
     hostname: domain.hostname,
     serviceId: domain.appId,
     status: domain.status,
-    foundryStatus: domain.foundryStatus,
+    state: domain.state,
+    conditions: domain.conditions,
+    firstUnmetCondition: domain.firstUnmetCondition,
     failureReason: domain.failureReason,
-    failureCategory: domain.failureCategory,
+    dnsDetail: domain.dnsDetail,
     certExpiresAt: domain.certExpiresAt,
+    ownershipExpiresAt: domain.ownershipExpiresAt,
+    heldBy: domain.heldBy,
+    setupUrl: domain.setupUrl,
     createdAt: domain.createdAt,
     updatedAt: domain.updatedAt,
-    dnsRecords: domain.dnsRecords.map((record) => ({
-      type: record.type,
-      name: record.name,
-      value: record.value,
-      ttl: record.ttl,
-    })),
+    dnsRecords: domain.dnsRecords,
   };
 }
 
-export function normalizeDomainHostname(hostname: string): string {
+export function normalizeDomainHostname(
+  hostname: string,
+  branchName?: string,
+): string {
   const normalized = hostname.trim().replace(TRAILING_DOT, "").toLowerCase();
   if (!isValidDomainHostname(normalized)) {
-    throw domainHostnameInvalidError(hostname);
+    throw domainHostnameInvalidError(hostname, branchName);
   }
   return normalized;
 }
@@ -426,25 +513,55 @@ export function sameDomainHostname(left: string, right: string): boolean {
   );
 }
 
-export async function resolveDomainByHostname(
+/**
+ * Every entry the service lists for the hostname. The API accepts one
+ * hostname on a service more than once, and the CLI treats those
+ * entries as one hostname: this is the only place that finds them.
+ */
+export async function listDomainEntries(
   provider: AppProvider,
-  serviceId: string,
+  target: ServiceDomainTarget,
   hostname: string,
-  command: "add" | "show" | "delete" | "retry" | "wait",
+  command: DomainCommand,
   signal: AbortSignal,
-): Promise<DomainRecord> {
+): Promise<DomainRecord[]> {
   const domains = await provider
-    .listDomains(serviceId, { signal })
+    .listDomains(target.service.id, { signal })
     .catch((error) => {
-      throw domainCommandError(command, error, hostname);
+      throw domainCommandError(command, error, hostname, target);
     });
-  const matched = domains.find((domain) =>
+  return domains.filter((domain) =>
     sameDomainHostname(domain.hostname, hostname),
   );
-  if (matched) {
-    return matched;
+}
+
+/**
+ * The entry that says what the hostname does: the one that holds the
+ * hostname, which serves it or will, or the oldest while none holds it.
+ */
+export function representativeDomain(
+  entries: readonly DomainRecord[],
+): DomainRecord | undefined {
+  const oldestFirst = [...entries].sort((left, right) =>
+    left.createdAt.localeCompare(right.createdAt),
+  );
+  return oldestFirst.find((entry) => entry.holdsHostname) ?? oldestFirst[0];
+}
+
+export async function resolveDomainByHostname(
+  provider: AppProvider,
+  target: ServiceDomainTarget,
+  hostname: string,
+  command: DomainCommand,
+  signal: AbortSignal,
+): Promise<DomainRecord> {
+  const domain = representativeDomain(
+    await listDomainEntries(provider, target, hostname, command, signal),
+  );
+  if (domain === undefined) {
+    throw domainNotFoundError(hostname, target);
   }
-  throw domainNotFoundError(hostname);
+  return domain;
 }
 
 interface ServiceProjectState {
@@ -455,6 +572,8 @@ interface ServiceProjectState {
 
 export interface ServiceReadState extends ServiceProjectState {
   service: AppRecord;
+  /** Set when the service was named by an address. */
+  address: AddressMatch | undefined;
 }
 
 /** Project + branch resolution, before the service match. */
@@ -462,23 +581,26 @@ async function resolveServiceProjectState(
   ctx: ServiceContext,
   options: {
     projectRef?: string;
-    branchName?: string;
     commandName: string;
-  },
+  } & BranchTarget,
 ): Promise<ServiceProjectState> {
   const provider = serviceProvider(ctx);
-  const target = await resolveServiceProjectContext(ctx, options.projectRef, {
-    commandName: options.commandName,
-    ...(options.branchName !== undefined
-      ? { branchName: options.branchName }
-      : {}),
-  });
+  const { projectRef, ...context } = options;
+  const target = await resolveServiceProjectContext(ctx, projectRef, context);
   return { provider, target, projectId: target.project.id };
+}
+
+function subjectBranchTarget(subject: ResolvedSubject): BranchTarget {
+  if (subject.match !== undefined) {
+    return { branch: listedBranch(subject.match.branch) };
+  }
+  return subject.branch !== undefined ? { branchName: subject.branch } : {};
 }
 
 /** The shared read flow for every command that acts on an existing
  *  service: project + branch resolution, service listing, and the
- *  parameter-only service match. */
+ *  parameter-only service match. A service address stands in for the
+ *  service id, `--project` and `--branch` together. */
 export async function resolveServiceReadState(
   ctx: ServiceContext,
   options: {
@@ -492,20 +614,46 @@ export async function resolveServiceReadState(
     options.serviceName,
     options.commandName,
   );
-  const state = await resolveServiceProjectState(ctx, options);
+  const subject = await resolveBranchScopedSubject(
+    ctx.api,
+    "service",
+    requested,
+    ctx.signal,
+    { project: options.projectRef, branch: options.branchName },
+  );
+  const state = await resolveServiceProjectState(ctx, {
+    commandName: options.commandName,
+    ...(subject.project !== undefined ? { projectRef: subject.project } : {}),
+    ...subjectBranchTarget(subject),
+  });
   const services = await listServices(
     ctx,
     state.provider,
     state.projectId,
     state.target.branch.name,
   );
-  const service = matchRequestedService(requested, services, state.projectId);
-  return { ...state, service };
+  const service = matchRequestedService(subject.ref, services, state.projectId);
+  return { ...state, service, address: subject.match };
+}
+
+export function describeServiceBranch(
+  branch: Pick<ResolvedServiceBranch, "name" | "isDefault">,
+): string {
+  return branch.isDefault
+    ? `in production (branch ${branch.name})`
+    : `on branch ${branch.name}`;
+}
+
+export function describeServiceLocation(state: ServiceReadState): string {
+  return state.address
+    ? describeEnvironment(state.address)
+    : describeServiceBranch(state.target.branch);
 }
 
 export interface ResolvedServiceDomainTarget {
   provider: AppProvider;
   service: AppRecord;
+  branch: ResolvedServiceBranch;
   resultTarget: ServiceDomainTarget;
 }
 
@@ -518,23 +666,23 @@ export async function resolveServiceDomainTarget(
     commandName: string;
   },
 ): Promise<ResolvedServiceDomainTarget> {
-  requireBranchFlagValue(options.branchName);
-  const branchName = options.branchName?.trim() ?? "production";
-  if (toBranchKind(branchName) !== "production") {
-    throw branchNotDeployableError(branchName);
-  }
-
   const requested = requireServiceArgument(
     options.serviceName,
     options.commandName,
   );
 
-  const provider = serviceProvider(ctx);
-  const target = await resolveServiceProjectContext(ctx, options.projectRef, {
-    commandName: options.commandName,
-    branchName,
-  });
-  const projectId = target.project.id;
+  const { provider, target, projectId } = await resolveServiceProjectState(
+    ctx,
+    {
+      commandName: options.commandName,
+      ...(options.projectRef !== undefined
+        ? { projectRef: options.projectRef }
+        : {}),
+      ...(options.branchName !== undefined
+        ? { branchName: options.branchName }
+        : {}),
+    },
+  );
   const services = await listServices(
     ctx,
     provider,
@@ -546,6 +694,7 @@ export async function resolveServiceDomainTarget(
   return {
     provider,
     service,
+    branch: target.branch,
     resultTarget: {
       workspace: target.workspace,
       project: target.project,

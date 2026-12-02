@@ -6,13 +6,17 @@ without re-deriving it from documentation each time.
 
 ## What's in the box
 
-One skill, `prisma-platform-core-concepts`, covering the platform: the
-workspace/project/branch model, preview environments, the two deploy paths
-(GitHub integration and `prisma deploy`), services and versions, the Compute
-runtime, Prisma Postgres, object storage, environment variables, the local
-development stack, and the failure modes. The ORM and Composer have their own
-core-concepts skills that ship inside their own packages; this one owns
-everything platform-side.
+Two skills ship inside the `prisma` package:
+
+- `prisma-platform-core-concepts`: the workspace/project/branch model, preview
+  environments, the two deploy paths (GitHub integration and `prisma deploy`),
+  services and versions, the Compute runtime, Prisma Postgres, object storage,
+  environment variables, the local development stack, and the failure modes.
+  The ORM and Composer have their own core-concepts skills that ship inside
+  their own packages; this one owns everything platform-side.
+- `prisma-agent-enrollment`: connects an AI coding agent to Prisma through the
+  Prisma MCP server, covering `prisma agent install`, OAuth sign-in, workspace
+  access, approval waiting (MCP Events and polling), and GitHub Actions deploy.
 
 ## Install
 

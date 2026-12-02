@@ -19,11 +19,13 @@ import { CLI_BINARY } from "./harness";
 
 const run = promisify(execFile);
 const roots: string[] = [];
+
 async function project() {
   const root = await mkdtemp(path.join(os.tmpdir(), "prisma-agent-install-"));
   roots.push(root);
   return root;
 }
+
 async function install(cwd: string, args: string[] = []) {
   return run(
     process.execPath,
@@ -33,12 +35,13 @@ async function install(cwd: string, args: string[] = []) {
       env: {
         ...process.env,
         HOME: cwd,
-        PRISMA_DISABLE_TELEMETRY: "1",
+        PRISMA_NEXT_DISABLE_TELEMETRY: "1",
         DO_NOT_TRACK: "1",
       },
     },
   );
 }
+
 afterEach(async () => {
   await Promise.all(
     roots.splice(0).map((root) => rm(root, { recursive: true, force: true })),
@@ -62,7 +65,7 @@ describe("agent install through the built binary", () => {
         prisma: { type: "http", url: "https://mcp.prisma.io/mcp" },
       },
     });
-    for (const dir of [".agents", ".claude", ".pi", ".cursor"]) {
+    for (const dir of [".agents", ".claude", ".cursor"]) {
       expect(
         await readFile(
           path.join(cwd, dir, "skills/prisma-agent-enrollment/SKILL.md"),
@@ -76,6 +79,7 @@ describe("agent install through the built binary", () => {
       before,
     );
   });
+
   it("preserves other servers and comments when installing one client", async () => {
     const cwd = await project();
     await mkdir(path.join(cwd, ".codex"));
@@ -99,6 +103,7 @@ describe("agent install through the built binary", () => {
       code: "ENOENT",
     });
   });
+
   it("refuses conflicting credentials before writing any client files", async () => {
     const cwd = await project();
     const content = JSON.stringify({
@@ -116,6 +121,7 @@ describe("agent install through the built binary", () => {
       readFile(path.join(cwd, ".codex/config.toml")),
     ).rejects.toMatchObject({ code: "ENOENT" });
   });
+
   it("refuses user-owned skills and linked directories", async () => {
     const cwd = await project();
     await mkdir(path.join(cwd, ".agents/skills/prisma-agent-enrollment"), {
@@ -138,53 +144,53 @@ describe("agent install through the built binary", () => {
       readFile(path.join(other, "config.toml")),
     ).rejects.toMatchObject({ code: "ENOENT" });
   });
-});
 
-it("refuses an inline Codex MCP table without changing any file", async () => {
-  const cwd = await project();
-  await mkdir(path.join(cwd, `.codex`));
-  const content = `mcp_servers = { docs = { url = "https://example.com/mcp" } }\n`;
-  await writeFile(path.join(cwd, `.codex/config.toml`), content);
-  await expect(install(cwd)).rejects.toMatchObject({ code: 2 });
-  expect(await readFile(path.join(cwd, `.codex/config.toml`), `utf8`)).toBe(
-    content,
-  );
-  await expect(readFile(path.join(cwd, `.mcp.json`))).rejects.toMatchObject({
-    code: `ENOENT`,
+  it("refuses an inline Codex MCP table without changing any file", async () => {
+    const cwd = await project();
+    await mkdir(path.join(cwd, ".codex"));
+    const content = `mcp_servers = { docs = { url = "https://example.com/mcp" } }\n`;
+    await writeFile(path.join(cwd, ".codex/config.toml"), content);
+    await expect(install(cwd)).rejects.toMatchObject({ code: 2 });
+    expect(await readFile(path.join(cwd, ".codex/config.toml"), "utf8")).toBe(
+      content,
+    );
+    await expect(readFile(path.join(cwd, ".mcp.json"))).rejects.toMatchObject({
+      code: "ENOENT",
+    });
   });
-});
 
-it("installs Pi with a preview endpoint and preserves existing file permissions", async () => {
-  const cwd = await project();
-  await mkdir(path.join(cwd, `.pi`));
-  const target = path.join(cwd, `.pi/mcp.json`);
-  await writeFile(
-    target,
-    `{"mcpServers":{"docs":{"url":"https://example.com/mcp"}}}`,
-  );
-  await chmod(target, 0o600);
-  await install(cwd, [
-    `--client`,
-    `pi`,
-    `--url`,
-    `https://preview.example.com/mcp`,
-  ]);
-  expect(JSON.parse(await readFile(target, `utf8`))).toMatchObject({
-    mcpServers: {
-      prisma: { url: `https://preview.example.com/mcp` },
-      docs: { url: `https://example.com/mcp` },
-    },
+  it("installs Pi with a preview endpoint using shared .agents/skills and preserves existing file permissions", async () => {
+    const cwd = await project();
+    await mkdir(path.join(cwd, ".pi"));
+    const target = path.join(cwd, ".pi/mcp.json");
+    await writeFile(
+      target,
+      `{"mcpServers":{"docs":{"url":"https://example.com/mcp"}}}`,
+    );
+    await chmod(target, 0o600);
+    await install(cwd, [
+      "--client",
+      "pi",
+      "--url",
+      "https://preview.example.com/mcp",
+    ]);
+    expect(JSON.parse(await readFile(target, "utf8"))).toMatchObject({
+      mcpServers: {
+        prisma: { url: "https://preview.example.com/mcp" },
+        docs: { url: "https://example.com/mcp" },
+      },
+    });
+    expect((await stat(target)).mode & 0o777).toBe(0o600);
+    const skill = await readFile(
+      path.join(cwd, ".agents/skills/prisma-agent-enrollment/SKILL.md"),
+      "utf8",
+    );
+    expect(skill).toContain("configured Prisma MCP connection's OAuth sign-in");
+    await install(cwd, [
+      "--client",
+      "pi",
+      "--url",
+      "https://preview.example.com/mcp",
+    ]);
   });
-  expect((await stat(target)).mode & 0o777).toBe(0o600);
-  const skill = await readFile(
-    path.join(cwd, `.pi/skills/prisma-agent-enrollment/SKILL.md`),
-    `utf8`,
-  );
-  expect(skill).toContain(`configured Prisma MCP connection's OAuth sign-in`);
-  await install(cwd, [
-    `--client`,
-    `pi`,
-    `--url`,
-    `https://preview.example.com/mcp`,
-  ]);
 });

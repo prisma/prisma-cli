@@ -32,10 +32,12 @@ import { realTarballIo } from "@repo/cli-conformance/tarball-io";
 import { checkValidatorNoThrow } from "@repo/cli-conformance/validator-no-throw";
 import {
   composerCommandFamily,
+  deployCommandFamily,
   mountedCommands,
   ormCommandFamily,
   platformCommandFamily,
 } from "../src/cli";
+import { SHELL_ALLOWED_UNIMPORTED } from "./shell-conformance-inputs";
 
 const CLI_DIR = fileURLToPath(new URL("..", import.meta.url));
 const ENGINE_DIR = join(CLI_DIR, "..", "cli-engine");
@@ -59,12 +61,14 @@ async function importPurity(): Promise<readonly Finding[]> {
     label: "@prisma/cli",
     output: await sweepBuiltOutput(join(CLI_DIR, "dist")),
     manifest: await manifest(CLI_DIR),
+    allowedUnimported: SHELL_ALLOWED_UNIMPORTED,
     requiredSpecifiers: ["@prisma/cli-engine", "@prisma/composer-cli/family"],
   });
   const unscoped = checkImportPurity({
     label: "prisma",
     output: await sweepBuiltOutput(join(PRISMA_DIR, "dist")),
     manifest: await manifest(PRISMA_DIR),
+    allowedUnimported: SHELL_ALLOWED_UNIMPORTED,
     requiredSpecifiers: ["@prisma/cli-engine", "@prisma/composer-cli/family"],
   });
   const engine = checkImportPurity({
@@ -85,6 +89,7 @@ function validatorNoThrow(): readonly Finding[] {
     sections: sectionsFrom({
       families: [
         platformCommandFamily,
+        deployCommandFamily,
         composerCommandFamily,
         ormCommandFamily,
       ],
@@ -97,8 +102,16 @@ async function tarball(): Promise<readonly Finding[]> {
   return checkTarball(
     {
       packages: [
-        { name: "@prisma/cli", dir: CLI_DIR },
-        { name: "prisma", dir: PRISMA_DIR },
+        {
+          name: "@prisma/cli",
+          dir: CLI_DIR,
+          allowedUnimported: SHELL_ALLOWED_UNIMPORTED,
+        },
+        {
+          name: "prisma",
+          dir: PRISMA_DIR,
+          allowedUnimported: SHELL_ALLOWED_UNIMPORTED,
+        },
         {
           name: "@prisma/cli-engine",
           dir: ENGINE_DIR,
@@ -109,24 +122,7 @@ async function tarball(): Promise<readonly Finding[]> {
       shellPackage: "@prisma/cli",
       enginePackage: "@prisma/cli-engine",
       familyPackages: ["@prisma/composer-cli", "@prisma/orm-toolchain"],
-      exceptions: [
-        {
-          familyPackage: "@prisma/composer-cli",
-          familyPin: "0.6.1",
-          shellPin: "0.6.2",
-          reason: "engine 0.6.2 must publish before composer-cli can peer it",
-          removeWhen:
-            "composer-cli releases peering 0.6.2 and the follow-up bump PR pins that release",
-        },
-        {
-          familyPackage: "@prisma/orm-toolchain",
-          familyPin: "0.6.1",
-          shellPin: "0.6.2",
-          reason: "engine 0.6.2 must publish before orm-toolchain can peer it",
-          removeWhen:
-            "orm-toolchain releases peering 0.6.2 and the follow-up bump PR pins that release",
-        },
-      ],
+      exceptions: [],
       channel: CHANNEL,
       sandboxDir: join(WORK_DIR, "sandbox"),
     },

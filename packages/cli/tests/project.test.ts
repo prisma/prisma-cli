@@ -332,7 +332,11 @@ describe("prisma project list", () => {
   });
 
   it("requires credentials", async () => {
-    const result = await makeCli(fakeClient(), false).run(["project", "list"]);
+    const result = await makeCli(fakeClient(), false).run([
+      "project",
+      "list",
+      "--json",
+    ]);
 
     expect(result.exitCode).toBe(2);
     expect(resultFrame(result.json).envelope).toMatchObject({
@@ -371,10 +375,10 @@ describe("prisma project show", () => {
     // fact per line, under the labels this command already uses when
     // the directory is not linked.
     expect(result.presented?.presentation.stdout).toEqual([
-      `local repo: ${cwd}`,
-      "workspace: Acme Inc",
-      "project: Billing",
-      "region: us-east-1",
+      `local repo\t${cwd}`,
+      "workspace\tAcme Inc",
+      "project\tBilling",
+      "region\tus-east-1",
     ]);
   });
 
@@ -401,11 +405,10 @@ describe("prisma project show", () => {
       label: "Retry with an explicit Project",
       command: "prisma project show <id-or-name>",
     });
-    // "Not linked" is prose for a reader; stdout leaves the field empty.
+    // "Not linked" is prose for a reader; stdout leaves the absent field out.
     expect(result.presented?.presentation.stdout).toEqual([
-      `local repo: ${cwd}`,
-      "workspace: Acme Inc",
-      "project: ",
+      `local repo\t${cwd}`,
+      "workspace\tAcme Inc",
     ]);
   });
 
@@ -513,7 +516,11 @@ describe("prisma project show", () => {
   });
 
   it("requires credentials", async () => {
-    const result = await makeCli(fakeClient(), false).run(["project", "show"]);
+    const result = await makeCli(fakeClient(), false).run([
+      "project",
+      "show",
+      "--json",
+    ]);
 
     expect(result.exitCode).toBe(2);
     expect(resultFrame(result.json).envelope).toMatchObject({
@@ -550,6 +557,7 @@ describe("prisma project create", () => {
       },
       { kind: "summary", status: "info", text: "Saved .prisma/local.json" },
     ]);
+    expect(result.presented?.presentation.stdout).toEqual(["proj_new"]);
     expect(
       JSON.parse(
         await readFile(path.join(cwd, ".prisma", "local.json"), "utf8"),
@@ -699,6 +707,7 @@ describe("prisma project create", () => {
       "project",
       "create",
       "my-app",
+      "--json",
     ]);
 
     expect(result.exitCode).toBe(2);
@@ -723,6 +732,7 @@ describe("prisma project link", () => {
       action: "linked",
     });
     expect(blocks(result.presented)).toHaveLength(2);
+    expect(result.presented?.presentation.stdout).toEqual(["proj_2"]);
     expect(
       JSON.parse(
         await readFile(path.join(cwd, ".prisma", "local.json"), "utf8"),
@@ -877,7 +887,11 @@ describe("prisma project link", () => {
   });
 
   it("requires credentials", async () => {
-    const result = await makeCli(fakeClient(), false).run(["project", "link"]);
+    const result = await makeCli(fakeClient(), false).run([
+      "project",
+      "link",
+      "--json",
+    ]);
 
     expect(result.exitCode).toBe(2);
     expect(resultFrame(result.json).envelope).toMatchObject({
@@ -1000,6 +1014,7 @@ describe("prisma project rename", () => {
       "project",
       "rename",
       "Billing v2",
+      "--json",
     ]);
 
     expect(result.exitCode).toBe(2);
@@ -1233,6 +1248,10 @@ describe("prisma project env add", () => {
       status: "info",
       text: "Setting a new environment variable.",
     });
+    const created = result.presented?.data as { variable: { id: string } };
+    expect(result.presented?.presentation.stdout).toEqual([
+      created.variable.id,
+    ]);
   });
 
   it("creates the branch on demand and warns that preview has no default", async () => {
@@ -1479,6 +1498,12 @@ describe("prisma project env add", () => {
     expect(
       blocks(result.presented).find((block) => block.kind === "table"),
     ).toMatchObject({ columns: ["variable", "id", "status"] });
+    const written = result.presented?.data as {
+      variables: { key: string; id: string }[];
+    };
+    expect(result.presented?.presentation.stdout).toEqual(
+      written.variables.map((variable) => `${variable.key}\t${variable.id}\t`),
+    );
   });
 
   it("reports the keys written before a file import failed", async () => {
@@ -1647,6 +1672,7 @@ describe("prisma project env add", () => {
       "STRIPE_KEY=sk_test",
       "--role",
       "production",
+      "--json",
     ]);
 
     expect(result.exitCode).toBe(2);
@@ -1805,6 +1831,7 @@ describe("prisma project env update", () => {
       "STRIPE_KEY=sk_new",
       "--role",
       "production",
+      "--json",
     ]);
 
     expect(result.exitCode).toBe(2);
@@ -2188,6 +2215,7 @@ describe("prisma project env list", () => {
       "project",
       "env",
       "list",
+      "--json",
     ]);
 
     expect(result.exitCode).toBe(2);
@@ -2298,6 +2326,7 @@ describe("prisma project env delete", () => {
       "STRIPE_KEY",
       "--role",
       "production",
+      "--json",
     ]);
 
     expect(result.exitCode).toBe(2);
@@ -2583,6 +2612,7 @@ describe("prisma project delete", () => {
       "proj_1",
       "--confirm",
       "proj_1",
+      "--json",
     ]);
 
     expect(result.exitCode).toBe(2);
@@ -2956,12 +2986,235 @@ describe("prisma project transfer", () => {
       "tok",
       "--confirm",
       "proj_1",
+      "--json",
     ]);
 
     expect(result.exitCode).toBe(2);
     expect(resultFrame(result.json).envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.CREDENTIALS_REQUIRED" },
+    });
+  });
+});
+
+describe("project commands given an address", () => {
+  const ADDRESSED_PROJECTS = [
+    { ...API_PROJECTS[0], logicalId: "billing" },
+    { ...API_PROJECTS[1], logicalId: null },
+  ];
+
+  function addressedClient(deleted: string[] = [], posted: string[] = []) {
+    return fakeClient({
+      get: (apiPath, init) => {
+        if (apiPath !== "/v1/projects") {
+          return undefined;
+        }
+        const logicalId = (
+          init as { params?: { query?: { logicalId?: string } } } | undefined
+        )?.params?.query?.logicalId;
+        return {
+          data: {
+            data:
+              logicalId === undefined
+                ? ADDRESSED_PROJECTS
+                : ADDRESSED_PROJECTS.filter(
+                    (project) => project.logicalId === logicalId,
+                  ),
+            pagination: { hasMore: false, nextCursor: null },
+          },
+        };
+      },
+      del: (_apiPath, init) => {
+        deleted.push(
+          (init as { params: { path: { id: string } } }).params.path.id,
+        );
+        return { data: {} };
+      },
+      post: (apiPath, init) => {
+        posted.push(
+          `${apiPath} ${(init as { params: { path: { id: string } } }).params.path.id}`,
+        );
+        return { data: { data: {} } };
+      },
+    });
+  }
+
+  it("deletes the Project the app name names, with the address as the consent token", async () => {
+    const deleted: string[] = [];
+    const result = await makeCli(addressedClient(deleted)).run(
+      ["project", "delete", "@billing", "--confirm", "@billing"],
+      { cwd: await tempCwd() },
+    );
+
+    expect(result.exitCode).toBe(0);
+    expect(result.presented?.data).toMatchObject({
+      project: { id: "proj_1", name: "Billing" },
+    });
+    expect(deleted).toEqual(["proj_1"]);
+  });
+
+  it("refuses the project id as consent when the subject was an address", async () => {
+    const deleted: string[] = [];
+    const result = await makeCli(addressedClient(deleted)).run(
+      ["project", "delete", "@billing", "--confirm", "proj_1", "--json"],
+      { cwd: await tempCwd() },
+    );
+
+    expect(result.exitCode).toBe(2);
+    expect(resultFrame(result.json).envelope).toMatchObject({
+      ok: false,
+      error: {
+        code: "CLI.CONSENT_REQUIRED",
+        meta: { consentToken: "@billing" },
+      },
+    });
+    expect(deleted).toEqual([]);
+  });
+
+  it("refuses an environment on a Project's address and deletes nothing", async () => {
+    const deleted: string[] = [];
+    const result = await makeCli(addressedClient(deleted)).run(
+      [
+        "project",
+        "delete",
+        "@pr-42:billing",
+        "--confirm",
+        "@pr-42:billing",
+        "--json",
+      ],
+      { cwd: await tempCwd() },
+    );
+
+    expect(result.exitCode).toBe(2);
+    expect(resultFrame(result.json).envelope).toMatchObject({
+      ok: false,
+      error: {
+        code: "ADDRESS.USAGE_ERROR",
+        meta: { address: "@pr-42:billing" },
+      },
+    });
+    expect(deleted).toEqual([]);
+  });
+
+  it("refuses the address of something inside the app and deletes nothing", async () => {
+    const deleted: string[] = [];
+    const result = await makeCli(addressedClient(deleted)).run(
+      [
+        "project",
+        "delete",
+        "@billing.api",
+        "--confirm",
+        "@billing.api",
+        "--json",
+      ],
+      { cwd: await tempCwd() },
+    );
+
+    expect(result.exitCode).toBe(2);
+    expect(resultFrame(result.json).envelope).toMatchObject({
+      ok: false,
+      error: { code: "ADDRESS.WRONG_KIND", meta: { expected: "project" } },
+    });
+    expect(deleted).toEqual([]);
+  });
+
+  it("names the Project in the consent question when given an address", async () => {
+    const result = await makeCli(addressedClient()).run(
+      ["project", "delete", " @billing ", "--json"],
+      { cwd: await tempCwd() },
+    );
+
+    expect(resultFrame(result.json).envelope).toMatchObject({
+      ok: false,
+      error: {
+        code: "CLI.CONSENT_REQUIRED",
+        why: expect.stringContaining('Project "Billing" (proj_1)'),
+        meta: { consentToken: "@billing" },
+      },
+    });
+  });
+
+  it("transfers the Project an address names, with the address as the consent token", async () => {
+    const posted: string[] = [];
+    const result = await makeCli(addressedClient([], posted)).run(
+      [
+        "project",
+        "transfer",
+        "@billing",
+        "--recipient-token",
+        "tok_recipient",
+        "--confirm",
+        "@billing",
+      ],
+      { cwd: await tempCwd() },
+    );
+
+    expect(result.exitCode).toBe(0);
+    expect(posted).toEqual(["/v1/projects/{id}/transfer proj_1"]);
+  });
+
+  it("refuses an environment on a transfer's address and transfers nothing", async () => {
+    const posted: string[] = [];
+    const result = await makeCli(addressedClient([], posted)).run(
+      [
+        "project",
+        "transfer",
+        "@pr-42:billing",
+        "--recipient-token",
+        "tok_recipient",
+        "--confirm",
+        "@pr-42:billing",
+        "--json",
+      ],
+      { cwd: await tempCwd() },
+    );
+
+    expect(result.exitCode).toBe(2);
+    expect(resultFrame(result.json).envelope).toMatchObject({
+      ok: false,
+      error: { code: "ADDRESS.USAGE_ERROR" },
+    });
+    expect(posted).toEqual([]);
+  });
+
+  it("shows the Project an address names", async () => {
+    const result = await makeCli(addressedClient()).run(
+      ["project", "show", "@billing", "--json"],
+      { cwd: await tempCwd() },
+    );
+
+    expect(result.exitCode).toBe(0);
+    expect(resultFrame(result.json).envelope).toMatchObject({
+      ok: true,
+      result: { project: { id: "proj_1", name: "Billing" } },
+    });
+  });
+
+  it("links this directory to the Project an address names", async () => {
+    const cwd = await tempCwd();
+    const result = await makeCli(addressedClient()).run(
+      ["project", "link", "@billing"],
+      { cwd },
+    );
+
+    expect(result.exitCode).toBe(0);
+    expect(
+      JSON.parse(
+        await readFile(path.join(cwd, ".prisma", "local.json"), "utf8"),
+      ),
+    ).toMatchObject({ projectId: "proj_1" });
+  });
+
+  it("reports an app no Project was deployed for as not found", async () => {
+    const result = await makeCli(addressedClient()).run(
+      ["project", "show", "@storefront", "--json"],
+      { cwd: await tempCwd() },
+    );
+
+    expect(result.exitCode).toBe(2);
+    expect(resultFrame(result.json).envelope).toMatchObject({
+      ok: false,
+      error: { code: "ADDRESS.NOT_FOUND", meta: { app: "storefront" } },
     });
   });
 });

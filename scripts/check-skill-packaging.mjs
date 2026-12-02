@@ -32,9 +32,12 @@ import { fileURLToPath } from "node:url";
 import { readSkillFrontmatter } from "./skill-frontmatter.ts";
 
 const PACKAGE = "prisma";
+const PACKAGED_BINS = [
+  { name: "prisma", dir: "packages/prisma" },
+  { name: "@prisma/cli", dir: "packages/cli" },
+];
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const packageDir = join(repoRoot, "packages/prisma");
 const skillsRoot = join(repoRoot, "skills");
 
 const failures = [];
@@ -69,66 +72,68 @@ require_(
   `no skill under skills/ declares \`metadata.library: "${PACKAGE}"\` — the frontmatter is what routes a skill into a tarball, so without it nothing ships.`,
 );
 
-// pnpm pack, not npm pack: it runs the same `prepack` and rewrites the same
-// specifiers a real publish does.
-const work = mkdtempSync(join(tmpdir(), "skill-packaging-"));
-try {
-  execFileSync("pnpm", ["pack", "--pack-destination", work], {
-    cwd: packageDir,
-    stdio: ["ignore", "ignore", "inherit"],
-  });
-  const tarball = readdirSync(work).find((f) => f.endsWith(".tgz"));
-  if (tarball === undefined)
-    throw new Error(`pnpm pack produced no tarball for ${PACKAGE}`);
-  execFileSync("tar", ["xzf", tarball], { cwd: work });
-  const packedRoot = join(work, "package");
+for (const bin of PACKAGED_BINS) {
+  // pnpm pack, not npm pack: it runs the same `prepack` and rewrites the same
+  // specifiers a real publish does.
+  const work = mkdtempSync(join(tmpdir(), "skill-packaging-"));
+  try {
+    execFileSync("pnpm", ["pack", "--pack-destination", work], {
+      cwd: join(repoRoot, bin.dir),
+      stdio: ["ignore", "ignore", "inherit"],
+    });
+    const tarball = readdirSync(work).find((f) => f.endsWith(".tgz"));
+    if (tarball === undefined)
+      throw new Error(`pnpm pack produced no tarball for ${bin.name}`);
+    execFileSync("tar", ["xzf", tarball], { cwd: work });
+    const packedRoot = join(work, "package");
 
-  const packedVersion = JSON.parse(
-    readFileSync(join(packedRoot, "package.json"), "utf-8"),
-  ).version;
+    const packedVersion = JSON.parse(
+      readFileSync(join(packedRoot, "package.json"), "utf-8"),
+    ).version;
 
-  for (const name of expected) {
-    const packedSkillDir = join(packedRoot, "skills", name);
-    const packedSkill = join(packedSkillDir, "SKILL.md");
-    if (!existsSync(packedSkill)) {
-      require_(
-        false,
-        `the packed tarball has no skills/${name}/SKILL.md — check that "skills" is in the package's \`files\` and that the \`prepack\` script runs scripts/stage-skills.mjs.`,
+    for (const name of expected) {
+      const packedSkillDir = join(packedRoot, "skills", name);
+      const packedSkill = join(packedSkillDir, "SKILL.md");
+      if (!existsSync(packedSkill)) {
+        require_(
+          false,
+          `the packed ${bin.name} tarball has no skills/${name}/SKILL.md — check that "skills" is in the package's \`files\` and that the \`prepack\` script runs scripts/stage-skills.mjs.`,
+        );
+        continue;
+      }
+
+      const { library, libraryVersion } = readSkillFrontmatter(
+        readFileSync(packedSkill, "utf-8"),
       );
-      continue;
-    }
-
-    const { library, libraryVersion } = readSkillFrontmatter(
-      readFileSync(packedSkill, "utf-8"),
-    );
-    require_(
-      library === PACKAGE,
-      `the packed skills/${name}/SKILL.md declares metadata.library: "${library}", not "${PACKAGE}".`,
-    );
-    require_(
-      libraryVersion === packedVersion,
-      `the packed skills/${name}/SKILL.md is stamped metadata.library_version: "${libraryVersion}" but ships in ${PACKAGE}@${packedVersion} — the stamp is what tells a reader which CLI surface the skill describes. Run \`node scripts/set-version.ts ${packedVersion}\`.`,
-    );
-
-    // Byte equality with the tracked source: the tarball must serve exactly
-    // the instructions the repo records.
-    const sourceDir = join(skillsRoot, name);
-    const sourceFiles = filesUnder(sourceDir);
-    const packedFiles = filesUnder(packedSkillDir);
-    require_(
-      sourceFiles.join("\n") === packedFiles.join("\n"),
-      `the packed skills/${name}/ does not have the same files as ${relative(repoRoot, sourceDir)}/ (packed: ${packedFiles.join(", ")}; source: ${sourceFiles.join(", ")}).`,
-    );
-    for (const file of sourceFiles.filter((f) => packedFiles.includes(f))) {
       require_(
-        readFileSync(join(sourceDir, file), "utf-8") ===
-          readFileSync(join(packedSkillDir, file), "utf-8"),
-        `the packed skills/${name}/${file} differs from the tracked ${relative(repoRoot, join(sourceDir, file))}.`,
+        library === PACKAGE,
+        `the packed ${bin.name} skills/${name}/SKILL.md declares metadata.library: "${library}", not "${PACKAGE}".`,
       );
+      require_(
+        libraryVersion === packedVersion,
+        `the packed ${bin.name} skills/${name}/SKILL.md is stamped metadata.library_version: "${libraryVersion}" but ships in ${bin.name}@${packedVersion} — the stamp is what tells a reader which CLI surface the skill describes. Run \`node scripts/set-version.ts ${packedVersion}\`.`,
+      );
+
+      // Byte equality with the tracked source: the tarball must serve exactly
+      // the instructions the repo records.
+      const sourceDir = join(skillsRoot, name);
+      const sourceFiles = filesUnder(sourceDir);
+      const packedFiles = filesUnder(packedSkillDir);
+      require_(
+        sourceFiles.join("\n") === packedFiles.join("\n"),
+        `the packed ${bin.name} skills/${name}/ does not have the same files as ${relative(repoRoot, sourceDir)}/ (packed: ${packedFiles.join(", ")}; source: ${sourceFiles.join(", ")}).`,
+      );
+      for (const file of sourceFiles.filter((f) => packedFiles.includes(f))) {
+        require_(
+          readFileSync(join(sourceDir, file), "utf-8") ===
+            readFileSync(join(packedSkillDir, file), "utf-8"),
+          `the packed ${bin.name} skills/${name}/${file} differs from the tracked ${relative(repoRoot, join(sourceDir, file))}.`,
+        );
+      }
     }
+  } finally {
+    rmSync(work, { recursive: true, force: true });
   }
-} finally {
-  rmSync(work, { recursive: true, force: true });
 }
 
 if (failures.length > 0) {
@@ -138,5 +143,5 @@ if (failures.length > 0) {
   process.exit(1);
 }
 process.stderr.write(
-  `\nOK — the ${PACKAGE} tarball carries ${expected.join(", ")}, stamped with its version and identical to skills/.\n`,
+  `\nOK — the ${PACKAGED_BINS.map((b) => b.name).join(" and ")} tarballs carry ${expected.join(", ")}, stamped with their version and identical to skills/.\n`,
 );

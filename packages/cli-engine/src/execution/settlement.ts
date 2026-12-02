@@ -33,7 +33,12 @@ import {
   writeSections,
 } from "./rendering";
 import { emitFrame } from "./reporting";
-import { resolveExample, usageErrorCode } from "./stricli-adapter";
+import {
+  OWN_COMMAND_ROUTE,
+  resolveExample,
+  substituteBinName,
+  usageErrorCode,
+} from "./stricli-adapter";
 
 function undocumentedExitCode(
   def: AnyCommand,
@@ -129,7 +134,8 @@ export function settleErrored(
   diagnostics: readonly Diagnostic[] = [],
 ): void {
   const state = invocation.state;
-  state.settledExitCode = error.code === "CLI.PROMPT_CANCELLED" ? 3 : 2;
+  state.settledExitCode =
+    error.code === "CLI.PROMPT_CANCELLED" ? cancelledExitCode(state) : 2;
   emitErrored(invocation, {
     ok: false,
     commandId: state.commandId,
@@ -139,6 +145,15 @@ export function settleErrored(
     ),
     nextActions: nextActionsWithBinName(error.nextActions, invocation.cliName),
   });
+}
+
+/** A cancelled prompt exits 3, the user declining, unless a SIGTERM
+ *  cancelled it while it waited for input: that ends the run as the
+ *  signal it is. */
+function cancelledExitCode(state: Invocation["state"]): number {
+  return state.promptCancel.signal.reason === "SIGTERM"
+    ? signalExitCode("SIGTERM")
+    : 3;
 }
 
 /** The conventional code for a delivered signal: 128 + its number, so
@@ -441,9 +456,36 @@ function retiredInvocation(redirect: CommandRedirect): string {
   return `\`--${kebabCase(redirect.flag)}\` on \`${redirect.from}\``;
 }
 
-/** A retired invocation the redirect table claims: the run names its
- *  replacement instead of failing as an unknown command or flag. A
- *  retired flag can name a server command, whose stdout belongs to a
+function redirectNextActions(
+  redirect: CommandRedirect,
+  cliName: string,
+): NextAction[] {
+  const steps: NextAction[] = redirect.replacement.map((step, index) => ({
+    kind: "run-command",
+    label:
+      redirect.replacement.length === 1
+        ? "Use the replacement"
+        : `Step ${index + 1}`,
+    command: resolveExample(step, cliName),
+  }));
+  const help: NextAction[] =
+    redirect.help === undefined
+      ? []
+      : [
+          {
+            kind: "run-command",
+            label: "Read its help",
+            command: resolveExample(`${redirect.help} --help`, cliName),
+          },
+        ];
+  const docs: NextAction[] =
+    redirect.docsUrl === undefined
+      ? []
+      : [{ kind: "open-url", label: "Read the docs", url: redirect.docsUrl }];
+  return [...steps, ...help, ...docs];
+}
+
+/** A retired flag can name a server command, whose stdout belongs to a
  *  foreign client — so this settlement renders to stderr for the same
  *  reason settleUnhandled does. */
 export function settleCommandMoved(
@@ -455,23 +497,22 @@ export function settleCommandMoved(
   if (spec.commands[redirect.from]?.kind === "server-command") {
     invocation.state.format = "human";
   }
-  const useReplacement: NextAction = {
-    kind: "run-command",
-    label: "Use the replacement",
-    command: resolveExample(redirect.replacement, spec.name),
-  };
+  const nextActions = redirectNextActions(redirect, spec.name);
   emitErrored(invocation, {
     ok: false,
     commandId,
     error: {
-      code: "CLI.COMMAND_MOVED",
+      code: redirect.code ?? "CLI.COMMAND_MOVED",
       severity: "error",
-      summary: `${retiredInvocation(redirect)} has been replaced`,
+      summary:
+        redirect.summary === undefined
+          ? `${retiredInvocation(redirect)} has been replaced`
+          : substituteBinName(redirect.summary, spec.name),
       ...(redirect.reason === undefined ? {} : { why: redirect.reason }),
-      nextActions: [useReplacement],
+      nextActions,
     },
     diagnostics: [],
-    nextActions: [useReplacement],
+    nextActions,
   });
   return 2;
 }
@@ -481,7 +522,8 @@ export function commandSegments(
   spec: EngineSpec,
   prefix: readonly string[],
 ): readonly string[] {
-  return prefix[0] === spec.name ? prefix.slice(1) : prefix;
+  const path = prefix[0] === spec.name ? prefix.slice(1) : prefix;
+  return path.filter((segment) => segment !== OWN_COMMAND_ROUTE);
 }
 
 /** Maps stricli's own settlement (parse/route failures, framework bugs)

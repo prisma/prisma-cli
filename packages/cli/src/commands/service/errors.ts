@@ -1,10 +1,23 @@
 import type { NextAction } from "@prisma/cli-engine/protocol";
 import { CliStructuredError } from "@prisma/cli-engine/protocol";
 import { CLI_NAME } from "../../cli-name";
+import { formatCommandArgument } from "../../command-arguments";
 import { DomainApiError, type DomainRecord } from "../../lib/app/app-provider";
-import { formatDomainFailureFix } from "../../lib/app/domain-guidance";
+import {
+  domainStateGuidance,
+  waitsForPlatform,
+} from "../../lib/app/domain-guidance";
+import type { ServiceDomainTarget } from "./results";
 
-type DomainCommand = "add" | "show" | "delete" | "retry" | "wait";
+export type DomainCommand = "add" | "show" | "delete" | "retry" | "wait";
+
+export function domainRecoveryCommand(
+  command: DomainCommand,
+  hostname: string,
+  target: ServiceDomainTarget,
+): string {
+  return `service domain ${command} ${formatCommandArgument(hostname)} --service ${formatCommandArgument(target.service.id)} --project ${formatCommandArgument(target.project.id)} --branch ${formatCommandArgument(target.branch.name)}`;
+}
 
 export function runCommandAction(label: string, command: string): NextAction {
   return { kind: "run-command", label, command: `${CLI_NAME} ${command}` };
@@ -13,9 +26,6 @@ export function runCommandAction(label: string, command: string): NextAction {
 export function adviceAction(label: string): NextAction {
   return { kind: "user-choice", label };
 }
-
-const CNAME_HINT = /\bcname(?:s)?\s+to\b/;
-const PRISMA_BUILD_HOST = /\b((?:[a-z0-9-]+\.)+prisma\.build)\b/i;
 
 /**
  * Consent declined interactively. The engine settles this code as a
@@ -271,6 +281,50 @@ export function branchValueEmptyError(): CliStructuredError {
   );
 }
 
+export function branchNotFoundError(
+  project: { id: string; name: string },
+  branchName: string,
+): CliStructuredError {
+  return new CliStructuredError(
+    "SERVICE.BRANCH_NOT_FOUND",
+    `Project "${project.name}" has no branch named "${branchName}"`,
+    {
+      why: `Project "${project.name}" (${project.id}) has no branch named "${branchName}". The name may be mistyped, or the branch may have been deleted.`,
+      meta: { projectId: project.id, branchName },
+      nextActions: [
+        adviceAction(
+          "Pass --branch with the name of a branch the project has, or omit it to use the default branch.",
+        ),
+        runCommandAction(
+          "List the project's branches",
+          `branch list --project ${project.id}`,
+        ),
+      ],
+    },
+  );
+}
+
+export function defaultBranchMissingError(project: {
+  id: string;
+  name: string;
+}): CliStructuredError {
+  return new CliStructuredError(
+    "SERVICE.DEFAULT_BRANCH_MISSING",
+    `Project "${project.name}" has no default branch`,
+    {
+      why: `Project "${project.name}" (${project.id}) has branches, but none is marked as its default, so the command cannot tell which branch to use without --branch.`,
+      meta: { projectId: project.id },
+      nextActions: [
+        adviceAction("Pass --branch with the name of the branch to use."),
+        runCommandAction(
+          "List the project's branches",
+          `branch list --project ${project.id}`,
+        ),
+      ],
+    },
+  );
+}
+
 export function liveUrlUnavailableError(
   serviceName: string,
 ): CliStructuredError {
@@ -289,50 +343,30 @@ export function liveUrlUnavailableError(
   );
 }
 
-export function branchNotDeployableError(
-  branchName: string,
-): CliStructuredError {
-  return new CliStructuredError(
-    "SERVICE.BRANCH_NOT_DEPLOYABLE",
-    "Custom domains require the production branch",
-    {
-      why: `Custom domains on preview branch "${branchName}" are not supported in Public Beta.`,
-      nextActions: [
-        adviceAction(
-          "Use --branch production, or attach the domain after promoting/deploying to the production branch.",
-        ),
-        runCommandAction(
-          "Add on production",
-          "service domain add <hostname> --service <name> --branch production",
-        ),
-      ],
-    },
-  );
-}
-
 export function domainHostnameInvalidError(
   hostname: string,
-  why?: string,
+  branchName?: string,
 ): CliStructuredError {
   return new CliStructuredError(
     "SERVICE.DOMAIN_HOSTNAME_INVALID",
     `Invalid custom domain "${hostname}"`,
     {
-      why:
-        why ??
-        "Custom domains must be valid hostnames without protocol, path, wildcard, or port.",
+      why: "Custom domains must be valid hostnames without protocol, path, wildcard, or port.",
       nextActions: [
         adviceAction("Pass a hostname like shop.acme.com."),
         runCommandAction(
           "Add a domain",
-          "service domain add shop.acme.com --service <name>",
+          `service domain add shop.acme.com --service <name>${branchName === undefined ? "" : ` --branch ${formatCommandArgument(branchName)}`}`,
         ),
       ],
     },
   );
 }
 
-export function domainNotFoundError(hostname: string): CliStructuredError {
+export function domainNotFoundError(
+  hostname: string,
+  target: ServiceDomainTarget,
+): CliStructuredError {
   return new CliStructuredError(
     "SERVICE.DOMAIN_NOT_FOUND",
     `Custom domain "${hostname}" not found`,
@@ -344,44 +378,44 @@ export function domainNotFoundError(hostname: string): CliStructuredError {
         ),
         runCommandAction(
           "Add the domain",
-          `service domain add ${hostname} --service <name>`,
+          domainRecoveryCommand("add", hostname, target),
         ),
       ],
     },
   );
 }
 
-function formatDomainFailureWhy(domain: DomainRecord): string {
-  if (!domain.failureReason) {
-    return "The platform reported a terminal failed state for this custom domain.";
-  }
-  if (!domain.failureCategory) {
-    return domain.failureReason;
-  }
-  return `${domain.failureCategory}: ${domain.failureReason}`;
-}
-
+/** `service domain wait` saw a state that waiting cannot get past. */
 export function domainVerificationFailedError(
   hostname: string,
   domain: DomainRecord,
+  target: ServiceDomainTarget,
 ): CliStructuredError {
-  const why = formatDomainFailureWhy(domain);
-  const guidance = formatDomainFailureFix(domain);
+  const guidance = domainStateGuidance(
+    { ...domain, serviceId: domain.appId },
+    `${CLI_NAME} ${domainRecoveryCommand("retry", hostname, target)}`,
+  );
   return new CliStructuredError(
     "SERVICE.DOMAIN_VERIFICATION_FAILED",
-    `Custom domain "${hostname}" failed verification`,
+    `Custom domain "${hostname}" cannot become active`,
     {
-      why,
+      why:
+        guidance?.waitingOn ?? `The domain is in the state "${domain.state}".`,
+      meta: { state: domain.state },
       nextActions: [
-        ...(guidance ? [adviceAction(guidance)] : []),
+        ...(guidance?.fix ? [adviceAction(guidance.fix)] : []),
         runCommandAction(
           "Show the domain",
-          `service domain show ${hostname} --service <name>`,
+          domainRecoveryCommand("show", hostname, target),
         ),
-        runCommandAction(
-          "Retry verification",
-          `service domain retry ${hostname} --service <name>`,
-        ),
+        ...(domain.state === "certificate_failed"
+          ? [
+              runCommandAction(
+                "Retry the certificate",
+                domainRecoveryCommand("retry", hostname, target),
+              ),
+            ]
+          : []),
       ],
     },
   );
@@ -389,25 +423,47 @@ export function domainVerificationFailedError(
 
 export function domainVerificationTimeoutError(
   hostname: string,
-  lastStatus: string,
+  domain: DomainRecord,
+  target: ServiceDomainTarget,
 ): CliStructuredError {
+  const guidance = domainStateGuidance(
+    { ...domain, serviceId: domain.appId },
+    `${CLI_NAME} ${domainRecoveryCommand("retry", hostname, target)}`,
+  );
   return new CliStructuredError(
     "SERVICE.DOMAIN_VERIFICATION_TIMEOUT",
     `Timed out waiting for "${hostname}" to become active`,
     {
-      why: `The domain is still "${lastStatus}".`,
+      why: `The domain is still "${domain.state}".${guidance ? ` ${guidance.waitingOn}` : ""}`,
+      meta: { state: domain.state },
       nextActions: [
+        ...(guidance?.fix ? [adviceAction(guidance.fix)] : []),
         runCommandAction(
           "Show the domain",
-          `service domain show ${hostname} --service <name>`,
+          domainRecoveryCommand("show", hostname, target),
         ),
-        adviceAction("Retry wait with a longer --timeout."),
+        ...(domain.state === "update_failed"
+          ? [
+              runCommandAction(
+                "Try again",
+                domainRecoveryCommand("retry", hostname, target),
+              ),
+            ]
+          : []),
+        adviceAction(
+          waitsForPlatform(domain) && !guidance?.failed
+            ? "Retry wait with a longer --timeout. If the domain stays in this state, contact support."
+            : "Retry wait with a longer --timeout.",
+        ),
       ],
     },
   );
 }
 
-export function timeoutInvalidError(value: string): CliStructuredError {
+export function timeoutInvalidError(
+  value: string,
+  branchName?: string,
+): CliStructuredError {
   return new CliStructuredError(
     "SERVICE.TIMEOUT_INVALID",
     `Invalid timeout "${value}"`,
@@ -416,7 +472,7 @@ export function timeoutInvalidError(value: string): CliStructuredError {
       nextActions: [
         runCommandAction(
           "Wait with a valid timeout",
-          "service domain wait shop.acme.com --service <name> --timeout 15m",
+          `service domain wait shop.acme.com --service <name> --timeout 15m${branchName === undefined ? "" : ` --branch ${formatCommandArgument(branchName)}`}`,
         ),
       ],
     },
@@ -434,27 +490,46 @@ export function domainCommandError(
   command: DomainCommand,
   error: unknown,
   hostname: string,
+  target: ServiceDomainTarget,
 ): CliStructuredError {
   if (error instanceof DomainApiError) {
-    const known = domainApiFailure(command, error, hostname);
+    const known = domainApiFailure(command, error, hostname, target);
     if (known) {
       return known;
     }
   }
 
+  if (error instanceof DomainApiError && error.status >= 500) {
+    return domainCommandFailed(command, hostname, target, error, {
+      why: "The operation failed for reasons we are not sure about. You can try again, or contact support.",
+      meta: { status: error.status },
+    });
+  }
+  return domainCommandFailed(command, hostname, target, error, {
+    why: error instanceof Error ? error.message : String(error),
+    meta: debugMeta(error),
+  });
+}
+
+function domainCommandFailed(
+  command: DomainCommand,
+  hostname: string,
+  target: ServiceDomainTarget,
+  cause: unknown,
+  detail: { why: string; meta: Record<string, unknown> },
+): CliStructuredError {
   return new CliStructuredError(
     "SERVICE.DEPLOY_FAILED",
     `Custom domain ${command} failed`,
     {
-      why: error instanceof Error ? error.message : String(error),
-      meta: debugMeta(error),
+      ...detail,
       nextActions: [
         runCommandAction(
           "Show the domain",
-          `service domain show ${hostname} --service <name>`,
+          domainRecoveryCommand("show", hostname, target),
         ),
       ],
-      cause: error,
+      cause,
     },
   );
 }
@@ -463,15 +538,13 @@ function domainApiFailure(
   command: DomainCommand,
   error: DomainApiError,
   hostname: string,
+  target: ServiceDomainTarget,
 ): CliStructuredError | null {
   if (command === "add") {
-    return domainAddFailure(error, hostname);
+    return domainAddFailure(error, hostname, target);
   }
   if (error.status === 404) {
-    return domainNotFoundError(hostname);
-  }
-  if (command === "retry" && error.status === 409) {
-    return domainRetryNotEligibleError(hostname, error);
+    return domainNotFoundError(hostname, target);
   }
   return null;
 }
@@ -479,24 +552,13 @@ function domainApiFailure(
 function domainAddFailure(
   error: DomainApiError,
   hostname: string,
+  target: ServiceDomainTarget,
 ): CliStructuredError | null {
-  if (
-    (error.status === 400 || error.status === 422) &&
-    isDomainDnsError(error)
-  ) {
-    return domainDnsNotConfiguredError(hostname, error);
+  if (error.code === "invalid-hostname" || error.status === 400) {
+    return domainHostnameRejectedError(hostname, error, target);
   }
-  if (error.status === 400) {
-    return domainHostnameRejectedError(hostname, error);
-  }
-  if (error.status === 429 || isDomainQuotaError(error)) {
-    return domainQuotaExceededError(error);
-  }
-  if (error.status === 409) {
-    return domainAlreadyRegisteredError(hostname, error);
-  }
-  if (error.status === 422) {
-    return domainRequiresDeploymentError(hostname, error);
+  if (error.code === "quota-exceeded") {
+    return domainQuotaExceededError(error, target);
   }
   return null;
 }
@@ -504,6 +566,7 @@ function domainAddFailure(
 function domainHostnameRejectedError(
   hostname: string,
   error: DomainApiError,
+  target: ServiceDomainTarget,
 ): CliStructuredError {
   return new CliStructuredError(
     "SERVICE.DOMAIN_HOSTNAME_INVALID",
@@ -512,162 +575,73 @@ function domainHostnameRejectedError(
       why: error.message,
       meta: debugMeta(error),
       nextActions: [
-        adviceAction(
-          "Pass a valid hostname like shop.acme.com and make sure DNS can be verified.",
-        ),
+        adviceAction("Pass a hostname like shop.acme.com."),
         runCommandAction(
           "Add a domain",
-          "service domain add shop.acme.com --service <name>",
+          domainRecoveryCommand("add", hostname, target),
         ),
       ],
     },
   );
 }
 
-function domainQuotaExceededError(error: DomainApiError): CliStructuredError {
+function domainQuotaExceededError(
+  error: DomainApiError,
+  target: ServiceDomainTarget,
+): CliStructuredError {
   return new CliStructuredError(
     "SERVICE.DOMAIN_QUOTA_EXCEEDED",
     "Custom domain quota exceeded",
     {
       why: error.message,
       meta: debugMeta(error),
-      nextActions: [
-        adviceAction(
-          "Delete an existing custom domain before adding another one.",
-        ),
-        runCommandAction(
-          "Delete a domain",
-          "service domain delete <hostname> --service <name>",
-        ),
-      ],
-    },
-  );
-}
-
-function domainAlreadyRegisteredError(
-  hostname: string,
-  error: DomainApiError,
-): CliStructuredError {
-  return new CliStructuredError(
-    "SERVICE.DOMAIN_ALREADY_REGISTERED",
-    `Custom domain "${hostname}" is already registered`,
-    {
-      why: error.hint ?? error.message,
-      meta: debugMeta(error),
-      nextActions: [
-        adviceAction(
-          "Select the service that owns this hostname and delete it there, or contact Prisma support if you cannot access it.",
-        ),
-      ],
-    },
-  );
-}
-
-function domainRequiresDeploymentError(
-  hostname: string,
-  error: DomainApiError,
-): CliStructuredError {
-  return new CliStructuredError(
-    "SERVICE.NO_VERSIONS",
-    "Custom domain requires a live production version",
-    {
-      why: "The selected production service does not have a promoted version that can receive a custom domain.",
-      meta: debugMeta(error),
-      nextActions: [
-        // Legacy paired "rerun the domain command" with the fix line
-        // that told the user what to do first. The deploy action went
-        // with the dropped command; without the advice the only thing
-        // left told the user to rerun what had just failed.
-        adviceAction(
-          "Promote a version on the service's production branch, then add the domain again.",
-        ),
-        runCommandAction(
-          "Add the domain",
-          `service domain add ${hostname} --service <name>`,
-        ),
-      ],
-    },
-  );
-}
-
-function domainRetryNotEligibleError(
-  hostname: string,
-  error: DomainApiError,
-): CliStructuredError {
-  return new CliStructuredError(
-    "SERVICE.DOMAIN_RETRY_NOT_ELIGIBLE",
-    `Custom domain "${hostname}" is not eligible for retry`,
-    {
-      why: error.message,
-      meta: debugMeta(error),
-      nextActions: [
-        adviceAction(
-          "Wait for the current verification or TLS step to finish, then rerun retry if the domain fails.",
-        ),
-        runCommandAction(
-          "Show the domain",
-          `service domain show ${hostname} --service <name>`,
-        ),
-      ],
-    },
-  );
-}
-
-function isDomainQuotaError(error: DomainApiError): boolean {
-  if (error.status !== 409) {
-    return false;
-  }
-  const text = `${error.message} ${error.hint ?? ""}`.toLowerCase();
-  return (
-    text.includes("quota") || text.includes("maximum") || text.includes("limit")
-  );
-}
-
-function isDomainDnsError(error: DomainApiError): boolean {
-  const text = `${error.message} ${error.hint ?? ""}`.toLowerCase();
-  return (
-    text.includes("dns is not configured") ||
-    text.includes("dns verification failed") ||
-    text.includes("no cname") ||
-    text.includes("cname record") ||
-    text.includes("no a/aaaa") ||
-    CNAME_HINT.test(text)
-  );
-}
-
-function domainDnsNotConfiguredError(
-  hostname: string,
-  error: DomainApiError,
-): CliStructuredError {
-  const target = extractDomainDnsTarget(error);
-  const record = target ? `CNAME ${hostname} -> ${target}` : null;
-  return new CliStructuredError(
-    "SERVICE.DOMAIN_DNS_NOT_CONFIGURED",
-    `DNS is not configured for "${hostname}"`,
-    {
-      why: error.hint ?? error.message,
-      meta: { ...debugMeta(error), ...(record ? { dnsRecord: record } : {}) },
-      nextActions: record
-        ? [
-            adviceAction(
-              `Add ${record} at your DNS provider, then rerun the domain command.`,
-            ),
-            runCommandAction(
-              "Add the domain",
-              `service domain add ${hostname} --service <name>`,
-            ),
-          ]
+      nextActions: error.hint
+        ? [adviceAction(error.hint)]
         : [
             adviceAction(
-              "The platform did not return the required DNS target. Re-run with --log-level verbose for the underlying API response details.",
+              "Delete an existing custom domain before adding another one.",
+            ),
+            runCommandAction(
+              "Delete a domain",
+              domainRecoveryCommand("delete", "<hostname>", target),
             ),
           ],
     },
   );
 }
 
-function extractDomainDnsTarget(error: DomainApiError): string | null {
-  const text = `${error.hint ?? ""} ${error.message}`;
-  const match = PRISMA_BUILD_HOST.exec(text);
-  return match?.[1]?.toLowerCase() ?? null;
+/**
+ * `service domain retry` got HTTP 429: the API's request rate limit, or
+ * the workspace's hourly limit of new certificates. The API's message
+ * says which, and `Retry-After` says when to run it again.
+ */
+export function domainRetryRateLimitedError(
+  hostname: string,
+  error: DomainApiError,
+  target: ServiceDomainTarget,
+): CliStructuredError {
+  const wait =
+    error.retryAfterSeconds === null
+      ? "later"
+      : `in ${Math.max(1, Math.ceil(error.retryAfterSeconds / 60))} minute(s)`;
+  return new CliStructuredError(
+    "SERVICE.DOMAIN_RETRY_RATE_LIMITED",
+    `"${hostname}" was not retried: a limit was reached`,
+    {
+      why: error.apiMessage,
+      meta: {
+        ...debugMeta(error),
+        retryAfterSeconds: error.retryAfterSeconds,
+      },
+      nextActions: [
+        ...(error.hint ? [adviceAction(error.hint)] : []),
+        adviceAction(`Run the retry again ${wait}.`),
+        runCommandAction(
+          "Retry the domain",
+          domainRecoveryCommand("retry", hostname, target),
+        ),
+      ],
+      cause: error,
+    },
+  );
 }

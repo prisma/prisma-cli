@@ -4,8 +4,18 @@
  * layouts npm and pnpm produce, a workspace with two members, and every
  * state a copy can be in.
  */
-import { chmod, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  lstat,
+  mkdir,
+  readFile,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import path from "node:path";
+import { realpathOr } from "@prisma/cli-engine";
 import { createTestCli } from "@prisma/cli-engine/testing";
 import { describe, expect, it } from "vitest";
 
@@ -14,12 +24,17 @@ import type {
   SkillsListResult,
   SkillsSyncResult,
 } from "../src/commands/skills/results";
-import { agentSkillDirs, DEFAULT_AGENTS } from "../src/lib/skills/allowlist";
+import {
+  type AgentName,
+  agentSkillDirs,
+  DEFAULT_AGENTS,
+} from "../src/lib/skills/allowlist";
 import {
   installPackage,
   isolateModuleResolution,
   makeProjectRoot,
   seedSyncedSkill,
+  writeConfigFile,
   writeMember,
   writeSkillTree,
   writeWorkspaceConfig,
@@ -408,7 +423,7 @@ describe("skills sync", () => {
     );
   });
 
-  it("anchors at the directory it runs in, never a directory above it", async () => {
+  it("syncs into the workspace root when run inside a workspace member", async () => {
     const root = await makeProjectRoot();
     await writeWorkspaceConfig(root, ["apps/*"]);
     await writeMember(root, "apps/web");
@@ -419,13 +434,263 @@ describe("skills sync", () => {
       member: "apps/web",
     });
     const member = path.join(root, "apps/web");
+    const nested = path.join(member, "src");
+    await mkdir(nested, { recursive: true });
 
-    const { exitCode, result } = await runSync(member);
+    const { exitCode, result } = await runSync(nested);
 
     expect(exitCode).toBe(0);
-    expect(result.projectRoot).toBe(member);
-    expect(await stampOf(member, ".claude/skills", "prisma-8")).toBe("8.1.0");
-    expect(await exists(path.join(root, ".claude", "skills"))).toBe(false);
+    expect(result.projectRoot).toBe(root);
+    expect(await stampOf(root, ".claude/skills", "prisma-8")).toBe("8.1.0");
+    expect(await exists(path.join(member, ".claude"))).toBe(false);
+    expect(await exists(path.join(nested, ".claude"))).toBe(false);
+  });
+
+  it("reads the workspace root's skills config from a member whose own config ends the chain", async () => {
+    const root = await makeProjectRoot();
+    await writeWorkspaceConfig(root, ["apps/*"]);
+    await writeMember(root, "apps/web");
+    await installPackage(root, {
+      name: "@prisma/orm-postgres",
+      version: "8.1.0",
+      skills: ["prisma-8"],
+      member: "apps/web",
+    });
+    await writeConfigFile(root, { skills: { agents: ["claude"] } });
+    const member = path.join(root, "apps/web");
+    await writeConfigFile(member, {
+      parent: false,
+      skills: { agents: ["cursor"] },
+    });
+
+    const sync = await runSync(member);
+    const list = await runList(member);
+
+    expect(sync.exitCode).toBe(0);
+    expect(sync.result.agents).toEqual(["claude"]);
+    expect(await stampOf(root, ".claude/skills", "prisma-8")).toBe("8.1.0");
+    expect(await exists(path.join(root, ".cursor"))).toBe(false);
+    expect(list.result.projectRoot).toBe(root);
+    expect(list.result.upToDate).toBe(true);
+  });
+
+  it("fails in a member when the workspace root's skills section is invalid", async () => {
+    const root = await makeProjectRoot();
+    await writeWorkspaceConfig(root, ["apps/*"]);
+    await writeMember(root, "apps/web");
+    await writeConfigFile(root, { skills: { agents: ["nobody"] } });
+
+    const run = await makeCli().run(["skills", "sync", "--json"], {
+      cwd: path.join(root, "apps/web"),
+    });
+
+    expect(run.exitCode).not.toBe(0);
+    expect(run.stdout).toContain("SKILLS.CONFIG_INVALID");
+    expect(await exists(path.join(root, ".claude"))).toBe(false);
+  });
+
+  it("writes the opt-out at the workspace root when run inside a member", async () => {
+    const root = await makeProjectRoot();
+    await writeWorkspaceConfig(root, ["apps/*"]);
+    await writeMember(root, "apps/web");
+    const member = path.join(root, "apps/web");
+
+    const { exitCode } = await runSync(member, ["--disable"]);
+
+    expect(exitCode).toBe(0);
+    expect(await exists(path.join(root, ".prisma", "skills.json"))).toBe(true);
+    expect(await exists(path.join(member, ".prisma"))).toBe(false);
+  });
+
+  it("warns that a member's own skills section has no effect, naming the root config", async () => {
+    const root = await makeProjectRoot();
+    await writeWorkspaceConfig(root, ["apps/*"]);
+    await writeMember(root, "apps/web");
+    await writeConfigFile(root, { skills: { agents: ["claude"] } });
+    const cli = createTestCli({
+      commandFamilies: [skillsCommandFamily],
+      commands: SKILLS_COMMANDS,
+      groups: { skills: { brief: "Keep Prisma agent skills current" } },
+      config: { skills: { agents: ["cursor"] } },
+      now: () => new Date(0),
+    });
+
+    for (const command of ["sync", "list"]) {
+      const run = await cli.run(["skills", command], {
+        cwd: path.join(root, "apps/web"),
+      });
+      const ignored = (run.presented?.diagnostics ?? []).filter(
+        (diagnostic) => diagnostic.code === "SKILLS.MEMBER_CONFIG_IGNORED",
+      );
+
+      expect(run.exitCode).toBe(0);
+      expect(ignored.map((diagnostic) => diagnostic.summary)).toEqual([
+        expect.stringContaining(
+          path.join(root, "apps/web", "prisma.config.ts"),
+        ),
+      ]);
+      expect(ignored[0]?.nextActions[0]?.label).toBe(
+        `Move the skills section to ${path.join(realpathOr(root), "prisma.config.ts")}.`,
+      );
+    }
+  });
+
+  describe("what an earlier CLI left in a workspace member", () => {
+    async function makeMemberWithLeftovers(): Promise<{
+      root: string;
+      member: string;
+    }> {
+      const root = await makeProjectRoot();
+      await writeWorkspaceConfig(root, ["apps/*"]);
+      await writeMember(root, "apps/web");
+      const member = path.join(root, "apps/web");
+      await installPackage(root, {
+        name: "@prisma/orm-postgres",
+        version: "8.1.0",
+        skills: ["prisma-8"],
+        member: "apps/web",
+      });
+      await seedSyncedSkill(member, ".claude/skills", {
+        skill: "prisma-8",
+        library: "@prisma/orm-postgres",
+        version: "8.0.0",
+      });
+      await writeSkillTree(path.join(member, ".claude/skills", "mine"), {
+        skill: "mine",
+        library: "@acme/not-prisma",
+        version: "1.0.0",
+      });
+      await mkdir(path.join(member, ".prisma"), { recursive: true });
+      await writeFile(
+        path.join(member, ".prisma", "skills.json"),
+        `${JSON.stringify({ check: false })}\n`,
+        "utf8",
+      );
+      await writeFile(
+        path.join(member, "package.json"),
+        `${JSON.stringify({ name: "web", scripts: { postinstall: "prisma skills sync || exit 0" } })}\n`,
+        "utf8",
+      );
+      return { root, member };
+    }
+
+    function leftoverSummaries(run: {
+      presented?: {
+        diagnostics?: readonly { code: string; summary: string }[];
+      };
+    }): string[] {
+      return (run.presented?.diagnostics ?? [])
+        .filter((diagnostic) => diagnostic.code === "SKILLS.MEMBER_LEFTOVER")
+        .map((diagnostic) => diagnostic.summary);
+    }
+
+    it.each([
+      "list",
+      "sync",
+    ])("skills %s reports the stamped copies, the opt-out and the hook, and removes nothing", async (command) => {
+      const { member } = await makeMemberWithLeftovers();
+
+      const run = await makeCli().run(["skills", command], { cwd: member });
+
+      expect(run.exitCode).toBe(0);
+      expect(leftoverSummaries(run)).toEqual([
+        expect.stringContaining(
+          `The skill copy ${path.join(member, ".claude/skills", "prisma-8")}`,
+        ),
+        expect.stringContaining(path.join(member, ".prisma", "skills.json")),
+        expect.stringContaining(path.join(member, "package.json")),
+      ]);
+      expect(await stampOf(member, ".claude/skills", "prisma-8")).toBe("8.0.0");
+      expect(await exists(path.join(member, ".claude/skills", "mine"))).toBe(
+        true,
+      );
+      expect(await exists(path.join(member, ".prisma", "skills.json"))).toBe(
+        true,
+      );
+    });
+
+    it("leaves the root's copies alone when the member's agent directory links to them", async () => {
+      const { root, member } = await makeMemberWithLeftovers();
+      await runSync(root);
+      await rm(path.join(member, ".claude"), { recursive: true });
+      await symlink(path.join(root, ".claude"), path.join(member, ".claude"));
+
+      for (const command of ["list", "sync"]) {
+        const run = await makeCli().run(["skills", command], { cwd: member });
+
+        expect(run.exitCode).toBe(0);
+        expect(
+          leftoverSummaries(run).filter((summary) =>
+            summary.includes("skill cop"),
+          ),
+        ).toEqual([]);
+      }
+      expect(await stampOf(root, ".claude/skills", "prisma-8")).toBe("8.1.0");
+    });
+  });
+
+  it("anchors at the directory it runs in when no workspace declares it a member", async () => {
+    const root = await makeProjectRoot();
+    await writeWorkspaceConfig(root, ["apps/*"]);
+    const tools = path.join(root, "tools");
+    await mkdir(tools, { recursive: true });
+    await installPackage(root, {
+      name: "@prisma/orm-postgres",
+      version: "8.1.0",
+      skills: ["prisma-8"],
+    });
+    const outside = await makeProjectRoot();
+    const nested = path.join(outside, "packages", "db");
+    await mkdir(nested, { recursive: true });
+    await installPackage(outside, {
+      name: "@prisma/orm-postgres",
+      version: "8.1.0",
+      skills: ["prisma-8"],
+    });
+
+    const inTools = await runSync(tools);
+    const inNested = await runSync(nested);
+
+    expect(inTools.result.projectRoot).toBe(tools);
+    expect(await stampOf(tools, ".claude/skills", "prisma-8")).toBe("8.1.0");
+    expect(await exists(path.join(root, ".claude"))).toBe(false);
+    expect(inNested.result.projectRoot).toBe(nested);
+    expect(await stampOf(nested, ".claude/skills", "prisma-8")).toBe("8.1.0");
+    expect(await exists(path.join(outside, ".claude"))).toBe(false);
+  });
+
+  it("syncs into the workspace root from a member of a workspace reached through a symbolic link", async () => {
+    const root = await makeProjectRoot();
+    await writeWorkspaceConfig(root, ["apps/*"]);
+    await writeMember(root, "apps/web");
+    await installPackage(root, {
+      name: "@prisma/orm-postgres",
+      version: "8.1.0",
+      skills: ["prisma-8"],
+      member: "apps/web",
+    });
+    const linkParent = await makeProjectRoot();
+    const linkedRoot = path.join(linkParent, "checkout");
+    await symlink(root, linkedRoot, "dir");
+
+    const { result } = await runSync(path.join(linkedRoot, "apps", "web"));
+
+    expect(result.projectRoot).toBe(linkedRoot);
+    expect(await stampOf(root, ".claude/skills", "prisma-8")).toBe("8.1.0");
+    expect(await exists(path.join(root, "apps", "web", ".claude"))).toBe(false);
+  });
+
+  it("anchors at a member directory that is itself a symbolic link, which the workspace globs do not list", async () => {
+    const root = await makeProjectRoot();
+    await writeWorkspaceConfig(root, ["apps/*"]);
+    const elsewhere = await makeProjectRoot();
+    await mkdir(path.join(root, "apps"), { recursive: true });
+    const linkedMember = path.join(root, "apps", "web");
+    await symlink(elsewhere, linkedMember, "dir");
+
+    const { result } = await runSync(linkedMember);
+
+    expect(result.projectRoot).toBe(linkedMember);
   });
 
   it("syncs from a bun layout: package.json workspaces, a bun lockfile, plain node_modules", async () => {
@@ -1267,5 +1532,542 @@ describe("harness directories that already exist", () => {
     const { result } = await runSync(root);
 
     expect(result.synced[0]?.dirs).toEqual([".claude/skills"]);
+  });
+});
+
+describe("skill directories reached through a symbolic link", () => {
+  function configuredCli(agents: readonly AgentName[]) {
+    return createTestCli({
+      commandFamilies: [skillsCommandFamily],
+      commands: SKILLS_COMMANDS,
+      groups: { skills: { brief: "Keep Prisma agent skills current" } },
+      config: { skills: { agents: [...agents] } },
+      now: () => new Date(0),
+    });
+  }
+
+  async function syncAs(
+    root: string,
+    agents: readonly AgentName[],
+  ): Promise<{ exitCode: number; result: SkillsSyncResult }> {
+    const run = await configuredCli(agents).run(["skills", "sync"], {
+      cwd: root,
+    });
+    return {
+      exitCode: run.exitCode,
+      result: run.presented?.data as SkillsSyncResult,
+    };
+  }
+
+  async function linkDir(root: string, from: string, to: string) {
+    await mkdir(path.join(root, to), { recursive: true });
+    await mkdir(path.dirname(path.join(root, from)), { recursive: true });
+    await symlink(path.join(root, to), path.join(root, from), "junction");
+  }
+
+  async function installPostgres(root: string): Promise<void> {
+    await installPackage(root, {
+      name: "@prisma/orm-postgres",
+      version: "8.1.0",
+      skills: ["prisma-8"],
+    });
+  }
+
+  it("keeps the copies on a later sync when the configured directory links to another agent's", async () => {
+    const root = await makeProjectRoot();
+    await installPostgres(root);
+    await linkDir(root, ".claude/skills", ".agents/skills");
+
+    await syncAs(root, ["claude"]);
+    const { exitCode, result } = await syncAs(root, ["claude"]);
+
+    expect(exitCode).toBe(0);
+    expect(result.pruned).toEqual([]);
+    expect(await stampOf(root, ".agents/skills", "prisma-8")).toBe("8.1.0");
+    expect(await stampOf(root, ".claude/skills", "prisma-8")).toBe("8.1.0");
+  });
+
+  it("keeps the copies on a later sync when another agent's directory links to the configured one", async () => {
+    const root = await makeProjectRoot();
+    await installPostgres(root);
+    await linkDir(root, ".claude/skills", ".agents/skills");
+
+    await syncAs(root, ["agents"]);
+    const { exitCode, result } = await syncAs(root, ["agents"]);
+
+    expect(exitCode).toBe(0);
+    expect(result.pruned).toEqual([]);
+    expect(await stampOf(root, ".agents/skills", "prisma-8")).toBe("8.1.0");
+  });
+
+  it("keeps the copy a configured skill directory links to", async () => {
+    const root = await makeProjectRoot();
+    await installPostgres(root);
+    await seedSyncedSkill(root, ".agents/skills", {
+      skill: "prisma-8",
+      library: "@prisma/orm-postgres",
+      version: "8.1.0",
+    });
+    await linkDir(root, ".claude/skills/prisma-8", ".agents/skills/prisma-8");
+
+    const { exitCode, result } = await syncAs(root, ["claude"]);
+
+    expect(exitCode).toBe(0);
+    expect(result.pruned).toEqual([]);
+    expect(await stampOf(root, ".agents/skills", "prisma-8")).toBe("8.1.0");
+    expect(await stampOf(root, ".claude/skills", "prisma-8")).toBe("8.1.0");
+  });
+
+  it("updates a stale copy through a skill link and keeps the link", async () => {
+    const root = await makeProjectRoot();
+    await installPostgres(root);
+    await seedSyncedSkill(root, ".agents/skills", {
+      skill: "prisma-8",
+      library: "@prisma/orm-postgres",
+      version: "8.0.0",
+    });
+    await linkDir(root, ".claude/skills/prisma-8", ".agents/skills/prisma-8");
+
+    const first = await syncAs(root, ["claude"]);
+    const second = await syncAs(root, ["claude"]);
+
+    expect(first.result.synced[0]?.dirs).toEqual([".claude/skills"]);
+    expect(second.result.pruned).toEqual([]);
+    expect(
+      (
+        await lstat(path.join(root, ".claude/skills/prisma-8"))
+      ).isSymbolicLink(),
+    ).toBe(true);
+    expect(await stampOf(root, ".agents/skills", "prisma-8")).toBe("8.1.0");
+    expect(await stampOf(root, ".claude/skills", "prisma-8")).toBe("8.1.0");
+  });
+
+  it("refuses a skill link into the package's own files, and list agrees", async () => {
+    const root = await makeProjectRoot();
+    await installPostgres(root);
+    const sourceSkill = "node_modules/@prisma/orm-postgres/skills/prisma-8";
+    await linkDir(root, ".claude/skills/prisma-8", sourceSkill);
+
+    const run = await configuredCli(["claude"]).run(["skills", "sync"], {
+      cwd: root,
+      isTty: { stdout: true, stderr: true },
+    });
+    const result = run.presented?.data as SkillsSyncResult;
+    const list = await configuredCli(["claude"]).run(["skills", "list"], {
+      cwd: root,
+    });
+    const listed = list.presented?.data as SkillsListResult;
+
+    expect(run.exitCode).toBe(0);
+    expect(result.synced).toEqual([]);
+    expect(result.refused).toEqual([
+      { skill: "prisma-8", dirs: [".claude/skills"] },
+    ]);
+    expect(run.stderr).toContain("1 directory is not managed by this CLI");
+    expect(listed.upToDate).toBe(true);
+    expect(listed.skills[0]?.targets[0]?.state).toBe("unmanaged");
+    expect(
+      await stampOf(
+        root,
+        "node_modules/@prisma/orm-postgres/skills",
+        "prisma-8",
+      ),
+    ).toBe("8.1.0");
+  });
+
+  it("refuses a skill link into another installed package's files", async () => {
+    const root = await makeProjectRoot();
+    await installPostgres(root);
+    await installPackage(root, {
+      name: "@prisma/orm-sqlite",
+      version: "8.0.0",
+      skills: ["prisma-8"],
+    });
+    const otherSkill = "node_modules/@prisma/orm-sqlite/skills";
+    await linkDir(root, ".claude/skills/prisma-8", `${otherSkill}/prisma-8`);
+
+    const { exitCode, result } = await syncAs(root, ["claude"]);
+
+    expect(exitCode).toBe(0);
+    expect(result.synced).toEqual([]);
+    expect(result.refused).toEqual([
+      { skill: "prisma-8", dirs: [".claude/skills"] },
+    ]);
+    expect(await stampOf(root, otherSkill, "prisma-8")).toBe("8.0.0");
+  });
+
+  it("refuses a harness directory linked to another installed package's skills", async () => {
+    const root = await makeProjectRoot();
+    await installPostgres(root);
+    await installPackage(root, {
+      name: "@prisma/orm-sqlite",
+      version: "8.0.0",
+      skills: ["prisma-8"],
+    });
+    const otherSkills = "node_modules/@prisma/orm-sqlite/skills";
+    await mkdir(path.join(root, ".claude"), { recursive: true });
+    await symlink(
+      path.join(root, otherSkills),
+      path.join(root, ".claude/skills"),
+      "junction",
+    );
+
+    const { exitCode, result } = await syncAs(root, ["claude"]);
+
+    expect(exitCode).toBe(0);
+    expect(result.synced).toEqual([]);
+    expect(result.refused).toEqual([
+      { skill: "prisma-8", dirs: [".claude/skills"] },
+    ]);
+    expect(await stampOf(root, otherSkills, "prisma-8")).toBe("8.0.0");
+  });
+
+  it("never prunes inside the package an unconfigured harness directory links to", async () => {
+    const root = await makeProjectRoot();
+    await installPostgres(root);
+    const sourceSkills = "node_modules/@prisma/orm-postgres/skills";
+    await mkdir(path.join(root, ".claude"), { recursive: true });
+    await symlink(
+      path.join(root, sourceSkills),
+      path.join(root, ".claude/skills"),
+      "junction",
+    );
+
+    const { exitCode, result } = await syncAs(root, ["agents"]);
+
+    expect(exitCode).toBe(0);
+    expect(result.pruned).toEqual([]);
+    expect(await stampOf(root, sourceSkills, "prisma-8")).toBe("8.1.0");
+    expect(await stampOf(root, ".agents/skills", "prisma-8")).toBe("8.1.0");
+  });
+
+  it("writes through a skill link in a project that sits under a node_modules directory", async () => {
+    const base = await makeProjectRoot();
+    const root = path.join(base, "node_modules", "project");
+    await mkdir(root, { recursive: true });
+    await writeFile(
+      path.join(root, "package.json"),
+      `${JSON.stringify({ name: "project", version: "0.0.0" })}\n`,
+      "utf8",
+    );
+    await installPostgres(root);
+    await seedSyncedSkill(root, ".agents/skills", {
+      skill: "prisma-8",
+      library: "@prisma/orm-postgres",
+      version: "8.0.0",
+    });
+    await linkDir(root, ".claude/skills/prisma-8", ".agents/skills/prisma-8");
+
+    const { exitCode, result } = await syncAs(root, ["claude"]);
+
+    expect(exitCode).toBe(0);
+    expect(result.refused).toEqual([]);
+    expect(
+      (
+        await lstat(path.join(root, ".claude/skills/prisma-8"))
+      ).isSymbolicLink(),
+    ).toBe(true);
+    expect(await stampOf(root, ".agents/skills", "prisma-8")).toBe("8.1.0");
+  });
+
+  async function writePostgresPackage(
+    dir: string,
+    version = "8.1.0",
+  ): Promise<void> {
+    await mkdir(dir, { recursive: true });
+    await writeFile(
+      path.join(dir, "package.json"),
+      `${JSON.stringify({
+        name: "@prisma/orm-postgres",
+        version,
+        exports: { ".": "./index.js", "./package.json": "./package.json" },
+      })}\n`,
+      "utf8",
+    );
+    await writeFile(path.join(dir, "index.js"), "module.exports = {};\n");
+    await writeSkillTree(path.join(dir, "skills", "prisma-8"), {
+      skill: "prisma-8",
+      library: "@prisma/orm-postgres",
+      version,
+    });
+  }
+
+  async function makeExampleApp(): Promise<{ app: string; pkg: string }> {
+    const pkg = path.join(await makeProjectRoot(), "orm-postgres");
+    await writePostgresPackage(pkg);
+    const app = path.join(pkg, "examples", "app");
+    await mkdir(path.join(app, "node_modules", "@prisma"), { recursive: true });
+    await writeFile(
+      path.join(app, "package.json"),
+      `${JSON.stringify({ name: "app", version: "0.0.0" })}\n`,
+      "utf8",
+    );
+    await symlink(
+      pkg,
+      path.join(app, "node_modules", "@prisma", "orm-postgres"),
+      "junction",
+    );
+    return { app, pkg };
+  }
+
+  it("syncs and prunes normally in a project that is itself a source package", async () => {
+    const root = await makeProjectRoot();
+    await writePostgresPackage(root);
+    await seedSyncedSkill(root, ".agents/skills", {
+      skill: "prisma-8",
+      library: "@prisma/orm-postgres",
+      version: "8.1.0",
+    });
+
+    const { exitCode, result } = await syncAs(root, ["claude"]);
+
+    expect(exitCode).toBe(0);
+    expect(result.refused).toEqual([]);
+    expect(result.synced[0]?.dirs).toEqual([".claude/skills"]);
+    expect(result.pruned).toEqual([
+      {
+        skill: "prisma-8",
+        library: "@prisma/orm-postgres",
+        dirs: [".agents/skills"],
+      },
+    ]);
+    expect(await stampOf(root, ".claude/skills", "prisma-8")).toBe("8.1.0");
+    expect(await stampOf(root, "skills", "prisma-8")).toBe("8.1.0");
+  });
+
+  it("keeps the copies on a later sync through a harness link in a project that is itself a source package", async () => {
+    const root = await makeProjectRoot();
+    await writePostgresPackage(root);
+    await linkDir(root, ".claude/skills", ".agents/skills");
+
+    const first = await syncAs(root, ["claude"]);
+    const second = await syncAs(root, ["claude"]);
+
+    expect(first.result.synced[0]?.dirs).toEqual([".claude/skills"]);
+    expect(second.exitCode).toBe(0);
+    expect(second.result.refused).toEqual([]);
+    expect(second.result.pruned).toEqual([]);
+    expect(await stampOf(root, ".agents/skills", "prisma-8")).toBe("8.1.0");
+  });
+
+  it("writes through a skill link in a project that is itself a source package", async () => {
+    const root = await makeProjectRoot();
+    await writePostgresPackage(root);
+    await seedSyncedSkill(root, ".agents/skills", {
+      skill: "prisma-8",
+      library: "@prisma/orm-postgres",
+      version: "8.0.0",
+    });
+    await linkDir(root, ".claude/skills/prisma-8", ".agents/skills/prisma-8");
+
+    const { exitCode, result } = await syncAs(root, ["claude"]);
+
+    expect(exitCode).toBe(0);
+    expect(result.refused).toEqual([]);
+    expect(result.synced[0]?.dirs).toEqual([".claude/skills"]);
+    expect(
+      (
+        await lstat(path.join(root, ".claude/skills/prisma-8"))
+      ).isSymbolicLink(),
+    ).toBe(true);
+    expect(await stampOf(root, ".agents/skills", "prisma-8")).toBe("8.1.0");
+  });
+
+  it("syncs normally in an example app inside the source package", async () => {
+    const { app } = await makeExampleApp();
+
+    const { exitCode, result } = await syncAs(app, ["claude"]);
+
+    expect(exitCode).toBe(0);
+    expect(result.refused).toEqual([]);
+    expect(result.synced[0]?.dirs).toEqual([".claude/skills"]);
+    expect(await stampOf(app, ".claude/skills", "prisma-8")).toBe("8.1.0");
+  });
+
+  it("refuses an example app's harness link to its package's own skills", async () => {
+    const { app, pkg } = await makeExampleApp();
+    await mkdir(path.join(app, ".claude"), { recursive: true });
+    await symlink(
+      path.join(pkg, "skills"),
+      path.join(app, ".claude/skills"),
+      "junction",
+    );
+
+    const { exitCode, result } = await syncAs(app, ["claude"]);
+
+    expect(exitCode).toBe(0);
+    expect(result.synced).toEqual([]);
+    expect(result.refused).toEqual([
+      { skill: "prisma-8", dirs: [".claude/skills"] },
+    ]);
+    expect(await stampOf(pkg, "skills", "prisma-8")).toBe("8.1.0");
+  });
+
+  it("keeps a managed copy that a harness directory links to and writes inside it", async () => {
+    const root = await makeProjectRoot();
+    await installPostgres(root);
+    await linkDir(root, ".claude/skills", ".agents/skills/prisma-7");
+    await seedSyncedSkill(root, ".agents/skills", {
+      skill: "prisma-7",
+      library: "@prisma/orm-postgres",
+      version: "7.0.0",
+    });
+
+    const { exitCode, result } = await syncAs(root, ["claude"]);
+
+    expect(exitCode).toBe(0);
+    expect(result.pruned).toEqual([]);
+    expect(result.synced[0]?.dirs).toEqual([".claude/skills"]);
+    expect(await stampOf(root, ".claude/skills", "prisma-8")).toBe("8.1.0");
+    expect(await stampOf(root, ".agents/skills", "prisma-7")).toBe("7.0.0");
+  });
+
+  it("refuses a skill link into an older copy a workspace member resolves outside the project", async () => {
+    const root = await makeProjectRoot();
+    await installPostgres(root);
+    const checkout = path.join(await makeProjectRoot(), "orm-postgres");
+    await writePostgresPackage(checkout, "8.0.0");
+    await writeWorkspaceConfig(root, ["apps/*"]);
+    await writeMember(root, "apps/web");
+    await mkdir(path.join(root, "apps/web/node_modules/@prisma"), {
+      recursive: true,
+    });
+    await symlink(
+      checkout,
+      path.join(root, "apps/web/node_modules/@prisma/orm-postgres"),
+      "junction",
+    );
+    await mkdir(path.join(root, ".claude/skills"), { recursive: true });
+    await symlink(
+      path.join(checkout, "skills", "prisma-8"),
+      path.join(root, ".claude/skills/prisma-8"),
+      "junction",
+    );
+
+    const { exitCode, result } = await syncAs(root, ["claude"]);
+
+    expect(exitCode).toBe(0);
+    expect(result.synced).toEqual([]);
+    expect(result.refused).toEqual([
+      { skill: "prisma-8", dirs: [".claude/skills"] },
+    ]);
+    expect(await stampOf(checkout, "skills", "prisma-8")).toBe("8.0.0");
+  });
+
+  it("replaces a dangling skill link with a copy", async () => {
+    const root = await makeProjectRoot();
+    await installPostgres(root);
+    await linkDir(root, ".claude/skills/prisma-8", "shared/prisma-8");
+    await rm(path.join(root, "shared/prisma-8"), { recursive: true });
+
+    const { exitCode, result } = await syncAs(root, ["claude"]);
+
+    expect(exitCode).toBe(0);
+    expect(result.synced[0]?.dirs).toEqual([".claude/skills"]);
+    expect(
+      (
+        await lstat(path.join(root, ".claude/skills/prisma-8"))
+      ).isSymbolicLink(),
+    ).toBe(false);
+    expect(await stampOf(root, ".claude/skills", "prisma-8")).toBe("8.1.0");
+    expect(await exists(path.join(root, "shared/prisma-8"))).toBe(false);
+  });
+
+  it("replaces a skill link to a directory without a SKILL.md and leaves that directory alone", async () => {
+    const root = await makeProjectRoot();
+    await installPostgres(root);
+    await linkDir(root, ".claude/skills/prisma-8", "docs/prisma-8");
+    await writeFile(path.join(root, "docs/prisma-8/notes.md"), "# mine\n");
+
+    const { exitCode, result } = await syncAs(root, ["claude"]);
+
+    expect(exitCode).toBe(0);
+    expect(result.synced[0]?.dirs).toEqual([".claude/skills"]);
+    expect(
+      (
+        await lstat(path.join(root, ".claude/skills/prisma-8"))
+      ).isSymbolicLink(),
+    ).toBe(false);
+    expect(await stampOf(root, ".claude/skills", "prisma-8")).toBe("8.1.0");
+    expect(
+      await readFile(path.join(root, "docs/prisma-8/notes.md"), "utf8"),
+    ).toBe("# mine\n");
+    expect(await exists(path.join(root, "docs/prisma-8/SKILL.md"))).toBe(false);
+  });
+
+  it("reports both paths when two harness paths are one directory", async () => {
+    const root = await makeProjectRoot();
+    await installPostgres(root);
+    await linkDir(root, ".claude/skills", ".agents/skills");
+
+    const { exitCode, result } = await syncAs(root, ["claude", "agents"]);
+
+    expect(exitCode).toBe(0);
+    expect(result.synced[0]?.dirs).toEqual([
+      ".claude/skills",
+      ".agents/skills",
+    ]);
+    expect(await stampOf(root, ".agents/skills", "prisma-8")).toBe("8.1.0");
+  });
+
+  it("keeps the directory a parent link points at when it removes the last copy", async () => {
+    const root = await makeProjectRoot();
+    await linkDir(root, ".claude", ".agents");
+    await seedSyncedSkill(root, ".agents/skills", {
+      skill: "prisma-7",
+      library: "@prisma/orm-postgres",
+      version: "8.0.0",
+    });
+
+    const first = await syncAs(root, ["agents"]);
+    expect(first.exitCode).toBe(0);
+    expect(await exists(path.join(root, ".agents/skills", "prisma-7"))).toBe(
+      false,
+    );
+    expect(await exists(path.join(root, ".claude"))).toBe(true);
+
+    await installPostgres(root);
+    const second = await syncAs(root, ["agents"]);
+
+    expect(second.exitCode).toBe(0);
+    expect(await stampOf(root, ".agents/skills", "prisma-8")).toBe("8.1.0");
+  });
+
+  it("does not list the copies a configured directory links to as orphaned", async () => {
+    const root = await makeProjectRoot();
+    await installPostgres(root);
+    await linkDir(root, ".claude/skills", ".agents/skills");
+    await syncAs(root, ["claude"]);
+
+    const run = await configuredCli(["claude"]).run(["skills", "list"], {
+      cwd: root,
+    });
+    const result = run.presented?.data as SkillsListResult;
+
+    expect(result.orphaned).toEqual([]);
+    expect(result.upToDate).toBe(true);
+  });
+
+  it("keeps the directory a link points at when it removes the last copy", async () => {
+    const root = await makeProjectRoot();
+    await linkDir(root, ".claude/skills", ".agents/skills");
+    await seedSyncedSkill(root, ".agents/skills", {
+      skill: "prisma-7",
+      library: "@prisma/orm-postgres",
+      version: "8.0.0",
+    });
+
+    const first = await syncAs(root, ["claude"]);
+    expect(first.exitCode).toBe(0);
+    expect(await exists(path.join(root, ".agents/skills", "prisma-7"))).toBe(
+      false,
+    );
+    expect(await exists(path.join(root, ".claude/skills"))).toBe(true);
+
+    await installPostgres(root);
+    const second = await syncAs(root, ["claude"]);
+
+    expect(second.exitCode).toBe(0);
+    expect(await stampOf(root, ".agents/skills", "prisma-8")).toBe("8.1.0");
   });
 });

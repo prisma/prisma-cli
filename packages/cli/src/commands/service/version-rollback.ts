@@ -1,4 +1,4 @@
-import { defineCommand, flag, positional } from "@prisma/cli-engine";
+import { defineCommand, flag } from "@prisma/cli-engine";
 import type { Diagnostic } from "@prisma/cli-engine/protocol";
 import { ok } from "@prisma/cli-engine/protocol";
 import {
@@ -14,8 +14,10 @@ import {
 } from "./release";
 import type { ServiceRollbackResult } from "./results";
 import {
+  describeServiceLocation,
   resolveCurrentLiveVersionId,
   resolveServiceReadState,
+  servicePositional,
   toServiceSummary,
 } from "./target";
 
@@ -47,10 +49,7 @@ export const serviceVersionRollbackCommand = defineCommand({
       }),
     },
     positionals: {
-      service: positional.optionalString({
-        brief: "Service id or name",
-        placeholder: "service",
-      }),
+      service: servicePositional,
     },
   },
   needs: { credentials: true },
@@ -89,7 +88,7 @@ export const serviceVersionRollbackCommand = defineCommand({
         );
 
     const granted = await ctx.prompt.consent(
-      `Roll back Service "${state.service.name}" to version ${targetVersion.id} and make it live?`,
+      `Roll back Service "${state.service.name}" (${state.service.id}) ${describeServiceLocation(state)} to version ${targetVersion.id} and make it live?`,
       { token: targetVersion.id },
     );
     // A token consent resolves to true or throws (mismatch, or the
@@ -129,6 +128,7 @@ export const serviceVersionRollbackCommand = defineCommand({
 
     const result: ServiceRollbackResult = {
       projectId: state.projectId,
+      branch: state.target.branch.name,
       service: toServiceSummary(deploymentsResult.app),
       version: { ...targetVersion, status: "running", live: true },
       previousLiveVersionId: currentLiveDeploymentId,

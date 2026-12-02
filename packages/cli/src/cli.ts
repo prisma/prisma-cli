@@ -4,6 +4,7 @@ import {
   type CommandFamily,
   createCli,
   defineCommandFamily,
+  type MountedTree,
   telemetryCommandGroup,
   type WorkflowStep,
 } from "@prisma/cli-engine";
@@ -24,6 +25,11 @@ import { bucketKeyCreateCommand } from "./commands/bucket/key-create";
 import { bucketKeyDeleteCommand } from "./commands/bucket/key-delete";
 import { bucketKeyListCommand } from "./commands/bucket/key-list";
 import { bucketListCommand } from "./commands/bucket/list";
+import { createDeployCommand } from "./commands/deploy/command";
+import {
+  deployConfigSection,
+  serviceConfigSection,
+} from "./commands/deploy/config";
 import { feedbackCommand } from "./commands/feedback";
 import { gitConnectCommand } from "./commands/git/connect";
 import { gitDisconnectCommand } from "./commands/git/disconnect";
@@ -70,8 +76,12 @@ import { serviceVersionStartCommand } from "./commands/service/version-start";
 import { serviceVersionStopCommand } from "./commands/service/version-stop";
 import { skillsCommandFamily } from "./commands/skills/family";
 import { getCliVersion } from "./lib/version";
+import { v7CommandFamily } from "./v7-redirects";
 
 export const platformCommandFamily: CommandFamily = defineCommandFamily({
+  // The `service` section holds the Service config. `deploy` reads it; it
+  // is declared here so prisma.config.ts may carry it.
+  configSection: serviceConfigSection,
   docsBaseUrl: DOCS_ERRORS_BASE_URL,
   commands: {
     login: authLoginCommand,
@@ -142,6 +152,21 @@ export const platformCommandFamily: CommandFamily = defineCommandFamily({
 export const composerCommandFamily: CommandFamily = createComposerFamily();
 
 /**
+ * `deploy` is the shell's own command: Composer's deploy when the
+ * repository has a Composer config, a deploy of the folder as one Service
+ * otherwise. It is a family of its own because it reads the `composer`
+ * section through a validator that accepts a missing section.
+ */
+export const deployCommand = createDeployCommand(
+  composerCommandFamily.commands.deploy,
+);
+export const deployCommandFamily: CommandFamily = defineCommandFamily({
+  configSection: deployConfigSection,
+  docsBaseUrl: DOCS_ERRORS_BASE_URL,
+  commands: { deploy: deployCommand },
+});
+
+/**
  * The ORM commands, contributed by orm-toolchain's own package, mounted
  * as shipped: the family keys are the mount paths, so the shell adds
  * nothing. The family object carries its `orm` config section, its docs
@@ -187,7 +212,7 @@ export const cliGroups: Readonly<
     brief:
       "Manage Prisma Platform projects. CRUD, link a directory, transfer ownership, manage environment variables",
     description:
-      "A Project groups one product or codebase. It is the child of a workspace and the parent of Branches: isolated environments, one per Git branch, each holding its own services, databases, and buckets. 'Linking' connects a local directory to a Project: the link is stored locally, and every project-scoped command run in that directory targets the linked project unless --project names another. 'create' links automatically; 'link' points a directory at an existing Project; 'show' reports the link.",
+      "A Project groups one product or codebase. It is the child of a workspace and the parent of Branches: isolated environments, one per Git branch, each holding its own services, databases, and buckets. 'Linking' connects a local directory to a Project: the link is stored locally, and every project-scoped command run in that directory targets the linked project unless --project names another. 'create' links automatically; 'link' points a directory at an existing Project; 'show' reports the link. Name a Project by its id, its name, or its address: @ and the app name, such as @shop. A Project spans every branch, so its address takes no environment.",
     workflow: [
       {
         run: "project create my-app",
@@ -214,7 +239,7 @@ export const cliGroups: Readonly<
     brief:
       "Manage Prisma Postgres databases. CRUD, usage metrics, backups, and connection credentials",
     description:
-      "Databases are branch-bound: each belongs to a Branch, the isolated environment for one Git branch of a project, so commands take --branch to target one. Address a database by its id (db_...) or name. Connection URLs are secrets that print exactly once, at create or rotate; nothing shows them again. 'backup' restores platform-taken backups, and 'connection' manages per-consumer credentials.",
+      "Databases are branch-bound: each belongs to a Branch, the isolated environment for one Git branch of a project, so commands take --branch to target one. Name a database by its id (db_...), its name, or its address (@shop.db, @pr-42:shop.db). The address is the name the app gave it, such as shop.db; the part before ':' is the environment the app was deployed to: its branch, or production when left out. Connection URLs are secrets that print exactly once, at create or rotate; nothing shows them again. 'backup' restores platform-taken backups, and 'connection' manages per-consumer credentials.",
     workflow: [
       {
         run: "postgres create app-db",
@@ -234,7 +259,7 @@ export const cliGroups: Readonly<
     brief:
       "Inspect and restore database backups. The platform takes them automatically",
     description:
-      "The platform takes backups automatically; there is no backup-create command. Restore replaces a database's current state with a backup's contents after exact id confirmation.",
+      "The platform takes backups automatically; there is no backup-create command. Restore replaces a database's current state with a backup's contents after exact confirmation of the database's id, or its address when you name it by one.",
   },
   "postgres connection": {
     brief:
@@ -246,7 +271,7 @@ export const cliGroups: Readonly<
     brief:
       "Manage S3-compatible object-store buckets for a project. CRUD operations and access keys",
     description:
-      "A bucket is blob storage for files and uploads, bound to one Branch of a project and reachable through the standard S3 API. Access goes through S3-compatible keys minted per consumer with 'bucket key create', which prints credentials (endpoint, key id, secret) exactly once.",
+      "A bucket is blob storage for files and uploads, bound to one Branch of a project and reachable through the standard S3 API. Access goes through S3-compatible keys minted per consumer with 'bucket key create', which prints credentials (endpoint, key id, secret) exactly once. Name a bucket by its id or its address (@shop.files, @pr-42:shop.files). The address is the name the app gave it, such as shop.files; the part before ':' is the environment the app was deployed to: its branch, or production when left out.",
     workflow: [
       {
         run: "bucket create --name uploads",
@@ -280,7 +305,7 @@ export const cliGroups: Readonly<
     brief:
       "Manage deployed services. Logs, versions, promote and rollback releases, custom domains",
     description:
-      "A service is one HTTP application (a frontend or a backend) deployed on a Branch. Every deploy produces an immutable service version; at most one serves traffic at a time. The 'version' subcommands move which one that is: promote releases a preview build into production, rollback returns production to a previous version without rebuilding. 'logs' reads and streams output, and 'domain' attaches hostnames you own.",
+      "A service is one HTTP application (a frontend or a backend) deployed on a Branch. Every deploy produces an immutable service version; at most one serves traffic at a time. The 'version' subcommands move which one that is: promote releases a preview build into production, rollback returns production to a previous version without rebuilding. 'logs' reads and streams output, and 'domain' attaches hostnames you own. Name a service by its id, its name, or its address (@shop.api, @pr-42:shop.api). The address is the name the app gave it, such as shop.api; the part before ':' is the environment the app was deployed to: its branch, or production when left out.",
     workflow: [
       {
         run: "service logs my-api --follow",
@@ -298,13 +323,13 @@ export const cliGroups: Readonly<
   },
   "service domain": {
     brief:
-      "Manage custom domains for a service. Register hostnames, drive DNS and TLS verification, inspect status",
+      "Manage custom domains for a service. Add hostnames, see the DNS records to publish, wait until they serve",
     description:
-      "Custom domains point hostnames you own at a service's production branch. After add, create the DNS record the platform reports; wait and retry drive DNS verification and TLS provisioning to done.",
+      "Custom domains point hostnames you own at a service on any branch. Without --branch, commands use the project's default branch, like the other service commands; use --branch to select another branch. Add succeeds before DNS is set up and prints the records to publish. Once they are published, wait blocks until the hostname serves, and retry checks the records again or retries a failed certificate.",
     workflow: [
       {
         run: "service domain add shop.acme.com --service my-api",
-        brief: "Register the hostname",
+        brief: "Add the hostname and print its DNS records",
       },
       {
         run: "service domain wait shop.acme.com --service my-api",
@@ -312,7 +337,7 @@ export const cliGroups: Readonly<
       },
       {
         run: "service domain show shop.acme.com --service my-api",
-        brief: "Inspect status and certificate",
+        brief: "Inspect state, DNS records and certificate",
       },
     ],
   },
@@ -347,15 +372,36 @@ export const cliGroups: Readonly<
       "A migration is an on-disk package describing one schema change, derived from edits to your contract (the PSL description of your data model). Plan writes one; the rest inspect, check integrity, and track what has run where. Apply them with 'db migrate'.",
   },
   "migration ref": {
-    brief: "Manage refs: named pointers to contracts. Set, list, delete",
+    brief:
+      "Manage refs: named environments, such as staging or production, each pointing to a contract. Set, list, delete, and declare policies",
     description:
-      "A ref is a named pointer to a contract, letting commands target a contract by a stable name. Set, list, and delete refs here.",
+      "A ref names an environment, such as staging or production, and points to the contract its database should be at, so commands can target that contract by the environment's name. A ref can also declare policies: how its database may change. Set, list, and delete refs here; 'policy' reads and writes their policies.",
+  },
+  "migration ref policy": {
+    brief:
+      "Manage how a ref's database may change: by migrations or db update, and whether a change may lose data. Set, show, delete",
+    description:
+      "A ref names an environment, such as staging or production, and its policies say how that environment's database may change. The change policy says whether it changes through migrations (migrate), through 'db update' (reconcile), or both. The data protection policy says whether a change may lose data, and whether it may widen who can read or write data. A policy the ref does not declare keeps its default: both ways of changing are allowed, and losing data or widening access needs your explicit consent. These commands read and write only the ref's file under migrations/app/refs/, and never connect to a database.",
   },
   orm: { brief: "Initialize a Prisma ORM project" },
   agent: {
     brief: "Connect an AI agent to Prisma",
     description:
       "Install the Prisma MCP connection and enrollment skill in this project. The agent client handles sign-in and secure credential storage.",
+  },
+  deploy: {
+    brief:
+      "Deploy your app to Prisma Cloud, and list what a stage has deployed",
+  },
+  dev: {
+    brief:
+      "Run your app on this machine, with no Prisma account. Start it, print a node's local URL, stop it",
+  },
+  emulator: {
+    brief:
+      "Inspect the local emulators: programs on this machine that stand in for Prisma Cloud during 'prisma dev'",
+    description:
+      "An emulator runs one kind of resource locally, so 'prisma dev' needs no account or network: one runs services, one runs Postgres databases, one runs S3-compatible buckets. Each holds instances, one per service, database or bucket that a 'prisma dev' started, from any directory on this machine. Emulators keep running after 'prisma dev' ends. Instances and their data stay until 'prisma dev --fresh' removes the current app's, and a stopped instance keeps its port.",
   },
   skills: {
     brief:
@@ -422,9 +468,15 @@ export const mountedCommands: Readonly<Record<string, AnyCommand>> = {
   "service domain delete": serviceDomainDeleteCommand,
   "service domain retry": serviceDomainRetryCommand,
   "service domain wait": serviceDomainWaitCommand,
-  // Composer's two product verbs, mounted at the root.
-  deploy: composerCommandFamily.commands.deploy,
+  // `deploy` chooses between Composer's deploy and a deploy of one Service.
+  // Composer's other verbs mount as shipped: deploy list, dev and its
+  // children, and the local emulators under their own group.
+  deploy: deployCommand,
+  "deploy list": composerCommandFamily.commands["deploy list"],
   dev: composerCommandFamily.commands.dev,
+  "dev url": composerCommandFamily.commands["dev url"],
+  "dev stop": composerCommandFamily.commands["dev stop"],
+  "emulator list": composerCommandFamily.commands["emulator list"],
   // The ORM family. Written out per path: the shell owns the tree
   // (R12), so this map — not the family's own keying — is the source of
   // truth for where each command mounts.
@@ -453,6 +505,12 @@ export const mountedCommands: Readonly<Record<string, AnyCommand>> = {
   "migration ref delete": ormCommandFamily.commands["migration ref delete"],
   "migration ref list": ormCommandFamily.commands["migration ref list"],
   "migration ref set": ormCommandFamily.commands["migration ref set"],
+  "migration ref policy delete":
+    ormCommandFamily.commands["migration ref policy delete"],
+  "migration ref policy set":
+    ormCommandFamily.commands["migration ref policy set"],
+  "migration ref policy show":
+    ormCommandFamily.commands["migration ref policy show"],
   // Local utilities: no owning package, no config section, no API.
   init: initCommand,
   "agent install": agentInstallCommand,
@@ -463,19 +521,50 @@ export const mountedCommands: Readonly<Record<string, AnyCommand>> = {
   ...telemetry.commands,
 };
 
-export function buildCli(): Cli {
+/** One product family's commands refused for this run, keyed by mount
+ *  path, with the family's docs base so their help links where the
+ *  product's does. */
+export interface RefusedCommands {
+  readonly commands: MountedTree;
+  readonly docsBaseUrl: string | undefined;
+}
+
+export interface BuildCliOptions {
+  /**
+   * Commands refused for this run. The tree's shape is unchanged: each
+   * one is mounted at a path the shipped tree already has, with that
+   * command's help and arguments, and a handler that refuses. The
+   * product families stay mounted, so their config sections and
+   * redirects are unchanged.
+   */
+  readonly refusedCommands?: readonly RefusedCommands[];
+}
+
+export function buildCli(options: BuildCliOptions = {}): Cli {
+  const refused = options.refusedCommands ?? [];
   return createCli({
     name: CLI_NAME,
     version: getCliVersion(),
     commandFamilies: [
       platformCommandFamily,
       composerCommandFamily,
+      deployCommandFamily,
       ormCommandFamily,
       skillsCommandFamily,
       agentCommandFamily,
+      v7CommandFamily,
+      ...refused.map((entry) =>
+        defineCommandFamily({
+          commands: entry.commands,
+          docsBaseUrl: entry.docsBaseUrl,
+        }),
+      ),
     ],
     groups: cliGroups,
-    commands: mountedCommands,
+    commands: Object.assign(
+      { ...mountedCommands },
+      ...refused.map((entry) => entry.commands),
+    ),
     help: {
       tagline: "The Prisma Developer Platform, from your terminal",
       description:

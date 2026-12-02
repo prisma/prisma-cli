@@ -50,6 +50,14 @@ const E2E_DIR = path.resolve(import.meta.dirname, "../e2e");
 const ORM_FAMILY_REASON =
   "ORM command: no management API involved. Real e2e lives in prisma/prisma (R7); the shell proves composition in orm-mount.test.ts (R8).";
 
+/**
+ * Composer's local commands talk to emulators on this machine, never to
+ * the management API this suite exists to cover. Composer's own
+ * integration tests run them against real emulators.
+ */
+const LOCAL_EMULATOR_REASON =
+  "Local emulators only: no management API involved. Composer's own integration tests run it against real emulators.";
+
 const EXCLUSIONS: Readonly<Record<string, string>> = {
   "agent install":
     "Writes project-local MCP configuration and a packaged enrollment skill. No management API is involved; e2e/agent-install.e2e.ts verifies the built binary without credentials.",
@@ -76,6 +84,9 @@ const EXCLUSIONS: Readonly<Record<string, string>> = {
   "migration ref delete": ORM_FAMILY_REASON,
   "migration ref list": ORM_FAMILY_REASON,
   "migration ref set": ORM_FAMILY_REASON,
+  "migration ref policy delete": ORM_FAMILY_REASON,
+  "migration ref policy set": ORM_FAMILY_REASON,
+  "migration ref policy show": ORM_FAMILY_REASON,
   init: "Writes a package.json script, scaffolds prisma.config.ts and syncs skills from installed packages. No management API is involved; its credential-free happy path against the built binary lives in e2e/init.e2e.ts.",
   "skills sync":
     "Copies files from installed packages into the project's skill directories. No management API is involved, and the whole surface is filesystem behavior the unit fixtures drive directly.",
@@ -98,8 +109,13 @@ const EXCLUSIONS: Readonly<Record<string, string>> = {
   "git disconnect":
     "Needs a connected repository, which `git connect` cannot create here.",
   deploy:
-    "Provisions real cloud infrastructure for an app entry point, through a child `alchemy deploy`. Standing that up per CI run is neither cheap nor unattended-safe.",
+    "Provisions real cloud infrastructure, through a child `alchemy deploy`: for a Composer app's entry point, and for the one Service of a repository with no Composer config, which gets a Project of its own. Standing that up per CI run is neither cheap nor unattended-safe.",
+  "deploy list":
+    "Lists a deployed Composer app's stage, and this suite deploys none (see `deploy`). Composer's e2e deploy workflow runs it after every deploy and checks it against the platform.",
   dev: "A session command: it runs until SIGINT or SIGTERM, redeploying on file change, so it has no happy path that terminates on its own.",
+  "dev url": LOCAL_EMULATOR_REASON,
+  "dev stop": LOCAL_EMULATOR_REASON,
+  "emulator list": LOCAL_EMULATOR_REASON,
 };
 
 /**
@@ -121,27 +137,15 @@ const EXCLUSIONS: Readonly<Record<string, string>> = {
  * in order is more run time and more teardown, and is the next thing to
  * write.
  *
- * The five `service domain *` commands need a hostname whose DNS we
- * control. With a promoted deployment in place, `service domain add`
- * gets all the way to `SERVICE.DOMAIN_DNS_NOT_CONFIGURED` — "DNS
- * verification failed: ensure the hostname CNAMEs to
- * switchboard.ewr.prisma.build." No fixture inside this repo can satisfy
- * that; it needs a domain the test account owns and a DNS record.
- *
- *
- * `service logs` arrived while this was being written, excluded because
- * only Composer's deploy produced a deployment to read logs from. That
- * is no longer true, so it is owed rather than excused — it needs a
- * deployment that has actually served traffic, which is a little more
- * than the fixture does today.
+ * `service domain wait` succeeds only once a hostname serves, which
+ * needs DNS records for a domain the test account owns. The other four
+ * domain commands are covered in `e2e/service-domain.e2e.ts`, because
+ * the platform keeps a hostname before its DNS exists; that file also
+ * runs `wait --timeout 0`, which proves its read but is not a happy
+ * path.
  */
 const AWAITING_COVERAGE: readonly string[] = [
   "service version rollback",
-  "service logs",
-  "service domain add",
-  "service domain show",
-  "service domain delete",
-  "service domain retry",
   "service domain wait",
 ];
 

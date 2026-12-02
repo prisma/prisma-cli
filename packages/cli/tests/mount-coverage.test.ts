@@ -23,6 +23,7 @@ import {
   agentCommandFamily,
   cliGroups,
   composerCommandFamily,
+  deployCommandFamily,
   mountedCommands,
   ormCommandFamily,
   platformCommandFamily,
@@ -101,7 +102,11 @@ const EXPECTED_MOUNT_PATHS: readonly string[] = [
   "db update",
   "db verify",
   "deploy",
+  "deploy list",
   "dev",
+  "dev stop",
+  "dev url",
+  "emulator list",
   "feedback",
   "git connect",
   "git disconnect",
@@ -115,6 +120,9 @@ const EXPECTED_MOUNT_PATHS: readonly string[] = [
   "migration plan",
   "migration ref delete",
   "migration ref list",
+  "migration ref policy delete",
+  "migration ref policy set",
+  "migration ref policy show",
   "migration ref set",
   "migration show",
   "migration status",
@@ -170,8 +178,18 @@ const MOUNTED_FAMILIES = {
   agent: agentCommandFamily,
   platform: platformCommandFamily,
   composer: composerCommandFamily,
+  deploy: deployCommandFamily,
   orm: ormCommandFamily,
   skills: skillsCommandFamily,
+};
+
+/**
+ * Family commands the tree does not mount under their own definition.
+ * Composer's `deploy` is one: the shell's `deploy` is mounted at that
+ * path and runs Composer's command for a repository with a Composer config.
+ */
+const RUN_BY_ANOTHER_COMMAND: Readonly<Record<string, readonly string[]>> = {
+  composer: ["deploy"],
 };
 
 describe("prisma mount coverage", () => {
@@ -181,8 +199,10 @@ describe("prisma mount coverage", () => {
 
   it.each(
     Object.entries(MOUNTED_FAMILIES),
-  )("mounts every command in the %s family", (_name, commandFamily) => {
-    expect(unmountedFamilyCommands(commandFamily, mountedCommands)).toEqual([]);
+  )("mounts every command in the %s family", (name, commandFamily) => {
+    expect(unmountedFamilyCommands(commandFamily, mountedCommands)).toEqual(
+      RUN_BY_ANOTHER_COMMAND[name] ?? [],
+    );
   });
 
   it("gives every mounted command a family, except the deliberately familyless ones", () => {

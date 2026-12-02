@@ -93,15 +93,38 @@ No current branch command uses `use`; branch targeting follows explicit flags or
 
 Build and release an app into a target branch.
 
+`deploy` has two paths, and the repository decides which one runs:
+
+- **Composer deploy.** A loaded `prisma.config.ts` declares a `composer` section. Composer's own `deploy` command runs, unchanged. The test is Composer's own: its section validator decides whether the section is missing.
+- **Service deploy.** No loaded `prisma.config.ts` declares a `composer` section. The CLI deploys the folder as one Service, built from the repository's own install, build and start commands. It holds no framework rules.
+
+A repository that shows another sign of a Composer app still takes the Composer path, and fails with the error for a missing `composer` section, as before: `--entry` names a file that exists, or a `prisma-composer.config.*` file is present. A Service deploy ignores an `--entry` that names no file, because prisma/cloud-deploy-action always passes `--entry module.ts`.
+
+A Service deploy works like this:
+
+- **Build.** `buildService` from `@prisma/compute-sdk/service` runs install and build and decides the start. The rules live in the SDK; the CLI adds none. The commands and their output are streamed. The result is an Artifact: a folder, and the Launcher file that Compute starts in it.
+- **Service config.** The `service` section of `prisma.config.ts`: `install`, `build`, `start`, `static`, `port`. Every field is optional and replaces the rule for that setting. An unknown field is an error.
+- **Build failures.** A failed install, a failed build and a missing start stop the deploy before anything is created, each with its own code: `DEPLOY.SERVICE_INSTALL_FAILED`, `DEPLOY.SERVICE_BUILD_FAILED`, `DEPLOY.SERVICE_NO_START`.
+- **Clean copy.** The CLI copies the Artifact without `.git` and dotenv files (`.env`, `.env.*`), at every depth. `excludedFromArtifact` from the SDK names what is left out. Composer uploads the whole folder it is given, so it is given this copy.
+- **Composer files.** The CLI writes `module.ts` and `service.ts`: a Composer app with one Compute service whose build is the clean copy. It links its own `@prisma/composer` and `@prisma/composer-prisma-cloud` packages next to them.
+- **Where the files go.** `.prisma/deploy/` in the Service folder holds the two files and the clean copy. The folder has its own `.gitignore` with `*`, so git ignores it and no tracked file changes. The paths are the same on every deploy of one checkout: Composer uploads the path of `service.ts` and of the copy, so a path that changed would make a new version on every deploy. Two checkouts each have their own folder. The folder lies inside the checkout so that Composer finds the commit and the branch to record the deploy under.
+- **Deploy.** Composer's own `deploy` command runs on that folder, in the same process. It prints the result and writes the run report (`--report`, `PRISMA_COMPOSER_REPORT_FILE`) as for any Composer app. A relative report path is resolved against the Service folder.
+- **Name.** `--name`, else the `name` in `package.json` made valid for Composer (no scope; letters, digits, `-` and `_`), else the folder name. Composer finds or creates the Project by this name.
+- **Environment.** `--environment` is passed to Composer unchanged.
+- **Port.** A `port` in the Service config becomes the port of the Composer service. Without one, Composer's default applies, and the Service gets it as `PORT`.
+- **Region.** The first deploy of a name creates its Project, which needs a region. It comes from the `PRISMA_REGION` environment variable.
+
 ### `init`
 
 Prepare the current repository for Prisma development, entirely locally: add the `postinstall` script that keeps the Prisma agent skills in sync (`prisma skills sync || exit 0`), add `prisma` to `devDependencies` at the CLI's exact version when no dependency field declares it, scaffold a `prisma.config.ts` recording which agents get skills, then sync the skills once now.
 
 The scaffolded config imports `definePrismaConfig` from `prisma/config` and spells out `skills: { agents: [...] }`. The agents come from the `--skills` flag (`--skills=claude,cursor`, validated against the known agent names), or the default set when the flag is absent. `--skills=none` records the choice rather than merely skipping: the scaffold is written with `skills: { agents: [] }` — the committed record that no agent skills are wanted — and the sync is skipped on that run; with `agents: []` in place, later syncs, `skills list`, and the staleness notice all treat the project as having no skills to manage. There is no harness detection: the config is the only authority on which agents a project uses.
 
-`init` calls no platform API, never prompts, and never edits a file the user already owns: a `postinstall` script the user wrote and an existing `prisma.config.ts` are both left alone and reported as diagnostics — the config diagnostic shows the exact `skills: { agents: [...] }` snippet to add by hand. A `prisma` declaration in any dependency field, at any version or range, is likewise left alone; only a project that declares it nowhere gets the dev dependency added. Everything lands in the current directory: the hook in its `package.json`, the config beside it, the skill copies in the agent directories under it. Rerunning is safe; each step reports what is already done and the command exits 0.
+`init` does not suggest products in its output or provision resources. Database and hosting guidance lives in the platform skill it copies.
 
-`init` acts on the directory it runs in, with no special-casing of the scaffold: init at the repository root makes the root config, init in a package directory makes the package config, and config discovery wires them together. When the discovered config chain already holds a file in another directory — an ancestor `prisma.config.ts`, or one an explicit `parent` names — init writes only the config scaffold: the postinstall hook, the `prisma` dev dependency, and the skills sync belong at the repository root, so each is skipped and reported with that reason (`reason: "governing-config"` in the JSON reports). `--postinstall` opts the manifest edits back in and `--skills` opts the sync back in. Init in a directory with no governing config — the root case — is unchanged.
+`init` calls no platform API, never prompts, and never edits a file the user already owns: a `postinstall` script the user wrote and an existing `prisma.config.ts` are both left alone and reported as diagnostics — the config diagnostic shows the exact `skills: { agents: [...] }` snippet to add by hand. A `prisma` declaration in any dependency field, at any version or range, is likewise left alone; only a project that declares it nowhere gets the dev dependency added. The hook lands in the current directory's `package.json` and the config beside it. The skill copies land in the agent directories under the skills anchor, which is the current directory except inside a workspace member, where it is the workspace root (see the agent skills section of `output-conventions.md`). Rerunning is safe; each step reports what is already done and the command exits 0.
+
+`init` acts on the directory it runs in, with no special-casing of the scaffold: init at the repository root makes the root config, init in a package directory makes the package config, and config discovery wires them together. When the discovered config chain already holds a file in another directory — an ancestor `prisma.config.ts`, or one an explicit `parent` names — init writes only the config scaffold: the postinstall hook, the `prisma` dev dependency, and the skills sync belong at the repository root, so each is skipped and reported with that reason (`reason: "governing-config"` in the JSON reports). `--postinstall` opts the manifest edits back in and `--skills` opts the sync back in. Init inside a workspace member defers the same way, with `reason: "workspace-member"`: the hook, the dev dependency, and the sync belong at the workspace root, where the skill copies live. Its config scaffold carries no `skills` section, because the workspace root's config decides the agents for the whole workspace. `--skills` there turns the sync on: it syncs into the workspace root the agents the root's config names. Init reads the root's config only when the sync runs, so a broken root config fails `init --skills` in a member, before anything is written, but never a plain `init` there. When the flag names other agents, init removes nothing and reports `INIT.CONFIG_KEPT` with the snippet to add to the root's `prisma.config.ts`, which it never edits. When a member is also below an ancestor `prisma.config.ts`, the reason is `"governing-config"`. Init at the root of a workspace, or outside any workspace, in a directory with no governing config is unchanged.
 
 ### `logs`
 
@@ -115,13 +138,17 @@ Resolve a service version and show or stream its logs.
 
 A command that operates on a subject resource takes that resource's identifier as its first positional argument (`service show my-api`, `postgres delete db_123`, `service version promote cpv_123`) — the established convention across CLIs. Flags never name the subject; they scope or qualify it (`--project`, `--branch`, `--role`). The argument primarily targets the stable platform id, with the display name as a secondary fallback: an id match always wins, and a resource named like another resource's id can never shadow it. Environment variables never target a subject. When the subject's identifier is globally unique — a service version id, a bucket id — the id alone is the complete target, and the command asks for no redundant parent scope.
 
+A Project, service, database or bucket that Prisma Composer deployed can also be named by its address: the name the app gave it, such as `shop.api`. The address is the row's `logicalId`, and its first `.`-separated part is the app, which is the Project's `logicalId`. On the command line the subject is `@`, then an optional environment and `:`, then the address: `@pr-42:shop.api`. The environment is the one the app was deployed to: the git name of one of the Project's Branches. Leaving it out, or writing `production`, means the Project's default Branch (the Branch with `isDefault` set), so `@shop.api` is production. This is the default Branch, not the Branch whose role is `production`, and not a Branch whose git name is `production`; a non-default Branch with that git name cannot be named by address. A Project's address is the app name alone, with no environment (`@shop`), because a Project spans every Branch. With an address, a destructive command's `--confirm` takes the address as typed (`postgres delete @pr-42:shop.db --confirm @pr-42:shop.db`), and its question names the row id, the environment and the Branch, saying plainly when that is production. `--project` and `--branch` cannot be combined with an address, because the address already names both.
+
+A `service` command without `--branch` uses the Project's default Branch, the Branch with `isDefault` set, never a Branch guessed from its git name. A Project with no Branches yet gets the git name `main`, which `service create` creates as its first Branch. A Project that has Branches but none marked default stops with `SERVICE.DEFAULT_BRANCH_MISSING`, asking for `--branch`. A `service` command that deletes or changes what serves traffic (`service delete`, `service version rollback`, `service domain delete`) names the Branch in its confirmation question, and when that Branch is the default Branch it says production, as the address form does: `Delete Service "api" (svc_1) in production (branch main) and every version it owns?`. With `--branch`, the CLI looks the name up in the Project's Branches and takes the Branch's role and default mark from the listing, so `--branch main` says production when `main` is the default Branch; a name the Project does not list stops the command with `SERVICE.BRANCH_NOT_FOUND`, except in `service create`, which uses the name as typed and creates the Branch.
+
 ### `wait`
 
-Block until a remote resource reaches a terminal state.
+Block until a remote resource reaches a terminal state. A wait may ask the platform to look again at something it does not watch on its own, as `service domain wait` does for DNS, but it does not retry work that failed: that stays with the user.
 
 Example:
 
-- `app domain wait`
+- `service domain wait`
 
 ### `promote`
 
@@ -145,6 +172,16 @@ When a group acts on a subordinate resource, the action may be a compound verb p
 - `app show-deploy`
 
 That is still one action in the command grammar. It is preferable to inventing a temporary top-level `deployment` group for the MVP.
+
+## Custom domains
+
+`service domain` commands manage hostnames for the service on the selected branch. Without `--branch` they use the project's default branch, the same way the other `service` commands do; `--branch <name>` selects another branch. Lookup, retry, waiting, and deletion stay within that service.
+
+A hostname can be added before its DNS exists and before the service has a live version. `add` succeeds and prints the DNS records to publish: a TXT record that proves the workspace owns the domain, and a CNAME that routes the hostname. Each hostname reports a `status` (`pending` until it has gone live, then `active`) and a `state` that says what it does now. The state `active` means the hostname serves the service; every other state names what is still missing, and the CLI turns it into a "waiting on" or "failure" line and, when the API says what the user has to do, a fix. How a failure is worded follows [Errors From The Systems Below The API](error-conventions.md#errors-from-the-systems-below-the-api).
+
+The platform looks DNS up when a hostname is added or checked, not on a timer. So `retry` asks for a check, which also has the platform try a failed update again, and `wait` asks for one periodically while the hostname waits for records the user publishes. A check also retries a failed TLS certificate, which counts against the workspace's hourly limit of new certificates; `wait` therefore stops at a failed certificate and leaves the retry to the user.
+
+A hostname on a service is one thing to the CLI, although the API accepts the same hostname on a service more than once. So `add` first looks for the hostname and shows the existing entry; `show`, `retry` and `wait` follow the entry that holds the hostname, which is the one that serves it or will; and `delete` removes every entry the service lists for it. Adding a hostname also creates the workspace's domain ownership for it, which no CLI command shows or removes.
 
 ## Shared Flag Conventions
 

@@ -48,20 +48,85 @@ having to parse the delegated tool's human output.
 
 ## TTY and Piped Behavior
 
+The output format never depends on where stdout goes. Without `--json`,
+`--format json`, or `--format markdown`, every run is human output: blocks
+on stderr and the command's data lines on stdout, whether stdout is a
+terminal, a pipe, or a file. JSON is only ever explicit.
+
+```bash
+$ prisma project list | cut -f2
+proj_cm3x…
+proj_k91…
+$ curl "$(prisma service domain wait shop.acme.com)"
+$ prisma project list --json | jq '.envelope.result.items[].id'
+```
+
+No widely used CLI switches to JSON when piped (gh, aws, kubectl, gcloud, az,
+docker, supabase all keep their default format). A user who pipes a command
+expects the same values they saw, in a form `head`, `cut`, `xargs` and `$(…)`
+can take.
+
 Interactive TTY behavior:
 
 - human-oriented status and progress are visible on stderr
-- stdout is used only when the command emits data
+- stdout carries the command's data lines; when stdout and stderr are the same
+  terminal, the data lines are not written, because the card on stderr already
+  shows the same values
 - header framing, alignment, and color may be used when they improve scanability
 
 Non-TTY or piped behavior:
 
+- stdout carries exactly the command's data lines (see [Data Lines](#data-lines)),
+  with three exceptions: `--help` writes its help card to stdout, `--version`
+  writes the bare version, and a delegated child process writes its own output
+  to the stdout it inherits (see [Delegated child processes](#delegated-child-processes))
+- stderr still carries the human blocks, without color or animation
 - decorative output is suppressed
 - prompts are not shown
-- machine-readable output remains stable
-- headers collapse to plain text or are omitted when they add no value
+- a failure is a human error on stderr and a non-zero exit code; `--json`
+  turns it into a failure envelope on stdout
 
 This keeps pipes, captures, and automation clean.
+
+## Data Lines
+
+Every command decides what its stdout carries in human format. The data lines
+are what a script or a person piping the command wants: values another command
+takes, with no labels, colour, or prose. Choose by what the command returns:
+
+- **A list:** one line per item, its fields separated by a tab, in the order
+  the human table shows them. The fields always include the value a
+  follow-up command takes: the id, or the name where commands take a name.
+  Every line has every field, so a script can read them by position: an
+  absent value is an empty field, never the placeholder words the table
+  shows. An empty list writes nothing.
+- **A show:** one `key<TAB>value` line per field, keys in the order the card
+  shows them. A field whose value is absent is left out, so a script tests
+  for the key rather than for an empty value. A field that holds several
+  values, each with fields of its own, writes one line per value with the
+  key repeated and the value's fields tab-separated: `service domain show`
+  writes `dns<TAB>CNAME<TAB>shop.acme.com<TAB>edge.prisma.build` for each
+  DNS record, the same fields `service domain add` prints.
+- **One value:** a command whose result is one value prints it bare, on its
+  own line: a URL, a connection string, the id of a created resource. This
+  follows `docker port` and `encore db conn-uri`.
+- **A set of credentials:** a create that hands over several secrets that are
+  used together prints them as dotenv lines, `NAME=value`, so the output can
+  be appended to a `.env` file. `bucket key create` prints its four `S3_*`
+  lines this way.
+- **No data:** a command whose only result is that it succeeded (logout, a
+  delete, a stop) writes nothing to stdout. Its exit code is the result. Its
+  presentation says why with `noDataLines(reason)`.
+
+Values are written as plain text: a boolean is `true` or `false`, a time is
+the ISO 8601 timestamp, and nothing is padded or coloured.
+
+A single secret the command exists to hand over is a one-value result (see
+[One-Time Secret Output](#one-time-secret-output)). List and show commands
+never print secrets.
+
+Data lines are a stable interface: change their fields or order only as a
+breaking change. A script that needs more than the data lines uses `--json`.
 
 ## Automatic Update Notifications
 
@@ -125,14 +190,14 @@ It is silent when:
 - `PRISMA_SKILLS_CHECK=0` is set
 - CI is detected
 - a `prisma.config.ts` on the discovered config chain sets `skills: { check: false }` — a repository-root config silences it for every subdirectory that does not override the key
-- the project has run `skills sync --disable`, which records the opt-out in `.prisma/skills.json` at the project root
+- the project has run `skills sync --disable`, which records the opt-out in `.prisma/skills.json` at the skills anchor (the workspace root inside a workspace member, otherwise the directory the command runs in; see below)
 - the command being run is itself a `skills` command
 
 This notice covers every project whose install does not resync the skills. `skills sync` itself never edits the user's `package.json` or root `.gitignore`. The synced copies are ordinary files that git tracks like any other file in the repository. Sync removes the `*` ignore file an older CLI wrote into its copies, but leaves a `.gitignore` the user authored in place.
 
-Which agents get skill copies is configuration, never detection: `skills: { agents: [...] }` in `prisma.config.ts` names them, each agent name mapping to its directory — `claude` (`.claude/skills`), `cursor` (`.cursor/skills`), `agents` (`.agents/skills`), `devin` (`.devin/skills`). An unknown name is a config error naming the known agents. When the field or the whole config is absent, the default is every known agent, so a harness adopted later finds the skills already in place. An empty list (`agents: []`, what `prisma init --skills=none` scaffolds) is a recorded choice, not an omission: sync writes nothing and answers `No agents are configured to sync skills for.`, `skills list` reports the same, and the staleness notice never fires. Narrowing the list also removes what an earlier sync wrote: a copy this CLI installed (its `SKILL.md` names an allowlisted package) in the directory of an agent the config no longer names is reported by `skills list` as orphaned and removed by the next sync, along with the `<agent>/skills` and `<agent>` directories when that leaves them empty; `agents: []` after a full sync therefore removes all four directories and answers `Removed 1 skill.`. A skill in those directories that this CLI did not write is never touched. `prisma init` writes the section into a fresh `prisma.config.ts`; a config that already exists is never edited — init reports the exact snippet to add instead. init also adds `prisma` to `devDependencies` at the CLI's exact version when no dependency field declares it, so the scaffolded config's `prisma/config` import resolves after the next install. Everything anchors at the directory the command runs in: sync, list, and the `.prisma/skills.json` opt-out read from cwd (the postinstall hook runs with cwd at the package root, so the mainline never guesses), and the config resolves over the chain discovered from that anchor — cwd, or the file `--config` names — upward to the repository boundary, so the staleness notice and the skills commands agree on the governing settings from any directory. The notice reads the config only when the discovered chain holds at least one file and the full agent set already looks out of date, and evaluates the chain at most once; discovery is stat-only until a file exists, so a project without a config never pays a TypeScript transpile, uses the default agent set, and leans on the postinstall hook as the primary resync trigger.
+Which agents get skill copies is configuration, never detection: `skills: { agents: [...] }` in `prisma.config.ts` names them, each agent name mapping to its directory — `claude` (`.claude/skills`), `cursor` (`.cursor/skills`), `agents` (`.agents/skills`), `devin` (`.devin/skills`). An unknown name is a config error naming the known agents. When the field or the whole config is absent, the default is every known agent, so a harness adopted later finds the skills already in place. An empty list (`agents: []`, what `prisma init --skills=none` scaffolds) is a recorded choice, not an omission: sync writes nothing and answers `No agents are configured to sync skills for.`, `skills list` reports the same, and the staleness notice never fires. Narrowing the list also removes what an earlier sync wrote: a copy this CLI installed (its `SKILL.md` names an allowlisted package) in the directory of an agent the config no longer names is reported by `skills list` as orphaned and removed by the next sync, along with the `<agent>/skills` and `<agent>` directories when that leaves them empty; `agents: []` after a full sync therefore removes all four directories and answers `Removed 1 skill.`. A skill in those directories that this CLI did not write is never touched. A copy that a symbolic link makes the same directory as a copy sync keeps is not an orphan, and a directory that an agent's skills directory, or its parent, links to is never removed, so the link does not dangle. A skill directory that is a link to a copy this CLI wrote is kept as a link and written through; a link that is dangling or points at a directory without a `SKILL.md` is replaced by a copy, and its target is left alone; a copy that a link at any level puts inside an installed package's files (only its `skills/` directory when the project is itself inside that package), or under a `node_modules` directory in the project, is refused as not managed by this CLI and is never pruned. `prisma init` writes the section into a fresh `prisma.config.ts`; a config that already exists is never edited — init reports the exact snippet to add instead. init also adds `prisma` to `devDependencies` at the CLI's exact version when no dependency field declares it, so the scaffolded config's `prisma/config` import resolves after the next install. Sync, list, the staleness notice, and the `.prisma/skills.json` opt-out all read from one directory, the skills anchor. Inside a workspace member it is the workspace root: walking up from cwd, the first directory that declares a workspace (a `pnpm-workspace.yaml`, or a `package.json` with a `workspaces` field) is the anchor when its declared members include cwd or a directory cwd is inside. Like config discovery, the walk stops at the repository boundary (the nearest directory with a `.git` entry), and outside a repository it looks at cwd alone. Everywhere else — at the workspace root, in a directory the workspace does not list as a member, or outside any workspace — the anchor is cwd. The root is where the copies belong because the root's sync already collects skills from every member's installed packages; so a `skills sync` run in a member, including the postinstall hook a package manager runs there, writes the root's copies, and the notice in a member reads them. A member directory that is itself a symbolic link is not listed by the workspace's globs, so it is not a member and anchors at itself. The skills settings resolve over the config chain discovered from the anchor, upward to the repository boundary, or over the chain of the file `--config` names; a `skills` section in a member's own `prisma.config.ts` therefore has no effect, and `init` in a member scaffolds its config without one. `skills sync`, `skills list`, and an `init` whose skills sync runs report such a section with a `SKILLS.MEMBER_CONFIG_IGNORED` warning naming the root config to move it to; the staleness notice stays silent about it. Those commands still validate the config chain discovered from cwd, as every command that reads config does, so an invalid `skills` section in a member's config fails them even though it would have no effect. So the staleness notice and the skills commands agree on the directory and the governing settings from anywhere in the workspace. Run inside a member, `skills list` and `skills sync` also report, as `SKILLS.MEMBER_LEFTOVER` warnings, what an earlier CLI that kept skills in the directory it ran in may have left in the member: skill copies it stamped, a `.prisma/skills.json` opt-out the check no longer reads, and a postinstall script running `skills sync`. They remove nothing; each warning says what to delete. Every member's postinstall hook now syncs the same root, and package managers run those hooks in parallel. The runs write identical content, so the copies normally end complete; a run can fail when another removes the folder it is writing, which the hook's `|| exit 0` hides, and in a rare interleaving a copy can lose a reference file while its `SKILL.md` still reads as current, until the next version change rewrites it. The notice reads the config only when the discovered chain holds at least one file and the full agent set already looks out of date, and evaluates the chain at most once; discovery is stat-only until a file exists, so a project without a config never pays a TypeScript transpile, uses the default agent set, and leans on the postinstall hook as the primary resync trigger.
 
-`Agent skills are up to date.` appears only when installed skills exist and are current — a project with nothing to sync never borrows that line. The three empty states each name themselves: `agents: []` answers `No agents are configured to sync skills for.`; a project with no allowlisted package installed answers `No Prisma packages with agent skills are installed.`; installed packages whose versions ship no skills at all (older releases without a `skills/` directory) answer `No Prisma dependencies in your project ship agent skills to sync.` from sync and `No Prisma dependencies in your project ship agent skills.` from list. The sync JSON result carries a `skills` array naming every skill the installed packages ship, so machine consumers can make the same distinction. `prisma init` reports it in its JSON `skills.outcome`, whose values are `synced`, `up-to-date`, `no-agents`, `no-packages`, `no-skills`, `failed`, and `skipped`; a `skipped` outcome that no flag explains carries `reason: "governing-config"` — another `prisma.config.ts` on the discovered chain governs the directory, so the step belongs at the repository root — and the JSON `postinstall` report carries the same field for the same case. A project where at least one installed package ships skills keeps the ordinary summaries even when another installed package ships none.
+`Agent skills are up to date.` appears only when installed skills exist and are current — a project with nothing to sync never borrows that line. The three empty states each name themselves: `agents: []` answers `No agents are configured to sync skills for.`; a project with no allowlisted package installed answers `No Prisma packages with agent skills are installed.`; installed packages whose versions ship no skills at all (older releases without a `skills/` directory) answer `No Prisma dependencies in your project ship agent skills to sync.` from sync and `No Prisma dependencies in your project ship agent skills.` from list. The sync JSON result carries a `skills` array naming every skill the installed packages ship, so machine consumers can make the same distinction. `prisma init` reports it in its JSON `skills.outcome`, whose values are `synced`, `up-to-date`, `no-agents`, `no-packages`, `no-skills`, `failed`, and `skipped`; a `skipped` outcome that no flag explains carries a `reason`: `"governing-config"` when another `prisma.config.ts` on the discovered chain governs the directory, so the step belongs at the repository root, and `"workspace-member"` when the directory is inside a workspace member, so the step belongs at the workspace root. The JSON `postinstall` report carries the same field for the same cases. A project where at least one installed package ships skills keeps the ordinary summaries even when another installed package ships none.
 
 A target directory that already holds a `SKILL.md` this CLI did not write is `unmanaged`: sync refuses to replace it, reports each refusal as a `SKILLS.UNMANAGED_DIRECTORY` diagnostic and in the `refused` array of the JSON result, and `skills list` shows `unmanaged` in its State column. An unmanaged directory does not count as out of date — the staleness notice stays silent about it — but the human summary of `skills sync` and `skills list` names it instead of over-claiming: `Agent skills are up to date; 1 directory is not managed by this CLI.` A directory that merely exists without a `SKILL.md` is treated as absent and is written by the next sync.
 
@@ -222,9 +287,9 @@ is known, then the name, then the id. Selection prompts show the same identity.
 A table renders the standard unknown-value marker when no identity is known,
 and a prompt leaves it out.
 
-The plain stdout rows of `auth workspace list` keep their columns: workspace,
-id, status. Scripts read those columns by position, and the user is optional,
-so the user appears only in the table and in the structured output.
+The plain stdout rows of `auth workspace list` carry the table's four columns,
+tab-separated: workspace, user, id, status. The user and the status are empty
+fields when absent, so scripts can read the columns by position.
 
 Structured output carries a nullable `user` object on every item, and
 `context.scope` is `"local-sessions"`:
@@ -263,6 +328,9 @@ Rules:
 - show the bare secret in the human card on stderr
 - write exactly one raw secret value per successful create command to stdout
 - do not wrap the stdout secret in labels such as `DATABASE_URL=`
+- the exception is a set of credentials used together, such as a bucket
+  key's access key id, secret and endpoint: write them as dotenv lines,
+  `NAME=value` (see [Data Lines](#data-lines))
 - use `--verbose` for human metadata such as resource ids; keep generated names and opaque ids out of default human output unless they are the user-selected target
 - `--quiet` suppresses successful human stderr output and still writes the raw secret to stdout
 - list and show commands must never print or return secret values
@@ -521,8 +589,8 @@ future command needs that extra detail.
 
 Action commands and data commands follow the same stream rules, but not every command needs the same stdout behavior.
 
-- action commands may produce no stdout payload unless `--json` is requested
-- data commands may emit structured stdout payloads
+- action commands produce no stdout payload unless `--json` is requested
+- data commands write their data lines to stdout (see [Data Lines](#data-lines))
 - in human TTY mode, both kinds may still show status and next steps on stderr
 
 For automation, commands should prefer explicit `--json` rather than relying on human stderr output.
@@ -543,7 +611,7 @@ Rules:
 
 ## `--format markdown`
 
-`--format markdown` renders the same blocks a command describes for human output as plain Markdown: a summary line, `label: value` rows, GFM pipe tables, bullet lists, nested bullets for trees, and fenced code for drawings, followed by `### Next` for the suggested next actions and `### Diagnostics` for any findings. It exists for an agent that reads CLI output as text rather than parsing JSON: every value is labelled, nothing is padded, wrapped, aligned, or coloured, and no tokens go to envelope keys. Every part of the run's output — blocks, next actions, diagnostics, structured errors, help, `--version`, and live events — lands on stdout, and the engine writes nothing to stderr. The out-of-date agent skills notice follows the same rule: under this format it is a trailing `### Notice` section on stdout rather than a stderr line. The format is only ever explicit: without `--format markdown` a terminal gets human output and a pipe gets JSON.
+`--format markdown` renders the same blocks a command describes for human output as plain Markdown: a summary line, `label: value` rows, GFM pipe tables, bullet lists, nested bullets for trees, and fenced code for drawings, followed by `### Next` for the suggested next actions and `### Diagnostics` for any findings. It exists for an agent that reads CLI output as text rather than parsing JSON: every value is labelled, nothing is padded, wrapped, aligned, or coloured, and no tokens go to envelope keys. Every part of the run's output — blocks, next actions, diagnostics, structured errors, help, `--version`, and live events — lands on stdout, and the engine writes nothing to stderr. The out-of-date agent skills notice follows the same rule: under this format it is a trailing `### Notice` section on stdout rather than a stderr line. The format is only ever explicit: without `--format markdown` or `--json`, a terminal and a pipe both get human output.
 
 ## Non-Streaming JSON Shape
 

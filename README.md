@@ -1,6 +1,6 @@
 # Prisma CLI
 
-Beta of the unified Prisma CLI.
+Release candidate of the unified Prisma CLI.
 
 This repository contains the unified Prisma command-line experience: one
 binary for the ORM, Composer, and the Prisma Developer Platform — projects,
@@ -8,12 +8,13 @@ branches, services, service versions, environment variables, and the Prisma ORM
 schema and migration workflow.
 
 The 8.0.0 release candidates publish as `prisma` (binary `prisma`) and
-`@prisma/cli` (binary `prisma-cli`) on the `next` dist-tag.
+`@prisma/cli` (binary `prisma-cli`) on the `next` dist-tag, and move to `latest`
+once checked.
 
 ## Install
 
 ```bash
-pnpm add -D @prisma/cli@next
+pnpm add -D @prisma/cli
 pnpm prisma-cli --help
 ```
 
@@ -33,7 +34,7 @@ Deployments start from pushing the connected repository, the Console, or `prisma
 
 Requirements:
 
-- Node.js 24 or newer
+- Node.js 24.11 or newer on the 24 line, or 26 or newer
 - pnpm 10+
 
 Install dependencies:
@@ -74,9 +75,9 @@ The CLI groups commands by developer workflow:
 - `project`
 - `git`
 - `branch`
-- `database`
+- `postgres`
 - `bucket`
-- `app`
+- `service`
 
 The canonical command shape is:
 
@@ -84,7 +85,7 @@ The canonical command shape is:
 prisma <group> <action>
 ```
 
-The package includes project, environment-variable, service and service-version inspection, promotion, rollback, and deletion commands, plus the Prisma ORM (`contract`, `db`, `migration`, `orm init`) and Composer workflows (root `dev` and `deploy`), and the `postgres` and `bucket` resource groups. The product model intentionally avoids product-specific namespaces.
+The package includes project, environment-variable, service and service-version inspection, promotion, rollback, and deletion commands, plus the Prisma ORM (`contract`, `db`, `migration`, `orm init`) and Composer workflows (root `dev` and `deploy`, with `dev url`, `dev stop` and `emulator list`), and the `postgres` and `bucket` resource groups. The product model intentionally avoids product-specific namespaces.
 
 ## Documentation
 
@@ -106,7 +107,7 @@ The npm package README lives at `packages/cli/README.md`.
 
 ## Community
 
-Issues and feedback are welcome while the CLI is in public beta. Pull
+Issues and feedback are welcome while the CLI is a release candidate. Pull
 requests should be tied to an existing issue or maintainer agreement so product
 behavior, docs, and tests stay aligned.
 
@@ -135,10 +136,8 @@ lockstep) is the release source of truth. The workflow publishes
 
 Release channels:
 
-- `latest`: releases on the Prisma 8 RC line (`8.0.0-rc.N`). A merged
-  `chore(release)` PR that bumps the root version (via `pnpm bump-version`)
-  publishes automatically; `workflow_dispatch` is the manual escape hatch and
-  the dry-run path.
+- `next`: every release, as soon as it publishes (today, the Prisma 8 RC line, `8.0.0-rc.N`). A merged PR that bumps the root version (via `pnpm bump-version`) publishes automatically: a maintainer's release PR, or the version-follow PR a product release opens; `workflow_dispatch` is the manual escape hatch and the dry-run path.
+- `latest`: the release a maintainer has checked and promoted. See [versioning](docs/oss/versioning.md).
 - `dev`: latest successful `main` build. Every push to `main` that does not
   change the root version publishes `<base>-dev.N` under the `dev` dist-tag.
   Commit traceability comes from npm provenance and the GitHub Actions run.

@@ -52,8 +52,7 @@ describeCommand("service create", () => {
     expect(created.existing).toBe(false);
     // No --region: the API picks the default and reports which one.
     expect(created.service.region).toBeTruthy();
-    // No --branch: the command falls back to main, and the API creates
-    // that branch if the fresh project does not have it yet.
+    // No --branch: the fresh project's default branch is main.
     expect(created.branch).toBe("main");
     // Nothing has been deployed, so the endpoint domain the service
     // already carries is not presented as a live URL.
@@ -93,6 +92,19 @@ describeCommand("service list", () => {
     // Still undeployed, so still no live URL in the listing either.
     expect(found?.liveUrl).toBeNull();
   });
+
+  it("with --branch naming a branch the project lacks, says the branch is missing", async () => {
+    const missing = scratchName("no-such-branch");
+    const run = await scratch.run(["service", "list", "--branch", missing], {
+      expectOk: false,
+    });
+
+    expect(run.envelope.error?.code).toBe("SERVICE.BRANCH_NOT_FOUND");
+    expect(run.envelope.error?.meta).toMatchObject({
+      projectId: scratch.project().id,
+      branchName: missing,
+    });
+  });
 });
 
 describeCommand("service show", () => {
@@ -120,6 +132,27 @@ describeCommand("service show", () => {
 });
 
 describeCommand("service delete", () => {
+  it("without --confirm, refuses and says --branch main is production", async () => {
+    const existing = requireService();
+    const refused = await scratch.run(
+      ["service", "delete", existing.name, "--branch", "main"],
+      { expectOk: false },
+    );
+
+    expect(refused.envelope.error?.code).toBe("CLI.CONSENT_REQUIRED");
+    expect(refused.envelope.error?.why).toContain(
+      "in production (branch main)",
+    );
+
+    const after = await scratch.run(["service", "list"]);
+    const remaining = after.envelope.result as {
+      readonly services: readonly ServiceRow[];
+    };
+    expect(remaining.services.map((service) => service.id)).toContain(
+      existing.id,
+    );
+  });
+
   it("deletes the service, and the listing no longer reports it", async () => {
     const existing = requireService();
     const deletion = await scratch.run([
@@ -131,11 +164,13 @@ describeCommand("service delete", () => {
     ]);
     const deleted = deletion.envelope.result as {
       readonly projectId: string;
+      readonly branch: string;
       readonly service: { readonly id: string; readonly name: string };
       readonly deleted: boolean;
     };
 
     expect(deleted.projectId).toBe(scratch.project().id);
+    expect(deleted.branch).toBe("main");
     expect(deleted.service.id).toBe(existing.id);
     expect(deleted.deleted).toBe(true);
 

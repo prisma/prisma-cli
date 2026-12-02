@@ -1,6 +1,14 @@
 import { defineCommand, flag } from "@prisma/cli-engine";
 import { ok } from "@prisma/cli-engine/protocol";
-import type { DomainRecord } from "../../lib/app/app-provider";
+import {
+  type AppProvider,
+  DomainApiError,
+  type DomainRecord,
+} from "../../lib/app/app-provider";
+import {
+  cannotBecomeActive,
+  waitsForUserDns,
+} from "../../lib/app/domain-guidance";
 import { domainTargetArgs } from "./domain-shared";
 import {
   domainCommandError,
@@ -9,7 +17,7 @@ import {
   timeoutInvalidError,
 } from "./errors";
 import { domainWaitPresentations } from "./presentation";
-import type { ServiceDomainWaitResult } from "./results";
+import type { ServiceDomainTarget, ServiceDomainWaitResult } from "./results";
 import type { ServiceContext } from "./target";
 import {
   normalizeDomainHostname,
@@ -26,7 +34,10 @@ const UNIT_MULTIPLIER_MS: Record<string, number> = {
   h: 3_600_000,
 };
 
-function parseWaitTimeout(value: string | undefined): number {
+function parseWaitTimeout(
+  value: string | undefined,
+  branchName?: string,
+): number {
   if (!value) {
     return DEFAULT_TIMEOUT_MS;
   }
@@ -36,7 +47,7 @@ function parseWaitTimeout(value: string | undefined): number {
   }
   const match = DURATION.exec(trimmed);
   if (!match) {
-    throw timeoutInvalidError(value);
+    throw timeoutInvalidError(value, branchName);
   }
   const amount = Number.parseInt(match[1] as string, 10);
   const multiplier = UNIT_MULTIPLIER_MS[match[2] as string] ?? 1;
@@ -74,11 +85,69 @@ async function sleep(milliseconds: number, signal: AbortSignal): Promise<void> {
 
 const DURATION = /^(\d+)(ms|s|m|h)$/;
 
+/**
+ * The platform looks a hostname's DNS up when it is added and when it is
+ * checked, not on a timer. So while the hostname waits for records the
+ * user publishes, every sixth read is a check; the reads between only
+ * fetch what is stored.
+ */
+const READS_PER_DNS_CHECK = 6;
+
+async function checkOrShow(
+  provider: AppProvider,
+  domainId: string,
+  signal: AbortSignal,
+): Promise<DomainRecord> {
+  try {
+    return await provider.checkDomain(domainId, { signal });
+  } catch (error) {
+    if (error instanceof DomainApiError && error.status === 429) {
+      return provider.showDomain(domainId, { signal });
+    }
+    throw error;
+  }
+}
+
+/**
+ * Reads the hostname again, as a DNS check when one is due. An entry
+ * that another entry holds the hostname from can never become active
+ * itself, so the hostname is looked up afresh and the holder followed.
+ */
+function domainReader(
+  provider: AppProvider,
+  target: ServiceDomainTarget,
+  hostname: string,
+  signal: AbortSignal,
+): (current: DomainRecord) => Promise<DomainRecord> {
+  let readsSinceDnsCheck = READS_PER_DNS_CHECK;
+  return (current) => {
+    if (current.state === "in_use_elsewhere") {
+      return resolveDomainByHostname(
+        provider,
+        target,
+        hostname,
+        "wait",
+        signal,
+      );
+    }
+    const checksDns =
+      waitsForUserDns(current) && readsSinceDnsCheck >= READS_PER_DNS_CHECK;
+    readsSinceDnsCheck = checksDns ? 1 : readsSinceDnsCheck + 1;
+    return (
+      checksDns
+        ? checkOrShow(provider, current.id, signal)
+        : provider.showDomain(current.id, { signal })
+    ).catch((error) => {
+      throw domainCommandError("wait", error, hostname, target);
+    });
+  };
+}
+
 export const serviceDomainWaitCommand = defineCommand({
   help: {
     summary: "Wait until a custom domain is active or failed",
     description:
-      "Blocks while DNS verification and TLS provisioning run, then exits with the outcome; useful in scripts and CI after 'service domain add'.",
+      "Blocks until the hostname's state is 'active', looking its DNS records up again while it waits for them, then exits with the outcome; useful in scripts and CI after 'service domain add'. It fails at once when the TLS certificate failed or the service was deleted, and on timeout it reports the state the hostname is still in.",
     examples: [
       "service domain wait shop.acme.com --service my-service",
       "service domain wait shop.acme.com --service my-service --timeout 30m",
@@ -97,8 +166,11 @@ export const serviceDomainWaitCommand = defineCommand({
   },
   needs: { credentials: true },
   handler: async (args, ctx) => {
-    const hostname = normalizeDomainHostname(args.positionals.hostname);
-    const timeoutMs = parseWaitTimeout(args.flags.timeout);
+    const hostname = normalizeDomainHostname(
+      args.positionals.hostname,
+      args.flags.branch,
+    );
+    const timeoutMs = parseWaitTimeout(args.flags.timeout, args.flags.branch);
     const target = await resolveServiceDomainTarget(ctx, {
       serviceName: args.flags.service,
       projectRef: args.flags.project,
@@ -107,7 +179,7 @@ export const serviceDomainWaitCommand = defineCommand({
     });
     const domain = await resolveDomainByHostname(
       target.provider,
-      target.service.id,
+      target.resultTarget,
       hostname,
       "wait",
       ctx.signal,
@@ -116,29 +188,37 @@ export const serviceDomainWaitCommand = defineCommand({
     const start = Date.now();
     const deadline = start + timeoutMs;
     const interval = pollIntervalMs(ctx);
-    let previousStatus: DomainRecord["status"] | null = null;
+    let previousState: DomainRecord["state"] | null = null;
+    const readAgain = domainReader(
+      target.provider,
+      target.resultTarget,
+      hostname,
+      ctx.signal,
+    );
     let current = domain;
 
     for (;;) {
-      if (previousStatus !== current.status) {
+      if (previousState !== current.state) {
         ctx.report({
           kind: "status",
           subject: hostname,
-          status: current.status,
-          ...(previousStatus === null ? {} : { from: previousStatus }),
+          status: current.state,
+          ...(previousState === null ? {} : { from: previousState }),
           data: {
             domainId: current.id,
+            domainStatus: current.status,
             elapsedMs: Date.now() - start,
           },
         });
       }
-      previousStatus = current.status;
+      previousState = current.state;
 
-      if (current.status === "active") {
+      if (current.state === "active") {
         const result: ServiceDomainWaitResult = {
           ...target.resultTarget,
           hostname,
           status: current.status,
+          state: current.state,
           liveUrl: `https://${hostname}`,
         };
         return ok(
@@ -146,12 +226,20 @@ export const serviceDomainWaitCommand = defineCommand({
         );
       }
 
-      if (current.status === "failed") {
-        throw domainVerificationFailedError(hostname, current);
+      if (cannotBecomeActive(current)) {
+        throw domainVerificationFailedError(
+          hostname,
+          current,
+          target.resultTarget,
+        );
       }
 
       if (timeoutMs === 0 || Date.now() >= deadline) {
-        throw domainVerificationTimeoutError(hostname, current.status);
+        throw domainVerificationTimeoutError(
+          hostname,
+          current,
+          target.resultTarget,
+        );
       }
 
       // biome-ignore lint/performance/noAwaitInLoops: this polls one domain until it settles, reporting each status change in the order it happened; the sleep between reads keeps the management API request rate down.
@@ -159,11 +247,7 @@ export const serviceDomainWaitCommand = defineCommand({
         Math.min(interval, Math.max(deadline - Date.now(), 0)),
         ctx.signal,
       );
-      current = await target.provider
-        .showDomain(current.id, { signal: ctx.signal })
-        .catch((error) => {
-          throw domainCommandError("wait", error, hostname);
-        });
+      current = await readAgain(current);
     }
   },
 });
