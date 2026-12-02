@@ -13,13 +13,17 @@
  * It never changes the exit code and is not conditioned on a TTY:
  * agents run without one and are who this is for.
  */
+
+import path from "node:path";
 import { detectCI } from "@prisma/cli-engine";
 import {
   type ProjectConfigLoader,
+  projectConfigLoader,
   readProjectSkillsConfig,
 } from "./commands/skills/config";
 import { configPathFromArgv, flagTokens } from "./lib/argv";
 import { agentSkillDirs, DEFAULT_AGENTS } from "./lib/skills/allowlist";
+import { skillsAnchor } from "./lib/skills/anchor";
 import { readSkillsCheckDisabled } from "./lib/skills/opt-out";
 import {
   readSkillsStatus,
@@ -52,7 +56,8 @@ export async function maybeWriteSkillsStaleNotice(
     // The persisted opt-out is one small file; reading it first spares
     // an opted-out project the package and directory scans, and the
     // notice never reads the orphan list.
-    if (await readSkillsCheckDisabled(runtime.cwd)) {
+    const anchor = await skillsAnchor(runtime.cwd);
+    if (await readSkillsCheckDisabled(anchor)) {
       return;
     }
     // Read over every known agent's directory first: the configured
@@ -61,16 +66,19 @@ export async function maybeWriteSkillsStaleNotice(
     // config file — a TypeScript transpile, far more than everything
     // else the check does — is evaluated at most once, and only when
     // the full set already reads as out of date.
-    const status = await readSkillsStatus(runtime.cwd, {
+    const status = await readSkillsStatus(anchor, {
       orphans: false,
       checkDisabled: false,
     });
     if (status.upToDate) {
       return;
     }
+    const configPath = configPathFromArgv(runtime.argv);
     const config = await readProjectSkillsConfig(
-      runtime.loadConfig,
-      configPathFromArgv(runtime.argv),
+      configPath === undefined && anchor !== path.resolve(runtime.cwd)
+        ? projectConfigLoader(anchor)
+        : runtime.loadConfig,
+      configPath,
     );
     if (config !== null && !config.check) {
       return;

@@ -33,6 +33,7 @@ import {
   isolateModuleResolution,
   makeProjectRoot,
   seedSyncedSkill,
+  writeConfigFile,
   writeMember,
   writeSkillTree,
   writeWorkspaceConfig,
@@ -421,7 +422,7 @@ describe("skills sync", () => {
     );
   });
 
-  it("anchors at the directory it runs in, never a directory above it", async () => {
+  it("syncs into the workspace root when run inside a workspace member", async () => {
     const root = await makeProjectRoot();
     await writeWorkspaceConfig(root, ["apps/*"]);
     await writeMember(root, "apps/web");
@@ -432,13 +433,136 @@ describe("skills sync", () => {
       member: "apps/web",
     });
     const member = path.join(root, "apps/web");
+    const nested = path.join(member, "src");
+    await mkdir(nested, { recursive: true });
 
-    const { exitCode, result } = await runSync(member);
+    const { exitCode, result } = await runSync(nested);
 
     expect(exitCode).toBe(0);
-    expect(result.projectRoot).toBe(member);
-    expect(await stampOf(member, ".claude/skills", "prisma-8")).toBe("8.1.0");
-    expect(await exists(path.join(root, ".claude", "skills"))).toBe(false);
+    expect(result.projectRoot).toBe(root);
+    expect(await stampOf(root, ".claude/skills", "prisma-8")).toBe("8.1.0");
+    expect(await exists(path.join(member, ".claude"))).toBe(false);
+    expect(await exists(path.join(nested, ".claude"))).toBe(false);
+  });
+
+  it("reads the workspace root's skills config from a member whose own config ends the chain", async () => {
+    const root = await makeProjectRoot();
+    await writeWorkspaceConfig(root, ["apps/*"]);
+    await writeMember(root, "apps/web");
+    await installPackage(root, {
+      name: "@prisma/orm-postgres",
+      version: "8.1.0",
+      skills: ["prisma-8"],
+      member: "apps/web",
+    });
+    await writeConfigFile(root, { skills: { agents: ["claude"] } });
+    const member = path.join(root, "apps/web");
+    await writeConfigFile(member, {
+      parent: false,
+      skills: { agents: ["cursor"] },
+    });
+
+    const sync = await runSync(member);
+    const list = await runList(member);
+
+    expect(sync.exitCode).toBe(0);
+    expect(sync.result.agents).toEqual(["claude"]);
+    expect(await stampOf(root, ".claude/skills", "prisma-8")).toBe("8.1.0");
+    expect(await exists(path.join(root, ".cursor"))).toBe(false);
+    expect(list.result.projectRoot).toBe(root);
+    expect(list.result.upToDate).toBe(true);
+  });
+
+  it("fails in a member when the workspace root's skills section is invalid", async () => {
+    const root = await makeProjectRoot();
+    await writeWorkspaceConfig(root, ["apps/*"]);
+    await writeMember(root, "apps/web");
+    await writeConfigFile(root, { skills: { agents: ["nobody"] } });
+
+    const run = await makeCli().run(["skills", "sync", "--json"], {
+      cwd: path.join(root, "apps/web"),
+    });
+
+    expect(run.exitCode).not.toBe(0);
+    expect(run.stdout).toContain("SKILLS.CONFIG_INVALID");
+    expect(await exists(path.join(root, ".claude"))).toBe(false);
+  });
+
+  it("writes the opt-out at the workspace root when run inside a member", async () => {
+    const root = await makeProjectRoot();
+    await writeWorkspaceConfig(root, ["apps/*"]);
+    await writeMember(root, "apps/web");
+    const member = path.join(root, "apps/web");
+
+    const { exitCode } = await runSync(member, ["--disable"]);
+
+    expect(exitCode).toBe(0);
+    expect(await exists(path.join(root, ".prisma", "skills.json"))).toBe(true);
+    expect(await exists(path.join(member, ".prisma"))).toBe(false);
+  });
+
+  it("anchors at the directory it runs in when no workspace declares it a member", async () => {
+    const root = await makeProjectRoot();
+    await writeWorkspaceConfig(root, ["apps/*"]);
+    const tools = path.join(root, "tools");
+    await mkdir(tools, { recursive: true });
+    await installPackage(root, {
+      name: "@prisma/orm-postgres",
+      version: "8.1.0",
+      skills: ["prisma-8"],
+    });
+    const outside = await makeProjectRoot();
+    const nested = path.join(outside, "packages", "db");
+    await mkdir(nested, { recursive: true });
+    await installPackage(outside, {
+      name: "@prisma/orm-postgres",
+      version: "8.1.0",
+      skills: ["prisma-8"],
+    });
+
+    const inTools = await runSync(tools);
+    const inNested = await runSync(nested);
+
+    expect(inTools.result.projectRoot).toBe(tools);
+    expect(await stampOf(tools, ".claude/skills", "prisma-8")).toBe("8.1.0");
+    expect(await exists(path.join(root, ".claude"))).toBe(false);
+    expect(inNested.result.projectRoot).toBe(nested);
+    expect(await stampOf(nested, ".claude/skills", "prisma-8")).toBe("8.1.0");
+    expect(await exists(path.join(outside, ".claude"))).toBe(false);
+  });
+
+  it("syncs into the workspace root from a member of a workspace reached through a symbolic link", async () => {
+    const root = await makeProjectRoot();
+    await writeWorkspaceConfig(root, ["apps/*"]);
+    await writeMember(root, "apps/web");
+    await installPackage(root, {
+      name: "@prisma/orm-postgres",
+      version: "8.1.0",
+      skills: ["prisma-8"],
+      member: "apps/web",
+    });
+    const linkParent = await makeProjectRoot();
+    const linkedRoot = path.join(linkParent, "checkout");
+    await symlink(root, linkedRoot, "dir");
+
+    const { result } = await runSync(path.join(linkedRoot, "apps", "web"));
+
+    expect(result.projectRoot).toBe(linkedRoot);
+    expect(await stampOf(root, ".claude/skills", "prisma-8")).toBe("8.1.0");
+    expect(await exists(path.join(root, "apps", "web", ".claude"))).toBe(false);
+  });
+
+  it("anchors at a member directory that is itself a symbolic link, which the workspace globs do not list", async () => {
+    const root = await makeProjectRoot();
+    await writeWorkspaceConfig(root, ["apps/*"]);
+    const elsewhere = await makeProjectRoot();
+    await mkdir(path.join(root, "apps"), { recursive: true });
+    const linkedMember = path.join(root, "apps", "web");
+    await symlink(elsewhere, linkedMember, "dir");
+
+    const { result } = await runSync(linkedMember);
+
+    expect(result.projectRoot).toBe(linkedMember);
   });
 
   it("syncs from a bun layout: package.json workspaces, a bun lockfile, plain node_modules", async () => {

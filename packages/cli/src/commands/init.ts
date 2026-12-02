@@ -20,10 +20,15 @@ import {
   isKnownAgent,
   KNOWN_AGENTS,
 } from "../lib/skills/allowlist";
+import { skillsAnchor } from "../lib/skills/anchor";
 import { readSkillsStatus } from "../lib/skills/status";
 import { syncSkills } from "../lib/skills/sync";
 import { getCliVersion } from "../lib/version";
-import { skillsConfigSection } from "./skills/config";
+import {
+  anchoredSkills,
+  skillsConfigSection,
+  skillsConfigUnusableStructuredError,
+} from "./skills/config";
 import { syncPresentations } from "./skills/presentation";
 import type { SkillsSyncResult } from "./skills/results";
 import {
@@ -39,9 +44,10 @@ export type InitPostinstallOutcome = "added" | "exists" | "kept" | "skipped";
 export type InitDependencyOutcome = "added" | "declared" | "skipped";
 
 /** Present only on a "skipped" outcome that no flag and no diagnostic
- *  explains: another prisma.config.ts governs the directory, so the
- *  step belongs at the repository root. */
-export type InitSkipReason = "governing-config";
+ *  explains: another prisma.config.ts governs the directory, or the
+ *  directory is inside a workspace member, so the step belongs at the
+ *  root. */
+export type InitSkipReason = "governing-config" | "workspace-member";
 
 export interface InitPostinstallReport {
   readonly outcome: InitPostinstallOutcome;
@@ -80,7 +86,8 @@ export type InitConfigOutcome = "created" | "exists" | "skipped";
 export interface InitConfigReport {
   readonly outcome: InitConfigOutcome;
   /** The agents list the scaffold carries; null when nothing was
-   *  written. */
+   *  written, or when the scaffold is in a workspace member, whose
+   *  skills settings live in the workspace root's config. */
   readonly agents: readonly AgentName[] | null;
 }
 
@@ -564,15 +571,24 @@ function manifestEditedStep(
 }
 
 /** What the scaffold contains: the effective agents list, spelled the
- *  way a user would write it by hand. */
-export function renderConfigScaffold(agents: readonly AgentName[]): string {
+ *  way a user would write it by hand, or no skills section at all in a
+ *  workspace member. */
+export function renderConfigScaffold(
+  agents: readonly AgentName[] | null,
+): string {
+  const skills =
+    agents === null
+      ? []
+      : [
+          "  skills: {",
+          `    agents: [${agents.map((agent) => `"${agent}"`).join(", ")}],`,
+          "  },",
+        ];
   return [
     'import { definePrismaConfig } from "prisma/config";',
     "",
     "export default definePrismaConfig({",
-    "  skills: {",
-    `    agents: [${agents.map((agent) => `"${agent}"`).join(", ")}],`,
-    "  },",
+    ...skills,
     "});",
     "",
   ].join("\n");
@@ -580,7 +596,7 @@ export function renderConfigScaffold(agents: readonly AgentName[]): string {
 
 async function scaffoldConfigStep(
   cwd: string,
-  agents: readonly AgentName[],
+  agents: readonly AgentName[] | null,
   agentsConfigured: boolean,
 ): Promise<Step<InitConfigReport>> {
   const configPath = path.join(cwd, "prisma.config.ts");
@@ -597,6 +613,15 @@ async function scaffoldConfigStep(
     // advice; a rerun after init's own scaffold stays clean. Anything
     // else gets the exact snippet to add, and the file itself is never
     // edited.
+    if (agents === null) {
+      return {
+        report: { outcome: "exists", agents: null },
+        lines: [
+          summary("info", "prisma.config.ts already exists; left untouched."),
+        ],
+        diagnostics: [],
+      };
+    }
     return {
       report: { outcome: "exists", agents: null },
       lines: [
@@ -624,14 +649,19 @@ async function scaffoldConfigStep(
       lines: [
         summary("warn", "prisma.config.ts could not be written; skipped."),
       ],
-      diagnostics: [configUnwritableDiagnostic(agents)],
+      diagnostics: agents === null ? [] : [configUnwritableDiagnostic(agents)],
     };
   }
 
   return {
     report: { outcome: "created", agents },
     lines: [
-      summary("ok", `Created prisma.config.ts with ${configSnippet(agents)}.`),
+      summary(
+        "ok",
+        agents === null
+          ? "Created prisma.config.ts."
+          : `Created prisma.config.ts with ${configSnippet(agents)}.`,
+      ),
     ],
     diagnostics: [],
   };
@@ -654,12 +684,14 @@ function skillsOutcome(result: SkillsSyncResult): InitSkillsOutcome {
 }
 
 async function syncSkillsStep(
-  cwd: string,
+  anchor: string,
   agents: readonly AgentName[],
   checkEnabledByConfig: boolean,
 ): Promise<Step<InitSkillsReport>> {
   try {
-    const outcome = await syncSkills(await readSkillsStatus(cwd, { agents }));
+    const outcome = await syncSkills(
+      await readSkillsStatus(anchor, { agents }),
+    );
     const result: SkillsSyncResult = {
       projectRoot: outcome.projectRoot,
       agents,
@@ -711,6 +743,33 @@ function governedByAncestorConfig(
     );
   });
 }
+
+const MEMBER_SKIPPED_POSTINSTALL: Step<InitPostinstallReport> = {
+  report: {
+    outcome: "skipped",
+    reason: "workspace-member",
+    script: null,
+    dependency: "skipped",
+  },
+  lines: [
+    summary(
+      "info",
+      "Skipped the postinstall hook and the prisma dev dependency: this directory is inside a workspace member, so both belong at the workspace root. Pass --postinstall to add them here anyway.",
+    ),
+  ],
+  diagnostics: [],
+};
+
+const MEMBER_SKIPPED_SKILLS: Step<InitSkillsReport> = {
+  report: { outcome: "skipped", reason: "workspace-member", sync: null },
+  lines: [
+    summary(
+      "info",
+      "Skipped the skills sync: this directory is inside a workspace member, so the skills belong at the workspace root. Pass --skills with your agents to sync them there now.",
+    ),
+  ],
+  diagnostics: [],
+};
 
 const ANCESTOR_SKIPPED_POSTINSTALL: Step<InitPostinstallReport> = {
   report: {
@@ -815,16 +874,44 @@ function parseSkillsFlag(
   return { kind: "agents", agents };
 }
 
+function skipReason(
+  governedByAncestor: boolean,
+  inWorkspaceMember: boolean,
+): InitSkipReason | null {
+  if (governedByAncestor) {
+    return "governing-config";
+  }
+  return inWorkspaceMember ? "workspace-member" : null;
+}
+
+/** A workspace member's scaffold carries no skills section: the
+ *  workspace root's config decides the agents for the whole
+ *  workspace. */
+function scaffoldAgents(
+  skillsFlag:
+    | { kind: "agents"; agents: readonly AgentName[] }
+    | { kind: "skip" },
+  inWorkspaceMember: boolean,
+): readonly AgentName[] | null {
+  if (inWorkspaceMember) {
+    return null;
+  }
+  return skillsFlag.kind === "skip" ? [] : skillsFlag.agents;
+}
+
 async function postinstallStep(
   flag: boolean | undefined,
-  deferToAncestor: boolean,
+  deferral: InitSkipReason | null,
   cwd: string,
 ): Promise<Step<InitPostinstallReport>> {
   if (flag === false) {
     return SKIPPED_POSTINSTALL;
   }
-  if (deferToAncestor && flag === undefined) {
+  if (flag === undefined && deferral === "governing-config") {
     return ANCESTOR_SKIPPED_POSTINSTALL;
+  }
+  if (flag === undefined && deferral === "workspace-member") {
+    return MEMBER_SKIPPED_POSTINSTALL;
   }
   return addPostinstallHook(cwd);
 }
@@ -860,7 +947,7 @@ export const initCommand = defineCommand({
     summary:
       "Prepare this repository for Prisma: config file, dev dependency, AI-agent skills",
     description:
-      "Runs locally and calls no platform API. Adds a postinstall script to package.json that keeps the Prisma agent skills in sync on every install, adds prisma to devDependencies at this CLI's exact version when no dependency field declares it, scaffolds a prisma.config.ts recording which agents to install skills for, then syncs the skills once now. Everything lands in the current directory; a prisma.config.ts or postinstall script that already exists is never edited. Rerunning is safe: each step reports what is already done. In a directory another prisma.config.ts already governs, init writes only the prisma.config.ts scaffold — the postinstall hook, the prisma dev dependency, and the skills sync belong at the repository root and are skipped unless --postinstall or --skills asks for them here.",
+      "Runs locally and calls no platform API. Adds a postinstall script to package.json that keeps the Prisma agent skills in sync on every install, adds prisma to devDependencies at this CLI's exact version when no dependency field declares it, scaffolds a prisma.config.ts recording which agents to install skills for, then syncs the skills once now. Everything lands in the current directory; a prisma.config.ts or postinstall script that already exists is never edited. Rerunning is safe: each step reports what is already done. In a directory another prisma.config.ts already governs, init writes only the prisma.config.ts scaffold — the postinstall hook, the prisma dev dependency, and the skills sync belong at the repository root and are skipped unless --postinstall or --skills asks for them here. Inside a package of a pnpm, npm, Yarn or bun workspace, the same three belong at the workspace root: init skips them, writes a prisma.config.ts without the skills section (the root's config chooses the agents for the whole workspace), and --skills syncs the skills into the workspace root.",
     examples: [
       "init",
       "init --skills=claude,cursor",
@@ -886,11 +973,16 @@ export const initCommand = defineCommand({
       return notOk(skillsFlag.error);
     }
 
-    const deferToAncestor = governedByAncestorConfig(ctx.configFiles, ctx.cwd);
+    const anchor = await skillsAnchor(ctx.cwd);
+    const inWorkspaceMember = anchor !== path.resolve(ctx.cwd);
+    const deferral = skipReason(
+      governedByAncestorConfig(ctx.configFiles, ctx.cwd),
+      inWorkspaceMember,
+    );
 
     const postinstall = await postinstallStep(
       args.flags.postinstall,
-      deferToAncestor,
+      deferral,
       ctx.cwd,
     );
     // --skills=none still scaffolds: `agents: []` is the committed
@@ -899,19 +991,26 @@ export const initCommand = defineCommand({
     // default agent set.
     const config = await scaffoldConfigStep(
       ctx.cwd,
-      skillsFlag.kind === "skip" ? [] : skillsFlag.agents,
+      scaffoldAgents(skillsFlag, inWorkspaceMember),
       ctx.config.agentsConfigured,
     );
     let skills: Step<InitSkillsReport>;
     if (skillsFlag.kind === "skip") {
       skills = SKIPPED_SKILLS;
-    } else if (deferToAncestor && args.flags.skills === undefined) {
-      skills = ANCESTOR_SKIPPED_SKILLS;
+    } else if (args.flags.skills === undefined && deferral !== null) {
+      skills =
+        deferral === "governing-config"
+          ? ANCESTOR_SKIPPED_SKILLS
+          : MEMBER_SKIPPED_SKILLS;
     } else {
+      const anchored = await anchoredSkills(ctx);
+      if (anchored.isErr()) {
+        return notOk(skillsConfigUnusableStructuredError(anchored.error));
+      }
       skills = await syncSkillsStep(
-        ctx.cwd,
+        anchored.value.anchor,
         skillsFlag.agents,
-        ctx.config.check,
+        anchored.value.config.check,
       );
     }
 

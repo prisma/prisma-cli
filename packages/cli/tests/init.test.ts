@@ -20,6 +20,8 @@ import {
   installPackage,
   isolateModuleResolution,
   makeProjectRoot,
+  writeMember,
+  writeWorkspaceConfig,
 } from "./helpers/skills-fixture";
 
 isolateModuleResolution();
@@ -1135,5 +1137,56 @@ describe("init below an ancestor config", () => {
     expect(result.postinstall.outcome).toBe("added");
     expect(result.postinstall.reason).toBeUndefined();
     expect(result.skills.outcome).toBe("no-packages");
+  });
+});
+
+describe("init inside a workspace member", () => {
+  async function makeWorkspace(): Promise<{ root: string; member: string }> {
+    const root = await makeProjectRoot("init-");
+    await writeWorkspaceConfig(root, ["packages/*"]);
+    await writeMember(root, "packages/db");
+    await installPackage(root, {
+      name: "@prisma/orm-postgres",
+      version: "8.1.0",
+      skills: ["prisma-8"],
+      member: "packages/db",
+    });
+    return { root, member: path.join(root, "packages", "db") };
+  }
+
+  it("scaffolds a config without a skills section and leaves the hook and the sync to the root", async () => {
+    const { member } = await makeWorkspace();
+
+    const { exitCode, result } = await runInit(member);
+
+    expect(exitCode).toBe(0);
+    expect(result.postinstall).toEqual({
+      outcome: "skipped",
+      reason: "workspace-member",
+      script: null,
+      dependency: "skipped",
+    });
+    expect(result.skills).toEqual({
+      outcome: "skipped",
+      reason: "workspace-member",
+      sync: null,
+    });
+    expect(result.config).toEqual({ outcome: "created", agents: null });
+    expect(
+      await readFile(path.join(member, "prisma.config.ts"), "utf8"),
+    ).not.toContain("skills");
+    expect(await exists(path.join(member, ".claude"))).toBe(false);
+  });
+
+  it("--skills syncs into the workspace root", async () => {
+    const { root, member } = await makeWorkspace();
+
+    const { exitCode, result } = await runInit(member, ["--skills=claude"]);
+
+    expect(exitCode).toBe(0);
+    expect(result.skills.outcome).toBe("synced");
+    expect(result.skills.sync?.projectRoot).toBe(root);
+    expect(await exists(path.join(root, ".claude/skills/prisma-8"))).toBe(true);
+    expect(await exists(path.join(member, ".claude"))).toBe(false);
   });
 });

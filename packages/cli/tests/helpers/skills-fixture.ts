@@ -20,6 +20,7 @@ import {
 import Module from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { PRISMA_CONFIG_VERSION } from "@prisma/cli-engine";
 import { afterAll, onTestFinished } from "vitest";
 
 /**
@@ -83,6 +84,20 @@ export async function writeWorkspaceConfig(
   await writeFile(
     path.join(root, "pnpm-workspace.yaml"),
     `packages:\n${patterns.map((pattern) => `  - "${pattern}"`).join("\n")}\n`,
+    "utf8",
+  );
+}
+
+/** A prisma.config.ts as definePrismaConfig would export it, written
+ *  out: a fixture project has no node_modules the file could import
+ *  the engine from. */
+export async function writeConfigFile(
+  dir: string,
+  exported: Record<string, unknown>,
+): Promise<void> {
+  await writeFile(
+    path.join(dir, "prisma.config.ts"),
+    `export default ${JSON.stringify({ $prismaConfig: PRISMA_CONFIG_VERSION, ...exported })};\n`,
     "utf8",
   );
 }

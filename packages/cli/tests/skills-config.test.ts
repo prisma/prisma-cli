@@ -82,12 +82,16 @@ describe("readProjectSkillsConfig over the config chain", () => {
     ).toBeNull();
   });
 
-  it("reads a tree with no config anywhere on the chain as no config", async () => {
+  it("reads a tree with no config anywhere on the chain as the defaults", async () => {
     const root = await makeRepoRoot();
     const sub = path.join(root, "packages", "db");
     await mkdir(sub, { recursive: true });
 
-    expect(await readProjectSkillsConfig(projectConfigLoader(sub))).toBeNull();
+    expect(await readProjectSkillsConfig(projectConfigLoader(sub))).toEqual({
+      check: true,
+      agents: DEFAULT_AGENTS,
+      agentsConfigured: false,
+    });
   });
 
   it("reads a --config file as the chain's anchor, with the root still applying", async () => {

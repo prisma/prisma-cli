@@ -83,7 +83,10 @@ describe("resolveAgentSetupTipCommand", () => {
     await expect(
       resolveAgentSetupTipCommand(tipContext("/project")),
     ).resolves.toBeNull();
-    expect(mockedRead).toHaveBeenCalledWith("/project", { orphans: false });
+    expect(mockedRead).toHaveBeenCalledWith(
+      "/project",
+      expect.objectContaining({ orphans: false }),
+    );
   });
 
   it("reads the project config through the file --config named", async () => {

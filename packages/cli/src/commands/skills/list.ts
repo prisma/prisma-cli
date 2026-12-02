@@ -1,7 +1,11 @@
 import { defineCommand } from "@prisma/cli-engine";
-import { ok } from "@prisma/cli-engine/protocol";
+import { notOk, ok } from "@prisma/cli-engine/protocol";
 import { readSkillsStatus } from "../../lib/skills/status";
-import { skillsConfigSection } from "./config";
+import {
+  anchoredSkills,
+  skillsConfigSection,
+  skillsConfigUnusableStructuredError,
+} from "./config";
 import { listPresentations } from "./presentation";
 import type { SkillsListResult } from "./results";
 import { packageReports, versionConflictDiagnostics } from "./sync";
@@ -15,12 +19,16 @@ export const skillsListCommand = defineCommand({
   },
   needs: { config: skillsConfigSection },
   handler: async (_args, ctx) => {
-    const status = await readSkillsStatus(ctx.cwd, {
-      agents: ctx.config.agents,
-    });
+    const anchored = await anchoredSkills(ctx);
+    if (anchored.isErr()) {
+      return notOk(skillsConfigUnusableStructuredError(anchored.error));
+    }
+    const { anchor, config } = anchored.value;
+
+    const status = await readSkillsStatus(anchor, { agents: config.agents });
     const result: SkillsListResult = {
       projectRoot: status.projectRoot,
-      agents: ctx.config.agents,
+      agents: config.agents,
       packages: packageReports(status.packages),
       skills: status.skills.map((skill) => ({
         skill: skill.skill,
@@ -38,7 +46,7 @@ export const skillsListCommand = defineCommand({
         library: orphan.library,
         dirs: orphan.dirs,
       })),
-      checkDisabled: status.checkDisabled || !ctx.config.check,
+      checkDisabled: status.checkDisabled || !config.check,
       upToDate: status.upToDate,
     };
 

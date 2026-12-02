@@ -6,6 +6,7 @@
  * copies are current, and when the check is opted out.
  */
 import { resolvePrismaCliPackageCommand } from "../../lib/agent/cli-command";
+import { skillsAnchor } from "../../lib/skills/anchor";
 import { readSkillsStatus } from "../../lib/skills/status";
 import { projectConfigLoader, readProjectSkillsConfig } from "../skills/config";
 
@@ -31,14 +32,15 @@ export async function resolveAgentSetupTipCommand(
   // status scan or command resolver cannot read must not fail a login
   // that succeeded.
   try {
+    const anchor = await skillsAnchor(ctx.cwd);
     const config = await readProjectSkillsConfig(
-      projectConfigLoader(ctx.cwd),
+      projectConfigLoader(ctx.configPath === undefined ? anchor : ctx.cwd),
       ctx.configPath,
     );
     if (config !== null && !config.check) {
       return null;
     }
-    const status = await readSkillsStatus(ctx.cwd, {
+    const status = await readSkillsStatus(anchor, {
       orphans: false,
       agents: config?.agents,
     });
