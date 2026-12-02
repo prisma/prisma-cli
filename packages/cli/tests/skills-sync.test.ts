@@ -9,13 +9,13 @@ import {
   lstat,
   mkdir,
   readFile,
-  realpath,
   rm,
   stat,
   symlink,
   writeFile,
 } from "node:fs/promises";
 import path from "node:path";
+import { realpathOr } from "@prisma/cli-engine";
 import { createTestCli } from "@prisma/cli-engine/testing";
 import { describe, expect, it } from "vitest";
 
@@ -530,7 +530,7 @@ describe("skills sync", () => {
         ),
       ]);
       expect(ignored[0]?.nextActions[0]?.label).toBe(
-        `Move the skills section to ${path.join(await realpath(root), "prisma.config.ts")}.`,
+        `Move the skills section to ${path.join(realpathOr(root), "prisma.config.ts")}.`,
       );
     }
   });

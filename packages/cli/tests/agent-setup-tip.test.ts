@@ -93,7 +93,7 @@ describe("resolveAgentSetupTipCommand", () => {
       resolveAgentSetupTipCommand(tipContext("/project")),
     ).resolves.toBeNull();
     expect(mockedRead).toHaveBeenCalledWith(
-      "/project",
+      path.resolve("/project"),
       expect.objectContaining({ orphans: false }),
     );
   });
