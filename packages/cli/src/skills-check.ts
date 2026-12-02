@@ -202,11 +202,12 @@ function isSuppressedByInvocation(runtime: SkillsCheckRuntime): boolean {
   }
 
   const argv = flagTokens(runtime.argv);
-  // The commands that fix this must not also complain about it: the
-  // skills group, and init, which either syncs or was explicitly told
-  // not to (--skills none) — nagging is wrong either way.
+  // The commands that fix or install skills must not also complain about
+  // them: the skills group, agent install, and init, which either syncs
+  // or was explicitly told not to (--skills none) — nagging is wrong
+  // either way.
   const group = invokedGroup(argv);
-  if (group === "skills" || group === "init") {
+  if (group === "skills" || group === "init" || group === "agent") {
     return true;
   }
   if (

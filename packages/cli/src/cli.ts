@@ -11,6 +11,7 @@ import {
 import { createComposerFamily } from "@prisma/composer-cli/family";
 import { ormCommandFamily as ormToolchainFamily } from "@prisma/orm-toolchain/cli";
 import { CLI_DOCS_URL, CLI_NAME, DOCS_ERRORS_BASE_URL } from "./cli-name";
+import { agentInstallCommand } from "./commands/agent/install";
 import { authLoginCommand } from "./commands/auth/login";
 import { authLogoutCommand } from "./commands/auth/logout";
 import { authWhoamiCommand } from "./commands/auth/whoami";
@@ -185,6 +186,11 @@ export { skillsCommandFamily };
 /** The engine ships the three telemetry commands and the group help
  *  text that belongs to them; both halves are spread in below. */
 const telemetry = telemetryCommandGroup({ docsUrl: CLI_DOCS_URL });
+
+export const agentCommandFamily: CommandFamily = defineCommandFamily({
+  docsBaseUrl: DOCS_ERRORS_BASE_URL,
+  commands: { install: agentInstallCommand },
+});
 
 export const cliGroups: Readonly<
   Record<
@@ -378,6 +384,11 @@ export const cliGroups: Readonly<
       "A ref names an environment, such as staging or production, and its policies say how that environment's database may change. The change policy says whether it changes through migrations (migrate), through 'db update' (reconcile), or both. The data protection policy says whether a change may lose data, and whether it may widen who can read or write data. A policy the ref does not declare keeps its default: both ways of changing are allowed, and losing data or widening access needs your explicit consent. These commands read and write only the ref's file under migrations/app/refs/, and never connect to a database.",
   },
   orm: { brief: "Initialize a Prisma ORM project" },
+  agent: {
+    brief: "Connect an AI agent to Prisma",
+    description:
+      "Install the Prisma MCP connection and enrollment skill in this project. The agent client handles sign-in and secure credential storage.",
+  },
   deploy: {
     brief:
       "Deploy your app to Prisma Cloud, and list what a stage has deployed",
@@ -502,6 +513,7 @@ export const mountedCommands: Readonly<Record<string, AnyCommand>> = {
     ormCommandFamily.commands["migration ref policy show"],
   // Local utilities: no owning package, no config section, no API.
   init: initCommand,
+  "agent install": agentInstallCommand,
   "skills sync": skillsCommandFamily.commands.sync,
   "skills list": skillsCommandFamily.commands.list,
   feedback: feedbackCommand,
@@ -539,6 +551,7 @@ export function buildCli(options: BuildCliOptions = {}): Cli {
       deployCommandFamily,
       ormCommandFamily,
       skillsCommandFamily,
+      agentCommandFamily,
       v7CommandFamily,
       ...refused.map((entry) =>
         defineCommandFamily({

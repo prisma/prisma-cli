@@ -225,6 +225,55 @@ export async function collectSkillSources(
   return sources;
 }
 
+export async function readSkillTargets(
+  cwd: string,
+  agents: readonly AgentName[],
+  source: SkillSource,
+): Promise<SkillStatus> {
+  const projectRoot = path.resolve(cwd);
+  const dirs = [...new Set(agentSkillDirs(agents))];
+  const realRoot = await resolveExisting(projectRoot);
+  const realSourceDir = await resolveExisting(source.dir);
+  const linkedIntoPackage = await linkedIntoPackageTest(projectRoot, []);
+  const status = await readSkillStatus(
+    projectRoot,
+    dirs,
+    source,
+    async (copyDir, dir, skill) =>
+      (await reachedThroughLink(projectRoot, path.join(dir, skill))) ||
+      (await linkedIntoPackage(copyDir, dir, skill)) ||
+      !isSameOrInside(copyDir, realRoot) ||
+      isSameOrInside(copyDir, realSourceDir),
+  );
+  const targets: SkillTarget[] = [];
+  for (const target of status.targets) {
+    if (
+      target.state === "absent" &&
+      (await hasExistingEntries(target.copyDir))
+    ) {
+      targets.push({ ...target, state: "unmanaged" });
+      continue;
+    }
+    targets.push(target);
+  }
+  return {
+    ...status,
+    targets,
+    upToDate: targets.every(
+      (target) => target.state === "synced" || target.state === "unmanaged",
+    ),
+  };
+}
+
+async function hasExistingEntries(dir: string): Promise<boolean> {
+  try {
+    const entries = await readdir(dir);
+    return entries.length > 0;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code !== "ENOENT";
+  }
+}
+
 async function readSkillStatus(
   projectRoot: string,
   dirs: readonly string[],
@@ -501,12 +550,20 @@ export async function harnessLinkTargets(
   return targets;
 }
 
+const SKILL_STAGING_NAME_RE =
+  /^\.prisma-skill-staging\.[^/\\]+\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.tmp$/;
+
+/** Staging directories written by `replaceTree` while swapping a skill copy. */
+export function isSkillStagingName(name: string): boolean {
+  return SKILL_STAGING_NAME_RE.test(name);
+}
+
 /** The subdirectories of `dir` that hold a SKILL.md. */
 async function skillDirectories(dir: string): Promise<string[]> {
   let entries: string[];
   try {
     entries = (await readdir(dir, { withFileTypes: true }))
-      .filter((entry) => entry.isDirectory())
+      .filter((entry) => entry.isDirectory() && !isSkillStagingName(entry.name))
       .map((entry) => entry.name);
   } catch {
     return [];

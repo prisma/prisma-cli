@@ -1,11 +1,14 @@
 // biome-ignore-all lint/performance/noAwaitInLoops: one skill tree is written at a time, in order; how an interrupted or concurrent write can end is described at replaceTree.
+import { randomUUID } from "node:crypto";
 import {
   mkdir,
   readdir,
   readFile,
   realpath,
+  rename,
   rm,
   rmdir,
+  stat,
   writeFile,
 } from "node:fs/promises";
 import path from "node:path";
@@ -13,6 +16,7 @@ import path from "node:path";
 import {
   harnessLinkTargets,
   type InstalledSourcePackage,
+  isSkillStagingName,
   type SkillsStatus,
   type SkillTarget,
 } from "./status";
@@ -177,7 +181,7 @@ async function removeOldCliGitignore(file: string): Promise<void> {
 
 /** Writes the skill once per directory on disk, keeping a link to a
  *  copy as a link. Returns the harness directories written. */
-async function writeCopies(
+export async function writeCopies(
   sourceDir: string,
   targets: readonly SkillTarget[],
 ): Promise<string[]> {
@@ -209,9 +213,39 @@ async function writeCopies(
  * same kind of partial copy: one without its SKILL.md reads as absent
  * and the next sync rewrites it; one with it reads as current.
  */
+const STALE_STAGING_AGE_MS = 5 * 60 * 1000;
+
 async function replaceTree(source: string, destination: string): Promise<void> {
-  await rm(destination, { recursive: true, force: true });
-  await copyTree(source, destination);
+  const parent = path.dirname(destination);
+  const staging = path.join(
+    parent,
+    `.prisma-skill-staging.${path.basename(destination)}.${randomUUID()}.tmp`,
+  );
+  try {
+    await copyTree(source, staging);
+    await rm(destination, { recursive: true, force: true });
+    await rename(staging, destination);
+  } finally {
+    await rm(staging, { recursive: true, force: true });
+  }
+  await sweepStaleStagingDirs(parent);
+}
+
+async function sweepStaleStagingDirs(parent: string): Promise<void> {
+  const entries = await readdir(parent, { withFileTypes: true }).catch(
+    () => [],
+  );
+  const cutoff = Date.now() - STALE_STAGING_AGE_MS;
+  for (const entry of entries) {
+    if (!entry.isDirectory() || !isSkillStagingName(entry.name)) {
+      continue;
+    }
+    const candidate = path.join(parent, entry.name);
+    const info = await stat(candidate).catch(() => null);
+    if (info && info.mtimeMs < cutoff) {
+      await rm(candidate, { recursive: true, force: true }).catch(() => {});
+    }
+  }
 }
 
 async function copyTree(source: string, destination: string): Promise<void> {

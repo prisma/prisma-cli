@@ -46,6 +46,10 @@ if (typeof packageName !== "string") {
   throw new Error(`No package name in ${join(packageDir, "package.json")}.`);
 }
 
+// `@prisma/cli` ships the same binary as `prisma`, so it stages the
+// `prisma`-owned skills alongside its bin for `prisma-cli agent install`.
+const libraryName = packageName === "@prisma/cli" ? "prisma" : packageName;
+
 const skillsRoot = join(repoRoot, "skills");
 const owned = readdirSync(skillsRoot, { withFileTypes: true })
   .filter((entry) => entry.isDirectory())
@@ -55,7 +59,7 @@ const owned = readdirSync(skillsRoot, { withFileTypes: true })
       join(skillsRoot, entry.name, "SKILL.md"),
       "utf-8",
     );
-    return readSkillFrontmatter(source).library === packageName;
+    return readSkillFrontmatter(source).library === libraryName;
   })
   .map((entry) => entry.name);
 

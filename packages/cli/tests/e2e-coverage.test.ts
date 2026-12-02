@@ -59,6 +59,8 @@ const LOCAL_EMULATOR_REASON =
   "Local emulators only: no management API involved. Composer's own integration tests run it against real emulators.";
 
 const EXCLUSIONS: Readonly<Record<string, string>> = {
+  "agent install":
+    "Writes project-local MCP configuration and a packaged enrollment skill. No management API is involved; e2e/agent-install.e2e.ts verifies the built binary without credentials.",
   "contract emit": ORM_FAMILY_REASON,
   "contract infer": ORM_FAMILY_REASON,
   "db init": ORM_FAMILY_REASON,

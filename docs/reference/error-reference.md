@@ -773,3 +773,28 @@ A warn diagnostic from the skills sync (`skills sync`, and the sync step of `ini
 ### SKILLS.VERSION_CONFLICT
 
 A warn diagnostic from the skills sync (`skills sync`, and the sync step of `init`): workspace members install different versions of the same skill-bearing Prisma package, so the skills for the highest version were installed and the members pinning a lower version get a skill describing a version they did not install. The nextAction is to pin one version of the package across the workspace. Meta: none.
+
+
+### CLI.AGENT_INSTALL_CONFIG
+
+The MCP configuration could not be parsed or extended safely. A valid Codex
+TOML file that defines `mcp_servers` as an inline table, or a JSON config with
+duplicate `mcpServers` containers, can also trigger this error during
+validation. Fix the named file (for Codex, convert inline `mcp_servers` tables
+to normal TOML tables) and rerun `prisma agent install`.
+
+### CLI.AGENT_INSTALL_CONFLICT
+
+An existing Prisma MCP connection differs from the requested endpoint, a target
+is a symbolic link, the enrollment skill belongs to the user, or a config file
+changed while installation was running. Review or move the named file before
+rerunning the installer. Preflight conflicts leave all clients unchanged; if a
+file changes mid-write, earlier client updates can remain and rerunning
+completes the installation.
+
+### CLI.AGENT_INSTALL_IO
+
+The installer could not read or write a project file, or could not load the
+packaged enrollment skill and its version metadata. Check project permissions
+and rerun `prisma agent install`; if the error reports a missing or invalid
+packaged skill, reinstall the Prisma CLI and rerun `prisma agent install`.
