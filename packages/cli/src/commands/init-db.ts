@@ -168,9 +168,11 @@ export async function provisionInitDatabase(
     };
   }
 
+  // Pass the Project chosen above, so the database lands in the Project the
+  // report names even if the directory's link changes meanwhile.
   const database = await createPostgresDatabase(
     ctx,
-    { name, region: options.region },
+    { name, region: options.region, project: project.id },
     "init",
   );
   return { signIn, project, database };

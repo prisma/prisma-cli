@@ -12,7 +12,7 @@
  * The run answers with a live connection string, so nothing here
  * stringifies the envelope.
  */
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterAll, expect, it } from "vitest";
 
@@ -47,7 +47,25 @@ describeCommand("init", () => {
     // A name Postgres and Project names both accept, still marked as ours.
     const name = scratchDatabaseName("init");
 
-    const run = await cli.run(["init", "--db", "--name", name], { cwd });
+    // If the Project is created but a later step fails, the run throws
+    // before the result is read. Take cleanup ownership from the link init
+    // wrote, so afterAll still removes the Project.
+    let run: Awaited<ReturnType<typeof cli.run>>;
+    try {
+      run = await cli.run(["init", "--db", "--name", name], { cwd });
+    } finally {
+      if (created === undefined) {
+        const pin = await readFile(
+          path.join(cwd, ".prisma", "local.json"),
+          "utf8",
+        )
+          .then((raw) => JSON.parse(raw) as { projectId?: string })
+          .catch(() => undefined);
+        if (pin?.projectId !== undefined) {
+          created = { id: pin.projectId, name, cwd };
+        }
+      }
+    }
     const database = (
       run.envelope.result as {
         readonly database?: {
