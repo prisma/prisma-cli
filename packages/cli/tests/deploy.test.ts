@@ -1,4 +1,4 @@
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync } from "node:fs";
 import {
   mkdir,
   readdir,
@@ -101,13 +101,21 @@ function wholeFolder(dir: string): BuildOutput {
   };
 }
 
+/** The folder `.prisma/output` of the Service folder, created as the build creates it. */
+function outputFolder(dir: string): string {
+  const folder = path.join(dir, ".prisma", "output");
+  mkdirSync(folder, { recursive: true });
+
+  return folder;
+}
+
 /** The build output of a traced server, in `.prisma/output` of the Service folder. */
 function tracedServer(
   dir: string,
   trace: Partial<TraceSummary> = {},
 ): BuildOutput {
   return {
-    dir: path.join(dir, ".prisma", "output"),
+    dir: outputFolder(dir),
     entrypoint: ENTRYPOINT,
     kind: "traced server",
     trace: {
@@ -512,6 +520,8 @@ describe("deploy: what the build output holds", () => {
 
     const result = await h.run(["deploy"]);
 
+    expect(result.exitCode).toBe(0);
+    expect(h.composerCalls.deploy).toHaveLength(1);
     expect(result.stderr.split("\n")).toEqual(
       expect.arrayContaining([
         "Start command: node server.js (from package.json)",
@@ -543,7 +553,7 @@ describe("deploy: what the build output holds", () => {
     sdk.buildService.mockResolvedValue(
       Result.ok(
         built(h.cwd, {
-          dir: path.join(h.cwd, ".prisma", "output"),
+          dir: outputFolder(h.cwd),
           entrypoint: ENTRYPOINT,
           kind: "standalone output",
           framework: "Next.js",
@@ -553,6 +563,8 @@ describe("deploy: what the build output holds", () => {
 
     const result = await h.run(["deploy"]);
 
+    expect(result.exitCode).toBe(0);
+    expect(h.composerCalls.deploy).toHaveLength(1);
     expect(
       result.stderr.split("\n").filter((line) => ABOUT_BUILD_OUTPUT.test(line)),
     ).toEqual(["Build output: the standalone output of Next.js"]);
@@ -565,6 +577,8 @@ describe("deploy: what the build output holds", () => {
 
     const result = await h.run(["deploy", "--json"]);
 
+    expect(result.exitCode).toBe(0);
+    expect(h.composerCalls.deploy).toHaveLength(1);
     expect(result.events).toContainEqual(
       expect.objectContaining({
         kind: "step-finished",
