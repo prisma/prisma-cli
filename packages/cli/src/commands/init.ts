@@ -20,6 +20,7 @@ import {
   isKnownAgent,
   KNOWN_AGENTS,
 } from "../lib/skills/allowlist";
+import { resolveSkillsAnchor, type SkillsAnchor } from "../lib/skills/anchor";
 import { readSkillsStatus } from "../lib/skills/status";
 import { syncSkills } from "../lib/skills/sync";
 import { getCliVersion } from "../lib/version";
@@ -29,7 +30,13 @@ import {
   initDatabaseBlocks,
   provisionInitDatabase,
 } from "./init-db";
-import { skillsConfigSection } from "./skills/config";
+import {
+  type AnchoredSkills,
+  anchoredSkills,
+  type SkillsConfig,
+  skillsConfigSection,
+  skillsConfigUnusableStructuredError,
+} from "./skills/config";
 import { syncPresentations } from "./skills/presentation";
 import type { SkillsSyncResult } from "./skills/results";
 import {
@@ -45,9 +52,10 @@ export type InitPostinstallOutcome = "added" | "exists" | "kept" | "skipped";
 export type InitDependencyOutcome = "added" | "declared" | "skipped";
 
 /** Present only on a "skipped" outcome that no flag and no diagnostic
- *  explains: another prisma.config.ts governs the directory, so the
- *  step belongs at the repository root. */
-export type InitSkipReason = "governing-config";
+ *  explains: another prisma.config.ts governs the directory, or the
+ *  directory is inside a workspace member, so the step belongs at the
+ *  root. */
+export type InitSkipReason = "governing-config" | "workspace-member";
 
 export interface InitPostinstallReport {
   readonly outcome: InitPostinstallOutcome;
@@ -86,7 +94,8 @@ export type InitConfigOutcome = "created" | "exists" | "skipped";
 export interface InitConfigReport {
   readonly outcome: InitConfigOutcome;
   /** The agents list the scaffold carries; null when nothing was
-   *  written. */
+   *  written, or when the scaffold is in a workspace member, whose
+   *  skills settings live in the workspace root's config. */
   readonly agents: readonly AgentName[] | null;
 }
 
@@ -229,6 +238,25 @@ function configKeptDiagnostic(agents: readonly AgentName[]): Diagnostic {
       {
         kind: "user-choice",
         label: `Add ${configSnippet(agents)} to the object passed to definePrismaConfig in prisma.config.ts.`,
+      },
+    ],
+  };
+}
+
+/** In a workspace member, `--skills` named other agents than the
+ *  workspace root's config, which init never edits. */
+function rootAgentsDifferDiagnostic(
+  agents: readonly AgentName[],
+  rootConfigFile: string,
+): Diagnostic {
+  return {
+    code: "INIT.CONFIG_KEPT",
+    severity: "warn",
+    summary: `--skills names other agents than the workspace root's config, which chooses them for the whole workspace, so init synced the root config's agents, removed nothing, and left ${rootConfigFile} alone.`,
+    nextActions: [
+      {
+        kind: "user-choice",
+        label: `Add ${configSnippet(agents)} to the object passed to definePrismaConfig in ${rootConfigFile}, then run skills sync.`,
       },
     ],
   };
@@ -572,15 +600,24 @@ function manifestEditedStep(
 }
 
 /** What the scaffold contains: the effective agents list, spelled the
- *  way a user would write it by hand. */
-export function renderConfigScaffold(agents: readonly AgentName[]): string {
+ *  way a user would write it by hand, or no skills section at all in a
+ *  workspace member. */
+export function renderConfigScaffold(
+  agents: readonly AgentName[] | null,
+): string {
+  const skills =
+    agents === null
+      ? []
+      : [
+          "  skills: {",
+          `    agents: [${agents.map((agent) => `"${agent}"`).join(", ")}],`,
+          "  },",
+        ];
   return [
     'import { definePrismaConfig } from "prisma/config";',
     "",
     "export default definePrismaConfig({",
-    "  skills: {",
-    `    agents: [${agents.map((agent) => `"${agent}"`).join(", ")}],`,
-    "  },",
+    ...skills,
     "});",
     "",
   ].join("\n");
@@ -588,7 +625,7 @@ export function renderConfigScaffold(agents: readonly AgentName[]): string {
 
 async function scaffoldConfigStep(
   cwd: string,
-  agents: readonly AgentName[],
+  agents: readonly AgentName[] | null,
   agentsConfigured: boolean,
 ): Promise<Step<InitConfigReport>> {
   const configPath = path.join(cwd, "prisma.config.ts");
@@ -605,6 +642,15 @@ async function scaffoldConfigStep(
     // advice; a rerun after init's own scaffold stays clean. Anything
     // else gets the exact snippet to add, and the file itself is never
     // edited.
+    if (agents === null) {
+      return {
+        report: { outcome: "exists", agents: null },
+        lines: [
+          summary("info", "prisma.config.ts already exists; left untouched."),
+        ],
+        diagnostics: [],
+      };
+    }
     return {
       report: { outcome: "exists", agents: null },
       lines: [
@@ -632,14 +678,19 @@ async function scaffoldConfigStep(
       lines: [
         summary("warn", "prisma.config.ts could not be written; skipped."),
       ],
-      diagnostics: [configUnwritableDiagnostic(agents)],
+      diagnostics: agents === null ? [] : [configUnwritableDiagnostic(agents)],
     };
   }
 
   return {
     report: { outcome: "created", agents },
     lines: [
-      summary("ok", `Created prisma.config.ts with ${configSnippet(agents)}.`),
+      summary(
+        "ok",
+        agents === null
+          ? "Created prisma.config.ts."
+          : `Created prisma.config.ts with ${configSnippet(agents)}.`,
+      ),
     ],
     diagnostics: [],
   };
@@ -661,13 +712,56 @@ function skillsOutcome(result: SkillsSyncResult): InitSkillsOutcome {
   return "up-to-date";
 }
 
+interface SyncPlan {
+  readonly agents: readonly AgentName[];
+  /** Whether to remove copies the agents no longer call for. */
+  readonly prune: boolean;
+  readonly diagnostics: readonly Diagnostic[];
+}
+
+/**
+ * Outside a workspace member, init syncs the agents `--skills` names
+ * (or the config's), as `skills sync` would after the scaffold. In a
+ * member it syncs the agents the workspace root's config names, because
+ * those copies are the whole workspace's and the member's scaffold
+ * records no agents; a `--skills` list that differs removes nothing and
+ * is reported with the snippet to add to the root's config.
+ */
+function syncPlan(
+  flagAgents: readonly AgentName[],
+  governing: SkillsConfig,
+  inWorkspaceMember: boolean,
+  rootConfigFile: string,
+): SyncPlan {
+  if (!inWorkspaceMember) {
+    return { agents: flagAgents, prune: true, diagnostics: [] };
+  }
+  const differs =
+    flagAgents.length !== governing.agents.length ||
+    flagAgents.some((agent) => !governing.agents.includes(agent));
+  return {
+    agents: governing.agents,
+    prune: !differs,
+    diagnostics: differs
+      ? [rootAgentsDifferDiagnostic(flagAgents, rootConfigFile)]
+      : [],
+  };
+}
+
 async function syncSkillsStep(
-  cwd: string,
-  agents: readonly AgentName[],
+  anchor: SkillsAnchor,
+  plan: SyncPlan,
   checkEnabledByConfig: boolean,
 ): Promise<Step<InitSkillsReport>> {
+  const { agents } = plan;
   try {
-    const outcome = await syncSkills(await readSkillsStatus(cwd, { agents }));
+    const outcome = await syncSkills(
+      await readSkillsStatus(anchor.dir, {
+        agents,
+        orphans: plan.prune,
+        members: anchor.members,
+      }),
+    );
     const result: SkillsSyncResult = {
       projectRoot: outcome.projectRoot,
       agents,
@@ -685,6 +779,7 @@ async function syncSkillsStep(
       },
       lines: null,
       diagnostics: [
+        ...plan.diagnostics,
         ...versionConflictDiagnostics(outcome.packages),
         ...unmanagedDirectoryDiagnostics(outcome.refused),
       ],
@@ -719,6 +814,33 @@ function governedByAncestorConfig(
     );
   });
 }
+
+const MEMBER_SKIPPED_POSTINSTALL: Step<InitPostinstallReport> = {
+  report: {
+    outcome: "skipped",
+    reason: "workspace-member",
+    script: null,
+    dependency: "skipped",
+  },
+  lines: [
+    summary(
+      "info",
+      "Skipped the postinstall hook and the prisma dev dependency: this directory is inside a workspace member, so both belong at the workspace root. Pass --postinstall to add them here anyway.",
+    ),
+  ],
+  diagnostics: [],
+};
+
+const MEMBER_SKIPPED_SKILLS: Step<InitSkillsReport> = {
+  report: { outcome: "skipped", reason: "workspace-member", sync: null },
+  lines: [
+    summary(
+      "info",
+      "Skipped the skills sync: this directory is inside a workspace member, so the skills belong at the workspace root. Pass --skills with your agents to sync them there now.",
+    ),
+  ],
+  diagnostics: [],
+};
 
 const ANCESTOR_SKIPPED_POSTINSTALL: Step<InitPostinstallReport> = {
   report: {
@@ -823,16 +945,62 @@ function parseSkillsFlag(
   return { kind: "agents", agents };
 }
 
+/** The skills step when it does not sync: `--skills=none`, or a
+ *  directory whose skills belong at a root, unless `--skills` asks. */
+function skippedSkillsStep(
+  skipFlag: boolean,
+  skillsFlagGiven: boolean,
+  deferral: InitSkipReason | null,
+): Step<InitSkillsReport> | null {
+  if (skipFlag) {
+    return SKIPPED_SKILLS;
+  }
+  if (skillsFlagGiven || deferral === null) {
+    return null;
+  }
+  return deferral === "governing-config"
+    ? ANCESTOR_SKIPPED_SKILLS
+    : MEMBER_SKIPPED_SKILLS;
+}
+
+function skipReason(
+  governedByAncestor: boolean,
+  inWorkspaceMember: boolean,
+): InitSkipReason | null {
+  if (governedByAncestor) {
+    return "governing-config";
+  }
+  return inWorkspaceMember ? "workspace-member" : null;
+}
+
+/** A workspace member's scaffold carries no skills section: the
+ *  workspace root's config decides the agents for the whole
+ *  workspace. */
+function scaffoldAgents(
+  skillsFlag:
+    | { kind: "agents"; agents: readonly AgentName[] }
+    | { kind: "skip" },
+  inWorkspaceMember: boolean,
+): readonly AgentName[] | null {
+  if (inWorkspaceMember) {
+    return null;
+  }
+  return skillsFlag.kind === "skip" ? [] : skillsFlag.agents;
+}
+
 async function postinstallStep(
   flag: boolean | undefined,
-  deferToAncestor: boolean,
+  deferral: InitSkipReason | null,
   cwd: string,
 ): Promise<Step<InitPostinstallReport>> {
   if (flag === false) {
     return SKIPPED_POSTINSTALL;
   }
-  if (deferToAncestor && flag === undefined) {
+  if (flag === undefined && deferral === "governing-config") {
     return ANCESTOR_SKIPPED_POSTINSTALL;
+  }
+  if (flag === undefined && deferral === "workspace-member") {
+    return MEMBER_SKIPPED_POSTINSTALL;
   }
   return addPostinstallHook(cwd);
 }
@@ -874,7 +1042,7 @@ export const initCommand = defineCommand({
     summary:
       "Prepare this repository for Prisma: config file, dev dependency, AI-agent skills",
     description:
-      "Without --db, runs locally and calls no platform API. Adds a postinstall script to package.json that keeps the Prisma agent skills in sync on every install, adds prisma to devDependencies at this CLI's exact version when no dependency field declares it, scaffolds a prisma.config.ts recording which agents to install skills for, then syncs the skills once now. Everything lands in the current directory; a prisma.config.ts or postinstall script that already exists is never edited. Rerunning is safe: each step reports what is already done. In a directory another prisma.config.ts already governs, init writes only the prisma.config.ts scaffold — the postinstall hook, the prisma dev dependency, and the skills sync belong at the repository root and are skipped unless --postinstall or --skills asks for them here. --db then also gives the app a database: it signs you in through the browser if you are not signed in, creates a Project (the container for one app's databases and services) and links this directory to it, so later commands run here act on it, or uses the Project the directory is already linked to, then creates a Prisma Postgres database in that Project and prints its connection URL once. Set DATABASE_URL to that URL; nothing writes it to a .env file. In CI or other non-interactive runs, --db needs PRISMA_SERVICE_TOKEN or an earlier 'auth login', because it cannot open a browser.",
+      "Without --db, runs locally and calls no platform API. Adds a postinstall script to package.json that keeps the Prisma agent skills in sync on every install, adds prisma to devDependencies at this CLI's exact version when no dependency field declares it, scaffolds a prisma.config.ts recording which agents to install skills for, then syncs the skills once now. Everything lands in the current directory; a prisma.config.ts or postinstall script that already exists is never edited. Rerunning is safe: each step reports what is already done. In a directory another prisma.config.ts already governs, init writes only the prisma.config.ts scaffold — the postinstall hook, the prisma dev dependency, and the skills sync belong at the repository root and are skipped unless --postinstall or --skills asks for them here. Inside a package of a pnpm, npm, Yarn or bun workspace, the same three belong at the workspace root: init skips them, writes a prisma.config.ts without the skills section (the root's config chooses the agents for the whole workspace), and --skills syncs the skills into the workspace root. --db then also gives the app a database: it signs you in through the browser if you are not signed in, creates a Project (the container for one app's databases and services) and links this directory to it, so later commands run here act on it, or uses the Project the directory is already linked to, then creates a Prisma Postgres database in that Project and prints its connection URL once. Set DATABASE_URL to that URL; nothing writes it to a .env file. In CI or other non-interactive runs, --db needs PRISMA_SERVICE_TOKEN or an earlier 'auth login', because it cannot open a browser.",
     examples: [
       "init",
       "init --db",
@@ -908,7 +1076,7 @@ export const initCommand = defineCommand({
         brief: "Add the skills-sync postinstall hook (--no-postinstall skips)",
       }),
       skills: flag.string({
-        brief: `Agents to install skills for (comma-separated: ${KNOWN_AGENTS.join(", ")}); '${SKIP_SENTINEL}' records that no agent skills are wanted`,
+        brief: `Agents to install skills for (comma-separated: ${KNOWN_AGENTS.join(", ")}); '${SKIP_SENTINEL}' records that no agent skills are wanted; inside a workspace package, it turns the sync on, and the workspace root's prisma.config.ts chooses the agents`,
         placeholder: "agents",
       }),
     },
@@ -927,11 +1095,32 @@ export const initCommand = defineCommand({
       }
     }
 
-    const deferToAncestor = governedByAncestorConfig(ctx.configFiles, ctx.cwd);
+    const anchor = await resolveSkillsAnchor(ctx.cwd);
+    const inWorkspaceMember = anchor.member !== null;
+    const deferral = skipReason(
+      governedByAncestorConfig(ctx.configFiles, ctx.cwd),
+      inWorkspaceMember,
+    );
+    const skillsSkip = skippedSkillsStep(
+      skillsFlag.kind === "skip",
+      args.flags.skills !== undefined,
+      deferral,
+    );
+    // The workspace root's config is read only when the sync runs, so a
+    // broken one never fails an init that does not sync, and before
+    // anything is written, so a failure leaves no partial init.
+    let governing: AnchoredSkills | null = null;
+    if (skillsSkip === null && skillsFlag.kind === "agents") {
+      const anchored = await anchoredSkills(ctx);
+      if (anchored.isErr()) {
+        return notOk(skillsConfigUnusableStructuredError(anchored.error));
+      }
+      governing = anchored.value;
+    }
 
     const postinstall = await postinstallStep(
       args.flags.postinstall,
-      deferToAncestor,
+      deferral,
       ctx.cwd,
     );
     // --skills=none still scaffolds: `agents: []` is the committed
@@ -940,21 +1129,22 @@ export const initCommand = defineCommand({
     // default agent set.
     const config = await scaffoldConfigStep(
       ctx.cwd,
-      skillsFlag.kind === "skip" ? [] : skillsFlag.agents,
+      scaffoldAgents(skillsFlag, inWorkspaceMember),
       ctx.config.agentsConfigured,
     );
-    let skills: Step<InitSkillsReport>;
-    if (skillsFlag.kind === "skip") {
-      skills = SKIPPED_SKILLS;
-    } else if (deferToAncestor && args.flags.skills === undefined) {
-      skills = ANCESTOR_SKIPPED_SKILLS;
-    } else {
-      skills = await syncSkillsStep(
-        ctx.cwd,
-        skillsFlag.agents,
-        ctx.config.check,
-      );
-    }
+    const skills =
+      governing === null || skillsFlag.kind === "skip"
+        ? (skillsSkip ?? SKIPPED_SKILLS)
+        : await syncSkillsStep(
+            anchor,
+            syncPlan(
+              skillsFlag.agents,
+              governing.config,
+              inWorkspaceMember,
+              path.join(anchor.dir, "prisma.config.ts"),
+            ),
+            governing.config.check,
+          );
 
     const database = args.flags.db
       ? await provisionInitDatabase(ctx, {
@@ -974,6 +1164,7 @@ export const initCommand = defineCommand({
         {
           data: result,
           diagnostics: [
+            ...(governing?.diagnostics ?? []),
             ...postinstall.diagnostics,
             ...config.diagnostics,
             ...skills.diagnostics,

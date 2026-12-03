@@ -1,4 +1,4 @@
-// biome-ignore-all lint/performance/noAwaitInLoops: one skill tree is written at a time; an interrupted copy can leave one partial tree, which reads as absent (no SKILL.md yet) and is repaired by the next sync.
+// biome-ignore-all lint/performance/noAwaitInLoops: one skill tree is written at a time, in order; how an interrupted or concurrent write can end is described at replaceTree.
 import {
   mkdir,
   readdir,
@@ -197,6 +197,17 @@ async function writeCopies(
  * one. Files are read and written rather than handed to `fs.cp`,
  * because under Yarn PnP the source lives inside a zip and only the
  * patched read path can see it.
+ *
+ * This is not the only writer: every workspace member's postinstall
+ * hook syncs the same workspace root, and package managers run those
+ * hooks in parallel. The runs write identical content, so the copy
+ * normally ends complete. A run can fail when another removes the tree
+ * it is writing, which the hook's `|| exit 0` hides; in a rare
+ * interleaving that removal can also take a reference file another run
+ * already wrote, leaving a copy whose SKILL.md reads as current until
+ * the next version change rewrites it. An interrupted run leaves the
+ * same kind of partial copy: one without its SKILL.md reads as absent
+ * and the next sync rewrites it; one with it reads as current.
  */
 async function replaceTree(source: string, destination: string): Promise<void> {
   await rm(destination, { recursive: true, force: true });

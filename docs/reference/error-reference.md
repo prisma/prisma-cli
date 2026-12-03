@@ -468,7 +468,7 @@ The URL given to `prisma git connect` (or read from the local `origin` remote) d
 
 ### INIT.CONFIG_KEPT
 
-A warn diagnostic from `prisma init`: a `prisma.config.ts` already exists that does not configure `skills.agents`, and init never edits an existing config, so it was left untouched. The nextAction carries the exact `skills: { agents: [...] }` snippet to add to the `definePrismaConfig` call; a config that already sets `skills.agents` produces no diagnostic at all. Meta: none.
+A warn diagnostic from `prisma init`: a `prisma.config.ts` already exists that does not configure `skills.agents`, and init never edits an existing config, so it was left untouched. The nextAction carries the exact `skills: { agents: [...] }` snippet to add to the `definePrismaConfig` call; a config that already sets `skills.agents` produces no diagnostic at all. Inside a workspace member the same code reports that `--skills` named other agents than the workspace root's config: init synced the root config's agents, removed nothing, and left that file alone, and the nextAction carries the snippet to add to the root's `prisma.config.ts`. Meta: none.
 
 ### INIT.CONFIG_UNWRITABLE
 
@@ -757,6 +757,14 @@ A service command ran without a credential that names a workspace — either no 
 ### SKILLS.CONFIG_INVALID
 
 An error diagnostic from validating the `skills` section of `prisma.config.ts`, surfaced by the commands that consume it (`init`, `skills sync`, `skills list`): the section is not an object, `skills.check` is not a boolean, `skills.agents` is not an array of strings, or an agent name is one this CLI does not know. Each variant's nextAction says what to write instead; code that reads the config outside a command handler (the staleness check, the post-login tip) treats an invalid config as absent and falls back to the default agent set rather than silencing the check. Meta: none.
+
+### SKILLS.MEMBER_CONFIG_IGNORED
+
+A warn diagnostic from `skills sync`, `skills list`, and an `init` whose skills sync runs, inside a workspace member: a `prisma.config.ts` on the member's own config chain declares a `skills` section, but the skills settings come from the workspace root's chain, so that section has no effect. The summary names the file; the nextAction names the root config file to move the section to. The staleness notice does not report it. Meta: none.
+
+### SKILLS.MEMBER_LEFTOVER
+
+A warn diagnostic from `skills sync` and `skills list` run inside a workspace member, about what an earlier CLI, which kept skills in the directory it ran in, left in the member. One diagnostic per kind: skill copies this CLI stamped, which nothing updates any more, a `.prisma/skills.json` opt-out that the check no longer reads, and a postinstall script that runs `skills sync`, which one hook at the workspace root makes redundant. Neither command removes anything; each nextAction says what to delete or change. Meta: `paths`, the files or directories concerned.
 
 ### SKILLS.UNMANAGED_DIRECTORY
 
