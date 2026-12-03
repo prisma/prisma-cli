@@ -77,6 +77,7 @@ export interface RemovedAppRecord {
 export type DomainStatus = "pending" | "active";
 
 export type DomainState =
+  | "no_domain_ownership"
   | "not_verified"
   | "no_service"
   | "no_live_deployment"

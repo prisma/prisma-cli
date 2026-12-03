@@ -89,6 +89,8 @@ const EXPECTED_MOUNT_PATHS: readonly string[] = [
   "bucket key delete",
   "bucket key list",
   "bucket list",
+  "build list",
+  "build logs",
   "contract emit",
   "contract format",
   "contract infer",

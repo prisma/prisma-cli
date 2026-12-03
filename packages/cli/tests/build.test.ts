@@ -1,0 +1,254 @@
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import type { ManagementApiClient, StreamEvent } from "@prisma/cli-engine";
+import { createTestCli, mintTestJwt } from "@prisma/cli-engine/testing";
+import { describe, expect, it } from "vitest";
+
+import { buildListCommand } from "../src/commands/build/list";
+import { buildLogsCommand } from "../src/commands/build/logs";
+
+const SESSION = {
+  workspaceId: "ws_1",
+  workspaceName: "Acme Inc",
+  credential: {
+    token: mintTestJwt({ sub: "usr_1", workspace_id: "ws_1" }),
+    refreshToken: undefined,
+    expiresAt: undefined,
+  },
+};
+
+const PROJECTS = [
+  {
+    id: "proj_1",
+    name: "Billing",
+    workspace: { id: "wksp_ws_1", name: "Acme Inc" },
+  },
+];
+
+const FAILED_BUILD = {
+  id: "bld_2",
+  source: "ci",
+  state: "failed",
+  phase: "build",
+  commitSha: "9f8e7d6c5b4a39281706f5e4d3c2b1a098765432",
+  branchName: "feature-x",
+  gitRepoId: "repo_1",
+  projectId: "proj_1",
+  branchId: "br_2",
+  externalLogUrl: null,
+  deployedUrl: null,
+  applicationTopologyContentHash: null,
+  errorMessage: "build failed: exit code 1",
+  failingStep: "build",
+  createdAt: "2026-12-03T09:11:42.000Z",
+  startedAt: "2026-12-03T09:11:42.000Z",
+  finishedAt: "2026-12-03T09:12:10.000Z",
+};
+
+const LOG = {
+  buildId: "bld_2",
+  job: {
+    name: "deploy",
+    url: "https://github.com/acme/billing/actions/runs/1/job/2",
+    conclusion: "failure",
+    steps: [{ name: "Deploy", conclusion: "failure" }],
+  },
+  lines: [
+    "2026-12-03T09:11:58.3736739Z ##[group]build",
+    "2026-12-03T09:11:59.8093597Z > build",
+    "2026-12-03T09:12:01.0000000Z ##[error]build failed: exit code 1",
+  ],
+  truncated: false,
+  errors: ["2026-12-03T09:12:01.0000000Z ##[error]build failed: exit code 1"],
+};
+
+interface Call {
+  readonly path: string;
+  readonly init: {
+    params?: { path?: Record<string, string>; query?: Record<string, unknown> };
+  };
+}
+
+function buildClient(
+  routes: Readonly<Record<string, (call: Call) => unknown>> = {},
+  calls: Call[] = [],
+): ManagementApiClient {
+  return {
+    GET: async (apiPath: string, init: Call["init"]) => {
+      const call: Call = { path: apiPath, init: init ?? {} };
+      calls.push(call);
+      const route = routes[apiPath];
+      if (route) {
+        return route(call);
+      }
+      if (apiPath === "/v1/projects") {
+        return { data: { data: PROJECTS } };
+      }
+      if (apiPath === "/v1/builds") {
+        return {
+          data: {
+            data: [FAILED_BUILD],
+            pagination: { hasMore: false, nextCursor: null },
+          },
+        };
+      }
+      if (apiPath === "/v1/builds/{buildId}/logs") {
+        return { data: { data: LOG } };
+      }
+      throw new Error(`unexpected GET ${apiPath}`);
+    },
+  } as unknown as ManagementApiClient;
+}
+
+function makeCli(client: ManagementApiClient) {
+  return createTestCli({
+    commands: {
+      "build list": buildListCommand,
+      "build logs": buildLogsCommand,
+    },
+    groups: { build: { brief: "Inspect builds" } },
+    sessions: [SESSION],
+    selectedWorkspaceId: SESSION.workspaceId,
+    managementApi: { client },
+    now: () => new Date(0),
+  });
+}
+
+async function linkedCwd() {
+  const cwd = await mkdtemp(path.join(os.tmpdir(), "build-test-"));
+  await mkdir(path.join(cwd, ".prisma"), { recursive: true });
+  await writeFile(
+    path.join(cwd, ".prisma", "local.json"),
+    `${JSON.stringify({ workspaceId: "ws_1", projectId: "proj_1" })}\n`,
+    "utf8",
+  );
+  return cwd;
+}
+
+function envelope(frames: ReadonlyArray<{ kind: string }>) {
+  const frame = frames.at(-1);
+  if (frame === undefined || frame.kind !== "result") {
+    throw new Error("expected a terminal result frame");
+  }
+  return (frame as Extract<StreamEvent, { kind: "result" }>).envelope;
+}
+
+describe("prisma build list", () => {
+  it("lists the linked project's builds, one tab-separated line each", async () => {
+    const calls: Call[] = [];
+    const result = await makeCli(buildClient({}, calls)).run(
+      ["build", "list", "--state", "failed"],
+      { cwd: await linkedCwd(), isTty: { stdout: true } },
+    );
+
+    expect(result.exitCode).toBe(0);
+    expect(
+      calls.find((call) => call.path === "/v1/builds")?.init.params,
+    ).toEqual({
+      query: { projectId: "proj_1", limit: 20, state: "failed" },
+    });
+    expect(result.presented?.presentation.stdout).toEqual([
+      "bld_2\tfailed\tfeature-x\t9f8e7d6c5b4a39281706f5e4d3c2b1a098765432\t2026-12-03T09:11:42.000Z",
+    ]);
+  });
+
+  it("reports an API failure as BUILD.API_ERROR", async () => {
+    const result = await makeCli(
+      buildClient({
+        "/v1/builds": () => ({
+          error: { error: { code: "forbidden", message: "Not allowed." } },
+          response: new Response(null, { status: 403 }),
+        }),
+      }),
+    ).run(["build", "list", "--json"], { cwd: await linkedCwd() });
+
+    expect(result.exitCode).toBe(2);
+    expect(envelope(result.json)).toMatchObject({
+      ok: false,
+      error: {
+        code: "BUILD.API_ERROR",
+        why: "Not allowed.",
+        meta: { status: 403, apiCode: "forbidden" },
+      },
+    });
+  });
+});
+
+describe("prisma build logs", () => {
+  it("prints every line of the build", async () => {
+    const result = await makeCli(buildClient()).run(
+      ["build", "logs", "bld_2"],
+      { isTty: { stdout: true } },
+    );
+
+    expect(result.exitCode).toBe(0);
+    expect(result.presented?.presentation.stdout).toEqual(LOG.lines);
+  });
+
+  it("prints only the error lines with --errors", async () => {
+    const result = await makeCli(buildClient()).run(
+      ["build", "logs", "bld_2", "--errors"],
+      { isTty: { stdout: true } },
+    );
+
+    expect(result.presented?.presentation.stdout).toEqual(LOG.errors);
+  });
+
+  it("asks the API for the last lines with --tail", async () => {
+    const calls: Call[] = [];
+    await makeCli(buildClient({}, calls)).run(
+      ["build", "logs", "bld_2", "--tail", "50"],
+      { isTty: { stdout: true } },
+    );
+
+    expect(calls.at(-1)?.init.params).toEqual({
+      path: { buildId: "bld_2" },
+      query: { tail: 50 },
+    });
+  });
+
+  it("refuses a --tail the API would refuse, before calling it", async () => {
+    const calls: Call[] = [];
+    const result = await makeCli(buildClient({}, calls)).run([
+      "build",
+      "logs",
+      "bld_2",
+      "--tail",
+      "5000",
+      "--json",
+    ]);
+
+    expect(envelope(result.json)).toMatchObject({
+      ok: false,
+      error: { code: "BUILD.USAGE_ERROR" },
+    });
+    expect(calls).toEqual([]);
+  });
+
+  it("passes on the API's reason when GitHub limits requests", async () => {
+    const result = await makeCli(
+      buildClient({
+        "/v1/builds/{buildId}/logs": () => ({
+          error: {
+            error: {
+              code: "upstreamUnavailable",
+              message:
+                "GitHub is limiting requests from the Prisma GitHub App on acme/billing. Try again in 30 seconds.",
+            },
+          },
+          response: new Response(null, { status: 503 }),
+        }),
+      }),
+    ).run(["build", "logs", "bld_2", "--json"]);
+
+    expect(envelope(result.json)).toMatchObject({
+      ok: false,
+      error: {
+        code: "BUILD.API_ERROR",
+        why: "GitHub is limiting requests from the Prisma GitHub App on acme/billing. Try again in 30 seconds.",
+        meta: { status: 503 },
+      },
+    });
+  });
+});

@@ -77,6 +77,7 @@ This package exposes `prisma-cli` so it can coexist with the existing
 | `postgres` | Create, inspect, back up, restore, and delete Prisma Postgres databases and their connections. |
 | `bucket` | Create, list, and delete object-store buckets and their access keys. |
 | `service` | Inspect services: versions, logs, domains, promote, roll back, delete. |
+| `build` | List the runs that built and deployed your app, and print one build's log from GitHub Actions. |
 | `dev`, `deploy` | Run a Composer app locally; deploy it to the platform. `dev url` prints a running node's local URL and `dev stop` stops the app. In a repository with no Composer config, `deploy` deploys the folder as one Service, built from its own install, build and start commands. |
 | `emulator` | List the local emulators `prisma dev` runs services, databases and buckets on. |
 | `contract`, `db`, `migration`, `orm init`, `lsp` | The Prisma ORM workflow. |

@@ -24,6 +24,8 @@ import { bucketKeyCreateCommand } from "./commands/bucket/key-create";
 import { bucketKeyDeleteCommand } from "./commands/bucket/key-delete";
 import { bucketKeyListCommand } from "./commands/bucket/key-list";
 import { bucketListCommand } from "./commands/bucket/list";
+import { buildListCommand } from "./commands/build/list";
+import { buildLogsCommand } from "./commands/build/logs";
 import { createDeployCommand } from "./commands/deploy/command";
 import {
   deployConfigSection,
@@ -118,6 +120,8 @@ export const platformCommandFamily: CommandFamily = defineCommandFamily({
     bucketKeyCreate: bucketKeyCreateCommand,
     bucketKeyDelete: bucketKeyDeleteCommand,
     branchList: branchListCommand,
+    buildList: buildListCommand,
+    buildLogs: buildLogsCommand,
     gitConnect: gitConnectCommand,
     gitDisconnect: gitDisconnectCommand,
     serviceList: serviceListCommand,
@@ -289,6 +293,22 @@ export const cliGroups: Readonly<
     description:
       "A Branch maps to a Git branch of the connected repository. Each is an isolated environment with its own services, databases, buckets, and environment variables: the production branch serves live traffic, every other branch is a preview.",
   },
+  build: {
+    brief:
+      "Inspect the runs that build and deploy your app. List recent builds, print one build's log",
+    description:
+      "A build is one run that built and deployed your app from a Git commit: a GitHub Actions run of the deploy workflow on push, or a 'prisma deploy' from your machine. Each has an id (bld_...) and a state: pending, running, succeeded, failed, or cancelled. 'logs' reads a build's log from GitHub Actions, so it works only for builds that ran there.",
+    workflow: [
+      {
+        run: "build list --state failed",
+        brief: "Find the builds that failed, newest first",
+      },
+      {
+        run: "build logs bld_123 --errors",
+        brief: "Print the error lines of one build",
+      },
+    ],
+  },
   git: {
     brief:
       "Manage the GitHub connection behind deploy-on-push. Connect or disconnect a repository",
@@ -437,6 +457,8 @@ export const mountedCommands: Readonly<Record<string, AnyCommand>> = {
   "bucket key create": bucketKeyCreateCommand,
   "bucket key delete": bucketKeyDeleteCommand,
   "branch list": branchListCommand,
+  "build list": buildListCommand,
+  "build logs": buildLogsCommand,
   "git connect": gitConnectCommand,
   "git disconnect": gitDisconnectCommand,
   "service list": serviceListCommand,
