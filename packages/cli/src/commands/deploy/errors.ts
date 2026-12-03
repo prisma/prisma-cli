@@ -20,7 +20,7 @@ const SERVICE_BUILD_FAILURES = {
   },
 } as const;
 
-/** The CLI error for a build of the Service that produced no Artifact. Each SDK code has its own CLI code. */
+/** The CLI error for a build of the Service that produced no build output. Each SDK code has its own CLI code. */
 export function serviceBuildError(
   error: ServiceBuildError,
 ): CliStructuredError {
@@ -32,7 +32,9 @@ export function serviceBuildError(
       ...(failedStep === undefined
         ? {}
         : { command: failedStep.command, seconds: failedStep.seconds }),
-      ...(error.output === undefined ? {} : { output: error.output }),
+      ...(error.commandOutput === undefined
+        ? {}
+        : { output: error.commandOutput }),
     },
     nextActions: [
       adviceAction(

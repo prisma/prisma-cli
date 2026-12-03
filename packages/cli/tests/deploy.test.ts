@@ -18,9 +18,11 @@ import { nodeBuild } from "@prisma/composer/node/control";
 import { createComposerFamily } from "@prisma/composer-cli/family";
 import { createOperationsDouble } from "@prisma/composer-cli/testing";
 import {
+  type BuildOutput,
   type BuiltService,
   ServiceBuildError,
   type ServiceBuildSettings,
+  type TraceSummary,
 } from "@prisma/compute-sdk/service";
 import { Result } from "better-result";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -86,8 +88,41 @@ const DEPLOYED = {
   durationMs: 1200,
 };
 
-/** A build that succeeded, with the Service folder as the Artifact. */
-function built(dir: string, artifactDir = dir): BuiltService {
+const ENTRYPOINT = ".prisma/launcher.mjs";
+const ABOUT_BUILD_OUTPUT = /build output/i;
+
+/** The build output of a server that could not be traced: the Service folder. */
+function wholeFolder(dir: string): BuildOutput {
+  return {
+    dir,
+    entrypoint: ENTRYPOINT,
+    kind: "whole folder",
+    reason: "the start command runs no file and no bin that can be followed",
+  };
+}
+
+/** The build output of a traced server, in `.prisma/output` of the Service folder. */
+function tracedServer(
+  dir: string,
+  trace: Partial<TraceSummary> = {},
+): BuildOutput {
+  return {
+    dir: path.join(dir, ".prisma", "output"),
+    entrypoint: ENTRYPOINT,
+    kind: "traced server",
+    trace: {
+      files: 312,
+      bytes: 4_230_000,
+      entrypoints: ["server.js"],
+      bins: [],
+      optionalPeerDependencies: [],
+      ...trace,
+    },
+  };
+}
+
+/** A build that succeeded. Without `output`, the build output is the whole Service folder. */
+function built(dir: string, output = wholeFolder(dir)): BuiltService {
   return {
     settings: SETTINGS,
     start: {
@@ -98,13 +133,13 @@ function built(dir: string, artifactDir = dir): BuiltService {
       { name: "install", command: "npm ci", seconds: 4, ok: true },
       { name: "build", command: "npm run build", seconds: 3, ok: true },
     ],
-    artifact: { dir: artifactDir, entrypoint: ".prisma/launcher.mjs" },
+    output,
   };
 }
 
 interface Harness {
   readonly cwd: string;
-  /** The folder that holds the generated files and the copy of the Artifact. */
+  /** The folder that holds the generated files and the copy of the build output. */
   readonly deployDir: string;
   readonly composerCalls: ReturnType<typeof createOperationsDouble>["calls"];
   readonly run: (
@@ -311,7 +346,7 @@ describe("deploy: the Service config", () => {
   });
 });
 
-describe("deploy: a build that produces no Artifact", () => {
+describe("deploy: a build that produces no build output", () => {
   it.each([
     [
       "install_failed",
@@ -325,7 +360,7 @@ describe("deploy: a build that produces no Artifact", () => {
     ],
   ] as const)("stops with its own code when the build ends with %s, and shows the end of the output", async (code, cliCode, step) => {
     const h = await harness();
-    const output = "Service step failed (exit code 2):\nerror TS2304";
+    const commandOutput = "Service step failed (exit code 2):\nerror TS2304";
     sdk.buildService.mockImplementation(
       async (options: { log: (text: string) => void }) => {
         options.log(`\n$ ${step.command}\n`);
@@ -336,7 +371,7 @@ describe("deploy: a build that produces no Artifact", () => {
             message: `Step failed: ${step.command}`,
             settings: SETTINGS,
             steps: [step],
-            output,
+            commandOutput,
           }),
         );
       },
@@ -350,7 +385,11 @@ describe("deploy: a build that produces no Artifact", () => {
       error: {
         code: cliCode,
         summary: `Step failed: ${step.command}`,
-        meta: { command: step.command, seconds: step.seconds, output },
+        meta: {
+          command: step.command,
+          seconds: step.seconds,
+          output: commandOutput,
+        },
       },
     });
     expect(result.events).toContainEqual(
@@ -358,6 +397,14 @@ describe("deploy: a build that produces no Artifact", () => {
         kind: "output",
         source: "build",
         line: "error TS2304",
+      }),
+    );
+    expect(result.events).toContainEqual(
+      expect.objectContaining({
+        kind: "step-finished",
+        id: "deploy.build",
+        outcome: "failed",
+        data: { steps: [step] },
       }),
     );
     expect(h.composerCalls.deploy).toHaveLength(0);
@@ -397,6 +444,107 @@ describe("deploy: a build that produces no Artifact", () => {
   });
 });
 
+describe("deploy: what the build output holds", () => {
+  it.each<[string, Partial<TraceSummary>, string]>([
+    [
+      "its size, its file count and its entrypoints",
+      {},
+      "Build output: 312 files, 4.2 MB, traced from server.js",
+    ],
+    [
+      "its bins and optional peer dependencies when it has some",
+      {
+        entrypoints: ["src/index.ts", "setup.js"],
+        bins: ["tsx"],
+        optionalPeerDependencies: ["pg"],
+      },
+      "Build output: 312 files, 4.2 MB, traced from src/index.ts, setup.js (bins: tsx; optional peer dependencies: pg)",
+    ],
+    [
+      "its bins alone when the start command runs no file",
+      { entrypoints: [], bins: ["serve"] },
+      "Build output: 312 files, 4.2 MB (bins: serve)",
+    ],
+    [
+      "one file, and a size below one megabyte in kilobytes",
+      { files: 1, bytes: 18_400 },
+      "Build output: 1 file, 19 kB, traced from server.js",
+    ],
+  ])("says of a traced server: %s", async (_what, trace, line) => {
+    const h = await harness();
+    sdk.buildService.mockResolvedValue(
+      Result.ok(built(h.cwd, tracedServer(h.cwd, trace))),
+    );
+
+    const result = await h.run(["deploy"]);
+
+    expect(result.stderr.split("\n")).toEqual(
+      expect.arrayContaining([
+        "Start command: node server.js (from package.json)",
+        line,
+      ]),
+    );
+  });
+
+  it("says that the build output is the whole folder once, with the note of the build", async () => {
+    const h = await harness();
+    const note =
+      "The build output is the whole folder, with all of node_modules: the start command runs no file and no bin that can be followed.";
+    sdk.buildService.mockResolvedValue(
+      Result.ok({
+        ...built(h.cwd),
+        settings: { ...SETTINGS, notes: [note] },
+      }),
+    );
+
+    const result = await h.run(["deploy"]);
+
+    expect(
+      result.stderr.split("\n").filter((line) => ABOUT_BUILD_OUTPUT.test(line)),
+    ).toEqual([note]);
+  });
+
+  it("says that the build output is standalone output once, with the note of the build", async () => {
+    const h = await harness();
+    const note =
+      "The build output is the standalone output of Next.js. It starts with its own server file, not with a start script.";
+    sdk.buildService.mockResolvedValue(
+      Result.ok({
+        ...built(h.cwd, {
+          dir: path.join(h.cwd, ".prisma", "output"),
+          entrypoint: ENTRYPOINT,
+          kind: "standalone output",
+          framework: "Next.js",
+        }),
+        settings: { ...SETTINGS, notes: [note] },
+      }),
+    );
+
+    const result = await h.run(["deploy"]);
+
+    expect(
+      result.stderr.split("\n").filter((line) => ABOUT_BUILD_OUTPUT.test(line)),
+    ).toEqual([note]);
+  });
+
+  it("gives the kind of the build output and its details with the finished build step", async () => {
+    const h = await harness();
+    const output = tracedServer(h.cwd);
+    sdk.buildService.mockResolvedValue(Result.ok(built(h.cwd, output)));
+
+    const result = await h.run(["deploy", "--json"]);
+
+    expect(result.events).toContainEqual(
+      expect.objectContaining({
+        kind: "step-finished",
+        id: "deploy.build",
+        outcome: "ok",
+        data: { steps: built(h.cwd).steps, output },
+      }),
+    );
+  });
+});
+
 describe("deploy: the generated Composer files", () => {
   it("writes module.ts and service.ts into .prisma/deploy and hands that folder to Composer", async () => {
     const h = await harness();
@@ -408,7 +556,7 @@ describe("deploy: the generated Composer files", () => {
       moduleFileText("web", undefined),
     );
     expect(await readFile(path.join(h.deployDir, "service.ts"), "utf8")).toBe(
-      serviceFileText(".prisma/launcher.mjs"),
+      serviceFileText(ENTRYPOINT),
     );
     expect(h.composerCalls.deploy[0]).toMatchObject({
       cwd: h.deployDir,
@@ -416,7 +564,7 @@ describe("deploy: the generated Composer files", () => {
     });
   });
 
-  it("names the app, the service file and the Artifact copy in the files", () => {
+  it("names the app, the service file and the copy of the build output in the files", () => {
     expect(moduleFileText("web", undefined)).toContain('appRoot("web",');
     expect(moduleFileText("web", undefined)).toContain("provision(web);");
     expect(serviceFileText(".prisma/launcher.mjs")).toContain(
@@ -482,8 +630,8 @@ describe("deploy: the generated Composer files", () => {
   });
 });
 
-describe("deploy: the clean copy of the Artifact", () => {
-  it("leaves out .git and dotenv files at every depth, and the deploy folder itself", async () => {
+describe("deploy: the clean copy of the build output", () => {
+  it("leaves out .git and dotenv files at every depth, and the deploy folder itself when the build output is the whole folder", async () => {
     const h = await harness();
     await write(path.join(h.cwd, ".git", "config"), "token");
     await write(path.join(h.cwd, ".env"), "SECRET=1");
@@ -492,6 +640,8 @@ describe("deploy: the clean copy of the Artifact", () => {
     await write(path.join(h.cwd, "packages", "api", ".git", "HEAD"));
     await write(path.join(h.cwd, "packages", "api", "index.js"), "api");
     await write(path.join(h.cwd, ".prisma", "launcher.mjs"), "launcher");
+    await write(path.join(h.deployDir, "artifact", "earlier.js"), "earlier");
+    await write(path.join(h.deployDir, "module.ts"), "earlier");
     await write(path.join(h.cwd, "server.js"), "server");
 
     await h.run(["deploy"]);
@@ -546,12 +696,45 @@ describe("deploy: the clean copy of the Artifact", () => {
     );
   });
 
-  it("copies only the built folder when the Artifact is a static site", async () => {
+  it("copies only .prisma/output when the build output is a traced server", async () => {
+    const h = await harness();
+    const output = tracedServer(h.cwd);
+    await write(path.join(output.dir, ".prisma", "launcher.mjs"), "launcher");
+    await write(path.join(output.dir, "server.js"), "server");
+    await write(path.join(output.dir, "node_modules", "hono", "index.js"));
+    await write(path.join(output.dir, "config", ".env"), "SECRET=1");
+    await write(path.join(h.cwd, "node_modules", "typescript", "index.js"));
+    await write(path.join(h.deployDir, "artifact", "earlier.js"), "earlier");
+    sdk.buildService.mockResolvedValue(Result.ok(built(h.cwd, output)));
+
+    await h.run(["deploy"]);
+
+    const copy = path.join(h.deployDir, "artifact");
+    expect((await readdir(copy, { recursive: true })).sort()).toEqual(
+      [
+        ".prisma",
+        path.join(".prisma", "launcher.mjs"),
+        "config",
+        "node_modules",
+        path.join("node_modules", "hono"),
+        path.join("node_modules", "hono", "index.js"),
+        "server.js",
+      ].sort(),
+    );
+  });
+
+  it("copies only the built folder when the build output is a static site", async () => {
     const h = await harness();
     await write(path.join(h.cwd, "dist", "index.html"), "<h1>site</h1>");
     await write(path.join(h.cwd, "dist", ".env"), "SECRET=1");
     sdk.buildService.mockResolvedValue(
-      Result.ok(built(h.cwd, path.join(h.cwd, "dist"))),
+      Result.ok(
+        built(h.cwd, {
+          dir: path.join(h.cwd, "dist"),
+          entrypoint: ENTRYPOINT,
+          kind: "static site",
+        }),
+      ),
     );
 
     await h.run(["deploy"]);
