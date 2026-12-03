@@ -45,22 +45,30 @@ export function memberLeftoverDiagnostics(
     });
   }
   if (leftovers.postinstallHook) {
-    const manifest = path.join(leftovers.member, "package.json");
-    diagnostics.push({
-      code: "SKILLS.MEMBER_LEFTOVER",
-      severity: "warn",
-      summary: `The postinstall script in ${manifest} syncs skills, which now live at the workspace root, ${root}, so one postinstall hook in the root's package.json is enough.`,
-      nextActions: [
-        {
-          kind: "user-choice",
-          label:
-            "Remove the skills sync from this package's postinstall script, and keep it in the workspace root's package.json.",
-        },
-      ],
-      meta: { paths: [manifest] },
-    });
+    diagnostics.push(memberHookLeftoverDiagnostic(leftovers.member, root));
   }
   return diagnostics;
+}
+
+/** Also what `init` says in a member whose postinstall runs skills sync. */
+export function memberHookLeftoverDiagnostic(
+  member: string,
+  root: string,
+): Diagnostic {
+  const manifest = path.join(member, "package.json");
+  return {
+    code: "SKILLS.MEMBER_LEFTOVER",
+    severity: "warn",
+    summary: `The postinstall script in ${manifest} syncs skills, which now live at the workspace root, ${root}, so one postinstall hook in the root's package.json is enough.`,
+    nextActions: [
+      {
+        kind: "user-choice",
+        label:
+          "Remove the skills sync from this package's postinstall script, and keep it in the workspace root's package.json.",
+      },
+    ],
+    meta: { paths: [manifest] },
+  };
 }
 
 function describeCopies(copies: readonly string[]): string {

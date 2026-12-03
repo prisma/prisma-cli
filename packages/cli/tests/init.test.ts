@@ -1257,7 +1257,7 @@ describe("init inside a workspace member", () => {
     });
   }
 
-  it("says the hook and the dependency belong at the workspace root, and --postinstall adds only the dependency here", async () => {
+  it("says the workspace root's prisma runs the hook and --postinstall adds the dependency here", async () => {
     const { member } = await makeWorkspace();
 
     const run = await makeCli().run(["init"], {
@@ -1266,11 +1266,14 @@ describe("init inside a workspace member", () => {
     });
 
     expect(run.exitCode).toBe(0);
-    expect(run.stderr).toContain("both belong at the workspace root");
     expect(run.stderr).toContain(
-      "Pass --postinstall to add only the prisma dev dependency here.",
+      "the workspace root's prisma runs the skills hook for the whole workspace, so run prisma init there.",
+    );
+    expect(run.stderr).toContain(
+      "This package needs its own prisma only to run prisma commands from inside it; prisma orm init adds it, or pass --postinstall to add it now.",
     );
     expect(run.stderr).not.toContain("add them here anyway");
+    expect(run.stderr).not.toContain("both belong at the workspace root");
   });
 
   it("--postinstall adds the prisma dev dependency but not the hook", async () => {
@@ -1293,46 +1296,194 @@ describe("init inside a workspace member", () => {
     expect(manifest.scripts).toBeUndefined();
     expect(manifest.devDependencies).toEqual({ prisma: getCliVersion() });
     expect(run.stderr).toContain(
-      "the hook belongs in the workspace root's package.json",
+      "Skipped the postinstall hook: this directory is inside a workspace member",
     );
   });
 
-  it("--postinstall adds the dependency past a foreign postinstall script and reports a hook already there", async () => {
+  it.each([
+    ["init's own hook", POSTINSTALL_SCRIPT, [], true, "skipped"],
+    [
+      "a hook inside a longer script",
+      "node setup.js && prisma skills sync",
+      [],
+      true,
+      "skipped",
+    ],
+    [
+      "init's own hook, with --postinstall",
+      POSTINSTALL_SCRIPT,
+      ["--postinstall"],
+      true,
+      "added",
+    ],
+    [
+      "a script that syncs nothing, with --postinstall",
+      "node setup.js",
+      ["--postinstall"],
+      false,
+      "added",
+    ],
+  ] as const)("reports a skills-sync postinstall already in the member as a leftover: %s", async (_case, postinstall, flags, leftover, dependency) => {
     const { member } = await makeWorkspace();
     await writeFile(
       path.join(member, "package.json"),
-      `${JSON.stringify({ name: "db", scripts: { postinstall: POSTINSTALL_SCRIPT } }, null, 2)}\n`,
+      `${JSON.stringify({ name: "db", scripts: { postinstall } }, null, 2)}\n`,
       "utf8",
     );
 
     const { exitCode, result, diagnosticCodes } = await runInit(member, [
-      "--postinstall",
+      ...flags,
     ]);
+
+    expect(exitCode).toBe(0);
+    expect(result.postinstall.script).toBeNull();
+    expect(diagnosticCodes.includes("SKILLS.MEMBER_LEFTOVER")).toBe(leftover);
+    expect(diagnosticCodes).not.toContain("INIT.POSTINSTALL_KEPT");
+    expect((await readManifest(member)).scripts).toEqual({ postinstall });
+    expect(result.postinstall.dependency).toBe(dependency);
+  });
+
+  it.each([
+    {
+      name: "no package.json",
+      manifest: null,
+      code: "INIT.NO_PACKAGE_JSON",
+      dependency: "skipped",
+    },
+    {
+      name: "a package.json that cannot be parsed",
+      manifest: "{ not json",
+      code: "INIT.PACKAGE_JSON_UNREADABLE",
+      dependency: "skipped",
+    },
+    {
+      name: "a devDependencies field that is not an object",
+      manifest: `${JSON.stringify({ name: "db", devDependencies: "oops" })}\n`,
+      code: "INIT.DEV_DEPENDENCIES_NOT_AN_OBJECT",
+      dependency: "skipped",
+    },
+    {
+      name: "prisma already declared",
+      manifest: `${JSON.stringify({ name: "db", dependencies: { prisma: "^8.0.0" } })}\n`,
+      code: null,
+      dependency: "declared",
+    },
+  ] as const)("--postinstall with $name leaves package.json alone", async ({
+    manifest,
+    code,
+    dependency,
+  }) => {
+    // A member whose own package.json does not parse stops being one,
+    // because the workspace's members cannot be listed, so these run
+    // in a folder inside the member.
+    const { member } = await makeWorkspace();
+    const cwd = path.join(member, "tools");
+    await mkdir(cwd, { recursive: true });
+    if (manifest !== null) {
+      await writeFile(path.join(cwd, "package.json"), manifest, "utf8");
+    }
+    const before = await readFile(path.join(member, "package.json"), "utf8");
+
+    const { exitCode, result, diagnosticCodes, adviceFor } = await runInit(
+      cwd,
+      ["--postinstall"],
+    );
 
     expect(exitCode).toBe(0);
     expect(result.postinstall).toEqual({
       outcome: "skipped",
       reason: "workspace-member",
-      script: POSTINSTALL_SCRIPT,
-      dependency: "added",
+      script: null,
+      dependency,
     });
-    expect(diagnosticCodes).not.toContain("INIT.POSTINSTALL_KEPT");
-
-    await writeFile(
-      path.join(member, "package.json"),
-      `${JSON.stringify({ name: "db", scripts: { postinstall: "node setup.js" } }, null, 2)}\n`,
-      "utf8",
+    expect(diagnosticCodes).toEqual(code === null ? [] : [code]);
+    expect(adviceFor(code ?? "")).not.toContainEqual(
+      expect.stringContaining("postinstall"),
     );
-    const foreign = await runInit(member, ["--postinstall"]);
-
-    expect(foreign.result.postinstall.dependency).toBe("added");
-    expect(foreign.result.postinstall.script).toBeNull();
-    expect(foreign.diagnosticCodes).not.toContain("INIT.POSTINSTALL_KEPT");
-    const manifest = await readManifest(member);
-    expect(manifest.scripts).toEqual({ postinstall: "node setup.js" });
+    expect(await readFile(path.join(member, "package.json"), "utf8")).toBe(
+      before,
+    );
+    expect(
+      await readFile(path.join(cwd, "package.json"), "utf8").catch(() => null),
+    ).toBe(manifest);
   });
 
-  it("reports the governing config, not the workspace, when a member is also below an ancestor config, with the member wording", async () => {
+  it("--postinstall with no package.json or an unparseable one names only the dependency", async () => {
+    const { member } = await makeWorkspace();
+    const sub = path.join(member, "tools");
+    await mkdir(sub, { recursive: true });
+
+    const missing = await makeCli().run(["init", "--postinstall"], {
+      cwd: sub,
+    });
+    await writeFile(path.join(sub, "package.json"), "{ not json", "utf8");
+    const unreadable = await makeCli().run(["init", "--postinstall"], {
+      cwd: sub,
+    });
+
+    const summaries = [missing, unreadable].flatMap((run) =>
+      (run.presented?.diagnostics ?? []).map(
+        (diagnostic) => diagnostic.summary,
+      ),
+    );
+    expect(summaries).toEqual([
+      "There is no package.json in this directory, so the prisma dev dependency was not added.",
+      "package.json could not be parsed, so the prisma dev dependency was not added.",
+    ]);
+  });
+
+  // chmod bits do not deny writes on Windows the way they do on POSIX.
+  it.skipIf(process.platform === "win32")(
+    "--postinstall reports an unwritable package.json without failing",
+    async () => {
+      const { member } = await makeWorkspace();
+      const manifestPath = path.join(member, "package.json");
+      const before = await readFile(manifestPath, "utf8");
+      await chmod(manifestPath, 0o444);
+
+      const { exitCode, result, diagnosticCodes, adviceFor } = await runInit(
+        member,
+        ["--postinstall"],
+      );
+      await chmod(manifestPath, 0o644);
+
+      expect(exitCode).toBe(0);
+      expect(result.postinstall).toEqual({
+        outcome: "skipped",
+        reason: "workspace-member",
+        script: null,
+        dependency: "skipped",
+      });
+      expect(diagnosticCodes).toEqual(["INIT.PACKAGE_JSON_UNWRITABLE"]);
+      expect(adviceFor("INIT.PACKAGE_JSON_UNWRITABLE")).toEqual([
+        ADD_DEPENDENCY_ADVICE,
+      ]);
+      expect(await readFile(manifestPath, "utf8")).toBe(before);
+    },
+  );
+
+  it("--postinstall keeps indentation, BOM and CRLF around the added dependency", async () => {
+    const { member } = await makeWorkspace();
+    const cwd = path.join(member, "tools");
+    await mkdir(cwd, { recursive: true });
+    const manifestPath = path.join(cwd, "package.json");
+    await writeFile(
+      manifestPath,
+      `\uFEFF{\r\n    "name": "db"\r\n}\r\n`,
+      "utf8",
+    );
+
+    const { exitCode, result } = await runInit(cwd, ["--postinstall"]);
+
+    expect(exitCode).toBe(0);
+    expect(result.postinstall.dependency).toBe("added");
+    const source = await readFile(manifestPath, "utf8");
+    expect(source).toBe(
+      `\uFEFF{\r\n    "name": "db",\r\n    "devDependencies": {\r\n        "prisma": "${getCliVersion()}"\r\n    }\r\n}\r\n`,
+    );
+  });
+
+  it("reports the workspace member, not the governing config, when a member is also below an ancestor config", async () => {
     const { root, member } = await makeWorkspace();
 
     const run = await ancestorChainCli(root).run(["init"], {
@@ -1342,12 +1493,10 @@ describe("init inside a workspace member", () => {
     const result = run.presented?.data as InitResult;
 
     expect(run.exitCode).toBe(0);
-    expect(result.postinstall.reason).toBe("governing-config");
-    expect(result.skills.reason).toBe("governing-config");
+    expect(result.postinstall.reason).toBe("workspace-member");
+    expect(result.skills.reason).toBe("workspace-member");
     expect(result.config.agents).toBeNull();
-    expect(run.stderr).toContain(
-      "Pass --postinstall to add only the prisma dev dependency here.",
-    );
+    expect(run.stderr).toContain("or pass --postinstall to add it now.");
     expect(run.stderr).toContain(
       "Pass --skills with your agents to sync them there now.",
     );
@@ -1365,7 +1514,7 @@ describe("init inside a workspace member", () => {
     expect(run.exitCode).toBe(0);
     expect(result.postinstall).toEqual({
       outcome: "skipped",
-      reason: "governing-config",
+      reason: "workspace-member",
       script: null,
       dependency: "added",
     });

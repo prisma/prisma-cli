@@ -21,6 +21,7 @@ import {
   KNOWN_AGENTS,
 } from "../lib/skills/allowlist";
 import { resolveSkillsAnchor, type SkillsAnchor } from "../lib/skills/anchor";
+import { hasSkillsSyncHook } from "../lib/skills/member-leftovers";
 import { readSkillsStatus } from "../lib/skills/status";
 import { syncSkills } from "../lib/skills/sync";
 import { getCliVersion } from "../lib/version";
@@ -31,6 +32,7 @@ import {
   skillsConfigSection,
   skillsConfigUnusableStructuredError,
 } from "./skills/config";
+import { memberHookLeftoverDiagnostic } from "./skills/member";
 import { syncPresentations } from "./skills/presentation";
 import type { SkillsSyncResult } from "./skills/results";
 import {
@@ -45,18 +47,20 @@ export type InitPostinstallOutcome = "added" | "exists" | "kept" | "skipped";
 
 export type InitDependencyOutcome = "added" | "declared" | "skipped";
 
-/** Present only on a "skipped" outcome that no flag and no diagnostic
- *  explains: another prisma.config.ts governs the directory, or the
- *  directory is inside a workspace member, so the step belongs at the
- *  root. */
+/** Present on a "skipped" outcome that no flag explains, because the
+ *  step belongs at a root: "workspace-member" inside a workspace member,
+ *  whatever else governs it, otherwise "governing-config" when another
+ *  prisma.config.ts governs the directory. In a member the postinstall
+ *  report keeps it when --postinstall adds only the dev dependency. */
 export type InitSkipReason = "governing-config" | "workspace-member";
 
 export interface InitPostinstallReport {
   readonly outcome: InitPostinstallOutcome;
   readonly reason?: InitSkipReason;
-  /** The postinstall script package.json holds after init; null when
-   *  nothing was written, or when the step was skipped, unless a
-   *  workspace member already holds the hook. */
+  /** The postinstall script init found or wrote: its own on "added" and
+   *  "exists", the user's own on "kept" (null when that is not a
+   *  string), and null on "skipped", which every run in a workspace
+   *  member reports, because init never manages a member's hook. */
   readonly script: string | null;
   /** The prisma dev dependency: "declared" when any dependency field
    *  already names prisma, "skipped" when the manifest edit did not
@@ -125,12 +129,14 @@ function addDependencyAdvice(version: string): NextAction {
   };
 }
 
-function noPackageJsonDiagnostic(version: string): Diagnostic {
+function noPackageJsonDiagnostic(
+  version: string,
+  hookAttempted: boolean,
+): Diagnostic {
   return {
     code: "INIT.NO_PACKAGE_JSON",
     severity: "warn",
-    summary:
-      "There is no package.json in this directory, so the postinstall hook and the prisma dev dependency were not added.",
+    summary: `There is no package.json in this directory, so ${notAdded(hookAttempted)}.`,
     nextActions: [
       {
         kind: "user-choice",
@@ -141,17 +147,24 @@ function noPackageJsonDiagnostic(version: string): Diagnostic {
   };
 }
 
+/** In a workspace member init never adds the hook, so a manifest
+ *  problem only stops the dev dependency. */
+function notAdded(hookAttempted: boolean): string {
+  return hookAttempted
+    ? "the postinstall hook and the prisma dev dependency were not added"
+    : "the prisma dev dependency was not added";
+}
+
 function unreadablePackageJsonDiagnostic(
   version: string,
-  hookAdvice: boolean,
+  hookAttempted: boolean,
 ): Diagnostic {
   return {
     code: "INIT.PACKAGE_JSON_UNREADABLE",
     severity: "warn",
-    summary:
-      "package.json could not be parsed, so the postinstall hook and the prisma dev dependency were not added.",
+    summary: `package.json could not be parsed, so ${notAdded(hookAttempted)}.`,
     nextActions: [
-      ...(hookAdvice ? [APPEND_ADVICE] : []),
+      ...(hookAttempted ? [APPEND_ADVICE] : []),
       addDependencyAdvice(version),
     ],
   };
@@ -312,18 +325,64 @@ function parseManifestObject(source: string): Record<string, unknown> | null {
   }
 }
 
-function renderManifest(
-  manifest: Record<string, unknown>,
-  source: string,
-  bom: string,
-  crlf: boolean,
-): string {
-  let rewritten = JSON.stringify(manifest, null, detectIndent(source));
+interface ManifestFile {
+  readonly path: string;
+  readonly object: Record<string, unknown>;
+  readonly source: string;
+  readonly bom: string;
+  readonly crlf: boolean;
+}
+
+type ManifestRead =
+  | { readonly kind: "missing" }
+  | { readonly kind: "unparseable" }
+  | { readonly kind: "parsed"; readonly file: ManifestFile };
+
+async function readManifest(cwd: string): Promise<ManifestRead> {
+  const manifestPath = path.join(cwd, "package.json");
+  let raw: string;
+  try {
+    raw = await readFile(manifestPath, "utf8");
+  } catch {
+    return { kind: "missing" };
+  }
+  const bom = raw.startsWith(BOM) ? BOM : "";
+  const source = bom === "" ? raw : raw.slice(BOM.length);
+  const object = parseManifestObject(source);
+  if (object === null) {
+    return { kind: "unparseable" };
+  }
+  return {
+    kind: "parsed",
+    file: {
+      path: manifestPath,
+      object,
+      source,
+      bom,
+      crlf: source.includes("\r\n"),
+    },
+  };
+}
+
+/** Writes the edited object back in the file's own indentation, BOM and
+ *  line endings; false when the write fails. */
+async function writeManifest(file: ManifestFile): Promise<boolean> {
+  const { source, crlf } = file;
+  let rewritten = JSON.stringify(file.object, null, detectIndent(source));
   if (crlf) {
     rewritten = rewritten.replaceAll("\n", "\r\n");
   }
   const eol = crlf ? "\r\n" : "\n";
-  return `${bom}${rewritten}${source.endsWith("\n") ? eol : ""}`;
+  try {
+    await writeFile(
+      file.path,
+      `${file.bom}${rewritten}${source.endsWith("\n") ? eol : ""}`,
+      "utf8",
+    );
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 const DEPENDENCY_FIELDS = [
@@ -342,31 +401,60 @@ function declaresPrisma(manifest: Record<string, unknown>): boolean {
   });
 }
 
+interface DependencyPlan {
+  /** No dependency field declares prisma yet. */
+  readonly needed: boolean;
+  /** Needed, and devDependencies can take it. */
+  readonly edit: boolean;
+  /** The report's dependency outcome when init does not add it. */
+  readonly kept: InitDependencyOutcome;
+  readonly lines: readonly Block[];
+  readonly diagnostics: readonly Diagnostic[];
+}
+
+/** A devDependencies value that is not an object stays untouched, the
+ *  same way a malformed scripts field does. */
+function planDependency(
+  manifest: Record<string, unknown>,
+  version: string,
+): DependencyPlan {
+  const needed = !declaresPrisma(manifest);
+  const blocked =
+    needed &&
+    manifest.devDependencies !== undefined &&
+    !isPlainObject(manifest.devDependencies);
+  return {
+    needed,
+    edit: needed && !blocked,
+    ...dependencyBlock(blocked, version),
+  };
+}
+
+function addDevDependency(
+  manifest: Record<string, unknown>,
+  version: string,
+): void {
+  const devDependencies = isPlainObject(manifest.devDependencies)
+    ? manifest.devDependencies
+    : {};
+  manifest.devDependencies = { ...devDependencies, prisma: version };
+}
+
 async function addPostinstallHook(
   cwd: string,
 ): Promise<Step<InitPostinstallReport>> {
-  const manifestPath = path.join(cwd, "package.json");
   const version = getCliVersion();
-
-  let raw: string;
-  try {
-    raw = await readFile(manifestPath, "utf8");
-  } catch {
+  const read = await readManifest(cwd);
+  if (read.kind === "missing") {
     return {
       report: { outcome: "skipped", script: null, dependency: "skipped" },
       lines: [
         summary("warn", "No package.json here; postinstall hook skipped."),
       ],
-      diagnostics: [noPackageJsonDiagnostic(version)],
+      diagnostics: [noPackageJsonDiagnostic(version, true)],
     };
   }
-
-  const bom = raw.startsWith(BOM) ? BOM : "";
-  const source = bom === "" ? raw : raw.slice(BOM.length);
-  const crlf = source.includes("\r\n");
-
-  const manifest = parseManifestObject(source);
-  if (manifest === null) {
+  if (read.kind === "unparseable") {
     return {
       report: { outcome: "skipped", script: null, dependency: "skipped" },
       lines: [
@@ -379,13 +467,17 @@ async function addPostinstallHook(
     };
   }
 
-  const dependencyDeclared = declaresPrisma(manifest);
+  const { file } = read;
+  const dependency = planDependency(file.object, version);
   // A manifest init keeps its hands off also gets no dependency added.
-  const keptDependency: InitDependencyOutcome = dependencyDeclared
-    ? "declared"
-    : "skipped";
+  const keptDependency: InitDependencyOutcome = dependency.needed
+    ? "skipped"
+    : "declared";
 
-  if (manifest.scripts !== undefined && !isPlainObject(manifest.scripts)) {
+  if (
+    file.object.scripts !== undefined &&
+    !isPlainObject(file.object.scripts)
+  ) {
     return {
       report: { outcome: "kept", script: null, dependency: keptDependency },
       lines: [
@@ -394,11 +486,11 @@ async function addPostinstallHook(
           "The scripts field in package.json is not an object; left untouched.",
         ),
       ],
-      diagnostics: [scriptsNotAnObjectDiagnostic(!dependencyDeclared, version)],
+      diagnostics: [scriptsNotAnObjectDiagnostic(dependency.needed, version)],
     };
   }
 
-  const scripts = (manifest.scripts as Record<string, unknown>) ?? {};
+  const scripts = (file.object.scripts as Record<string, unknown>) ?? {};
   const existing = scripts.postinstall;
 
   if (existing !== undefined && existing !== POSTINSTALL_SCRIPT) {
@@ -414,96 +506,69 @@ async function addPostinstallHook(
           "package.json has its own postinstall script; left untouched.",
         ),
       ],
-      diagnostics: [foreignPostinstallDiagnostic(!dependencyDeclared, version)],
+      diagnostics: [foreignPostinstallDiagnostic(dependency.needed, version)],
     };
   }
 
   return writeHookAndDependency({
     cwd,
-    manifestPath,
-    manifest,
+    file,
     scripts,
-    source,
-    bom,
-    crlf,
     hookNeeded: existing === undefined,
-    dependencyNeeded: !dependencyDeclared,
+    dependency,
   });
 }
 
 async function writeHookAndDependency(edit: {
   cwd: string;
-  manifestPath: string;
-  manifest: Record<string, unknown>;
+  file: ManifestFile;
   scripts: Record<string, unknown>;
-  source: string;
-  bom: string;
-  crlf: boolean;
   hookNeeded: boolean;
-  dependencyNeeded: boolean;
+  dependency: DependencyPlan;
 }): Promise<Step<InitPostinstallReport>> {
-  const { manifest, hookNeeded, dependencyNeeded } = edit;
+  const { file, hookNeeded, dependency } = edit;
   const version = getCliVersion();
 
-  // A devDependencies value that is not an object stays untouched, the
-  // same way a malformed scripts field does; only the hook edit (whose
-  // field is fine) may proceed.
-  const dependencyBlocked =
-    dependencyNeeded &&
-    manifest.devDependencies !== undefined &&
-    !isPlainObject(manifest.devDependencies);
-  const block = dependencyBlock(dependencyBlocked, version);
-  const dependencyEdit = dependencyNeeded && !dependencyBlocked;
-
-  if (!hookNeeded && !dependencyEdit) {
+  if (!hookNeeded && !dependency.edit) {
     return {
       report: {
         outcome: "exists",
         script: POSTINSTALL_SCRIPT,
-        dependency: block.kept,
+        dependency: dependency.kept,
       },
-      lines: [ALREADY_HOOKED, ...block.lines],
-      diagnostics: block.diagnostics,
+      lines: [ALREADY_HOOKED, ...dependency.lines],
+      diagnostics: dependency.diagnostics,
     };
   }
 
   if (hookNeeded) {
-    manifest.scripts = { ...edit.scripts, postinstall: POSTINSTALL_SCRIPT };
+    file.object.scripts = { ...edit.scripts, postinstall: POSTINSTALL_SCRIPT };
   }
-  if (dependencyEdit) {
-    const devDependencies = isPlainObject(manifest.devDependencies)
-      ? manifest.devDependencies
-      : {};
-    manifest.devDependencies = { ...devDependencies, prisma: version };
+  if (dependency.edit) {
+    addDevDependency(file.object, version);
   }
 
-  try {
-    await writeFile(
-      edit.manifestPath,
-      renderManifest(manifest, edit.source, edit.bom, edit.crlf),
-      "utf8",
-    );
-  } catch {
+  if (!(await writeManifest(file))) {
     return {
       report: {
         outcome: hookNeeded ? "skipped" : "exists",
         script: hookNeeded ? null : POSTINSTALL_SCRIPT,
         // A failed write skips only what the write would have added; a
         // dependency the manifest already declares stays declared.
-        dependency: dependencyEdit ? "skipped" : block.kept,
+        dependency: dependency.edit ? "skipped" : dependency.kept,
       },
       lines: [
         summary("warn", "package.json could not be written; left unchanged."),
-        ...block.lines,
+        ...dependency.lines,
       ],
       diagnostics: [
-        unwritablePackageJsonDiagnostic(hookNeeded, dependencyEdit, version),
-        ...block.diagnostics,
+        unwritablePackageJsonDiagnostic(hookNeeded, dependency.edit, version),
+        ...dependency.diagnostics,
       ],
     };
   }
 
-  return manifestEditedStep(edit, dependencyEdit, block, version);
+  return manifestEditedStep(edit.cwd, hookNeeded, dependency, version);
 }
 
 const ALREADY_HOOKED: Block = {
@@ -559,22 +624,24 @@ function installAddedDependencyAction(cwd: string): NextAction {
   }
 }
 
+function addedDependencyLine(version: string): Block {
+  return summary(
+    "ok",
+    `Added "prisma": "${version}" to devDependencies in package.json.`,
+  );
+}
+
 function manifestEditedStep(
-  edit: { cwd: string; hookNeeded: boolean },
-  dependencyEdit: boolean,
-  block: {
-    lines: readonly Block[];
-    diagnostics: readonly Diagnostic[];
-    kept: InitDependencyOutcome;
-  },
+  cwd: string,
+  hookNeeded: boolean,
+  dependency: DependencyPlan,
   version: string,
 ): Step<InitPostinstallReport> {
-  const { hookNeeded } = edit;
   return {
     report: {
       outcome: hookNeeded ? "added" : "exists",
       script: POSTINSTALL_SCRIPT,
-      dependency: dependencyEdit ? "added" : block.kept,
+      dependency: dependency.edit ? "added" : dependency.kept,
     },
     lines: [
       hookNeeded
@@ -583,18 +650,11 @@ function manifestEditedStep(
             `Added "postinstall": "${POSTINSTALL_SCRIPT}" to package.json.`,
           )
         : ALREADY_HOOKED,
-      ...(dependencyEdit
-        ? [
-            summary(
-              "ok",
-              `Added "prisma": "${version}" to devDependencies in package.json.`,
-            ),
-          ]
-        : []),
-      ...block.lines,
+      ...(dependency.edit ? [addedDependencyLine(version)] : []),
+      ...dependency.lines,
     ],
-    next: dependencyEdit ? [installAddedDependencyAction(edit.cwd)] : [],
-    diagnostics: block.diagnostics,
+    next: dependency.edit ? [installAddedDependencyAction(cwd)] : [],
+    diagnostics: dependency.diagnostics,
   };
 }
 
@@ -814,79 +874,65 @@ function governedByAncestorConfig(
   });
 }
 
-/** A member below an ancestor config keeps the "governing-config"
- *  reason, but the steps still belong at the workspace root. */
-function memberSkippedPostinstall(
-  reason: InitSkipReason,
-): Step<InitPostinstallReport> {
-  return {
-    report: { outcome: "skipped", reason, script: null, dependency: "skipped" },
-    lines: [
-      summary(
-        "info",
-        `Skipped the postinstall hook and the prisma dev dependency: this directory is inside a workspace member, so both belong at the workspace root; run ${CLI_NAME} init there. Pass --postinstall to add only the prisma dev dependency here.`,
-      ),
-    ],
-    diagnostics: [],
-  };
-}
+const MEMBER_SKIPPED_REPORT: InitPostinstallReport = {
+  outcome: "skipped",
+  reason: "workspace-member",
+  script: null,
+  dependency: "skipped",
+};
 
-function memberSkippedSkills(reason: InitSkipReason): Step<InitSkillsReport> {
-  return {
-    report: { outcome: "skipped", reason, sync: null },
-    lines: [
-      summary(
-        "info",
-        "Skipped the skills sync: this directory is inside a workspace member, so the skills belong at the workspace root. Pass --skills with your agents to sync them there now.",
-      ),
-    ],
-    diagnostics: [],
-  };
-}
+const HOOK_AT_ROOT = `the workspace root's prisma runs the skills hook for the whole workspace, so run ${CLI_NAME} init there`;
 
-const MEMBER_HOOK_AT_ROOT: Block = summary(
+const MEMBER_SKIPPED_POSTINSTALL: Step<InitPostinstallReport> = {
+  report: MEMBER_SKIPPED_REPORT,
+  lines: [
+    summary(
+      "info",
+      `Skipped the postinstall hook and the prisma dev dependency: this directory is inside a workspace member, and ${HOOK_AT_ROOT}. This package needs its own prisma only to run prisma commands from inside it; prisma orm init adds it, or pass --postinstall to add it now.`,
+    ),
+  ],
+  diagnostics: [],
+};
+
+const MEMBER_SKIPPED_SKILLS: Step<InitSkillsReport> = {
+  report: { outcome: "skipped", reason: "workspace-member", sync: null },
+  lines: [
+    summary(
+      "info",
+      "Skipped the skills sync: this directory is inside a workspace member, so the skills belong at the workspace root. Pass --skills with your agents to sync them there now.",
+    ),
+  ],
+  diagnostics: [],
+};
+
+const MEMBER_HOOK_SKIPPED = summary(
   "info",
-  `Skipped the postinstall hook: this directory is inside a workspace member, so the hook belongs in the workspace root's package.json; run ${CLI_NAME} init there.`,
+  `Skipped the postinstall hook: this directory is inside a workspace member, and ${HOOK_AT_ROOT}.`,
 );
 
-/** `--postinstall` in a workspace member: the member needs prisma to run
- *  commands, but the skills-sync hook belongs at the workspace root, so
- *  only the dev dependency is added. The scripts field plays no part. */
+/** `--postinstall` in a workspace member adds only the dev dependency,
+ *  so prisma commands run from inside the package. The scripts field
+ *  plays no part. */
 async function addMemberDependency(
   cwd: string,
-  reason: InitSkipReason,
 ): Promise<Step<InitPostinstallReport>> {
-  const manifestPath = path.join(cwd, "package.json");
   const version = getCliVersion();
-  const skipped: InitPostinstallReport = {
-    outcome: "skipped",
-    reason,
-    script: null,
-    dependency: "skipped",
-  };
-
-  let raw: string;
-  try {
-    raw = await readFile(manifestPath, "utf8");
-  } catch {
+  const read = await readManifest(cwd);
+  if (read.kind === "missing") {
     return {
-      report: skipped,
+      report: MEMBER_SKIPPED_REPORT,
       lines: [
-        MEMBER_HOOK_AT_ROOT,
+        MEMBER_HOOK_SKIPPED,
         summary("warn", "No package.json here; prisma was not added."),
       ],
-      diagnostics: [noPackageJsonDiagnostic(version)],
+      diagnostics: [noPackageJsonDiagnostic(version, false)],
     };
   }
-
-  const bom = raw.startsWith(BOM) ? BOM : "";
-  const source = bom === "" ? raw : raw.slice(BOM.length);
-  const manifest = parseManifestObject(source);
-  if (manifest === null) {
+  if (read.kind === "unparseable") {
     return {
-      report: skipped,
+      report: MEMBER_SKIPPED_REPORT,
       lines: [
-        MEMBER_HOOK_AT_ROOT,
+        MEMBER_HOOK_SKIPPED,
         summary(
           "warn",
           "package.json could not be parsed; prisma was not added.",
@@ -896,63 +942,28 @@ async function addMemberDependency(
     };
   }
 
-  const scripts = manifest.scripts;
-  const report: InitPostinstallReport = {
-    ...skipped,
-    script:
-      isPlainObject(scripts) && scripts.postinstall === POSTINSTALL_SCRIPT
-        ? POSTINSTALL_SCRIPT
-        : null,
-  };
-
-  if (declaresPrisma(manifest)) {
+  const dependency = planDependency(read.file.object, version);
+  if (!dependency.edit) {
     return {
-      report: { ...report, dependency: "declared" },
-      lines: [MEMBER_HOOK_AT_ROOT],
-      diagnostics: [],
+      report: { ...MEMBER_SKIPPED_REPORT, dependency: dependency.kept },
+      lines: [MEMBER_HOOK_SKIPPED, ...dependency.lines],
+      diagnostics: dependency.diagnostics,
     };
   }
-  if (
-    manifest.devDependencies !== undefined &&
-    !isPlainObject(manifest.devDependencies)
-  ) {
-    const block = dependencyBlock(true, version);
+  addDevDependency(read.file.object, version);
+  if (!(await writeManifest(read.file))) {
     return {
-      report,
-      lines: [MEMBER_HOOK_AT_ROOT, ...block.lines],
-      diagnostics: block.diagnostics,
-    };
-  }
-
-  const devDependencies = isPlainObject(manifest.devDependencies)
-    ? manifest.devDependencies
-    : {};
-  manifest.devDependencies = { ...devDependencies, prisma: version };
-  try {
-    await writeFile(
-      manifestPath,
-      renderManifest(manifest, source, bom, source.includes("\r\n")),
-      "utf8",
-    );
-  } catch {
-    return {
-      report,
+      report: MEMBER_SKIPPED_REPORT,
       lines: [
-        MEMBER_HOOK_AT_ROOT,
+        MEMBER_HOOK_SKIPPED,
         summary("warn", "package.json could not be written; left unchanged."),
       ],
       diagnostics: [unwritablePackageJsonDiagnostic(false, true, version)],
     };
   }
   return {
-    report: { ...report, dependency: "added" },
-    lines: [
-      MEMBER_HOOK_AT_ROOT,
-      summary(
-        "ok",
-        `Added "prisma": "${version}" to devDependencies in package.json.`,
-      ),
-    ],
+    report: { ...MEMBER_SKIPPED_REPORT, dependency: "added" },
+    lines: [MEMBER_HOOK_SKIPPED, addedDependencyLine(version)],
     next: [installAddedDependencyAction(cwd)],
     diagnostics: [],
   };
@@ -1067,7 +1078,6 @@ function skippedSkillsStep(
   skipFlag: boolean,
   skillsFlagGiven: boolean,
   deferral: InitSkipReason | null,
-  inWorkspaceMember: boolean,
 ): Step<InitSkillsReport> | null {
   if (skipFlag) {
     return SKIPPED_SKILLS;
@@ -1075,19 +1085,21 @@ function skippedSkillsStep(
   if (skillsFlagGiven || deferral === null) {
     return null;
   }
-  return inWorkspaceMember
-    ? memberSkippedSkills(deferral)
+  return deferral === "workspace-member"
+    ? MEMBER_SKIPPED_SKILLS
     : ANCESTOR_SKIPPED_SKILLS;
 }
 
+/** The member rules decide what init does in a workspace member, even
+ *  below an ancestor config, so the reason names them. */
 function skipReason(
   governedByAncestor: boolean,
   inWorkspaceMember: boolean,
 ): InitSkipReason | null {
-  if (governedByAncestor) {
-    return "governing-config";
+  if (inWorkspaceMember) {
+    return "workspace-member";
   }
-  return inWorkspaceMember ? "workspace-member" : null;
+  return governedByAncestor ? "governing-config" : null;
 }
 
 /** A workspace member's scaffold carries no skills section: the
@@ -1108,16 +1120,15 @@ function scaffoldAgents(
 async function postinstallStep(
   flag: boolean | undefined,
   deferral: InitSkipReason | null,
-  inWorkspaceMember: boolean,
   cwd: string,
 ): Promise<Step<InitPostinstallReport>> {
   if (flag === false) {
     return SKIPPED_POSTINSTALL;
   }
-  if (inWorkspaceMember && deferral !== null) {
+  if (deferral === "workspace-member") {
     return flag === true
-      ? addMemberDependency(cwd, deferral)
-      : memberSkippedPostinstall(deferral);
+      ? addMemberDependency(cwd)
+      : MEMBER_SKIPPED_POSTINSTALL;
   }
   if (flag === undefined && deferral === "governing-config") {
     return ANCESTOR_SKIPPED_POSTINSTALL;
@@ -1156,7 +1167,7 @@ export const initCommand = defineCommand({
     summary:
       "Prepare this repository for Prisma: config file, dev dependency, AI-agent skills",
     description:
-      "Runs locally and calls no platform API. Adds a postinstall script to package.json that keeps the Prisma agent skills in sync on every install, adds prisma to devDependencies at this CLI's exact version when no dependency field declares it, scaffolds a prisma.config.ts recording which agents to install skills for, then syncs the skills once now. Everything lands in the current directory; a prisma.config.ts or postinstall script that already exists is never edited. Rerunning is safe: each step reports what is already done. In a directory another prisma.config.ts already governs, init writes only the prisma.config.ts scaffold — the postinstall hook, the prisma dev dependency, and the skills sync belong at the repository root and are skipped unless --postinstall or --skills asks for them here. Inside a package of a pnpm, npm, Yarn or bun workspace, the same three belong at the workspace root: init skips them, writes a prisma.config.ts without the skills section (the root's config chooses the agents for the whole workspace), --skills syncs the skills into the workspace root, and --postinstall adds only the prisma dev dependency to the package's package.json.",
+      "Runs locally and calls no platform API. Adds a postinstall script to package.json that keeps the Prisma agent skills in sync on every install, adds prisma to devDependencies at this CLI's exact version when no dependency field declares it, scaffolds a prisma.config.ts recording which agents to install skills for, then syncs the skills once now. Everything lands in the current directory; a prisma.config.ts or postinstall script that already exists is never edited. Rerunning is safe: each step reports what is already done. Inside a workspace member (a package that a pnpm-workspace.yaml or a package.json workspaces field lists), whether or not another prisma.config.ts governs it, the workspace root's prisma runs the skills hook and keeps the skills at the workspace root for every package, so init skips the hook, the prisma dev dependency and the skills sync, and writes a prisma.config.ts without the skills section (the root's config chooses the agents for the whole workspace). There --skills syncs the skills into the workspace root, and --postinstall adds only the prisma dev dependency, which the package needs only to run prisma commands from inside it. Elsewhere, in a directory another prisma.config.ts already governs, init writes only the prisma.config.ts scaffold: the hook, the dev dependency and the skills sync belong at the repository root and are skipped unless --postinstall or --skills asks for them here.",
     examples: [
       "init",
       "init --skills=claude,cursor",
@@ -1169,7 +1180,7 @@ export const initCommand = defineCommand({
     flags: {
       postinstall: flag.optionalBoolean({
         brief:
-          "Add the skills-sync postinstall hook and the prisma dev dependency (--no-postinstall skips both); inside a workspace package, it adds only the dev dependency, since the hook belongs at the workspace root",
+          "Add the skills-sync postinstall hook and the prisma dev dependency (--no-postinstall skips both); inside a workspace member, where the workspace root's prisma runs the hook, it adds only the dev dependency, which the package needs only to run prisma commands from inside it",
       }),
       skills: flag.string({
         brief: `Agents to install skills for (comma-separated: ${KNOWN_AGENTS.join(", ")}); '${SKIP_SENTINEL}' records that no agent skills are wanted; inside a workspace package, it turns the sync on, and the workspace root's prisma.config.ts chooses the agents`,
@@ -1193,7 +1204,6 @@ export const initCommand = defineCommand({
       skillsFlag.kind === "skip",
       args.flags.skills !== undefined,
       deferral,
-      inWorkspaceMember,
     );
     // The workspace root's config is read only when the sync runs, so a
     // broken one never fails an init that does not sync, and before
@@ -1210,9 +1220,12 @@ export const initCommand = defineCommand({
     const postinstall = await postinstallStep(
       args.flags.postinstall,
       deferral,
-      inWorkspaceMember,
       ctx.cwd,
     );
+    const memberHook =
+      anchor.member !== null && (await hasSkillsSyncHook(anchor.member))
+        ? [memberHookLeftoverDiagnostic(anchor.member, anchor.dir)]
+        : [];
     // --skills=none still scaffolds: `agents: []` is the committed
     // record that no agent skills are wanted, so later syncs and the
     // staleness check stay quiet instead of falling back to the
@@ -1248,6 +1261,7 @@ export const initCommand = defineCommand({
           diagnostics: [
             ...(governing?.diagnostics ?? []),
             ...postinstall.diagnostics,
+            ...memberHook,
             ...config.diagnostics,
             ...skills.diagnostics,
           ],
