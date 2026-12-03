@@ -141,8 +141,7 @@ export async function resolvePackageManager(request: {
 interface Spelling {
   readonly install: (
     packages: readonly string[],
-    dev: boolean,
-    exact: boolean,
+    options: { readonly dev: boolean; readonly exact: boolean },
   ) => PackageManagerCommand;
   readonly run: (
     packageName: string,
@@ -178,7 +177,7 @@ function spell(file: string, args: readonly string[]): PackageManagerCommand {
 }
 
 function addSpelling(file: string, exactFlag: string): Spelling["install"] {
-  return (packages, dev, exact) =>
+  return (packages, { dev, exact }) =>
     spell(file, [
       "add",
       ...(dev ? ["-D"] : []),
@@ -210,7 +209,7 @@ const SPELLINGS: Readonly<Record<PackageManagerId, Spelling>> = {
   },
   deno: {
     // deno writes the specifier as given and rejects --save-exact.
-    install: (packages, dev) =>
+    install: (packages, { dev }) =>
       spell("deno", [
         "add",
         ...(dev ? ["--dev"] : []),
@@ -230,11 +229,10 @@ export function installCommand(
     readonly exact?: boolean;
   },
 ): PackageManagerCommand {
-  return SPELLINGS[manager].install(
-    request.packages,
-    request.dev ?? false,
-    request.exact ?? false,
-  );
+  return SPELLINGS[manager].install(request.packages, {
+    dev: request.dev ?? false,
+    exact: request.exact ?? false,
+  });
 }
 
 /** Runs a package's bin once, without adding a dependency. */
