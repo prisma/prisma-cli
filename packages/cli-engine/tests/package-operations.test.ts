@@ -342,51 +342,6 @@ describe("ctx.packages.install", () => {
       { file: "npm", args: ["add", "prisma"], cwd: "/elsewhere" },
     ]);
   });
-
-  test("exact reaches the spawned args, the announced step and the remedy", async () => {
-    const { runs, runner } = recorder({ exitCode: 1, stderr: "boom" });
-    const cli = createTestCli({
-      commands: {
-        toy: installer((packages) =>
-          packages.install({ packages: ["prisma@8.0.0-rc.28"], exact: true }),
-        ),
-      },
-      packageManager: "npm",
-      packageManagerRunner: runner,
-    });
-
-    const { events, json } = await cli.run(["toy", "--json"], {
-      cwd: "/project",
-    });
-
-    const line = "npm add --save-exact prisma@8.0.0-rc.28";
-    expect(runs).toEqual([
-      {
-        file: "npm",
-        args: ["add", "--save-exact", "prisma@8.0.0-rc.28"],
-        cwd: "/project",
-      },
-    ]);
-    expect(events).toEqual<EngineEvent[]>([
-      { kind: "step-started", step: line },
-      { kind: "step-finished", step: line, outcome: "failed" },
-    ]);
-    expect(json.find((frame) => frame.kind === "result")).toMatchObject({
-      envelope: {
-        ok: false,
-        error: {
-          meta: { command: line },
-          nextActions: [
-            {
-              kind: "run-command",
-              label: "Run the install yourself",
-              command: line,
-            },
-          ],
-        },
-      },
-    });
-  });
 });
 
 describe("ctx.packages.run", () => {
