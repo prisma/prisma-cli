@@ -6,10 +6,7 @@ import {
   positional,
 } from "@prisma/cli-engine";
 import { CliStructuredError, ok } from "@prisma/cli-engine/protocol";
-import {
-  type ProjectCommandContext,
-  resolvePinnedProject,
-} from "../project/context";
+import { resolvePinnedProject } from "../project/context";
 import { resolveActiveWorkspace } from "../resources-shared/workspace";
 import { buildApiError } from "./errors";
 
@@ -118,8 +115,44 @@ export const buildLogsCommand = defineCommand({
       );
     }
 
-    const buildId =
-      args.positionals.build ?? (await newestBuildId(ctx, args.flags.project));
+    let buildId = args.positionals.build;
+    if (buildId === undefined) {
+      const workspace = await resolveActiveWorkspace(ctx);
+      const target = await resolvePinnedProject(
+        ctx,
+        workspace,
+        args.flags.project,
+        "build logs",
+      );
+      const newest = await ctx.api.GET("/v1/builds", {
+        params: { query: { projectId: target.project.id, limit: 1 } },
+        signal: ctx.signal,
+      });
+      if (newest.error || !newest.data) {
+        throw buildApiError(
+          "Failed to find the newest build",
+          newest.response,
+          newest.error,
+        );
+      }
+      buildId = newest.data.data[0]?.id;
+      if (buildId === undefined) {
+        throw new CliStructuredError(
+          "BUILD.NONE",
+          `Project ${target.project.name} has no builds yet`,
+          {
+            why: "A build is reported when the deploy workflow runs on a push, or when 'prisma deploy' runs.",
+            nextActions: [
+              {
+                kind: "user-choice",
+                label: "Push a commit to a connected branch, then try again.",
+              },
+            ],
+          },
+        );
+      }
+    }
+
     const { data, error, response } = await ctx.api.GET(
       "/v1/builds/{buildId}/logs",
       {
@@ -149,41 +182,3 @@ export const buildLogsCommand = defineCommand({
     return ok(ctx.present({ data: result }, logsPresentations(result)));
   },
 });
-
-async function newestBuildId(
-  ctx: ProjectCommandContext,
-  projectRef: string | undefined,
-): Promise<string> {
-  const workspace = await resolveActiveWorkspace(ctx);
-  const target = await resolvePinnedProject(
-    ctx,
-    workspace,
-    projectRef,
-    "build logs",
-  );
-  const { data, error, response } = await ctx.api.GET("/v1/builds", {
-    params: { query: { projectId: target.project.id, limit: 1 } },
-    signal: ctx.signal,
-  });
-  if (error || !data) {
-    throw buildApiError("Failed to find the newest build", response, error);
-  }
-
-  const newest = data.data[0];
-  if (newest === undefined) {
-    throw new CliStructuredError(
-      "BUILD.NONE",
-      `Project ${target.project.name} has no builds yet`,
-      {
-        why: "A build is reported when the deploy workflow runs on a push, or when 'prisma deploy' runs.",
-        nextActions: [
-          {
-            kind: "user-choice",
-            label: "Push a commit to a connected branch, then try again.",
-          },
-        ],
-      },
-    );
-  }
-  return newest.id;
-}
