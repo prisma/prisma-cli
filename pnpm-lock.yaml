@@ -30,7 +30,7 @@ importers:
         specifier: ^2.1.2
         version: 2.1.2
       '@prisma/cli-engine':
-        specifier: workspace:0.11.0
+        specifier: workspace:0.10.4
         version: link:../cli-engine
       '@prisma/composer':
         specifier: 0.41.2
@@ -228,7 +228,7 @@ importers:
         specifier: ^2.1.2
         version: 2.1.2
       '@prisma/cli-engine':
-        specifier: workspace:0.11.0
+        specifier: workspace:0.10.4
         version: link:../cli-engine
       '@prisma/composer':
         specifier: 0.41.2

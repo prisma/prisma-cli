@@ -141,6 +141,28 @@ async function linkedRoot(): Promise<string> {
   return root;
 }
 
+/** `init --db` decides whether it can wait for a browser sign-in from the
+ *  process's own stdin, as `auth login` does, so the tests set it. */
+async function withStdinTty<T>(
+  isTTY: boolean,
+  run: () => Promise<T>,
+): Promise<T> {
+  const original = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
+  Object.defineProperty(process.stdin, "isTTY", {
+    value: isTTY,
+    configurable: true,
+  });
+  try {
+    return await run();
+  } finally {
+    if (original === undefined) {
+      Reflect.deleteProperty(process.stdin, "isTTY");
+    } else {
+      Object.defineProperty(process.stdin, "isTTY", original);
+    }
+  }
+}
+
 function errorOf(frames: ReadonlyArray<{ kind: string }>) {
   const frame = frames.at(-1) as Extract<StreamEvent, { kind: "result" }>;
   return frame.envelope.ok ? undefined : frame.envelope.error;
@@ -261,13 +283,38 @@ describe("init --db", () => {
     });
   });
 
+  it("fails like postgres create when signed out in CI, even at a terminal", async () => {
+    const calls: Call[] = [];
+    const root = await makeProjectRoot("init-db-");
+    const cli = createTestCli({
+      commands: { init: initCommand },
+      managementApi: { client: client(calls) },
+      isCI: true,
+      now: () => new Date(0),
+    });
+    const run = await withStdinTty(true, () =>
+      cli.run(["init", "--db", "--json"], {
+        cwd: root,
+        isTty: { stdin: true },
+      }),
+    );
+
+    expect(run.exitCode).toBe(2);
+    expect(errorOf(run.json)).toMatchObject({
+      code: "CLI.CREDENTIALS_REQUIRED",
+    });
+    expect(performLogin).not.toHaveBeenCalled();
+  });
+
   it("fails like postgres create when signed out and the run cannot ask", async () => {
     const calls: Call[] = [];
     const root = await makeProjectRoot("init-db-");
-    const run = await makeCli(calls, false).run(["init", "--db", "--json"], {
-      cwd: root,
-      isTty: { stdin: false },
-    });
+    const run = await withStdinTty(false, () =>
+      makeCli(calls, false).run(["init", "--db", "--json"], {
+        cwd: root,
+        isTty: { stdin: false },
+      }),
+    );
 
     expect(run.exitCode).toBe(2);
     expect(errorOf(run.json)).toMatchObject({
@@ -282,10 +329,12 @@ describe("init --db", () => {
     const calls: Call[] = [];
     const root = await makeProjectRoot("init-db-");
     const cli = makeCli(calls, false);
-    const run = await cli.run(["init", "--db", "--name", "my-app"], {
-      cwd: root,
-      isTty: { stdin: true, stdout: true, stderr: true },
-    });
+    const run = await withStdinTty(true, () =>
+      cli.run(["init", "--db", "--name", "my-app"], {
+        cwd: root,
+        isTty: { stdin: true, stdout: true, stderr: true },
+      }),
+    );
 
     expect(run.exitCode).toBe(0);
     expect(performLogin).toHaveBeenCalledTimes(1);

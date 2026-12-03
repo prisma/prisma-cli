@@ -75,16 +75,25 @@ export function dbOnlyFlagError(flags: readonly string[]): CliStructuredError {
   );
 }
 
+/** Whether this run can wait for a person to finish a browser sign-in:
+ *  stdin is a terminal and the run is not in CI. AI agents and scripts run
+ *  without a terminal, so they fail fast instead of waiting. This is the
+ *  same test `auth login` uses; it does not see `--no-interactive`, which
+ *  the engine does not pass to commands. */
+function canAskUser(ctx: InitDbContext): boolean {
+  return process.stdin.isTTY === true && !ctx.isCI;
+}
+
 /** Signs in through the browser when nothing is signed in. A run that
- *  cannot ask the user (no terminal, CI, --no-interactive, an AI agent)
- *  fails the way `postgres create` does without credentials. */
+ *  cannot ask the user fails the way `postgres create` does without
+ *  credentials. */
 async function ensureSignedIn(
   ctx: InitDbContext,
 ): Promise<InitDatabaseReport["signIn"]> {
   if ((await ctx.activeCredential()) !== null) {
     return "existing";
   }
-  if (!ctx.interactive) {
+  if (!canAskUser(ctx)) {
     throw credentialsRequiredError();
   }
   ctx.report({ kind: "step-started", step: SIGN_IN_STEP });
