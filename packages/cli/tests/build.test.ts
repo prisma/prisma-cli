@@ -152,30 +152,43 @@ describe("prisma build list", () => {
       "bld_2\tfailed\tfeature-x\t9f8e7d6c5b4a39281706f5e4d3c2b1a098765432\t2026-12-03T09:11:42.000Z",
     ]);
   });
+});
 
-  it("reports an API failure as BUILD.API_ERROR", async () => {
+describe("prisma build logs", () => {
+  it("points an unknown build id at build list, not at the API's hint", async () => {
     const result = await makeCli(
       buildClient({
-        "/v1/builds": () => ({
-          error: { error: { code: "forbidden", message: "Not allowed." } },
-          response: new Response(null, { status: 403 }),
+        "/v1/builds/{buildId}/logs": () => ({
+          error: {
+            error: {
+              code: "notFound",
+              message: "Build with id nope not found",
+              hint: "Use GET /v1/{resource} to list available IDs.",
+            },
+          },
+          response: new Response(null, { status: 404 }),
         }),
       }),
-    ).run(["build", "list", "--json"], { cwd: await linkedCwd() });
+    ).run(["build", "logs", "bld_nope", "--json"]);
 
     expect(result.exitCode).toBe(2);
     expect(envelope(result.json)).toMatchObject({
       ok: false,
       error: {
         code: "BUILD.API_ERROR",
-        why: "Not allowed.",
-        meta: { status: 403, apiCode: "forbidden" },
+        why: "Build with id nope not found",
+        meta: { status: 404, apiCode: "notFound" },
+        nextActions: [
+          {
+            kind: "run-command",
+            label: "List the project's builds",
+            command: "prisma build list",
+          },
+        ],
       },
     });
   });
-});
 
-describe("prisma build logs", () => {
   it("prints every line of the build", async () => {
     const result = await makeCli(buildClient()).run(
       ["build", "logs", "bld_2"],

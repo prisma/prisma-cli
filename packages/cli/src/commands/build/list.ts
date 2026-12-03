@@ -1,4 +1,3 @@
-/** The `build list` command. */
 import {
   type Block,
   defineCommand,
@@ -70,6 +69,15 @@ function listPresentations(result: BuildListResult): Presentations {
             columns: ["Id", "State", "Branch", "Commit", "Created"],
             rows,
           },
+      ...(result.hasMore
+        ? [
+            {
+              kind: "summary" as const,
+              status: "info" as const,
+              text: "More builds exist. Pass a larger --limit to list them.",
+            },
+          ]
+        : []),
     ],
     stdout: () =>
       result.builds.map((build) =>

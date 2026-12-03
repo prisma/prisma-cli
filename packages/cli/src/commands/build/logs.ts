@@ -1,4 +1,3 @@
-/** The `build logs` command. */
 import {
   type Block,
   defineCommand,
@@ -100,7 +99,7 @@ export const buildLogsCommand = defineCommand({
             {
               kind: "user-choice",
               label:
-                "Pass a smaller --tail, or leave it out to print every line.",
+                "Pass a --tail from 1 to 1000, or leave it out to print every line.",
             },
           ],
         },
