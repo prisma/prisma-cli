@@ -63,6 +63,14 @@ describe("domainStateGuidance", () => {
     });
   });
 
+  it("asks to add the hostname again when no domain ownership covers it", () => {
+    expect(guidance(input({ state: "no_domain_ownership" }))).toEqual({
+      failed: false,
+      waitingOn: "No domain ownership in this workspace covers the hostname.",
+      fix: "Delete the hostname, then add it again: adding it creates the domain ownership.",
+    });
+  });
+
   it("says the service is gone", () => {
     expect(guidance(input({ state: "no_service" }))).toEqual({
       failed: false,
@@ -257,6 +265,12 @@ const STATES: ReadonlyArray<{
   waitsOnPlatform: boolean;
   stuck: boolean;
 }> = [
+  {
+    state: "no_domain_ownership",
+    waitsForDns: false,
+    waitsOnPlatform: false,
+    stuck: true,
+  },
   {
     state: "not_verified",
     waitsForDns: true,

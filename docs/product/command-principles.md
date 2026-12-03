@@ -37,6 +37,7 @@ The long-term command surface grows through workflow groups such as:
 - `db`
 - `app`
 - `git`
+- `build`
 
 The preview implements only `auth`, `project`, `git`, `branch`, `database`, `bucket`, `app`, `skills`, and `init`.
 
@@ -53,6 +54,7 @@ The CLI should keep the meaning of these nouns stable:
 - `service`
 - `version` (always qualified in prose: a service version)
 - `domain`
+- `build` (one run that built and deployed the app from a Git commit, such as a GitHub Actions run of the deploy workflow; its id starts with `bld_`)
 
 If a noun means one thing in docs and a different thing in commands or output, the model is already drifting.
 
@@ -128,7 +130,7 @@ The scaffolded config imports `definePrismaConfig` from `prisma/config` and spel
 
 ### `logs`
 
-Resolve a service version and show or stream its logs.
+Show the logs of one resource. `service logs` resolves a service version and shows or streams what it printed while running. `build logs` shows the CI job log of one build, the newest one when no build id is given. Build logs are a separate group because a build is not owned by one service: one build can deploy several.
 
 ### `delete` and `remove`
 

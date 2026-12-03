@@ -18,6 +18,7 @@ Namespaces:
 | `AUTH` | Workspace authentication and sessions (`prisma auth`, credential resolution) |
 | `BRANCH` | Branch listing (`prisma branch`) |
 | `BUCKET` | Bucket and bucket-key management (`prisma bucket`) |
+| `BUILD` | Listing builds and reading a build's log (`prisma build`) |
 | `CLI` | Engine-level invocation: arguments, config loading, prompts, consent, credentials, child processes |
 | `CONFIG` | The `composer` section of `prisma.config.ts` and its `config` and `secrets` adapters (`prisma dev`, `prisma deploy`) |
 | `DEPLOY` | Deploying, listing and destroying a Composer app (`prisma deploy`, `prisma deploy list`, and the `deploy` and `destroy` operations of `@prisma/composer/control`), and building the one Service of a repository with no Composer config (`prisma deploy`), whose codes start with `DEPLOY.SERVICE_` |
@@ -119,6 +120,20 @@ A bucket Management API request (listing, creating, or deleting buckets or bucke
 ### BUCKET.USAGE_ERROR
 
 A bucket subcommand was called without its required id argument: `bucket delete` and `bucket key create`/`bucket key list` need a bucket id, and `bucket key delete` needs both a bucket id and a key id. The nextActions point at `bucket list` (or `bucket key list`) to find the ids. Meta: none.
+
+## BUILD
+
+### BUILD.API_ERROR
+
+A Management API request made by `prisma build list` or `prisma build logs` failed. The `why` carries the API's message or, failing that, the HTTP status. For `build logs` the message says what to do: a build that did not run in GitHub Actions has no log here, a GitHub rate limit says how long to wait (HTTP 503), and a missing GitHub App permission links to where to approve it. For an unknown build id (HTTP 404), the next action is `prisma build list`. Meta: `status`, `apiCode` (the API's own error code, when the response supplied one).
+
+### BUILD.NONE
+
+`prisma build logs` was run without a build id, and the project has no builds yet. A build is reported when the deploy workflow runs on a push, or when `prisma deploy` runs. Meta: none.
+
+### BUILD.USAGE_ERROR
+
+`prisma build logs` was given a `--tail` that is not a whole number from 1 to 1000. Leave `--tail` out to print every line. Meta: none.
 
 ## CLI
 

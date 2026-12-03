@@ -1,0 +1,160 @@
+import {
+  type Block,
+  defineCommand,
+  flag,
+  type Presentations,
+} from "@prisma/cli-engine";
+import { ok } from "@prisma/cli-engine/protocol";
+import { CLI_NAME } from "../../cli-name";
+import { resolvePinnedProject } from "../project/context";
+import { resolveActiveWorkspace } from "../resources-shared/workspace";
+import { buildApiError } from "./errors";
+
+const BUILD_STATES = [
+  "pending",
+  "running",
+  "succeeded",
+  "failed",
+  "cancelled",
+] as const;
+
+const DEFAULT_LIMIT = 20;
+
+export interface BuildSummary {
+  readonly id: string;
+  readonly state: (typeof BUILD_STATES)[number];
+  readonly branchName: string;
+  readonly commitSha: string;
+  readonly createdAt: string;
+  readonly failingStep: string | null;
+  readonly errorMessage: string | null;
+}
+
+export interface BuildListResult {
+  readonly projectId: string;
+  readonly projectName: string;
+  readonly builds: readonly BuildSummary[];
+  readonly hasMore: boolean;
+}
+
+function listPresentations(result: BuildListResult): Presentations {
+  const rows = result.builds.map((build) => [
+    build.id,
+    build.state,
+    build.branchName,
+    build.commitSha.slice(0, 7),
+    build.createdAt,
+  ]);
+  return {
+    json: () => result,
+    next: () =>
+      result.builds.length === 0
+        ? []
+        : [
+            {
+              kind: "run-command",
+              label: "Read a build's log",
+              command: `${CLI_NAME} build logs ${result.builds[0]?.id}`,
+            },
+          ],
+    human: (): Block[] => [
+      {
+        kind: "fields",
+        rows: [{ label: "project", value: result.projectName }],
+      },
+      rows.length === 0
+        ? { kind: "summary", status: "info", text: "No builds found." }
+        : {
+            kind: "table",
+            columns: ["Id", "State", "Branch", "Commit", "Created"],
+            rows,
+          },
+      ...(result.hasMore
+        ? [
+            {
+              kind: "summary" as const,
+              status: "info" as const,
+              text: "More builds exist. Pass a larger --limit to list them.",
+            },
+          ]
+        : []),
+    ],
+    stdout: () =>
+      result.builds.map((build) =>
+        [
+          build.id,
+          build.state,
+          build.branchName,
+          build.commitSha,
+          build.createdAt,
+        ].join("\t"),
+      ),
+  };
+}
+
+export const buildListCommand = defineCommand({
+  help: {
+    summary: "List a project's recent builds, newest first",
+    description:
+      "A build is one run that built and deployed your app from a Git commit, such as a GitHub Actions run of the deploy workflow or a 'prisma deploy' from this machine. Use the listed ids with 'build logs'.",
+    examples: ["build list", "build list --state failed"],
+  },
+  args: {
+    flags: {
+      project: flag.string({
+        brief:
+          "Project id or name (default: the project this directory is linked to)",
+        placeholder: "id-or-name",
+      }),
+      state: flag.enum({
+        brief: "Only list builds in this state, such as failed",
+        values: BUILD_STATES,
+      }),
+      limit: flag.number({
+        brief: `How many builds to list (default ${DEFAULT_LIMIT})`,
+        placeholder: "n",
+      }),
+    },
+  },
+  needs: { credentials: true },
+  handler: async (args, ctx) => {
+    const workspace = await resolveActiveWorkspace(ctx);
+    const target = await resolvePinnedProject(
+      ctx,
+      workspace,
+      args.flags.project,
+      "build list",
+    );
+    const { data, error, response } = await ctx.api.GET("/v1/builds", {
+      params: {
+        query: {
+          projectId: target.project.id,
+          limit: args.flags.limit ?? DEFAULT_LIMIT,
+          ...(args.flags.state !== undefined
+            ? { state: args.flags.state }
+            : {}),
+        },
+      },
+      signal: ctx.signal,
+    });
+    if (error || !data) {
+      throw buildApiError("Failed to list builds", response, error);
+    }
+
+    const result: BuildListResult = {
+      projectId: target.project.id,
+      projectName: target.project.name,
+      builds: data.data.map((build) => ({
+        id: build.id,
+        state: build.state,
+        branchName: build.branchName,
+        commitSha: build.commitSha,
+        createdAt: build.createdAt,
+        failingStep: build.failingStep,
+        errorMessage: build.errorMessage,
+      })),
+      hasMore: data.pagination.hasMore,
+    };
+    return ok(ctx.present({ data: result }, listPresentations(result)));
+  },
+});

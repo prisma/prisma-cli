@@ -55,7 +55,7 @@
     "@prisma/composer-cli": "0.41.2",
     "@prisma/composer-prisma-cloud": "0.41.2",
     "@prisma/compute-sdk": "0.47.0",
-    "@prisma/management-api-sdk": "1.101.0",
+    "@prisma/management-api-sdk": "1.110.0",
     "@prisma/orm-family-sql": "8.0.0-rc.28",
     "@prisma/orm-framework": "8.0.0-rc.28",
     "@prisma/orm-postgres": "8.0.0-rc.28",
