@@ -199,6 +199,38 @@ describe("prisma build logs", () => {
     expect(result.presented?.presentation.stdout).toEqual(LOG.lines);
   });
 
+  it("reads the linked project's newest build when no id is given", async () => {
+    const calls: Call[] = [];
+    const result = await makeCli(buildClient({}, calls)).run(
+      ["build", "logs"],
+      { cwd: await linkedCwd(), isTty: { stdout: true } },
+    );
+
+    expect(result.exitCode).toBe(0);
+    expect(
+      calls.find((call) => call.path === "/v1/builds")?.init.params,
+    ).toEqual({ query: { projectId: "proj_1", limit: 1 } });
+    expect(calls.at(-1)?.init.params?.path).toEqual({ buildId: "bld_2" });
+  });
+
+  it("says so when the project has no builds", async () => {
+    const result = await makeCli(
+      buildClient({
+        "/v1/builds": () => ({
+          data: { data: [], pagination: { hasMore: false, nextCursor: null } },
+        }),
+      }),
+    ).run(["build", "logs", "--json"], { cwd: await linkedCwd() });
+
+    expect(envelope(result.json)).toMatchObject({
+      ok: false,
+      error: {
+        code: "BUILD.NONE",
+        summary: "Project Billing has no builds yet",
+      },
+    });
+  });
+
   it("prints only the error lines with --errors", async () => {
     const result = await makeCli(buildClient()).run(
       ["build", "logs", "bld_2", "--errors"],

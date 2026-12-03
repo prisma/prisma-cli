@@ -59,10 +59,8 @@ describeCommand("build list", () => {
 });
 
 describeCommand("build logs", () => {
-  it("says a build that did not run in GitHub Actions has no log", async () => {
-    const run = await scratch.run(["build", "logs", buildId], {
-      expectOk: false,
-    });
+  it("reads the newest build, and says one that did not run in GitHub Actions has no log", async () => {
+    const run = await scratch.run(["build", "logs"], { expectOk: false });
 
     expect(run.envelope.ok).toBe(false);
     expect(run.envelope.error?.code).toBe("BUILD.API_ERROR");

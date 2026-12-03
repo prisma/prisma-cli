@@ -6,6 +6,11 @@ import {
   positional,
 } from "@prisma/cli-engine";
 import { CliStructuredError, ok } from "@prisma/cli-engine/protocol";
+import {
+  type ProjectCommandContext,
+  resolvePinnedProject,
+} from "../project/context";
+import { resolveActiveWorkspace } from "../resources-shared/workspace";
 import { buildApiError } from "./errors";
 
 const MAX_TAIL = 1000;
@@ -57,23 +62,30 @@ function logsPresentations(result: BuildLogsResult): Presentations {
 
 export const buildLogsCommand = defineCommand({
   help: {
-    summary: "Print the log of one build, to see why it failed",
+    summary:
+      "Print a build's log, to see why it failed (default: the newest build)",
     description:
-      "Prints the lines of the CI job that ran the build, from the build's start to its end, without the job's setup and cleanup. Only builds that ran in GitHub Actions have a log here; a 'prisma deploy' from your machine printed its log where it ran. Build ids come from 'build list'.",
+      "Prints the lines of the CI job that ran the build, from the build's start to its end, without the job's setup and cleanup. Only builds that ran in GitHub Actions have a log here; a 'prisma deploy' from your machine printed its log where it ran. Without a build id, it reads the newest build of the project. Build ids come from 'build list'.",
     examples: [
+      "build logs --errors",
       "build logs bld_123",
-      "build logs bld_123 --errors",
       "build logs bld_123 --tail 50",
     ],
   },
   args: {
     positionals: {
-      build: positional.string({
-        brief: "Build id, from 'build list'",
+      build: positional.optionalString({
+        brief:
+          "Build id, from 'build list' (default: the project's newest build)",
         placeholder: "build",
       }),
     },
     flags: {
+      project: flag.string({
+        brief:
+          "Project whose newest build to read when no build id is given (default: the project this directory is linked to)",
+        placeholder: "id-or-name",
+      }),
       tail: flag.number({
         brief: `Print only the last N lines, up to ${MAX_TAIL} (default: every line)`,
         placeholder: "n",
@@ -106,11 +118,13 @@ export const buildLogsCommand = defineCommand({
       );
     }
 
+    const buildId =
+      args.positionals.build ?? (await newestBuildId(ctx, args.flags.project));
     const { data, error, response } = await ctx.api.GET(
       "/v1/builds/{buildId}/logs",
       {
         params: {
-          path: { buildId: args.positionals.build },
+          path: { buildId },
           query: tail !== undefined ? { tail } : {},
         },
         signal: ctx.signal,
@@ -135,3 +149,41 @@ export const buildLogsCommand = defineCommand({
     return ok(ctx.present({ data: result }, logsPresentations(result)));
   },
 });
+
+async function newestBuildId(
+  ctx: ProjectCommandContext,
+  projectRef: string | undefined,
+): Promise<string> {
+  const workspace = await resolveActiveWorkspace(ctx);
+  const target = await resolvePinnedProject(
+    ctx,
+    workspace,
+    projectRef,
+    "build logs",
+  );
+  const { data, error, response } = await ctx.api.GET("/v1/builds", {
+    params: { query: { projectId: target.project.id, limit: 1 } },
+    signal: ctx.signal,
+  });
+  if (error || !data) {
+    throw buildApiError("Failed to find the newest build", response, error);
+  }
+
+  const newest = data.data[0];
+  if (newest === undefined) {
+    throw new CliStructuredError(
+      "BUILD.NONE",
+      `Project ${target.project.name} has no builds yet`,
+      {
+        why: "A build is reported when the deploy workflow runs on a push, or when 'prisma deploy' runs.",
+        nextActions: [
+          {
+            kind: "user-choice",
+            label: "Push a commit to a connected branch, then try again.",
+          },
+        ],
+      },
+    );
+  }
+  return newest.id;
+}

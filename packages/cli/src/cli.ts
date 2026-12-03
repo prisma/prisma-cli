@@ -304,8 +304,8 @@ export const cliGroups: Readonly<
         brief: "Find the builds that failed, newest first",
       },
       {
-        run: "build logs bld_123 --errors",
-        brief: "Print the error lines of one build",
+        run: "build logs --errors",
+        brief: "Print the error lines of the newest build",
       },
     ],
   },
