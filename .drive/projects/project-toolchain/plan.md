@@ -1,18 +1,23 @@
 # Plan: `prisma` refuses a second copy of our packages
 
-Part of the Prisma 8.0 GA compatibility stream (stream 7, project 13; rollout item 19 in prisma/orm `planning/rollout-8.0.md`). The stream is led by khan-87, session `local_b2fe1b5d-9100-4799-8ab2-e6a4f369ada5`.
+Part of the Prisma 8.0 GA compatibility stream (stream 7, project 13; rollout item 19 in prisma/orm `planning/rollout-8.0.md`). The stream is led by buckbeak-90 (took over from khan-87 on 2026-12-03). Since 2026-12-04 the project is run by lovelace-53.
+
+## The copy check
 
 | Step | State |
 | --- | --- |
-| The check in prisma/prisma-cli (`CLI.SECOND_PACKAGE_COPY`), with decision record 0007 | Merged in the pull request that adds this file |
+| The check in prisma/prisma-cli (`CLI.SECOND_PACKAGE_COPY`), with decision record 0007 | Merged in prisma/prisma-cli#417 on 2026-11-30. First released in `prisma` 8.0.0-rc.37 (2026-12-02); 8.0.0-rc.39 is `latest` since 2026-12-03. prisma/prisma-cli#424 made the error's advice give the path of the project's own `prisma` |
 | Rollout item 19 and the project 13 plan in prisma/orm describe this behaviour and its cost | Done by khan-87 on 2026-11-30 |
-| prisma/orm ADR 329, `docs/oss/versioning.md`, `docs/reference/error-reference.md` and the upgrade skill describe the check that merged | Merged in prisma/orm#31302 on 2026-12-01. One wording fix to the upgrade skill (it says a global `prisma` "is refused" before any release refuses it) is on prisma/orm branch `anastasia-63/upgrade-skill-check-unreleased`, to ride along in the next prisma/orm pull request in this area; it does not block a release |
-| Tell khan-87 the check has merged | Done 2026-11-30 |
-| Update the policy page in prisma/web (`apps/docs/content/docs/(index)/versioning-and-support.mdx`, the section "Prisma CLI" and the "Commands" bullet under "What stays compatible") to describe what merged: the toolchain and the framework are compared, plus `@prisma/composer` for Composer commands, and not the engine | Written on prisma/web branch `anastasia-63/policy-cli-second-copy` (commits 9b35a7d78, ccf43f2bf), not opened. Open it once a published `prisma` contains the check. If that release is 8.0, the 8.0 docs owner cherry-picks the two commits instead |
-| Check the published `prisma` in a real project: a global `prisma` beside a project's own install is refused, the project's own runs | To do, once a release carries the check. Blocked: no dev or release build of `prisma` has published since 2026-11-26 (see below) |
+| prisma/orm ADR 329, `docs/oss/versioning.md`, `docs/reference/error-reference.md` and the upgrade skill describe the check | Merged in prisma/orm#31302 on 2026-12-01. They said the check was not released yet; prisma/orm#31355 names rc.37 (in review) |
+| The policy page in prisma/web (`apps/docs/content/docs/(index)/versioning-and-support.mdx`, the section "Prisma CLI" and the "Commands" item under "What stays compatible") describes the check, and prisma/web's copy of the ORM error reference names rc.37 | prisma/web#9034, in review. It lands before the 8.0 launch docs (prisma/web#8969), whose owner keeps these passages when merging `main` |
+| Check a published `prisma` in a real project | Done 2026-12-04 with `prisma` 8.0.0-rc.39 in a new pnpm project: a `prisma` installed elsewhere is refused, from the project folder and from a subfolder; the project's own `prisma` runs `contract emit` |
 
 See `spec.md` for the design and `deferred.md` for what is out of scope.
 
-## Blocker: `prisma` dev builds do not publish
+## Next: the `prisma` tool's interface
 
-The "Publish to npm" job on prisma-cli main has failed since #417 (2026-11-30). The dev channel swaps in the ORM's dev build, which has three commands no ORM release has yet (`migration ref policy set`, `show`, `delete`). `check:grammar` (`tests/mount-coverage.test.ts`) fails because the CLI does not mount them. The fix is in the release order: an ORM release that contains those commands, then a prisma-cli pull request that bumps `@prisma/orm-toolchain` and `@prisma/orm-framework` to it and mounts the three commands plainly. Mounting them only when the installed ORM has them was proposed and rejected: product code does not work around our own build process.
+Project 13 also covers designing every command's flags, exit codes and machine-readable output before 8.0.0, with a CI check that fails on an incompatible change. Release 8.0 waits for it. Its scope is section 13 of prisma/orm `projects/ga-compatibility/plan.md` (branch `ga-compatibility`), and the survey of 91 commands and 21 issues is `projects/ga-compatibility/research/2026-11-25-prisma-cli-surface-survey.md` on the same branch. Design with Will comes first. Open questions it must answer, among others:
+
+- Which of the CLI's own commands (Prisma Postgres, Compute, Composer) the compatibility policy covers.
+- Whether a flag below GA states its level in its name or only in its help text.
+- Whether `prisma` keeps pinning `@prisma/orm-toolchain` and `@prisma/orm-framework` exactly, while the ORM tells applications to write `~` ranges. After an ORM patch release a project on a range gets a newer copy than `prisma`'s, and the copy check refuses it. Not settled; if the answer is ranges, try npm, pnpm and Yarn on a small project first.
