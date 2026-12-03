@@ -888,7 +888,7 @@ const MEMBER_SKIPPED_POSTINSTALL: Step<InitPostinstallReport> = {
   lines: [
     summary(
       "info",
-      `Skipped the postinstall hook and the prisma dev dependency: this directory is inside a workspace member, and ${HOOK_AT_ROOT}. This package needs its own prisma only to run prisma commands from inside it; prisma orm init adds it, or pass --postinstall to add it now.`,
+      `Skipped the postinstall hook and the prisma dev dependency: this directory is inside a workspace member, and ${HOOK_AT_ROOT}. This package needs its own prisma only to run prisma commands from inside it; ${CLI_NAME} orm init adds it, or pass --postinstall to add it now.`,
     ),
   ],
   diagnostics: [],
@@ -909,6 +909,23 @@ const MEMBER_HOOK_SKIPPED = summary(
   "info",
   `Skipped the postinstall hook: this directory is inside a workspace member, and ${HOOK_AT_ROOT}.`,
 );
+
+/** Plain init in a member, usually run after `orm init` added prisma:
+ *  a member that already declares it is told so, not offered it. A
+ *  manifest that is missing or unreadable is not init's to report here. */
+async function memberSkippedPostinstall(
+  cwd: string,
+): Promise<Step<InitPostinstallReport>> {
+  const read = await readManifest(cwd);
+  if (read.kind !== "parsed" || !declaresPrisma(read.file.object)) {
+    return MEMBER_SKIPPED_POSTINSTALL;
+  }
+  return {
+    report: { ...MEMBER_SKIPPED_REPORT, dependency: "declared" },
+    lines: [MEMBER_HOOK_SKIPPED],
+    diagnostics: [],
+  };
+}
 
 /** `--postinstall` in a workspace member adds only the dev dependency,
  *  so prisma commands run from inside the package. The scripts field
@@ -998,7 +1015,12 @@ const ANCESTOR_SKIPPED_SKILLS: Step<InitSkillsReport> = {
 
 const SKIPPED_POSTINSTALL: Step<InitPostinstallReport> = {
   report: { outcome: "skipped", script: null, dependency: "skipped" },
-  lines: [summary("info", "Skipped the postinstall hook (--no-postinstall).")],
+  lines: [
+    summary(
+      "info",
+      "Skipped the postinstall hook and the prisma dev dependency (--no-postinstall).",
+    ),
+  ],
   diagnostics: [],
 };
 
@@ -1128,7 +1150,7 @@ async function postinstallStep(
   if (deferral === "workspace-member") {
     return flag === true
       ? addMemberDependency(cwd)
-      : MEMBER_SKIPPED_POSTINSTALL;
+      : memberSkippedPostinstall(cwd);
   }
   if (flag === undefined && deferral === "governing-config") {
     return ANCESTOR_SKIPPED_POSTINSTALL;
@@ -1183,7 +1205,7 @@ export const initCommand = defineCommand({
           "Add the skills-sync postinstall hook and the prisma dev dependency (--no-postinstall skips both); inside a workspace member, where the workspace root's prisma runs the hook, it adds only the dev dependency, which the package needs only to run prisma commands from inside it",
       }),
       skills: flag.string({
-        brief: `Agents to install skills for (comma-separated: ${KNOWN_AGENTS.join(", ")}); '${SKIP_SENTINEL}' records that no agent skills are wanted; inside a workspace package, it turns the sync on, and the workspace root's prisma.config.ts chooses the agents`,
+        brief: `Agents to install skills for (comma-separated: ${KNOWN_AGENTS.join(", ")}); '${SKIP_SENTINEL}' records that no agent skills are wanted; inside a workspace member, it turns the sync on, and the workspace root's prisma.config.ts chooses the agents`,
         placeholder: "agents",
       }),
     },
