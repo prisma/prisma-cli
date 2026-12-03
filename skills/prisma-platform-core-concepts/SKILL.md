@@ -260,7 +260,8 @@ Service needs with `prisma project env add`. The generated files and a copy
 of what is uploaded go to `.prisma/deploy/`, which git ignores. A failed
 install, a failed build and a missing start stop the deploy before anything
 is created: `DEPLOY.SERVICE_INSTALL_FAILED`, `DEPLOY.SERVICE_BUILD_FAILED`,
-`DEPLOY.SERVICE_NO_START`.
+`DEPLOY.SERVICE_NO_START`. A member of a workspace (monorepo) cannot be
+deployed as a Service yet: `DEPLOY.SERVICE_FILES_OUTSIDE_FOLDER`.
 
 ## Services and versions
 
