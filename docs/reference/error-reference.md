@@ -484,7 +484,7 @@ A warn diagnostic from `prisma init`: there is no package.json in the current di
 
 ### INIT.PACKAGE_JSON_UNREADABLE
 
-A warn diagnostic from `prisma init`: package.json exists but could not be parsed as JSON, so the postinstall hook and the `prisma` dev dependency were not added. The nextActions give the exact postinstall script and dependency entry to add by hand. Meta: none.
+A warn diagnostic from `prisma init`: package.json exists but could not be parsed as JSON, so the postinstall hook and the `prisma` dev dependency were not added. The nextActions give the exact postinstall script and dependency entry to add by hand; inside a workspace member, where the hook belongs at the workspace root, only the dependency entry. Meta: none.
 
 ### INIT.PACKAGE_JSON_UNWRITABLE
 

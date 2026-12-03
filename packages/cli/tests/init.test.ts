@@ -1246,9 +1246,8 @@ describe("init inside a workspace member", () => {
     expect(diagnosticCodes).not.toContain("INIT.CONFIG_KEPT");
   });
 
-  it("reports the governing config, not the workspace, when a member is also below an ancestor config", async () => {
-    const { root, member } = await makeWorkspace();
-    const cli = createTestCli({
+  function ancestorChainCli(root: string) {
+    return createTestCli({
       commands: { init: initCommand },
       loadConfig: async () => ({
         files: [{ path: path.join(root, "prisma.config.ts"), sections: {} }],
@@ -1256,13 +1255,122 @@ describe("init inside a workspace member", () => {
       }),
       now: () => new Date(0),
     });
+  }
 
-    const run = await cli.run(["init"], { cwd: member });
+  it("says the hook and the dependency belong at the workspace root, and --postinstall adds only the dependency here", async () => {
+    const { member } = await makeWorkspace();
+
+    const run = await makeCli().run(["init"], {
+      cwd: member,
+      isTty: { stdout: true, stderr: true },
+    });
+
+    expect(run.exitCode).toBe(0);
+    expect(run.stderr).toContain("both belong at the workspace root");
+    expect(run.stderr).toContain(
+      "Pass --postinstall to add only the prisma dev dependency here.",
+    );
+    expect(run.stderr).not.toContain("add them here anyway");
+  });
+
+  it("--postinstall adds the prisma dev dependency but not the hook", async () => {
+    const { member } = await makeWorkspace();
+
+    const run = await makeCli().run(["init", "--postinstall"], {
+      cwd: member,
+      isTty: { stdout: true, stderr: true },
+    });
+    const result = run.presented?.data as InitResult;
+
+    expect(run.exitCode).toBe(0);
+    expect(result.postinstall).toEqual({
+      outcome: "skipped",
+      reason: "workspace-member",
+      script: null,
+      dependency: "added",
+    });
+    const manifest = await readManifest(member);
+    expect(manifest.scripts).toBeUndefined();
+    expect(manifest.devDependencies).toEqual({ prisma: getCliVersion() });
+    expect(run.stderr).toContain(
+      "the hook belongs in the workspace root's package.json",
+    );
+  });
+
+  it("--postinstall adds the dependency past a foreign postinstall script and reports a hook already there", async () => {
+    const { member } = await makeWorkspace();
+    await writeFile(
+      path.join(member, "package.json"),
+      `${JSON.stringify({ name: "db", scripts: { postinstall: POSTINSTALL_SCRIPT } }, null, 2)}\n`,
+      "utf8",
+    );
+
+    const { exitCode, result, diagnosticCodes } = await runInit(member, [
+      "--postinstall",
+    ]);
+
+    expect(exitCode).toBe(0);
+    expect(result.postinstall).toEqual({
+      outcome: "skipped",
+      reason: "workspace-member",
+      script: POSTINSTALL_SCRIPT,
+      dependency: "added",
+    });
+    expect(diagnosticCodes).not.toContain("INIT.POSTINSTALL_KEPT");
+
+    await writeFile(
+      path.join(member, "package.json"),
+      `${JSON.stringify({ name: "db", scripts: { postinstall: "node setup.js" } }, null, 2)}\n`,
+      "utf8",
+    );
+    const foreign = await runInit(member, ["--postinstall"]);
+
+    expect(foreign.result.postinstall.dependency).toBe("added");
+    expect(foreign.result.postinstall.script).toBeNull();
+    expect(foreign.diagnosticCodes).not.toContain("INIT.POSTINSTALL_KEPT");
+    const manifest = await readManifest(member);
+    expect(manifest.scripts).toEqual({ postinstall: "node setup.js" });
+  });
+
+  it("reports the governing config, not the workspace, when a member is also below an ancestor config, with the member wording", async () => {
+    const { root, member } = await makeWorkspace();
+
+    const run = await ancestorChainCli(root).run(["init"], {
+      cwd: member,
+      isTty: { stdout: true, stderr: true },
+    });
     const result = run.presented?.data as InitResult;
 
     expect(run.exitCode).toBe(0);
     expect(result.postinstall.reason).toBe("governing-config");
     expect(result.skills.reason).toBe("governing-config");
     expect(result.config.agents).toBeNull();
+    expect(run.stderr).toContain(
+      "Pass --postinstall to add only the prisma dev dependency here.",
+    );
+    expect(run.stderr).toContain(
+      "Pass --skills with your agents to sync them there now.",
+    );
+    expect(run.stderr).not.toContain("belong at the repository root");
+  });
+
+  it("--postinstall below an ancestor config adds only the dependency", async () => {
+    const { root, member } = await makeWorkspace();
+
+    const run = await ancestorChainCli(root).run(["init", "--postinstall"], {
+      cwd: member,
+    });
+    const result = run.presented?.data as InitResult;
+
+    expect(run.exitCode).toBe(0);
+    expect(result.postinstall).toEqual({
+      outcome: "skipped",
+      reason: "governing-config",
+      script: null,
+      dependency: "added",
+    });
+    const manifest = await readManifest(member);
+    expect(manifest.scripts).toBeUndefined();
+    expect(manifest.devDependencies).toEqual({ prisma: getCliVersion() });
   });
 });

@@ -55,7 +55,8 @@ export interface InitPostinstallReport {
   readonly outcome: InitPostinstallOutcome;
   readonly reason?: InitSkipReason;
   /** The postinstall script package.json holds after init; null when
-   *  the step was skipped or nothing was written. */
+   *  nothing was written, or when the step was skipped, unless a
+   *  workspace member already holds the hook. */
   readonly script: string | null;
   /** The prisma dev dependency: "declared" when any dependency field
    *  already names prisma, "skipped" when the manifest edit did not
@@ -140,13 +141,19 @@ function noPackageJsonDiagnostic(version: string): Diagnostic {
   };
 }
 
-function unreadablePackageJsonDiagnostic(version: string): Diagnostic {
+function unreadablePackageJsonDiagnostic(
+  version: string,
+  hookAdvice: boolean,
+): Diagnostic {
   return {
     code: "INIT.PACKAGE_JSON_UNREADABLE",
     severity: "warn",
     summary:
       "package.json could not be parsed, so the postinstall hook and the prisma dev dependency were not added.",
-    nextActions: [APPEND_ADVICE, addDependencyAdvice(version)],
+    nextActions: [
+      ...(hookAdvice ? [APPEND_ADVICE] : []),
+      addDependencyAdvice(version),
+    ],
   };
 }
 
@@ -368,7 +375,7 @@ async function addPostinstallHook(
           "package.json could not be parsed; postinstall hook skipped.",
         ),
       ],
-      diagnostics: [unreadablePackageJsonDiagnostic(version)],
+      diagnostics: [unreadablePackageJsonDiagnostic(version, true)],
     };
   }
 
@@ -807,32 +814,149 @@ function governedByAncestorConfig(
   });
 }
 
-const MEMBER_SKIPPED_POSTINSTALL: Step<InitPostinstallReport> = {
-  report: {
+/** A member below an ancestor config keeps the "governing-config"
+ *  reason, but the steps still belong at the workspace root. */
+function memberSkippedPostinstall(
+  reason: InitSkipReason,
+): Step<InitPostinstallReport> {
+  return {
+    report: { outcome: "skipped", reason, script: null, dependency: "skipped" },
+    lines: [
+      summary(
+        "info",
+        `Skipped the postinstall hook and the prisma dev dependency: this directory is inside a workspace member, so both belong at the workspace root; run ${CLI_NAME} init there. Pass --postinstall to add only the prisma dev dependency here.`,
+      ),
+    ],
+    diagnostics: [],
+  };
+}
+
+function memberSkippedSkills(reason: InitSkipReason): Step<InitSkillsReport> {
+  return {
+    report: { outcome: "skipped", reason, sync: null },
+    lines: [
+      summary(
+        "info",
+        "Skipped the skills sync: this directory is inside a workspace member, so the skills belong at the workspace root. Pass --skills with your agents to sync them there now.",
+      ),
+    ],
+    diagnostics: [],
+  };
+}
+
+const MEMBER_HOOK_AT_ROOT: Block = summary(
+  "info",
+  `Skipped the postinstall hook: this directory is inside a workspace member, so the hook belongs in the workspace root's package.json; run ${CLI_NAME} init there.`,
+);
+
+/** `--postinstall` in a workspace member: the member needs prisma to run
+ *  commands, but the skills-sync hook belongs at the workspace root, so
+ *  only the dev dependency is added. The scripts field plays no part. */
+async function addMemberDependency(
+  cwd: string,
+  reason: InitSkipReason,
+): Promise<Step<InitPostinstallReport>> {
+  const manifestPath = path.join(cwd, "package.json");
+  const version = getCliVersion();
+  const skipped: InitPostinstallReport = {
     outcome: "skipped",
-    reason: "workspace-member",
+    reason,
     script: null,
     dependency: "skipped",
-  },
-  lines: [
-    summary(
-      "info",
-      "Skipped the postinstall hook and the prisma dev dependency: this directory is inside a workspace member, so both belong at the workspace root. Pass --postinstall to add them here anyway.",
-    ),
-  ],
-  diagnostics: [],
-};
+  };
 
-const MEMBER_SKIPPED_SKILLS: Step<InitSkillsReport> = {
-  report: { outcome: "skipped", reason: "workspace-member", sync: null },
-  lines: [
-    summary(
-      "info",
-      "Skipped the skills sync: this directory is inside a workspace member, so the skills belong at the workspace root. Pass --skills with your agents to sync them there now.",
-    ),
-  ],
-  diagnostics: [],
-};
+  let raw: string;
+  try {
+    raw = await readFile(manifestPath, "utf8");
+  } catch {
+    return {
+      report: skipped,
+      lines: [
+        MEMBER_HOOK_AT_ROOT,
+        summary("warn", "No package.json here; prisma was not added."),
+      ],
+      diagnostics: [noPackageJsonDiagnostic(version)],
+    };
+  }
+
+  const bom = raw.startsWith(BOM) ? BOM : "";
+  const source = bom === "" ? raw : raw.slice(BOM.length);
+  const manifest = parseManifestObject(source);
+  if (manifest === null) {
+    return {
+      report: skipped,
+      lines: [
+        MEMBER_HOOK_AT_ROOT,
+        summary(
+          "warn",
+          "package.json could not be parsed; prisma was not added.",
+        ),
+      ],
+      diagnostics: [unreadablePackageJsonDiagnostic(version, false)],
+    };
+  }
+
+  const scripts = manifest.scripts;
+  const report: InitPostinstallReport = {
+    ...skipped,
+    script:
+      isPlainObject(scripts) && scripts.postinstall === POSTINSTALL_SCRIPT
+        ? POSTINSTALL_SCRIPT
+        : null,
+  };
+
+  if (declaresPrisma(manifest)) {
+    return {
+      report: { ...report, dependency: "declared" },
+      lines: [MEMBER_HOOK_AT_ROOT],
+      diagnostics: [],
+    };
+  }
+  if (
+    manifest.devDependencies !== undefined &&
+    !isPlainObject(manifest.devDependencies)
+  ) {
+    const block = dependencyBlock(true, version);
+    return {
+      report,
+      lines: [MEMBER_HOOK_AT_ROOT, ...block.lines],
+      diagnostics: block.diagnostics,
+    };
+  }
+
+  const devDependencies = isPlainObject(manifest.devDependencies)
+    ? manifest.devDependencies
+    : {};
+  manifest.devDependencies = { ...devDependencies, prisma: version };
+  try {
+    await writeFile(
+      manifestPath,
+      renderManifest(manifest, source, bom, source.includes("\r\n")),
+      "utf8",
+    );
+  } catch {
+    return {
+      report,
+      lines: [
+        MEMBER_HOOK_AT_ROOT,
+        summary("warn", "package.json could not be written; left unchanged."),
+      ],
+      diagnostics: [unwritablePackageJsonDiagnostic(false, true, version)],
+    };
+  }
+  return {
+    report: { ...report, dependency: "added" },
+    lines: [
+      MEMBER_HOOK_AT_ROOT,
+      summary(
+        "ok",
+        `Added "prisma": "${version}" to devDependencies in package.json.`,
+      ),
+    ],
+    next: [installAddedDependencyAction(cwd)],
+    diagnostics: [],
+  };
+}
 
 const ANCESTOR_SKIPPED_POSTINSTALL: Step<InitPostinstallReport> = {
   report: {
@@ -943,6 +1067,7 @@ function skippedSkillsStep(
   skipFlag: boolean,
   skillsFlagGiven: boolean,
   deferral: InitSkipReason | null,
+  inWorkspaceMember: boolean,
 ): Step<InitSkillsReport> | null {
   if (skipFlag) {
     return SKIPPED_SKILLS;
@@ -950,9 +1075,9 @@ function skippedSkillsStep(
   if (skillsFlagGiven || deferral === null) {
     return null;
   }
-  return deferral === "governing-config"
-    ? ANCESTOR_SKIPPED_SKILLS
-    : MEMBER_SKIPPED_SKILLS;
+  return inWorkspaceMember
+    ? memberSkippedSkills(deferral)
+    : ANCESTOR_SKIPPED_SKILLS;
 }
 
 function skipReason(
@@ -983,16 +1108,19 @@ function scaffoldAgents(
 async function postinstallStep(
   flag: boolean | undefined,
   deferral: InitSkipReason | null,
+  inWorkspaceMember: boolean,
   cwd: string,
 ): Promise<Step<InitPostinstallReport>> {
   if (flag === false) {
     return SKIPPED_POSTINSTALL;
   }
+  if (inWorkspaceMember && deferral !== null) {
+    return flag === true
+      ? addMemberDependency(cwd, deferral)
+      : memberSkippedPostinstall(deferral);
+  }
   if (flag === undefined && deferral === "governing-config") {
     return ANCESTOR_SKIPPED_POSTINSTALL;
-  }
-  if (flag === undefined && deferral === "workspace-member") {
-    return MEMBER_SKIPPED_POSTINSTALL;
   }
   return addPostinstallHook(cwd);
 }
@@ -1028,7 +1156,7 @@ export const initCommand = defineCommand({
     summary:
       "Prepare this repository for Prisma: config file, dev dependency, AI-agent skills",
     description:
-      "Runs locally and calls no platform API. Adds a postinstall script to package.json that keeps the Prisma agent skills in sync on every install, adds prisma to devDependencies at this CLI's exact version when no dependency field declares it, scaffolds a prisma.config.ts recording which agents to install skills for, then syncs the skills once now. Everything lands in the current directory; a prisma.config.ts or postinstall script that already exists is never edited. Rerunning is safe: each step reports what is already done. In a directory another prisma.config.ts already governs, init writes only the prisma.config.ts scaffold — the postinstall hook, the prisma dev dependency, and the skills sync belong at the repository root and are skipped unless --postinstall or --skills asks for them here. Inside a package of a pnpm, npm, Yarn or bun workspace, the same three belong at the workspace root: init skips them, writes a prisma.config.ts without the skills section (the root's config chooses the agents for the whole workspace), and --skills syncs the skills into the workspace root.",
+      "Runs locally and calls no platform API. Adds a postinstall script to package.json that keeps the Prisma agent skills in sync on every install, adds prisma to devDependencies at this CLI's exact version when no dependency field declares it, scaffolds a prisma.config.ts recording which agents to install skills for, then syncs the skills once now. Everything lands in the current directory; a prisma.config.ts or postinstall script that already exists is never edited. Rerunning is safe: each step reports what is already done. In a directory another prisma.config.ts already governs, init writes only the prisma.config.ts scaffold — the postinstall hook, the prisma dev dependency, and the skills sync belong at the repository root and are skipped unless --postinstall or --skills asks for them here. Inside a package of a pnpm, npm, Yarn or bun workspace, the same three belong at the workspace root: init skips them, writes a prisma.config.ts without the skills section (the root's config chooses the agents for the whole workspace), --skills syncs the skills into the workspace root, and --postinstall adds only the prisma dev dependency to the package's package.json.",
     examples: [
       "init",
       "init --skills=claude,cursor",
@@ -1040,7 +1168,8 @@ export const initCommand = defineCommand({
   args: {
     flags: {
       postinstall: flag.optionalBoolean({
-        brief: "Add the skills-sync postinstall hook (--no-postinstall skips)",
+        brief:
+          "Add the skills-sync postinstall hook and the prisma dev dependency (--no-postinstall skips both); inside a workspace package, it adds only the dev dependency, since the hook belongs at the workspace root",
       }),
       skills: flag.string({
         brief: `Agents to install skills for (comma-separated: ${KNOWN_AGENTS.join(", ")}); '${SKIP_SENTINEL}' records that no agent skills are wanted; inside a workspace package, it turns the sync on, and the workspace root's prisma.config.ts chooses the agents`,
@@ -1064,6 +1193,7 @@ export const initCommand = defineCommand({
       skillsFlag.kind === "skip",
       args.flags.skills !== undefined,
       deferral,
+      inWorkspaceMember,
     );
     // The workspace root's config is read only when the sync runs, so a
     // broken one never fails an init that does not sync, and before
@@ -1080,6 +1210,7 @@ export const initCommand = defineCommand({
     const postinstall = await postinstallStep(
       args.flags.postinstall,
       deferral,
+      inWorkspaceMember,
       ctx.cwd,
     );
     // --skills=none still scaffolds: `agents: []` is the committed
