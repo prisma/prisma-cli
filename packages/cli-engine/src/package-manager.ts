@@ -21,6 +21,12 @@ export interface PackageOperations {
     /** Specifiers as the user would type them, e.g. "prisma@latest". */
     readonly packages: readonly string[];
     readonly dev?: boolean;
+    /**
+     * Saves each version as given, with no range prefix. Pass it only
+     * when every specifier names an exact version: npm saves a range as
+     * the exact version it resolved.
+     */
+    readonly exact?: boolean;
     /** Defaults to ctx.cwd. */
     readonly cwd?: string;
     /** Overrides detection, so a caller can retry with another manager. */
@@ -135,7 +141,7 @@ export async function resolvePackageManager(request: {
 interface Spelling {
   readonly install: (
     packages: readonly string[],
-    dev: boolean,
+    options: { readonly dev: boolean; readonly exact: boolean },
   ) => PackageManagerCommand;
   readonly run: (
     packageName: string,
@@ -170,9 +176,14 @@ function spell(file: string, args: readonly string[]): PackageManagerCommand {
   return { file, args, line: [file, ...args].map(shellQuote).join(" ") };
 }
 
-function addSpelling(file: string): Spelling["install"] {
-  return (packages, dev) =>
-    spell(file, ["add", ...(dev ? ["-D"] : []), ...packages]);
+function addSpelling(file: string, exactFlag: string): Spelling["install"] {
+  return (packages, { dev, exact }) =>
+    spell(file, [
+      "add",
+      ...(dev ? ["-D"] : []),
+      ...(exact ? [exactFlag] : []),
+      ...packages,
+    ]);
 }
 
 /**
@@ -181,23 +192,24 @@ function addSpelling(file: string): Spelling["install"] {
  */
 const SPELLINGS: Readonly<Record<PackageManagerId, Spelling>> = {
   npm: {
-    install: addSpelling("npm"),
+    install: addSpelling("npm", "--save-exact"),
     run: (packageName, args) => spell("npx", [packageName, ...args]),
   },
   pnpm: {
-    install: addSpelling("pnpm"),
+    install: addSpelling("pnpm", "--save-exact"),
     run: (packageName, args) => spell("pnpm", ["dlx", packageName, ...args]),
   },
   yarn: {
-    install: addSpelling("yarn"),
+    install: addSpelling("yarn", "--exact"),
     run: (packageName, args) => spell("yarn", ["dlx", packageName, ...args]),
   },
   bun: {
-    install: addSpelling("bun"),
+    install: addSpelling("bun", "--exact"),
     run: (packageName, args) => spell("bunx", [packageName, ...args]),
   },
   deno: {
-    install: (packages, dev) =>
+    // deno writes the specifier as given and rejects --save-exact.
+    install: (packages, { dev }) =>
       spell("deno", [
         "add",
         ...(dev ? ["--dev"] : []),
@@ -214,9 +226,13 @@ export function installCommand(
   request: {
     readonly packages: readonly string[];
     readonly dev?: boolean;
+    readonly exact?: boolean;
   },
 ): PackageManagerCommand {
-  return SPELLINGS[manager].install(request.packages, request.dev ?? false);
+  return SPELLINGS[manager].install(request.packages, {
+    dev: request.dev ?? false,
+    exact: request.exact ?? false,
+  });
 }
 
 /** Runs a package's bin once, without adding a dependency. */
