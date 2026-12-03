@@ -28,6 +28,7 @@ type Operation =
       readonly form: "install";
       readonly packages: readonly string[];
       readonly dev: boolean;
+      readonly exact: boolean;
     }
   | {
       readonly form: "run";
@@ -48,6 +49,7 @@ function spell(
     ? installCommand(manager, {
         packages: operation.packages,
         dev: operation.dev,
+        exact: operation.exact,
       })
     : runCommand(manager, { package: operation.package, args: operation.args });
 }
@@ -241,6 +243,7 @@ export function makePackageOperations(
           form: "install",
           packages: request.packages,
           dev: request.dev ?? false,
+          exact: request.exact ?? false,
         },
         request,
       ),
