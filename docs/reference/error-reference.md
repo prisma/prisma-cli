@@ -480,11 +480,11 @@ A warn diagnostic from `prisma init`: the `devDependencies` field in package.jso
 
 ### INIT.NO_PACKAGE_JSON
 
-A warn diagnostic from `prisma init`: there is no package.json in the current directory, so neither the skills-sync postinstall hook nor the `prisma` dev dependency was added. The nextActions are to rerun init from the directory that holds package.json, or to add the dependency by hand. Meta: none.
+A warn diagnostic from `prisma init`: there is no package.json in the current directory, so neither the skills-sync postinstall hook nor the `prisma` dev dependency was added; inside a workspace member, where init never adds the hook, the summary names only the dependency. The nextActions are to rerun init from the directory that holds package.json, or to add the dependency by hand. Meta: none.
 
 ### INIT.PACKAGE_JSON_UNREADABLE
 
-A warn diagnostic from `prisma init`: package.json exists but could not be parsed as JSON, so the postinstall hook and the `prisma` dev dependency were not added. The nextActions give the exact postinstall script and dependency entry to add by hand. Meta: none.
+A warn diagnostic from `prisma init`: package.json exists but could not be parsed as JSON, so the postinstall hook and the `prisma` dev dependency were not added. The nextActions give the exact postinstall script and dependency entry to add by hand. Inside a workspace member, where init never adds the hook, the summary and the nextActions name only the dependency. Meta: none.
 
 ### INIT.PACKAGE_JSON_UNWRITABLE
 
@@ -764,7 +764,7 @@ A warn diagnostic from `skills sync`, `skills list`, and an `init` whose skills 
 
 ### SKILLS.MEMBER_LEFTOVER
 
-A warn diagnostic from `skills sync` and `skills list` run inside a workspace member, about what an earlier CLI, which kept skills in the directory it ran in, left in the member. One diagnostic per kind: skill copies this CLI stamped, which nothing updates any more, a `.prisma/skills.json` opt-out that the check no longer reads, and a postinstall script that runs `skills sync`, which one hook at the workspace root makes redundant. Neither command removes anything; each nextAction says what to delete or change. Meta: `paths`, the files or directories concerned.
+A warn diagnostic from `skills sync` and `skills list` run inside a workspace member, about what an earlier CLI, which kept skills in the directory it ran in, left in the member. One diagnostic per kind: skill copies this CLI stamped, which nothing updates any more, a `.prisma/skills.json` opt-out that the check no longer reads, and a postinstall script that runs `skills sync`, which one hook at the workspace root makes redundant. `prisma init` in a member reports the postinstall kind too, since it never writes or manages a member's hook. None of these commands removes anything; each nextAction says what to delete or change. Meta: `paths`, the files or directories concerned.
 
 ### SKILLS.UNMANAGED_DIRECTORY
 

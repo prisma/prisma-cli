@@ -94,7 +94,7 @@ async function exists(target: string): Promise<boolean> {
   }
 }
 
-async function hasSkillsSyncHook(member: string): Promise<boolean> {
+export async function hasSkillsSyncHook(member: string): Promise<boolean> {
   try {
     const manifest = JSON.parse(
       await readFile(path.join(member, "package.json"), "utf8"),
