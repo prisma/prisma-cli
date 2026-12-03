@@ -249,12 +249,18 @@ export async function deployService(
         : `Static files: ${start.value.dir} (from ${start.from})`,
     data: { start },
   });
-  // The SDK's notes already say what a whole folder and a standalone output are.
+  // The SDK's note already says why the build output is a whole folder.
   if (output.kind === "traced server") {
     ctx.report({
       kind: "message",
       severity: "info",
       text: tracedServerText(output.trace),
+    });
+  } else if (output.kind === "standalone output") {
+    ctx.report({
+      kind: "message",
+      severity: "info",
+      text: `Build output: the standalone output of ${output.framework}`,
     });
   }
 

@@ -42,8 +42,8 @@ importers:
         specifier: 0.41.2
         version: 0.41.2(@prisma/cli-engine@packages+cli-engine)(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(@prisma/orm-postgres@8.0.0-rc.28(3dbbfdcbfcebb8ddc677798d02eba024))(@types/pg@8.23.1)(@vercel/nft@1.10.2(rollup@4.62.2))(magicast@0.5.3)(pg@8.23.1)(redis@6.4.0)(tsx@4.22.4)(typescript@6.0.3)(unrun@0.2.39)(vite@7.3.5(@types/node@22.19.19)(jiti@2.7.0)(tsx@4.22.4)(yaml@2.9.1))(ws@8.23.1)
       '@prisma/compute-sdk':
-        specifier: 0.50.0
-        version: 0.50.0(@prisma/management-api-sdk@1.110.0)(rollup@4.62.2)
+        specifier: 0.51.0
+        version: 0.51.0(@prisma/management-api-sdk@1.110.0)(rollup@4.62.2)
       '@prisma/management-api-sdk':
         specifier: 1.110.0
         version: 1.110.0
@@ -240,8 +240,8 @@ importers:
         specifier: 0.41.2
         version: 0.41.2(@prisma/cli-engine@packages+cli-engine)(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(@prisma/orm-postgres@8.0.0-rc.28(3dbbfdcbfcebb8ddc677798d02eba024))(@types/pg@8.23.1)(@vercel/nft@1.10.2(rollup@4.62.2))(magicast@0.5.3)(pg@8.23.1)(redis@6.4.0)(tsx@4.22.4)(typescript@6.0.3)(unrun@0.2.39)(vite@7.3.5(@types/node@22.19.19)(jiti@2.7.0)(tsx@4.22.4)(yaml@2.9.1))(ws@8.23.1)
       '@prisma/compute-sdk':
-        specifier: 0.50.0
-        version: 0.50.0(@prisma/management-api-sdk@1.110.0)(rollup@4.62.2)
+        specifier: 0.51.0
+        version: 0.51.0(@prisma/management-api-sdk@1.110.0)(rollup@4.62.2)
       '@prisma/management-api-sdk':
         specifier: 1.110.0
         version: 1.110.0
@@ -910,8 +910,8 @@ packages:
       zod:
         optional: true
 
-  '@prisma/compute-sdk@0.50.0':
-    resolution: {integrity: sha512-dBTxw69SrfIEJbbHFfSSjdqb067M+FT5HOQ4SmfAI7HFV7Bjh1a5O7S+BsSTSxHnl/Lb7vS/jz5EF/oBlxuiRQ==}
+  '@prisma/compute-sdk@0.51.0':
+    resolution: {integrity: sha512-/D9i8CkzFSOZSRPqN+gV78Qll1KzM+9dbSfkydkGLsEOteG2PqmvGnHqowfvQtwQu4m1Nz/OnRZVA3rWLcYiGw==}
     engines: {node: '>=18.0.0'}
     peerDependencies:
       '@prisma/management-api-sdk': ^1.69.0
@@ -3353,7 +3353,7 @@ snapshots:
       - vite
       - ws
 
-  '@prisma/compute-sdk@0.50.0(@prisma/management-api-sdk@1.110.0)(rollup@4.62.2)':
+  '@prisma/compute-sdk@0.51.0(@prisma/management-api-sdk@1.110.0)(rollup@4.62.2)':
     dependencies:
       '@prisma/management-api-sdk': 1.110.0
       '@vercel/nft': 1.10.2(rollup@4.62.2)

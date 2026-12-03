@@ -16,7 +16,14 @@ const SERVICE_BUILD_FAILURES = {
   no_start: {
     code: "DEPLOY.SERVICE_NO_START",
     why: "No start rule matched: package.json has no start script that runs the Service in production, the build wrote no folder with a server file or a static site, and the folder holds no entry file. Nothing was deployed.",
-    setting: "start",
+    advice:
+      "Add a start script to package.json, or set start (a command) or static (a folder of static files) in the service section of prisma.config.ts.",
+  },
+  files_outside_service: {
+    code: "DEPLOY.SERVICE_FILES_OUTSIDE_FOLDER",
+    why: "The server imports files from outside the Service folder, so the build output cannot hold them. This is the case for a member of a workspace, whose packages are installed at the workspace root. Nothing was deployed.",
+    advice:
+      "Deploy a Service that installs its packages in its own folder. A member of an npm, pnpm, yarn or Bun workspace cannot be deployed yet.",
   },
 } as const;
 
@@ -38,9 +45,9 @@ export function serviceBuildError(
     },
     nextActions: [
       adviceAction(
-        failedStep === undefined
-          ? "Add a start script to package.json, or set start (a command) or static (a folder of static files) in the service section of prisma.config.ts."
-          : `Run ${failedStep.command} in this folder and fix what it reports. Or set ${failure.setting} in the service section of prisma.config.ts.`,
+        "advice" in failure
+          ? failure.advice
+          : `Run ${failedStep?.command ?? `the ${failure.setting} command`} in this folder and fix what it reports. Or set ${failure.setting} in the service section of prisma.config.ts.`,
       ),
     ],
   });

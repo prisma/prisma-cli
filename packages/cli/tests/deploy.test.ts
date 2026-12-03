@@ -444,6 +444,40 @@ describe("deploy: a build that produces no build output", () => {
   });
 });
 
+describe("deploy: a server that imports files from outside the Service folder", () => {
+  it("stops with DEPLOY.SERVICE_FILES_OUTSIDE_FOLDER and says that a workspace member cannot be deployed", async () => {
+    const h = await harness();
+    const message =
+      "The server imports ../../node_modules/express/index.js, which is outside the Service folder.";
+    sdk.buildService.mockResolvedValue(
+      Result.err(
+        new ServiceBuildError({
+          code: "files_outside_service",
+          message,
+          settings: SETTINGS,
+          steps: [],
+        }),
+      ),
+    );
+
+    const result = await h.run(["deploy", "--json"]);
+
+    expect(envelopeOf(result)).toMatchObject({
+      ok: false,
+      error: {
+        code: "DEPLOY.SERVICE_FILES_OUTSIDE_FOLDER",
+        summary: message,
+        nextActions: [
+          expect.objectContaining({
+            label: expect.stringContaining("workspace"),
+          }),
+        ],
+      },
+    });
+    expect(h.composerCalls.deploy).toHaveLength(0);
+  });
+});
+
 describe("deploy: what the build output holds", () => {
   it.each<[string, Partial<TraceSummary>, string]>([
     [
@@ -489,7 +523,7 @@ describe("deploy: what the build output holds", () => {
   it("says that the build output is the whole folder once, with the note of the build", async () => {
     const h = await harness();
     const note =
-      "The build output is the whole folder, with all of node_modules: the start command runs no file and no bin that can be followed.";
+      "The build output is the whole Service folder: the start command runs no file and no bin that can be followed.";
     sdk.buildService.mockResolvedValue(
       Result.ok({
         ...built(h.cwd),
@@ -504,27 +538,24 @@ describe("deploy: what the build output holds", () => {
     ).toEqual([note]);
   });
 
-  it("says that the build output is standalone output once, with the note of the build", async () => {
+  it("says that the build output is the standalone output of a framework, in one line", async () => {
     const h = await harness();
-    const note =
-      "The build output is the standalone output of Next.js. It starts with its own server file, not with a start script.";
     sdk.buildService.mockResolvedValue(
-      Result.ok({
-        ...built(h.cwd, {
+      Result.ok(
+        built(h.cwd, {
           dir: path.join(h.cwd, ".prisma", "output"),
           entrypoint: ENTRYPOINT,
           kind: "standalone output",
           framework: "Next.js",
         }),
-        settings: { ...SETTINGS, notes: [note] },
-      }),
+      ),
     );
 
     const result = await h.run(["deploy"]);
 
     expect(
       result.stderr.split("\n").filter((line) => ABOUT_BUILD_OUTPUT.test(line)),
-    ).toEqual([note]);
+    ).toEqual(["Build output: the standalone output of Next.js"]);
   });
 
   it("gives the kind of the build output and its details with the finished build step", async () => {

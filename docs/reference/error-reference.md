@@ -379,6 +379,10 @@ An extension's preflight step failed before the engine ran, or the preflight res
 
 `prisma deploy` in a repository with no `composer` section ran the Service's build command, and it exited with an error. Nothing was deployed. The command's output is printed before the error (in `--json` mode, as `output` events with `source: "build"`), and `meta.output` holds the end of it. The fix is to run the build command in the Service folder and fix what it reports, or to set `build` in the `service` section of `prisma.config.ts`. Meta: `command`, `seconds`, `output`.
 
+### DEPLOY.SERVICE_FILES_OUTSIDE_FOLDER
+
+`prisma deploy` in a repository with no `composer` section built the Service, and its server imports files from outside the Service folder. The build output holds only files of the Service folder, so nothing was deployed. The message names the first such file. This is the case for a member of an npm, pnpm, yarn or Bun workspace, whose packages are installed at the workspace root. A member of a workspace cannot be deployed as a Service yet. The fix is to deploy a Service that installs its packages in its own folder.
+
 ### DEPLOY.SERVICE_INSTALL_FAILED
 
 `prisma deploy` in a repository with no `composer` section ran the Service's install command, and it exited with an error. Nothing was built or deployed. The command's output is printed before the error (in `--json` mode, as `output` events with `source: "build"`), and `meta.output` holds the end of it. The fix is to run the install command in the Service folder and fix what it reports, or to set `install` in the `service` section of `prisma.config.ts`. Meta: `command`, `seconds`, `output`.
