@@ -122,28 +122,7 @@ async function tarball(): Promise<readonly Finding[]> {
       shellPackage: "@prisma/cli",
       enginePackage: "@prisma/cli-engine",
       familyPackages: ["@prisma/composer-cli", "@prisma/orm-toolchain"],
-      exceptions: [
-        {
-          familyPackage: "@prisma/composer-cli",
-          familyPin: "0.10.4",
-          shellPin: "0.10.5",
-          channel: "dev",
-          reason:
-            "engine 0.10.5 adds the exact option to ctx.packages.install; composer-cli still peers 0.10.4",
-          removeWhen:
-            "composer-cli releases peering 0.10.5 and the follow-up bump PR pins that release",
-        },
-        {
-          familyPackage: "@prisma/orm-toolchain",
-          familyPin: "0.10.4",
-          shellPin: "0.10.5",
-          channel: "dev",
-          reason:
-            "engine 0.10.5 adds the exact option to ctx.packages.install; orm-toolchain still peers 0.10.4",
-          removeWhen:
-            "orm-toolchain releases peering 0.10.5 and the follow-up bump PR pins that release",
-        },
-      ],
+      exceptions: [],
       channel: CHANNEL,
       sandboxDir: join(WORK_DIR, "sandbox"),
     },
