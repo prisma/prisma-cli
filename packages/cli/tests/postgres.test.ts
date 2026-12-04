@@ -14,6 +14,8 @@ import { postgresConnectionRotateCommand } from "../src/commands/postgres/connec
 import { postgresCreateCommand } from "../src/commands/postgres/create";
 import { postgresDeleteCommand } from "../src/commands/postgres/delete";
 import { postgresListCommand } from "../src/commands/postgres/list";
+import { postgresPitrRestoreCommand } from "../src/commands/postgres/pitr-restore";
+import { postgresPitrShowCommand } from "../src/commands/postgres/pitr-show";
 import { postgresShowCommand } from "../src/commands/postgres/show";
 import { postgresUsageCommand } from "../src/commands/postgres/usage";
 import {
@@ -146,6 +148,8 @@ function makeCli(client: ManagementApiClient, signedIn = true) {
       "postgres create": postgresCreateCommand,
       "postgres usage": postgresUsageCommand,
       "postgres backup restore": postgresBackupRestoreCommand,
+      "postgres pitr show": postgresPitrShowCommand,
+      "postgres pitr restore": postgresPitrRestoreCommand,
       "postgres delete": postgresDeleteCommand,
       "postgres backup list": postgresBackupListCommand,
       "postgres connection list": postgresConnectionListCommand,
@@ -156,6 +160,7 @@ function makeCli(client: ManagementApiClient, signedIn = true) {
     groups: {
       postgres: { brief: "Manage Prisma Postgres databases for a project" },
       "postgres backup": { brief: "Inspect platform-created database backups" },
+      "postgres pitr": { brief: "Restore a database to a time" },
       "postgres connection": {
         brief: "Manage one-time-view database connection strings",
       },
@@ -2866,5 +2871,123 @@ describe("postgres commands given an address", () => {
         meta: { expected: "database", actual: "service" },
       },
     });
+  });
+});
+
+describe("prisma postgres pitr", () => {
+  const WINDOW = {
+    oldest: "2026-11-23T14:09:30.000Z",
+    newest: "2026-11-30T14:04:30.000Z",
+  };
+  const windowRoute = (
+    window: typeof WINDOW | null,
+    availableOnPlan = true,
+  ) => ({
+    "GET /v1/databases/{databaseId}/backups/pitr": () => ({
+      data: {
+        data: { window },
+        meta: { backupRetentionDays: 7, availableOnPlan },
+      },
+    }),
+  });
+
+  it("shows the available range", async () => {
+    const result = await makeCli(
+      postgresClient({ routes: windowRoute(WINDOW) }),
+    ).run(["postgres", "pitr", "show", "db_1"], {
+      cwd: await pinnedCwd(),
+      isTty: { stdout: true },
+    });
+
+    expect(result.exitCode).toBe(0);
+    expect(result.presented?.presentation.stdout).toEqual([
+      `${WINDOW.oldest}\t${WINDOW.newest}`,
+    ]);
+  });
+
+  it("says when no time is available", async () => {
+    const result = await makeCli(
+      postgresClient({ routes: windowRoute(null) }),
+    ).run(["postgres", "pitr", "show", "db_1"], {
+      cwd: await pinnedCwd(),
+      isTty: { stdout: true },
+    });
+
+    expect(result.exitCode).toBe(0);
+    expect(blocks(result.presented)[0]).toMatchObject({
+      text: "The database has no time that can be restored yet.",
+    });
+  });
+
+  it("says when the plan does not include it", async () => {
+    const result = await makeCli(
+      postgresClient({ routes: windowRoute(null, false) }),
+    ).run(["postgres", "pitr", "show", "db_1"], {
+      cwd: await pinnedCwd(),
+      isTty: { stdout: true },
+    });
+
+    expect(result.exitCode).toBe(0);
+    expect(blocks(result.presented)[0]).toMatchObject({
+      text: "Point in time recovery requires the Pro plan or higher.",
+    });
+  });
+
+  it("restores into a new database and sends the time in UTC", async () => {
+    const calls: Call[] = [];
+    const result = await makeCli(
+      postgresClient({
+        calls,
+        routes: {
+          "POST /v1/databases": () => ({ data: { data: CREATED_DATABASE } }),
+        },
+      }),
+    ).run(
+      [
+        "postgres",
+        "pitr",
+        "restore",
+        "db_1",
+        "--to",
+        "2026-11-30T13:00:00+01:00",
+        "--name",
+        "my-db",
+      ],
+      { cwd: await pinnedCwd(), isTty: { stdout: true } },
+    );
+
+    expect(result.exitCode).toBe(0);
+    expect(
+      calls.find(
+        (call) => call.path === "/v1/databases" && call.method === "POST",
+      )?.init.body,
+    ).toMatchObject({
+      projectId: "proj_1",
+      name: "my-db",
+      source: {
+        type: "pitr",
+        databaseId: "db_1",
+        targetTime: "2026-11-30T12:00:00.000Z",
+      },
+    });
+    expect(result.presented?.presentation.stdout).toEqual([
+      "postgres://user:pass@host/db",
+    ]);
+  });
+
+  it.each([
+    ["no name", ["--to", "2026-11-30T12:00:00Z"]],
+    ["no time", ["--name", "my-db"]],
+    ["no time zone", ["--name", "my-db", "--to", "2026-11-30T12:00:00"]],
+    ["not a time", ["--name", "my-db", "--to", "yesterdayZ"]],
+  ])("refuses %s before calling the API", async (_, flags) => {
+    const calls: Call[] = [];
+    const result = await makeCli(postgresClient({ calls })).run(
+      ["postgres", "pitr", "restore", "db_1", ...flags],
+      { cwd: await pinnedCwd(), isTty: { stdout: true } },
+    );
+
+    expect(result.exitCode).not.toBe(0);
+    expect(calls).toEqual([]);
   });
 });

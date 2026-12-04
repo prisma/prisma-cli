@@ -102,6 +102,10 @@ const EXCLUSIONS: Readonly<Record<string, string>> = {
     "Irreversibly moves a project to another workspace, and needs a second workspace plus a recipient who accepts. Not safe to run unattended.",
   "postgres backup restore":
     "Needs an existing backup. Backups are created on the platform's own schedule, so a database made during the run never has one.",
+  "postgres pitr show":
+    "The Management API does not serve it yet. Replace this entry with an e2e test once prisma/pdp-control-plane#6260 is deployed.",
+  "postgres pitr restore":
+    "Needs an existing backup. Backups are created on the platform's own schedule, so a database made during the run never has one.",
   "git connect":
     "Needs a GitHub App installation on the account under test, which CI cannot provision.",
   "git disconnect":

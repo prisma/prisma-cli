@@ -127,6 +127,22 @@ export interface DatabaseBackupListResult {
   hasMore: boolean;
 }
 
+export interface DatabasePointInTimeResult {
+  projectId: string;
+  projectName: string;
+  database: DatabaseSummary;
+  window: { oldest: string; newest: string } | null;
+  retentionDays: number | null;
+  availableOnPlan: boolean;
+}
+
+export interface DatabasePointInTimeRestoreResult extends DatabaseCreateResult {
+  source: {
+    databaseId: string;
+    targetTime: string;
+  };
+}
+
 export interface DatabaseRestoreResult {
   projectId: string;
   projectName: string;
