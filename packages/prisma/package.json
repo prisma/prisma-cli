@@ -1,6 +1,6 @@
 {
   "name": "prisma",
-  "version": "8.0.0-rc.39",
+  "version": "8.0.0-rc.40",
   "description": "The Prisma CLI: one binary for the ORM, Composer, and the Prisma Developer Platform.",
   "type": "module",
   "bin": {
@@ -69,10 +69,10 @@
     "open": "^11.0.0"
   },
   "devDependencies": {
-    "@prisma/cli": "workspace:8.0.0-rc.39",
+    "@prisma/cli": "workspace:8.0.0-rc.40",
     "@prisma/credentials-store": "^7.8.0",
-    "@repo/cli-telemetry": "workspace:8.0.0-rc.39",
-    "@repo/tsconfig": "workspace:8.0.0-rc.39",
+    "@repo/cli-telemetry": "workspace:8.0.0-rc.40",
+    "@repo/tsconfig": "workspace:8.0.0-rc.40",
     "@types/node": "^22.19.19",
     "tsdown": "^0.21.10",
     "typescript": "^6.0.3",
