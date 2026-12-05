@@ -36,6 +36,12 @@ const COMPOSER_PACKAGES = [
   "@prisma/composer-prisma-cloud",
 ] as const;
 
+/** The variable in which the deploy workflow passes the build it opened for the run. Composer reads it too. */
+const BUILD_ID_VARIABLE = "PRISMA_BUILD_ID";
+
+/** The Management API's limit on a build's error message. */
+const ERROR_MESSAGE_LIMIT = 5000;
+
 const NOT_NAME_CHARACTERS = /[^A-Za-z0-9_-]+/g;
 const NOT_NAME_EDGES = /^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g;
 const PACKAGE_SCOPE = /^@[^/]*\//;
@@ -185,6 +191,43 @@ async function linkComposerPackages(deployDir: string): Promise<void> {
 }
 
 /**
+ * Records why the Service's build failed on the build the deploy workflow
+ * opened for the run. Composer reports a deploy on that build, but it runs
+ * only after the Service is built. A report that fails is a warning, never a
+ * second failure.
+ */
+async function reportBuildFailure(
+  buildId: string,
+  failure: CliStructuredError,
+  ctx: CommandContext<unknown>,
+): Promise<void> {
+  const warn = (detail: string) =>
+    ctx.report({
+      kind: "message",
+      severity: "warn",
+      text: `Could not report the failed build to Prisma Cloud: ${detail}`,
+    });
+
+  try {
+    const { error, response } = await ctx.api.PATCH("/v1/builds/{buildId}", {
+      params: { path: { buildId } },
+      body: {
+        phase: "build",
+        state: "failed",
+        failingStep: failure.code,
+        errorMessage: failure.message.slice(0, ERROR_MESSAGE_LIMIT),
+      },
+      signal: ctx.signal,
+    });
+    if (error) {
+      warn(`the API answered ${response.status}`);
+    }
+  } catch (error) {
+    warn(error instanceof Error ? error.message : String(error));
+  }
+}
+
+/**
  * Deploys the folder as one Service: builds it from its own install, build
  * and start commands, then hands the build output to Composer's deploy as
  * an app with one service.
@@ -236,7 +279,16 @@ export async function deployService(
     ctx.report({ kind: "message", severity: "warn", text: note });
   }
   if (built.isErr()) {
-    return notOk(serviceBuildError(built.error));
+    const failure = serviceBuildError(built.error);
+    // An empty value is how a shell writes "unset". The flag wins, as it does in Composer.
+    const buildId = [args.flags.buildId, ctx.env[BUILD_ID_VARIABLE]].find(
+      (id): id is string => typeof id === "string" && id !== "",
+    );
+    if (buildId !== undefined) {
+      await reportBuildFailure(buildId, failure, ctx);
+    }
+
+    return notOk(failure);
   }
 
   const { output, start } = built.value;

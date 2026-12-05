@@ -10,7 +10,10 @@ import {
 } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { defineCommandFamily } from "@prisma/cli-engine";
+import {
+  defineCommandFamily,
+  type ManagementApiClient,
+} from "@prisma/cli-engine";
 import { ok } from "@prisma/cli-engine/protocol";
 import { createTestCli, mintTestJwt } from "@prisma/cli-engine/testing";
 import { defineConfig as composer } from "@prisma/composer/config";
@@ -157,7 +160,10 @@ interface Harness {
 }
 
 async function harness(
-  options: { config?: Record<string, unknown> } = {},
+  options: {
+    config?: Record<string, unknown>;
+    client?: ManagementApiClient;
+  } = {},
 ): Promise<Harness> {
   const cwd = await makeTempCwd("deploy-");
   await writeFile(
@@ -181,6 +187,9 @@ async function harness(
     commands: { deploy },
     groups: { deploy: cliGroups.deploy },
     config: options.config,
+    ...(options.client === undefined
+      ? {}
+      : { managementApi: { client: options.client } }),
     sessions: [
       {
         workspaceId: WORKSPACE.id,
@@ -449,6 +458,117 @@ describe("deploy: a build that produces no build output", () => {
     );
     expect(h.composerCalls.deploy).toHaveLength(0);
     expect(existsSync(h.deployDir)).toBe(false);
+  });
+});
+
+describe("deploy: a failed build of the Service, in a run that has a build on Prisma Cloud", () => {
+  const BUILD_FAILED = new ServiceBuildError({
+    code: "build_failed",
+    message: "Step failed: npm run build",
+    settings: SETTINGS,
+    steps: [{ name: "build", command: "npm run build", seconds: 5, ok: false }],
+    commandOutput: "error TS2304",
+  });
+
+  /** A client that records each PATCH and answers it with `answer`. */
+  function patchClient(answer: () => unknown = () => ({ data: {} })) {
+    const patches: { path: string; init: unknown }[] = [];
+    const client = {
+      PATCH: async (apiPath: string, init: unknown) => {
+        patches.push({ path: apiPath, init });
+        return answer();
+      },
+    } as unknown as ManagementApiClient;
+    return { client, patches };
+  }
+
+  it("records the failure on the build that PRISMA_BUILD_ID names", async () => {
+    const { client, patches } = patchClient();
+    const h = await harness({ client });
+    sdk.buildService.mockResolvedValue(Result.err(BUILD_FAILED));
+
+    const result = await h.run(["deploy", "--json"], {
+      PRISMA_BUILD_ID: "bld_fromworkflow",
+    });
+
+    expect(envelopeOf(result)).toMatchObject({
+      ok: false,
+      error: { code: "DEPLOY.SERVICE_BUILD_FAILED" },
+    });
+    expect(patches).toEqual([
+      {
+        path: "/v1/builds/{buildId}",
+        init: expect.objectContaining({
+          params: { path: { buildId: "bld_fromworkflow" } },
+          body: {
+            phase: "build",
+            state: "failed",
+            failingStep: "DEPLOY.SERVICE_BUILD_FAILED",
+            errorMessage: "Step failed: npm run build",
+          },
+        }),
+      },
+    ]);
+  });
+
+  it("uses --build-id when both it and PRISMA_BUILD_ID are set", async () => {
+    const { client, patches } = patchClient();
+    const h = await harness({ client });
+    sdk.buildService.mockResolvedValue(Result.err(BUILD_FAILED));
+
+    await h.run(["deploy", "--json", "--build-id", "bld_fromflag"], {
+      PRISMA_BUILD_ID: "bld_fromworkflow",
+    });
+
+    expect(patches).toHaveLength(1);
+    expect(patches[0]?.init).toMatchObject({
+      params: { path: { buildId: "bld_fromflag" } },
+    });
+  });
+
+  it("records nothing when the run has no build", async () => {
+    const { client, patches } = patchClient();
+    const h = await harness({ client });
+    sdk.buildService.mockResolvedValue(Result.err(BUILD_FAILED));
+
+    await h.run(["deploy", "--json"], { PRISMA_BUILD_ID: "" });
+
+    expect(patches).toEqual([]);
+  });
+
+  it.each([
+    [
+      "the API refuses the report",
+      () => ({ error: { message: "not found" }, response: { status: 404 } }),
+      "the API answered 404",
+    ],
+    [
+      "the request fails",
+      () => {
+        throw new Error("fetch failed");
+      },
+      "fetch failed",
+    ],
+  ] as const)("keeps the build's own error and warns when %s", async (_case, answer, detail) => {
+    const { client } = patchClient(answer);
+    const h = await harness({ client });
+    sdk.buildService.mockResolvedValue(Result.err(BUILD_FAILED));
+
+    const result = await h.run(["deploy", "--json"], {
+      PRISMA_BUILD_ID: "bld_fromworkflow",
+    });
+
+    expect(envelopeOf(result)).toMatchObject({
+      ok: false,
+      error: { code: "DEPLOY.SERVICE_BUILD_FAILED" },
+    });
+    expect(result.events).toContainEqual(
+      expect.objectContaining({
+        kind: "message",
+        severity: "warn",
+        text: `Could not report the failed build to Prisma Cloud: ${detail}`,
+      }),
+    );
   });
 });
 
