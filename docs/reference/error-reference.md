@@ -30,6 +30,7 @@ Namespaces:
 | `PROJECT` | Project and environment management (`prisma project`) |
 | `SERVICE` | Deployed service management (`prisma service`) |
 | `SKILLS` | Agent-skill delivery (`prisma skills`) |
+| `STUDIO` | Browsing a database with Prisma Studio (`prisma studio`) |
 
 ## ADDRESS
 
@@ -792,3 +793,35 @@ A warn diagnostic from the skills sync (`skills sync`, and the sync step of `ini
 ### SKILLS.VERSION_CONFLICT
 
 A warn diagnostic from the skills sync (`skills sync`, and the sync step of `init`): workspace members install different versions of the same skill-bearing Prisma package, so the skills for the highest version were installed and the members pinning a lower version get a skill describing a version they did not install. The nextAction is to pin one version of the package across the workspace. Meta: none.
+
+## STUDIO
+
+`prisma studio` serves Prisma Studio from a local web server and runs its queries on a PostgreSQL database, named by `--db` or by `db.connection` in the `orm` section of `prisma.config.ts`. These codes cover the failures before Studio opens. A connection string is never printed whole: where one is reported, its password is replaced with `****`.
+
+### STUDIO.ASSETS_MISSING
+
+The CLI found no `studio.js` and `studio.css`, the browser files it serves Studio from, beside its own entry file. The install is incomplete, or the CLI is running from a checkout that has not been built. Meta: `searched` (the directories looked in).
+
+### STUDIO.CONNECTION_FAILED
+
+The database did not answer a first query: it is not running or not reachable from this machine, or it refused the connection string's user or password. The `why` carries the driver's message. Meta: `connection` (the connection string, password redacted).
+
+### STUDIO.CONNECTION_REQUIRED
+
+Neither `--db` nor `db.connection` in the `orm` section of `prisma.config.ts` names a database. The nextActions show both ways to name one.
+
+### STUDIO.INVALID_PORT
+
+`--port` is not a whole number from 1 to 65535. Meta: `port`.
+
+### STUDIO.PORT_IN_USE
+
+Another program on this machine is listening on the port `--port` names. Without `--port`, Studio moves to a free port when 5555 is taken, so this code arises only with the flag. Meta: `port`.
+
+### STUDIO.SERVER_FAILED
+
+Studio's local web server could not start listening for a reason other than a taken port. The `why` carries the system's message.
+
+### STUDIO.UNSUPPORTED_DATABASE
+
+The connection string is not a PostgreSQL one (`postgres://` or `postgresql://`). Studio in this CLI opens PostgreSQL databases only, Prisma Postgres included. Meta: `scheme`.

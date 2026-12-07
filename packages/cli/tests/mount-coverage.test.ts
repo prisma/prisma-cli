@@ -27,6 +27,7 @@ import {
   ormCommandFamily,
   platformCommandFamily,
   skillsCommandFamily,
+  studioCommandFamily,
 } from "../src/cli";
 import { CLI_DOCS_URL } from "../src/cli-name";
 import { feedbackCommand } from "../src/commands/feedback";
@@ -169,6 +170,7 @@ const EXPECTED_MOUNT_PATHS: readonly string[] = [
   "service version stop",
   "skills list",
   "skills sync",
+  "studio",
   "telemetry disable",
   "telemetry enable",
   "telemetry status",
@@ -180,6 +182,7 @@ const MOUNTED_FAMILIES = {
   deploy: deployCommandFamily,
   orm: ormCommandFamily,
   skills: skillsCommandFamily,
+  studio: studioCommandFamily,
 };
 
 /**
