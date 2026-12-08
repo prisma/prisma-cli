@@ -1,14 +1,21 @@
 /**
- * `prisma studio` without a database: connection resolution, the
- * command's failures before anything connects, the local server's
- * request guards, and its BFF answers against a fake executor.
+ * `prisma studio`: connection resolution, the command's failures before
+ * anything connects, the local server's request guards, its BFF answers
+ * against a fake executor, and a SQLite database opened end to end.
  *
- * The happy path against a real database, through the shipped binary,
- * is e2e/studio.e2e.ts.
+ * The happy path against a real Prisma Postgres database, through the
+ * shipped binary, is e2e/studio.e2e.ts.
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import type { StreamEvent } from "@prisma/cli-engine";
 import type { Executor } from "@prisma/studio-core/data";
 import type { StudioBFFRequest } from "@prisma/studio-core/data/bff";
@@ -16,10 +23,8 @@ import { afterAll, describe, expect, it } from "vitest";
 import { buildCli } from "../src/cli";
 import { findAssetDirectory } from "../src/commands/studio/assets";
 import { configuredConnection } from "../src/commands/studio/config";
-import {
-  redactConnection,
-  resolveConnection,
-} from "../src/commands/studio/connection";
+import { redactIn, resolveConnection } from "../src/commands/studio/connection";
+import { openDatabase } from "../src/commands/studio/database";
 import {
   handleBffRequest,
   isTrustedRequest,
@@ -36,96 +41,140 @@ afterAll(() => {
 });
 
 describe("resolveConnection", () => {
-  it("takes --db over the config's db.connection", () => {
-    const resolved = resolveConnection(
-      "postgresql://flag@localhost/db",
-      "postgresql://config@localhost/db",
-    );
-    expect(resolved.isOk() && resolved.value).toBe(
-      "postgresql://flag@localhost/db",
-    );
+  it("names the provider by the URL's scheme", () => {
+    for (const [url, provider] of [
+      ["postgresql://app@localhost/db", "postgres"],
+      ["postgres://app@localhost/db", "postgres"],
+      ["mysql://app@localhost/db", "mysql"],
+      ["file:/data/dev.db", "sqlite"],
+    ] as const) {
+      const resolved = resolveConnection(url, WORK_DIR);
+      expect(resolved.isOk() && resolved.value.provider).toBe(provider);
+    }
   });
 
-  it("falls back to the config's db.connection", () => {
-    const resolved = resolveConnection(
-      undefined,
-      "postgres://config@localhost/db",
-    );
-    expect(resolved.isOk() && resolved.value).toBe(
-      "postgres://config@localhost/db",
-    );
-  });
-
-  it("asks for a connection when neither gives one", () => {
-    for (const config of [undefined, "", { url: "postgres://x" }]) {
-      const resolved = resolveConnection(undefined, config);
+  it("asks for a connection when none is given", () => {
+    for (const value of [undefined, "", "  ", { url: "postgres://x" }]) {
+      const resolved = resolveConnection(value, WORK_DIR);
       expect(resolved.isErr() && resolved.error.code).toBe(
         "STUDIO.CONNECTION_REQUIRED",
       );
     }
   });
 
-  it("refuses anything but a PostgreSQL URL, naming the scheme", () => {
-    for (const [url, scheme] of [
-      ["mysql://u:p@localhost/db", "mysql"],
-      ["file:./dev.db", "file"],
-      [
-        "prisma+postgres://accelerate.prisma-data.net/?api_key=k",
-        "prisma+postgres",
-      ],
-    ] as const) {
-      const resolved = resolveConnection(url, undefined);
-      expect(resolved.isErr() && resolved.error.code).toBe(
-        "STUDIO.UNSUPPORTED_DATABASE",
-      );
-      expect(resolved.isErr() && resolved.error.meta).toEqual({ scheme });
-    }
+  it("refuses a URL it has no driver for, naming only the scheme", () => {
+    const resolved = resolveConnection(
+      "prisma+postgres://accelerate.prisma-data.net/?api_key=k",
+      WORK_DIR,
+    );
+    expect(resolved.isErr() && resolved.error.code).toBe(
+      "STUDIO.UNSUPPORTED_DATABASE",
+    );
+    expect(resolved.isErr() && resolved.error.meta).toEqual({
+      scheme: "prisma+postgres:",
+    });
   });
-});
 
-describe("redactConnection", () => {
-  it("hides the password and keeps everything else", () => {
-    expect(
-      redactConnection(
-        "postgresql://app:s3cr3t@db.example.com:5432/shop?sslmode=require",
-      ),
-    ).toBe("postgresql://app:****@db.example.com:5432/shop?sslmode=require");
+  it("never echoes a string that is not a URL, which can hold a password", () => {
+    const resolved = resolveConnection("//app:s3cr3t@localhost/shop", WORK_DIR);
+    expect(resolved.isErr() && resolved.error.code).toBe(
+      "STUDIO.UNSUPPORTED_DATABASE",
+    );
+    expect(JSON.stringify(resolved.isErr() && resolved.error)).not.toContain(
+      "s3cr3t",
+    );
+  });
+
+  it("resolves a relative SQLite path against the base directory", () => {
+    const resolved = resolveConnection("file:./prisma/dev.db?mode=ro", "/app");
+    expect(resolved.isOk() && resolved.value.target).toBe("/app/prisma/dev.db");
+  });
+
+  it("hides the password, in the URL and in query parameters", () => {
+    const resolved = resolveConnection(
+      "postgresql://app:s3cr3t@db.example.com:5432/shop?sslmode=require&sslpassword=k3y",
+      WORK_DIR,
+    );
+    if (resolved.isErr()) {
+      throw resolved.error;
+    }
+    expect(resolved.value.redacted).toBe(
+      "postgresql://app:****@db.example.com:5432/shop?sslmode=require&sslpassword=****",
+    );
+    expect(redactIn("auth failed for s3cr3t / k3y", resolved.value)).toBe(
+      "auth failed for **** / ****",
+    );
+
+    const inQuery = resolveConnection(
+      "mysql://app@db.example.com/shop?password=s3cr3t",
+      WORK_DIR,
+    );
+    expect(inQuery.isOk() && inQuery.value.redacted).toBe(
+      "mysql://app@db.example.com/shop?password=****",
+    );
   });
 
   it("leaves a URL without a password alone", () => {
-    expect(redactConnection("postgres://localhost/shop")).toBe(
+    const resolved = resolveConnection("postgres://localhost/shop", WORK_DIR);
+    expect(resolved.isOk() && resolved.value.redacted).toBe(
       "postgres://localhost/shop",
     );
   });
 });
 
 describe("configuredConnection", () => {
-  it("reads orm.db.connection from prisma.config.ts without the rest of the orm section", async () => {
-    const dir = join(WORK_DIR, "with-config");
+  function writeConfig(dir: string, orm: string, chained = false) {
     mkdirSync(dir, { recursive: true });
+    const parent = chained ? ` parent: "../prisma.config.ts",` : "";
     writeFileSync(
       join(dir, "prisma.config.ts"),
-      `export default { $prismaConfig: 1, orm: { db: { connection: "postgresql://cfg@localhost/app" } } };\n`,
+      `export default { $prismaConfig: 1,${parent} orm: ${orm} };\n`,
+    );
+  }
+
+  it("reads orm.db.connection from prisma.config.ts without the rest of the orm section", async () => {
+    const dir = join(WORK_DIR, "with-config");
+    writeConfig(
+      dir,
+      `{ db: { connection: "postgresql://cfg@localhost/app" } }`,
     );
     const configured = await configuredConnection(dir, undefined);
-    expect(configured.isOk() && configured.value).toBe(
-      "postgresql://cfg@localhost/app",
-    );
+    expect(configured.isOk() && configured.value).toEqual({
+      value: "postgresql://cfg@localhost/app",
+      baseDir: dir,
+    });
+  });
+
+  it("merges the chain as the engine does: a nearer db replaces the parent's", async () => {
+    const parent = join(WORK_DIR, "chain");
+    writeConfig(parent, `{ db: { connection: "file:./parent.db" } }`);
+
+    const inherits = join(parent, "inherits");
+    writeConfig(inherits, `{ migrations: { dir: "m" } }`, true);
+    const inherited = await configuredConnection(inherits, undefined);
+    expect(inherited.isOk() && inherited.value).toEqual({
+      value: "file:./parent.db",
+      baseDir: parent,
+    });
+
+    const overrides = join(parent, "overrides");
+    writeConfig(overrides, "{ db: {} }", true);
+    const overridden = await configuredConnection(overrides, undefined);
+    expect(overridden.isOk() && overridden.value.value).toBeUndefined();
   });
 
   it("answers undefined where no config exists", async () => {
     const dir = join(WORK_DIR, "no-config");
     mkdirSync(dir, { recursive: true });
     const configured = await configuredConnection(dir, undefined);
-    expect(configured.isOk()).toBe(true);
-    expect(configured.isOk() && configured.value).toBeUndefined();
+    expect(configured.isOk() && configured.value.value).toBeUndefined();
   });
 });
 
 describe("findAssetDirectory", () => {
   it("names every place it looked when the bundle is missing", () => {
-    const found = findAssetDirectory([join(WORK_DIR, "nowhere")]);
-    expect(found.isErr() && found.error.code).toBe("STUDIO.ASSETS_MISSING");
+    const nowhere = join(WORK_DIR, "nowhere");
+    expect(() => findAssetDirectory([nowhere])).toThrow(nowhere);
   });
 });
 
@@ -161,6 +210,13 @@ describe("isTrustedRequest", () => {
     expect(
       isTrustedRequest({ host: "localhost:5555", origin: "null" }, port),
     ).toBe(false);
+  });
+
+  it("accepts the authority a browser sends for port 80, which omits it", () => {
+    expect(
+      isTrustedRequest({ host: "localhost", origin: "http://localhost" }, 80),
+    ).toBe(true);
+    expect(isTrustedRequest({ host: "localhost" }, port)).toBe(false);
   });
 });
 
@@ -277,6 +333,35 @@ describe("handleBffRequest", () => {
   });
 });
 
+describe("openDatabase", () => {
+  it("opens a SQLite file and runs Studio's queries on it", async () => {
+    const path = join(WORK_DIR, "shop.db");
+    const seed = new DatabaseSync(path);
+    seed.exec("create table item (id integer primary key, name text)");
+    seed.exec("insert into item (name) values ('lamp')");
+    seed.close();
+
+    const connection = resolveConnection(`file:${path}`, WORK_DIR);
+    if (connection.isErr()) {
+      throw connection.error;
+    }
+    const database = await openDatabase(connection.value);
+    if (database.isErr()) {
+      throw database.error;
+    }
+    try {
+      const answer = await handleBffRequest(
+        { procedure: "query", query: query("select id, name from item") },
+        database.value.executor,
+        signal,
+      );
+      expect(answer).toEqual([null, [{ id: 1, name: "lamp" }]]);
+    } finally {
+      await database.value.close();
+    }
+  });
+});
+
 describe("the local server", () => {
   async function withServer(
     test: (server: StudioServer, ran: { sql: string }[]) => Promise<void>,
@@ -288,6 +373,7 @@ describe("the local server", () => {
     const { executor, ran } = fakeExecutor();
     const started = await startStudioServer({
       executor,
+      provider: "postgres",
       assetDir,
       port: undefined,
       // Any free port: the test must not depend on 5555 being free.
@@ -315,9 +401,9 @@ describe("the local server", () => {
     await withServer(async (server, ran) => {
       const page = await fetch(`${server.url}/`);
       expect(page.status).toBe(200);
-      expect(await page.text()).toContain(
-        '<script type="module" src="/studio.js">',
-      );
+      const html = await page.text();
+      expect(html).toContain('<script type="module" src="/studio.js">');
+      expect(html).toContain('data-provider="postgres"');
       expect(await (await fetch(`${server.url}/studio.js`)).text()).toBe(
         "console.log('studio');",
       );
@@ -376,6 +462,7 @@ describe("the local server", () => {
     await withServer(async (server) => {
       const second = await startStudioServer({
         executor: fakeExecutor().executor,
+        provider: "postgres",
         assetDir: WORK_DIR,
         port: server.port,
         preferredPort: 5555,
@@ -388,6 +475,7 @@ describe("the local server", () => {
     await withServer(async (server) => {
       const second = await startStudioServer({
         executor: fakeExecutor().executor,
+        provider: "postgres",
         assetDir: WORK_DIR,
         port: undefined,
         preferredPort: server.port,
@@ -476,8 +564,15 @@ describe("prisma studio", () => {
   });
 
   it("refuses a database it has no driver for", async () => {
-    const { error } = await runStudio(["--db", "mysql://u:p@localhost/db"]);
+    const { error } = await runStudio(["--db", "sqlserver://localhost/db"]);
     expect(error.code).toBe("STUDIO.UNSUPPORTED_DATABASE");
+  });
+
+  it("refuses a SQLite path with no database file rather than creating one", async () => {
+    const missing = join(WORK_DIR, "missing.db");
+    const { error } = await runStudio(["--db", `file:${missing}`]);
+    expect(error.code).toBe("STUDIO.CONNECTION_FAILED");
+    expect(existsSync(missing)).toBe(false);
   });
 
   it("refuses a port outside 1-65535", async () => {

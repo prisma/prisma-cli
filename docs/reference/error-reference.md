@@ -796,15 +796,11 @@ A warn diagnostic from the skills sync (`skills sync`, and the sync step of `ini
 
 ## STUDIO
 
-`prisma studio` serves Prisma Studio from a local web server and runs its queries on a PostgreSQL database, named by `--db` or by `db.connection` in the `orm` section of `prisma.config.ts`. These codes cover the failures before Studio opens. A connection string is never printed whole: where one is reported, its password is replaced with `****`.
-
-### STUDIO.ASSETS_MISSING
-
-The CLI found no `studio.js` and `studio.css`, the browser files it serves Studio from, beside its own entry file. The install is incomplete, or the CLI is running from a checkout that has not been built. Meta: `searched` (the directories looked in).
+`prisma studio` serves Prisma Studio from a local web server and runs its queries on a PostgreSQL, MySQL or SQLite database, named by `--db` or by `db.connection` in the `orm` section of `prisma.config.ts`. These codes cover the failures before Studio opens. A connection string is never printed whole: where one is reported, its password, in the URL or in a query parameter, is replaced with `****`.
 
 ### STUDIO.CONNECTION_FAILED
 
-The database did not answer a first query: it is not running or not reachable from this machine, or it refused the connection string's user or password. The `why` carries the driver's message. Meta: `connection` (the connection string, password redacted).
+The database did not answer a first query: it is not running or not reachable from this machine, it refused the connection string's user or password, or, for SQLite, no database file exists at the path. The `why` carries the driver's message. Meta: `connection` (the connection string, password redacted, or the SQLite file's path).
 
 ### STUDIO.CONNECTION_REQUIRED
 
@@ -824,4 +820,4 @@ Studio's local web server could not start listening for a reason other than a ta
 
 ### STUDIO.UNSUPPORTED_DATABASE
 
-The connection string is not a PostgreSQL one (`postgres://` or `postgresql://`). Studio in this CLI opens PostgreSQL databases only, Prisma Postgres included. Meta: `scheme`.
+The connection string is not one Studio opens: PostgreSQL (`postgres://` or `postgresql://`, Prisma Postgres included), MySQL (`mysql://`) or SQLite (`file:`). Meta: `scheme`, when the string is a URL at all; a string that is not a URL is not echoed, since it can hold a password.

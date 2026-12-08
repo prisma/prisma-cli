@@ -11,7 +11,7 @@
  * It imports @prisma/studio-core, whose build imports React, so
  * command.ts loads this module only when the command runs.
  */
-import { readFile } from "node:fs/promises";
+import { createReadStream } from "node:fs";
 import {
   createServer,
   type IncomingMessage,
@@ -20,6 +20,7 @@ import {
 } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
+import { text } from "node:stream/consumers";
 import type { CliStructuredError } from "@prisma/cli-engine/protocol";
 import type { Executor } from "@prisma/studio-core/data";
 import {
@@ -32,12 +33,10 @@ import {
 } from "@prisma/studio-core/data/bff";
 import { Result } from "better-result";
 import type { AssetFile } from "./assets";
+import type { StudioProvider } from "./connection";
 import { portInUseError, serverFailedError } from "./errors";
 
 export const STUDIO_HOST = "127.0.0.1";
-/** The largest request body /bff reads: Studio's biggest requests are
- *  row edits, far below this. */
-const MAX_BODY_BYTES = 32 * 1024 * 1024;
 
 export interface StudioServer {
   readonly port: number;
@@ -51,6 +50,7 @@ export interface StudioServer {
  */
 export async function startStudioServer(options: {
   readonly executor: Executor;
+  readonly provider: StudioProvider;
   readonly assetDir: string;
   readonly port: number | undefined;
   readonly preferredPort: number;
@@ -59,6 +59,7 @@ export async function startStudioServer(options: {
   const server = createServer((request, response) => {
     handleRequest(request, response, {
       executor: options.executor,
+      provider: options.provider,
       assetDir: options.assetDir,
       port,
     }).catch((error: unknown) => {
@@ -119,6 +120,7 @@ function listen(server: Server, port: number): Promise<Result<number, string>> {
 
 interface RequestContext {
   readonly executor: Executor;
+  readonly provider: StudioProvider;
   readonly assetDir: string;
   readonly port: number;
 }
@@ -130,8 +132,13 @@ type Route = (
 ) => Promise<void> | void;
 
 const ROUTES: Readonly<Record<string, Route>> = {
-  "GET /": (_request, response) =>
-    send(response, 200, "text/html; charset=utf-8", studioPage()),
+  "GET /": (_request, response, context) =>
+    send(
+      response,
+      200,
+      "text/html; charset=utf-8",
+      studioPage(context.provider),
+    ),
   "GET /studio.js": (_request, response, context) =>
     sendAsset(
       response,
@@ -180,13 +187,9 @@ async function handleBff(
     sendText(response, 415, "Unsupported Media Type");
     return;
   }
-  const body = await readBody(request);
+  const body = await Result.tryPromise(() => text(request));
   if (body.isErr()) {
-    sendText(
-      response,
-      body.error,
-      body.error === 413 ? "Payload Too Large" : "Bad Request",
-    );
+    sendText(response, 400, "Bad Request");
     return;
   }
   const payload = Result.try(() => JSON.parse(body.value) as unknown);
@@ -230,6 +233,10 @@ export function isTrustedRequest(
   port: number,
 ): boolean {
   const allowed = new Set([`localhost:${port}`, `127.0.0.1:${port}`]);
+  if (port === 80) {
+    // A browser leaves the default port out of both headers.
+    allowed.add("localhost").add("127.0.0.1");
+  }
   const host = headers.host?.toLowerCase();
   if (host === undefined || !allowed.has(host)) {
     return false;
@@ -252,35 +259,6 @@ function isJsonRequest(headers: IncomingMessage["headers"]): boolean {
   return (headers["content-type"] ?? "")
     .toLowerCase()
     .startsWith("application/json");
-}
-
-function readBody(
-  request: IncomingMessage,
-): Promise<Result<string, 400 | 413>> {
-  return new Promise((resolve) => {
-    const chunks: Buffer[] = [];
-    let size = 0;
-    let settled = false;
-    const settle = (result: Result<string, 400 | 413>) => {
-      if (!settled) {
-        settled = true;
-        resolve(result);
-      }
-    };
-    request.on("data", (chunk: Buffer) => {
-      size += chunk.length;
-      if (size > MAX_BODY_BYTES) {
-        settle(Result.err(413));
-        request.destroy();
-        return;
-      }
-      chunks.push(chunk);
-    });
-    request.on("end", () =>
-      settle(Result.ok(Buffer.concat(chunks).toString("utf8"))),
-    );
-    request.on("error", () => settle(Result.err(400)));
-  });
 }
 
 type BffAnswer = readonly unknown[];
@@ -396,32 +374,39 @@ async function runSqlLint(
   return error ? failed(error) : [null, result];
 }
 
-async function sendAsset(
+function sendAsset(
   response: ServerResponse,
   assetDir: string,
   file: AssetFile,
   contentType: string,
-): Promise<void> {
-  const content = await Result.tryPromise(() => readFile(join(assetDir, file)));
-  if (content.isErr()) {
-    sendText(response, 404, "Not Found");
-    return;
-  }
-  send(response, 200, contentType, content.value);
+): void {
+  const stream = createReadStream(join(assetDir, file));
+  stream.once("error", () => {
+    if (response.headersSent) {
+      response.destroy();
+    } else {
+      sendText(response, 404, "Not Found");
+    }
+  });
+  stream.once("open", () => {
+    response.writeHead(200, { ...HEADERS, "Content-Type": contentType });
+    stream.pipe(response);
+  });
 }
+
+const HEADERS = {
+  "Cache-Control": "no-store",
+  "X-Content-Type-Options": "nosniff",
+  "Referrer-Policy": "no-referrer",
+} as const;
 
 function send(
   response: ServerResponse,
   status: number,
   contentType: string,
-  body: string | Buffer,
+  body: string,
 ): void {
-  response.writeHead(status, {
-    "Content-Type": contentType,
-    "Cache-Control": "no-store",
-    "X-Content-Type-Options": "nosniff",
-    "Referrer-Policy": "no-referrer",
-  });
+  response.writeHead(status, { ...HEADERS, "Content-Type": contentType });
   response.end(body);
 }
 
@@ -433,7 +418,7 @@ function sendText(
   send(response, status, "text/plain; charset=utf-8", body);
 }
 
-function studioPage(): string {
+function studioPage(provider: StudioProvider): string {
   return `<!doctype html>
 <html lang="en" style="height: 100%">
   <head>
@@ -447,7 +432,7 @@ function studioPage(): string {
     </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root" data-provider="${provider}"></div>
     <script type="module" src="/studio.js"></script>
   </body>
 </html>`;

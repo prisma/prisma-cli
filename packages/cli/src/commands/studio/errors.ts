@@ -23,20 +23,26 @@ export function connectionRequiredError(): CliStructuredError {
   );
 }
 
-export function unsupportedDatabaseError(scheme: string): CliStructuredError {
+export function unsupportedDatabaseError(
+  scheme: string | undefined,
+): CliStructuredError {
+  const given =
+    scheme === undefined
+      ? "The connection string is not a URL."
+      : `The connection string starts with "${scheme}".`;
   return new CliStructuredError(
     "STUDIO.UNSUPPORTED_DATABASE",
     "Studio cannot open this database",
     {
-      why: `The connection string starts with "${scheme}:". Studio opens PostgreSQL databases, named by a postgres:// or postgresql:// connection string.`,
+      why: `${given} Studio opens PostgreSQL (postgres:// or postgresql://), MySQL (mysql://) and SQLite (file:) databases.`,
       nextActions: [
         {
           kind: "user-choice",
           label:
-            "Pass a PostgreSQL connection string with --db. For a Prisma Postgres database, create one with `postgres connection create`.",
+            "Pass a supported connection string with --db. For a Prisma Postgres database, create one with `postgres connection create`.",
         },
       ],
-      meta: { scheme },
+      ...(scheme === undefined ? {} : { meta: { scheme } }),
     },
   );
 }
@@ -97,26 +103,6 @@ export function serverFailedError(detail: string): CliStructuredError {
     {
       why: detail,
       nextActions: [{ kind: "user-choice", label: "Rerun the command." }],
-    },
-  );
-}
-
-export function assetsMissingError(
-  searched: readonly string[],
-): CliStructuredError {
-  return new CliStructuredError(
-    "STUDIO.ASSETS_MISSING",
-    "Studio's browser files are missing from this install",
-    {
-      why: `The CLI ships Studio's page as studio.js and studio.css, and found neither in: ${searched.join(", ")}.`,
-      nextActions: [
-        {
-          kind: "user-choice",
-          label:
-            "Reinstall the prisma package. When running the CLI from a checkout, build it first with `pnpm --filter @prisma/cli build`.",
-        },
-      ],
-      meta: { searched },
     },
   );
 }

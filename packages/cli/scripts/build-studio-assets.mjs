@@ -5,19 +5,22 @@
  * dist/studio/studio.js and dist/studio/studio.css.
  *
  * Runs after tsdown in this package's build (tsdown cleans dist first).
- * packages/prisma copies the result into its own dist, beside the bundled
- * CLI, so both published bins find the assets next to their entry file.
+ * packages/prisma runs it too, with its own dist/studio as the output
+ * directory argument, so both published bins find the assets next to
+ * their entry file and neither package's build depends on the other's.
+ *
+ * Usage: node build-studio-assets.mjs [outdir]   (default: dist/studio)
  *
  * Studio is Apache-2.0 and asks redistributors to carry its NOTICE and
  * license, so both are copied in beside the bundle.
  */
 import { copyFile, mkdir, rm } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 
 const packageDir = join(dirname(fileURLToPath(import.meta.url)), "..");
-const outdir = join(packageDir, "dist", "studio");
+const outdir = resolve(process.argv[2] ?? join(packageDir, "dist", "studio"));
 
 await rm(outdir, { recursive: true, force: true });
 await mkdir(outdir, { recursive: true });

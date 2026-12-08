@@ -1,59 +1,90 @@
+import { isAbsolute, resolve } from "node:path";
 import type { CliStructuredError } from "@prisma/cli-engine/protocol";
 import { Result } from "better-result";
 import { connectionRequiredError, unsupportedDatabaseError } from "./errors";
 
-const POSTGRES_SCHEMES = new Set(["postgres", "postgresql"]);
-const URL_SCHEME = /^([a-z][a-z0-9+.-]*):/i;
-/** `//user:password@`, for a string the URL parser rejects. */
-const USERINFO_PASSWORD = /\/\/([^:/@]+):[^@/]*@/;
+/** The databases Studio opens, by the driver the CLI ships for each. */
+export type StudioProvider = "postgres" | "mysql" | "sqlite";
+
+const PROVIDERS: Readonly<Record<string, StudioProvider>> = {
+  "postgres:": "postgres",
+  "postgresql:": "postgres",
+  "mysql:": "mysql",
+  "file:": "sqlite",
+};
+
+/** Any query parameter naming a password, as `password` and
+ *  `sslpassword` do for the PostgreSQL and MySQL drivers. */
+const PASSWORD_PARAM = /pass/i;
+/** A file: URL's query and fragment, which are not part of the path. */
+const QUERY_OR_FRAGMENT = /[?#].*$/s;
+
+export interface StudioConnection {
+  readonly provider: StudioProvider;
+  /** What the driver opens: the connection URL, or for SQLite the
+   *  database file's absolute path. */
+  readonly target: string;
+  /** The connection with every credential replaced, safe to print. */
+  readonly redacted: string;
+  /** The credentials in the connection, for redacting driver errors. */
+  readonly secrets: readonly string[];
+}
 
 /**
- * The connection string Studio opens: `--db` first, then the orm
- * section's `db.connection`, the order every db command reads them in.
- * Only a PostgreSQL URL is accepted; the CLI ships no other driver.
+ * The database Studio opens: `--db` first, then the orm section's
+ * `db.connection`, the order every db command reads them in. A SQLite
+ * `file:` path is relative to `baseDir`: the working directory for
+ * `--db`, the declaring config file's directory for the config value.
  */
 export function resolveConnection(
-  flagValue: string | undefined,
-  configValue: unknown,
-): Result<string, CliStructuredError> {
-  const connection =
-    flagValue ?? (typeof configValue === "string" ? configValue : undefined);
-  if (connection === undefined || connection.trim() === "") {
+  value: unknown,
+  baseDir: string,
+): Result<StudioConnection, CliStructuredError> {
+  if (typeof value !== "string" || value.trim() === "") {
     return Result.err(connectionRequiredError());
   }
-  const scheme = connectionScheme(connection);
-  if (scheme === undefined || !POSTGRES_SCHEMES.has(scheme)) {
-    return Result.err(unsupportedDatabaseError(scheme ?? connection));
+  const connection = value.trim();
+  const url = URL.parse(connection);
+  const provider = url === null ? undefined : PROVIDERS[url.protocol];
+  if (url === null || provider === undefined) {
+    // The scheme alone: the rest of the string can hold a password.
+    return Result.err(unsupportedDatabaseError(url?.protocol));
   }
-  return Result.ok(connection);
+  if (provider === "sqlite") {
+    // file: URLs drop relative paths, so read the path as written.
+    const path = connection
+      .slice("file:".length)
+      .replace(QUERY_OR_FRAGMENT, "");
+    const target = isAbsolute(path) ? path : resolve(baseDir, path);
+    return Result.ok({ provider, target, redacted: target, secrets: [] });
+  }
+  return Result.ok({
+    provider,
+    target: connection,
+    ...redact(url),
+  });
 }
 
-function connectionScheme(connection: string): string | undefined {
-  const match = URL_SCHEME.exec(connection.trim());
-  return match?.[1]?.toLowerCase();
-}
-
-/** The connection string with its password replaced, safe to print. */
-export function redactConnection(connection: string): string {
-  try {
-    const url = new URL(connection);
-    if (url.password !== "") {
-      url.password = "****";
+function redact(url: URL): { redacted: string; secrets: string[] } {
+  const copy = new URL(url);
+  const secrets: string[] = [];
+  if (copy.password !== "") {
+    secrets.push(decodeURIComponent(copy.password));
+    copy.password = "****";
+  }
+  for (const [name, value] of url.searchParams) {
+    if (PASSWORD_PARAM.test(name) && value !== "") {
+      secrets.push(value);
+      copy.searchParams.set(name, "****");
     }
-    return url.toString();
-  } catch {
-    return connection.replace(USERINFO_PASSWORD, "//$1:****@");
   }
+  return { redacted: copy.toString(), secrets };
 }
 
-/** Removes the connection string's password from text a driver wrote. */
-export function redactIn(text: string, connection: string): string {
-  try {
-    const { password } = new URL(connection);
-    return password === ""
-      ? text
-      : text.split(decodeURIComponent(password)).join("****");
-  } catch {
-    return text;
-  }
+/** Removes the connection's credentials from text a driver wrote. */
+export function redactIn(text: string, connection: StudioConnection): string {
+  return connection.secrets.reduce(
+    (redacted, secret) => redacted.split(secret).join("****"),
+    text,
+  );
 }

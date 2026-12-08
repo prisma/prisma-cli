@@ -1,9 +1,6 @@
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { CliStructuredError } from "@prisma/cli-engine/protocol";
-import { Result } from "better-result";
-import { assetsMissingError } from "./errors";
 
 /** The browser bundle scripts/build-studio-assets.mjs writes. */
 export const ASSET_FILES = ["studio.js", "studio.css"] as const;
@@ -19,13 +16,18 @@ export function assetDirectoryCandidates(moduleUrl: string): string[] {
   return [join(here, "studio"), join(here, "..", "..", "..", "dist", "studio")];
 }
 
-export function findAssetDirectory(
-  candidates: readonly string[],
-): Result<string, CliStructuredError> {
+/**
+ * The first candidate holding the whole bundle. A missing bundle is a
+ * broken build or install, not something a user can fix, so it throws.
+ */
+export function findAssetDirectory(candidates: readonly string[]): string {
   const found = candidates.find((dir) =>
     ASSET_FILES.every((file) => existsSync(join(dir, file))),
   );
-  return found === undefined
-    ? Result.err(assetsMissingError(candidates))
-    : Result.ok(found);
+  if (found === undefined) {
+    throw new Error(
+      `Prisma Studio's browser bundle (${ASSET_FILES.join(", ")}) is missing; looked in: ${candidates.join(", ")}. Build @prisma/cli to create it.`,
+    );
+  }
+  return found;
 }

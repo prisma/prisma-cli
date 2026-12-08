@@ -51,8 +51,10 @@ function startStudio(connection: string): Promise<StudioRun> {
     },
   );
   const events: unknown[] = [];
+  // "close", not "exit": it fires once stdout has closed, so every line,
+  // the final result frame included, has reached the reader below.
   const exited = new Promise<number | null>((resolve) =>
-    child.once("exit", (code) => resolve(code)),
+    child.once("close", (code) => resolve(code)),
   );
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
