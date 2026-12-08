@@ -8,7 +8,6 @@ import {
 import { ok } from "@prisma/cli-engine/protocol";
 import { CLI_NAME } from "../../cli-name";
 import {
-  collectEnvironmentVariables,
   formatScopeFlag,
   listOverviewVariables,
   listVariables,
@@ -16,16 +15,8 @@ import {
 } from "../../controllers/app-env";
 import { toMetadata } from "../../controllers/app-env-api";
 import { resolveEnvScope } from "../../lib/app/env-config";
-import {
-  getResolvedVariables,
-  isBuiltInGroup,
-  listEnvVarsInGroup,
-  listVariableGroups,
-  VariableApiError,
-  variableErrorToStructured,
-} from "../../lib/variable/api";
 import { listTargetLabel, serializeEnvList } from "../../presenters/app-env";
-import type { EnvListResult, EnvVariableMetadata } from "../../types/app-env";
+import type { EnvListResult } from "../../types/app-env";
 import { resolveActiveWorkspace } from "../resources-shared/workspace";
 import { resolvePinnedProject } from "./context";
 import {
@@ -94,7 +85,8 @@ export const projectEnvListCommand = defineCommand({
     },
   },
   help: {
-    summary: "List environment variables in a scope",
+    summary:
+      "List environment variables in a scope: names and ids, never values",
     description:
       "Values are write-only through the CLI: listing shows names, ids, and status, never values. Without a scope flag it shows an overview of every scope; --role narrows to the production or preview scope, and --branch shows what one preview branch resolves.",
     examples: [
@@ -105,7 +97,6 @@ export const projectEnvListCommand = defineCommand({
     ],
   },
   needs: { credentials: true },
-  // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: the handler covers three list modes (overview, role, branch) with the branch mode further branching on the group class and the 404 fallback; splitting them would leave three functions that cannot share the common resolution steps.
   handler: async (args, ctx) => {
     const explicit = resolveEnvScope(
       { roleName: args.flags.role, branchName: args.flags.branch },
@@ -125,108 +116,6 @@ export const projectEnvListCommand = defineCommand({
       explicit ?? undefined,
       { signal: ctx.signal },
     );
-
-    // For --branch, check which group the branch belongs to. When it is a
-    // custom group, build the variable list from what the branch actually
-    // receives rather than the preview-plus-overrides merge.
-    if (
-      args.flags.branch !== undefined &&
-      resolved.kind === "scoped" &&
-      resolved.descriptor.kind === "branch"
-    ) {
-      const branchId = resolved.descriptor.branchId;
-      const branchName = resolved.descriptor.branchName;
-
-      const resolvedVarsResult = await getResolvedVariables(
-        ctx.api,
-        projectId,
-        {
-          branchId,
-          signal: ctx.signal,
-        },
-      );
-
-      if (resolvedVarsResult.isErr()) {
-        const e = resolvedVarsResult.error;
-        if (e instanceof VariableApiError && e.status === 404) {
-          // Server predates the resolved-variables endpoint: fall through to
-          // the existing preview-plus-overrides path below.
-        } else {
-          throw variableErrorToStructured(
-            "Failed to get resolved variables",
-            e,
-          );
-        }
-      } else if (resolvedVarsResult.value.data.group.class === "custom") {
-        const { group, variables: resolvedVars } =
-          resolvedVarsResult.value.data;
-
-        const groupVarsResult = await listEnvVarsInGroup(
-          ctx.api,
-          projectId,
-          group.id,
-          ctx.signal,
-        );
-        if (groupVarsResult.isErr()) {
-          throw variableErrorToStructured(
-            "Failed to list variables in group",
-            groupVarsResult.error,
-          );
-        }
-        const groupIdByKey = new Map(
-          groupVarsResult.value.map((v) => [v.key, v.id]),
-        );
-
-        const overrides = await collectEnvironmentVariables(
-          ctx.api,
-          projectId,
-          ctx.signal,
-          {
-            className: "preview",
-            filter: (row) => row.branchId === branchId,
-          },
-        );
-        const overrideIdByKey = new Map(
-          overrides.map((row) => [row.key, row.id]),
-        );
-
-        const variables: EnvVariableMetadata[] = resolvedVars.map((rv) => {
-          const isOverride = rv.source.type === "override";
-          return {
-            id:
-              (isOverride
-                ? overrideIdByKey.get(rv.key)
-                : groupIdByKey.get(rv.key)) ?? "",
-            key: rv.key,
-            scope: isOverride
-              ? ({ kind: "branch", branchName, branchId } as const)
-              : ({ kind: "role", role: "preview" } as const),
-            source: isOverride ? `branch:${branchName}` : `group:${group.name}`,
-            isManagedBySystem: rv.isManagedBySystem,
-            updatedAt: rv.updatedAt,
-          };
-        });
-
-        const customGroupResult: EnvListResult = {
-          projectId,
-          scope: resolved.descriptor,
-          target: resolved.target,
-          variables,
-        };
-
-        return ok(
-          ctx.present(
-            { data: customGroupResult },
-            listPresentations(
-              customGroupResult,
-              formatScopeFlag(resolved.addScope),
-            ),
-          ),
-        );
-      }
-      // group.class === "preview" or "production": fall through to the
-      // existing preview-plus-overrides path.
-    }
 
     const rows =
       resolved.kind === "scoped"
@@ -248,45 +137,11 @@ export const projectEnvListCommand = defineCommand({
       target: resolved.target,
       variables: rows.map((row) => toMetadata(row, resolved.descriptor)),
     };
-
-    const presentations = listPresentations(
-      result,
-      formatScopeFlag(resolved.addScope),
+    return ok(
+      ctx.present(
+        { data: result },
+        listPresentations(result, formatScopeFlag(resolved.addScope)),
+      ),
     );
-
-    if (args.flags.branch !== undefined) {
-      const groupsResult = await listVariableGroups(
-        ctx.api,
-        projectId,
-        ctx.signal,
-      );
-      if (groupsResult.isErr()) {
-        throw variableErrorToStructured(
-          "Failed to list variable groups",
-          groupsResult.error,
-        );
-      }
-      const hasCustomGroups = groupsResult.value.some(
-        (g) => !isBuiltInGroup(g),
-      );
-      if (hasCustomGroups) {
-        const branchName = args.flags.branch;
-        const innerHuman = presentations.human;
-        const withNote: typeof presentations = {
-          ...presentations,
-          human: (ui) => [
-            ...innerHuman(ui),
-            {
-              kind: "summary",
-              status: "info",
-              text: `This project has custom variable groups. Run \`prisma project variable list --branch ${branchName}\` to see all variables for this branch.`,
-            },
-          ],
-        };
-        return ok(ctx.present({ data: result }, withNote));
-      }
-    }
-
-    return ok(ctx.present({ data: result }, presentations));
   },
 });

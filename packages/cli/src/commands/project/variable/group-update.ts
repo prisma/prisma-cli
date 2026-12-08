@@ -18,6 +18,8 @@ import { resolveActiveWorkspace } from "../../resources-shared/workspace";
 import { resolvePinnedProject } from "../context";
 import { projectFlag } from "./shared";
 
+const GROUP_NAME_RE = /^[a-z0-9]+([/-][a-z0-9]+)*$/;
+
 function updatePresentations(result: {
   projectId: string;
   group: {
@@ -118,6 +120,22 @@ export const projectVariableGroupUpdateCommand = defineCommand({
       );
     }
 
+    if (args.flags.name !== undefined && !GROUP_NAME_RE.test(args.flags.name)) {
+      throw new CliStructuredError(
+        "VARIABLE.GROUP_INVALID_NAME",
+        `"${args.flags.name}" is not a valid group name`,
+        {
+          why: "Group names must be lowercase letters and digits, with single - or / separators between segments.",
+          nextActions: [
+            {
+              kind: "user-choice",
+              label: "Examples: staging, feat/eu, preview-v2.",
+            },
+          ],
+        },
+      );
+    }
+
     if (
       args.flags.name === undefined &&
       args.flags.equals === undefined &&
@@ -199,7 +217,7 @@ export const projectVariableGroupUpdateCommand = defineCommand({
 
     const patch: {
       name?: string;
-      rule?: { type: "equals" | "startsWith"; value: string } | null;
+      rule?: { type: "equals" | "startsWith"; value: string };
     } = {};
 
     if (args.flags.name !== undefined) {

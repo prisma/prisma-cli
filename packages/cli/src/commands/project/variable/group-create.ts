@@ -16,6 +16,8 @@ import { resolveActiveWorkspace } from "../../resources-shared/workspace";
 import { resolvePinnedProject } from "../context";
 import { projectFlag } from "./shared";
 
+const GROUP_NAME_RE = /^[a-z0-9]+([/-][a-z0-9]+)*$/;
+
 function createPresentations(result: {
   projectId: string;
   group: {
@@ -132,6 +134,23 @@ export const projectVariableGroupCreateCommand = defineCommand({
       );
     }
 
+    const name = args.positionals.name;
+    if (!GROUP_NAME_RE.test(name)) {
+      throw new CliStructuredError(
+        "VARIABLE.GROUP_INVALID_NAME",
+        `"${name}" is not a valid group name`,
+        {
+          why: "Group names must be lowercase letters and digits, with single - or / separators between segments.",
+          nextActions: [
+            {
+              kind: "user-choice",
+              label: "Examples: staging, feat/eu, preview-v2.",
+            },
+          ],
+        },
+      );
+    }
+
     const rule =
       args.flags.equals !== undefined
         ? { type: "equals" as const, value: args.flags.equals }
@@ -148,7 +167,7 @@ export const projectVariableGroupCreateCommand = defineCommand({
 
     const groupResult = await createVariableGroup(
       ctx.api,
-      { projectId, name: args.positionals.name, rule },
+      { projectId, name, rule },
       ctx.signal,
     );
     if (groupResult.isErr()) {

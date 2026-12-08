@@ -235,6 +235,7 @@ export const projectVariableUpdateCommand = defineCommand({
         ctx.api,
         group.id,
         row.id,
+        projectId,
         value,
         ctx.signal,
       );

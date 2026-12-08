@@ -216,9 +216,10 @@ export const cliGroups: Readonly<
     ],
   },
   "project env": {
-    brief: "Manage environment variables per scope",
+    brief:
+      "Manage a project's environment variables. Add, update, list, and delete values per scope",
     description:
-      "Manage environment variables by scope. Here, variables live in scopes: production, preview, or a single branch's override. Use 'project env --branch' only to change or delete an existing override. Values reach services when they deploy, and are write-only afterwards: list shows metadata, never values.",
+      "Variables live in scopes: production, preview (shared by every preview branch), or a single branch's override. Values reach services when they deploy, and are write-only afterwards: list shows metadata, never values.",
   },
   "project variable": {
     brief:

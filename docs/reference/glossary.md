@@ -41,7 +41,7 @@ output, and implementation.
 | Project | App, site, service | A project is the remote Prisma resource linked to a repo; app is a deployable workload. |
 | App | Project | App and project have different lifecycle and selection rules. |
 | Branch | Legacy target wording | Branch is the project-scoped isolation boundary; `env` is reserved for environment variables. |
-| Variable, branch variable, service variable | Env var, class, scope | `prisma project variable` and Console say "variable"; class and scope belong to the deprecated `prisma project env`. |
+| Variable, branch variable, service variable | Env var, class, scope | `prisma project variable` and Console say "variable"; class and scope are terms from `prisma project env`, which manages per-branch overrides. |
 | Preview branch | Legacy preview target wording | Preview branch is the documented product term. |
 | `@prisma/cli` | `@prisma/cli@preview` | The primary package line now resolves to the official beta CLI. |
 | `@prisma/cli@dev` | Branch-specific npm tags | The dev dist-tag means latest integrated `main`; PR previews cover exact unmerged commits. |

@@ -60,7 +60,8 @@ export const projectEnvDeleteCommand = defineCommand({
     },
   },
   help: {
-    summary: "Delete an environment variable from one scope",
+    summary:
+      "Delete an environment variable from one scope: production, preview, or one branch",
     description:
       "Removes the variable from the named scope only; the same key in other scopes is untouched. Services lose the value on their next deploy.",
     examples: [

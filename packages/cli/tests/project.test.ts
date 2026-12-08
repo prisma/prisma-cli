@@ -1754,42 +1754,6 @@ describe("prisma project env add", () => {
       error: { code: "CLI.CREDENTIALS_REQUIRED" },
     });
   });
-
-  it("warns when --role preview is used in a project with custom variable groups", async () => {
-    const result = await makeCli(
-      envClient({
-        customGroups: [
-          {
-            id: "vgrp_staging",
-            name: "staging",
-            class: "custom",
-            builtIn: false,
-          },
-        ],
-      }),
-    ).run(
-      [
-        "project",
-        "env",
-        "add",
-        "STRIPE_KEY=sk_test",
-        "--role",
-        "preview",
-        "--json",
-      ],
-      { cwd: await pinnedCwd() },
-    );
-
-    expect(result.exitCode).toBe(0);
-    expect(resultFrame(result.json).envelope).toMatchObject({
-      ok: true,
-      diagnostics: expect.arrayContaining([
-        expect.objectContaining({
-          summary: expect.stringContaining("custom variable groups"),
-        }),
-      ]),
-    });
-  });
 });
 
 describe("prisma project env update", () => {
@@ -2395,79 +2359,6 @@ describe("prisma project env list", () => {
           { id: "env_ovr", key: "STRIPE_KEY", source: "branch:feature/foo" },
         ],
       },
-    });
-  });
-
-  it("--branch on a custom group lists the group's variables, not the preview group's", async () => {
-    const result = await makeCli(
-      envClient({
-        branches: [
-          {
-            id: "br_staging",
-            gitName: "staging",
-            role: "preview",
-            isDefault: false,
-          },
-        ],
-        variables: [
-          // A preview variable that should NOT appear for this branch.
-          envRow({
-            id: "env_prev",
-            key: "STRIPE_KEY",
-            class: "preview",
-            branchId: null,
-          }),
-          // The override for the branch.
-          envRow({
-            id: "env_ovr",
-            key: "API_URL",
-            class: "preview",
-            branchId: "br_staging",
-          }),
-        ],
-        resolvedVariables: {
-          group: { id: "vgrp_staging", name: "staging", class: "custom" },
-          variables: [
-            {
-              key: "DB_URL",
-              source: { type: "group" },
-              isManagedBySystem: false,
-              updatedAt: "2026-01-01T00:00:00.000Z",
-            },
-            {
-              key: "API_URL",
-              source: { type: "override" },
-              isManagedBySystem: false,
-              updatedAt: "2026-01-01T00:00:00.000Z",
-            },
-          ],
-        },
-        groupVariables: {
-          vgrp_staging: [
-            {
-              id: "gvar_db",
-              key: "DB_URL",
-              updatedAt: "2026-01-01T00:00:00.000Z",
-              isManagedBySystem: false,
-            },
-          ],
-        },
-      }),
-    ).run(["project", "env", "list", "--branch", "staging", "--json"], {
-      cwd: await pinnedCwd(),
-    });
-
-    expect(result.exitCode).toBe(0);
-    // DB_URL (from the custom group) and API_URL (override) must appear;
-    // STRIPE_KEY (from the preview group) must not appear for this branch.
-    expect(resultFrame(result.json).envelope).toMatchObject({
-      ok: true,
-      result: {
-        variables: [{ key: "DB_URL" }, { key: "API_URL" }],
-      },
-    });
-    expect(resultFrame(result.json).envelope).not.toMatchObject({
-      result: { variables: expect.arrayContaining([{ key: "STRIPE_KEY" }]) },
     });
   });
 

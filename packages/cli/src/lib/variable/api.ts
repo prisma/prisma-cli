@@ -96,6 +96,11 @@ export class VariableApiVariableConflict extends TaggedError(
   "VariableApiVariableConflict",
 )<{ key: string; apiMessage: string | undefined }>() {}
 
+/** HTTP 403 permission-denied: variable groups are not enabled for this workspace. */
+export class VariableApiGroupsNotEnabled extends TaggedError(
+  "VariableApiGroupsNotEnabled",
+)<{ apiMessage: string | undefined; hint: string | undefined }>() {}
+
 /** Any other HTTP error from the variable API (including 401 and 403). */
 export class VariableApiError extends TaggedError("VariableApiError")<{
   status: number;
@@ -108,6 +113,7 @@ export class VariableApiError extends TaggedError("VariableApiError")<{
 export type VariableApiErrors =
   | VariableApiGroupConflict
   | VariableApiGroupQuotaExceeded
+  | VariableApiGroupsNotEnabled
   | VariableApiVariableConflict
   | VariableApiError
   | UnhandledException;
@@ -116,12 +122,22 @@ export type VariableApiErrors =
 // Internal helpers for constructing typed errors
 // ---------------------------------------------------------------------------
 
+const GROUPS_NOT_ENABLED_MESSAGE =
+  "Variable groups are not enabled for this workspace";
+
 function makeApiError(
   status: number,
   code: string | undefined,
   message: string | undefined,
   hint: string | undefined,
-): VariableApiError {
+): VariableApiGroupsNotEnabled | VariableApiError {
+  if (
+    status === 403 &&
+    code === "permission-denied" &&
+    message === GROUPS_NOT_ENABLED_MESSAGE
+  ) {
+    return new VariableApiGroupsNotEnabled({ apiMessage: message, hint });
+  }
   return new VariableApiError({ status, code, message, hint });
 }
 
@@ -130,7 +146,11 @@ function makeGroupOpError(
   code: string | undefined,
   message: string | undefined,
   hint: string | undefined,
-): VariableApiGroupConflict | VariableApiGroupQuotaExceeded | VariableApiError {
+):
+  | VariableApiGroupConflict
+  | VariableApiGroupQuotaExceeded
+  | VariableApiGroupsNotEnabled
+  | VariableApiError {
   if (status === 409) {
     if (code === "quota-exceeded") {
       return new VariableApiGroupQuotaExceeded({ apiMessage: message });
@@ -146,7 +166,10 @@ function makeVariableOpError(
   message: string | undefined,
   hint: string | undefined,
   key: string,
-): VariableApiVariableConflict | VariableApiError {
+):
+  | VariableApiVariableConflict
+  | VariableApiGroupsNotEnabled
+  | VariableApiError {
   if (status === 409 && code === "client-error") {
     return new VariableApiVariableConflict({ key, apiMessage: message });
   }
@@ -190,6 +213,19 @@ export function variableErrorToStructured(
             kind: "user-choice",
             label:
               "Delete an unused group with `prisma project variable group delete` before creating a new one.",
+          },
+        ],
+      }),
+    VariableApiGroupsNotEnabled: (e) =>
+      new CliStructuredError("VARIABLE.GROUPS_NOT_ENABLED", summary, {
+        why:
+          e.apiMessage ?? "Variable groups are not enabled for this workspace.",
+        nextActions: [
+          {
+            kind: "user-choice",
+            label:
+              e.hint ??
+              "Variable groups are in early access. Contact Prisma support to request access.",
           },
         ],
       }),
@@ -273,7 +309,12 @@ export async function listVariableGroups(
   client: ManagementApiClient,
   projectId: string,
   signal: AbortSignal,
-): Promise<Result<RawVariableGroup[], VariableApiError | UnhandledException>> {
+): Promise<
+  Result<
+    RawVariableGroup[],
+    VariableApiGroupsNotEnabled | VariableApiError | UnhandledException
+  >
+> {
   return Result.tryPromise({
     try: async () => {
       // biome-ignore lint/suspicious/noExplicitAny: these API paths and fields are not in the published SDK yet
@@ -296,7 +337,9 @@ export async function listVariableGroups(
       return (data.data as RawVariableGroup[]) ?? [];
     },
     catch: (e) =>
-      e instanceof VariableApiError ? e : new UnhandledException({ cause: e }),
+      e instanceof VariableApiGroupsNotEnabled || e instanceof VariableApiError
+        ? e
+        : new UnhandledException({ cause: e }),
   });
 }
 
@@ -314,6 +357,7 @@ export async function createVariableGroup(
     RawVariableGroup,
     | VariableApiGroupConflict
     | VariableApiGroupQuotaExceeded
+    | VariableApiGroupsNotEnabled
     | VariableApiError
     | UnhandledException
   >
@@ -346,6 +390,7 @@ export async function createVariableGroup(
     catch: (e) =>
       e instanceof VariableApiGroupConflict ||
       e instanceof VariableApiGroupQuotaExceeded ||
+      e instanceof VariableApiGroupsNotEnabled ||
       e instanceof VariableApiError
         ? e
         : new UnhandledException({ cause: e }),
@@ -358,13 +403,16 @@ export async function updateVariableGroup(
   groupId: string,
   patch: {
     name?: string;
-    rule?: { type: "equals" | "startsWith"; value: string } | null;
+    rule?: { type: "equals" | "startsWith"; value: string };
   },
   signal: AbortSignal,
 ): Promise<
   Result<
     RawVariableGroup,
-    VariableApiGroupConflict | VariableApiError | UnhandledException
+    | VariableApiGroupConflict
+    | VariableApiGroupsNotEnabled
+    | VariableApiError
+    | UnhandledException
   >
 > {
   return Result.tryPromise({
@@ -390,7 +438,9 @@ export async function updateVariableGroup(
       return data.data as RawVariableGroup;
     },
     catch: (e) =>
-      e instanceof VariableApiGroupConflict || e instanceof VariableApiError
+      e instanceof VariableApiGroupConflict ||
+      e instanceof VariableApiGroupsNotEnabled ||
+      e instanceof VariableApiError
         ? e
         : new UnhandledException({ cause: e }),
   });
@@ -410,7 +460,7 @@ export function formatGroupRule(group: RawVariableGroup): string {
   if (isBuiltInGroup(group)) {
     return group.class === "production"
       ? "production branch"
-      : "all other branches";
+      : "branches no custom group claims";
   }
   if (group.rule === "equals") {
     return `= ${group.ruleValue}`;
@@ -426,7 +476,12 @@ export async function deleteVariableGroup(
   client: ManagementApiClient,
   groupId: string,
   signal: AbortSignal,
-): Promise<Result<void, VariableApiError | UnhandledException>> {
+): Promise<
+  Result<
+    void,
+    VariableApiGroupsNotEnabled | VariableApiError | UnhandledException
+  >
+> {
   return Result.tryPromise({
     try: async () => {
       // biome-ignore lint/suspicious/noExplicitAny: these API paths and fields are not in the published SDK yet
@@ -448,7 +503,9 @@ export async function deleteVariableGroup(
       }
     },
     catch: (e) =>
-      e instanceof VariableApiError ? e : new UnhandledException({ cause: e }),
+      e instanceof VariableApiGroupsNotEnabled || e instanceof VariableApiError
+        ? e
+        : new UnhandledException({ cause: e }),
   });
 }
 
@@ -466,7 +523,10 @@ export async function getResolvedVariables(
     signal: AbortSignal;
   },
 ): Promise<
-  Result<ResolvedVariablesResult, VariableApiError | UnhandledException>
+  Result<
+    ResolvedVariablesResult,
+    VariableApiGroupsNotEnabled | VariableApiError | UnhandledException
+  >
 > {
   return Result.tryPromise({
     try: async () => {
@@ -498,7 +558,9 @@ export async function getResolvedVariables(
       return data as ResolvedVariablesResult;
     },
     catch: (e) =>
-      e instanceof VariableApiError ? e : new UnhandledException({ cause: e }),
+      e instanceof VariableApiGroupsNotEnabled || e instanceof VariableApiError
+        ? e
+        : new UnhandledException({ cause: e }),
   });
 }
 
@@ -521,7 +583,10 @@ export async function createEnvVarInGroup(
 ): Promise<
   Result<
     RawGroupVariable,
-    VariableApiVariableConflict | VariableApiError | UnhandledException
+    | VariableApiVariableConflict
+    | VariableApiGroupsNotEnabled
+    | VariableApiError
+    | UnhandledException
   >
 > {
   return Result.tryPromise({
@@ -552,7 +617,9 @@ export async function createEnvVarInGroup(
       return data.data as RawGroupVariable;
     },
     catch: (e) =>
-      e instanceof VariableApiVariableConflict || e instanceof VariableApiError
+      e instanceof VariableApiVariableConflict ||
+      e instanceof VariableApiGroupsNotEnabled ||
+      e instanceof VariableApiError
         ? e
         : new UnhandledException({ cause: e }),
   });
@@ -564,7 +631,10 @@ export async function findEnvVarInGroup(
   input: { projectId: string; groupId: string; key: string },
   signal: AbortSignal,
 ): Promise<
-  Result<RawGroupVariable | null, VariableApiError | UnhandledException>
+  Result<
+    RawGroupVariable | null,
+    VariableApiGroupsNotEnabled | VariableApiError | UnhandledException
+  >
 > {
   return Result.tryPromise({
     try: async () => {
@@ -594,7 +664,9 @@ export async function findEnvVarInGroup(
       return (data.data as RawGroupVariable[])[0] ?? null;
     },
     catch: (e) =>
-      e instanceof VariableApiError ? e : new UnhandledException({ cause: e }),
+      e instanceof VariableApiGroupsNotEnabled || e instanceof VariableApiError
+        ? e
+        : new UnhandledException({ cause: e }),
   });
 }
 
@@ -604,7 +676,12 @@ export async function listEnvVarsInGroup(
   projectId: string,
   groupId: string,
   signal: AbortSignal,
-): Promise<Result<RawGroupVariable[], VariableApiError | UnhandledException>> {
+): Promise<
+  Result<
+    RawGroupVariable[],
+    VariableApiGroupsNotEnabled | VariableApiError | UnhandledException
+  >
+> {
   return Result.tryPromise({
     try: async () => {
       const collected: RawGroupVariable[] = [];
@@ -645,7 +722,9 @@ export async function listEnvVarsInGroup(
       return collected;
     },
     catch: (e) =>
-      e instanceof VariableApiError ? e : new UnhandledException({ cause: e }),
+      e instanceof VariableApiGroupsNotEnabled || e instanceof VariableApiError
+        ? e
+        : new UnhandledException({ cause: e }),
   });
 }
 
@@ -654,16 +733,22 @@ export async function updateGroupVariable(
   client: ManagementApiClient,
   groupId: string,
   variableId: string,
+  projectId: string,
   value: string,
   signal: AbortSignal,
-): Promise<Result<RawGroupVariable, VariableApiError | UnhandledException>> {
+): Promise<
+  Result<
+    RawGroupVariable,
+    VariableApiGroupsNotEnabled | VariableApiError | UnhandledException
+  >
+> {
   return Result.tryPromise({
     try: async () => {
       // biome-ignore lint/suspicious/noExplicitAny: these API paths and fields are not in the published SDK yet
       const { data, error, response } = await (client as any).PATCH(
         "/v1/variable-groups/{groupId}/variables/{variableId}",
         {
-          params: { path: { groupId, variableId } },
+          params: { path: { groupId, variableId }, query: { projectId } },
           body: { value },
           signal,
         },
@@ -680,7 +765,9 @@ export async function updateGroupVariable(
       return data.data as RawGroupVariable;
     },
     catch: (e) =>
-      e instanceof VariableApiError ? e : new UnhandledException({ cause: e }),
+      e instanceof VariableApiGroupsNotEnabled || e instanceof VariableApiError
+        ? e
+        : new UnhandledException({ cause: e }),
   });
 }
 
@@ -689,15 +776,21 @@ export async function deleteGroupVariable(
   client: ManagementApiClient,
   groupId: string,
   variableId: string,
+  projectId: string,
   signal: AbortSignal,
-): Promise<Result<void, VariableApiError | UnhandledException>> {
+): Promise<
+  Result<
+    void,
+    VariableApiGroupsNotEnabled | VariableApiError | UnhandledException
+  >
+> {
   return Result.tryPromise({
     try: async () => {
       // biome-ignore lint/suspicious/noExplicitAny: these API paths and fields are not in the published SDK yet
       const { error, response } = await (client as any).DELETE(
         "/v1/variable-groups/{groupId}/variables/{variableId}",
         {
-          params: { path: { groupId, variableId } },
+          params: { path: { groupId, variableId }, query: { projectId } },
           signal,
         },
       );
@@ -712,6 +805,8 @@ export async function deleteGroupVariable(
       }
     },
     catch: (e) =>
-      e instanceof VariableApiError ? e : new UnhandledException({ cause: e }),
+      e instanceof VariableApiGroupsNotEnabled || e instanceof VariableApiError
+        ? e
+        : new UnhandledException({ cause: e }),
   });
 }

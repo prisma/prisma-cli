@@ -167,9 +167,10 @@ export async function writeFileAssignments<T>(
       if (signal?.aborted) {
         throw error;
       }
-      const cause =
-        error instanceof Error ? error.message : "The API call failed.";
       const structured = error instanceof CliStructuredError ? error : null;
+      const cause =
+        structured?.why ??
+        (error instanceof Error ? error.message : "The API call failed.");
       throw new CliStructuredError(
         "VARIABLE.FILE_APPLY_FAILED",
         `Failed to ${command} "${assignment.key}" from "${filePath}"`,

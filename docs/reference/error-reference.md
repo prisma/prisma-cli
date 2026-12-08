@@ -249,10 +249,6 @@ The `prisma telemetry status|enable|disable` commands could not resolve the user
 
 The typed path routed to no command (stricli's route failure, mapped at the adapter boundary) and no redirect claims it; next actions carry up to three "did you mean" suggestions ranked by edit distance over command paths and their prefixes, plus a pointer to `--help`. Exits 2. Meta: none.
 
-### CLI.USER_CANCELLED
-
-The user chose not to proceed when asked for consent in an interactive prompt — for example, declining to confirm a destructive operation. Settles with exit 3, the cancellation code. Meta: none.
-
 ### CLI.V7_COMMAND
 
 The user typed a Prisma 7 command path that Prisma 8 does not have, such as `prisma bootstrap` or `prisma postgres link`; instead of failing as unknown, the redirect table settles it with the summary "`prisma <path>` is a Prisma 7 command and is not available in Prisma 8". `why` says what the suggested Prisma 8 commands do and what they do not cover, and ends with how to install and run Prisma 7's CLI: "To keep using Prisma 7, install its CLI with `npm install --save-dev @prisma/prisma7@7` and run `prisma7 <path>`." The `prisma7` command line in that sentence has a placeholder for every argument Prisma 7 requires, such as `prisma7 complete <shell>`. The ORM's `migrate dev`, `migrate deploy`, `migrate status`, `migrate reset` and `migrate resolve` entries end with a conditional form instead: "While Prisma 7 still owns this project's migrations, install its CLI with `npm install --save-dev @prisma/prisma7@7` and run `prisma7 <path>` instead." Next actions, in order: the replacement commands as run-command actions (labelled "Use the replacement" for one, "Step 1", "Step 2", … for several), a run-command pointing at the suggested command's `--help`, and an open-url action to the CLI docs when Prisma 8 has no equivalent. Each command family declares the Prisma 7 paths that relate to its own commands. Exits 2. Meta: none.
@@ -779,10 +775,6 @@ A Management API call returned HTTP 401. The request was rejected as unauthorize
 
 `prisma project variable group update` named `production` or `preview`. These groups cannot be renamed or given a rule. The fix is to create a custom group with `prisma project variable group create`. Meta: none.
 
-### VARIABLE.CONFLICT
-
-A Management API call for a `prisma project variable` command returned HTTP 409 for a reason other than a known conflict code (such as `GROUP_ALREADY_EXISTS` or `GROUP_LIMIT`). The `why` carries the API's message. Meta: `status`, `apiCode` (when the API supplied one).
-
 ### VARIABLE.CONFLICTING_FLAGS
 
 A `prisma project variable` write or `list` passed both `--group` and `--role`. They select the same thing, so pass one. Meta: none.
@@ -801,11 +793,15 @@ A Management API call returned HTTP 403. The API rejected the request as forbidd
 
 ### VARIABLE.GROUP_ALREADY_EXISTS
 
-`prisma project variable group create` or `update --name` named a group whose name is already taken in the project. The fix is to choose a different name or delete the existing group first. Meta: `status`, `apiCode`.
+`prisma project variable group create` or `update --name` named a group whose name is already taken in the project, or `update --equals` or `update --starts-with` conflicts with an existing group's rule. `create` with a name that is already taken also raises this code when the name matches a built-in group. The fix is to choose a different name or rule, or delete the conflicting group first. Meta: none.
+
+### VARIABLE.GROUP_INVALID_NAME
+
+`prisma project variable group create` or `update --name` supplied a name that does not match the allowed pattern: lowercase letters and digits only, with a single `-` or `/` between segments. Examples: `staging`, `feat/eu`, `preview-v2`. Meta: none.
 
 ### VARIABLE.GROUP_LIMIT
 
-`prisma project variable group create` would exceed the per-project limit of ten custom groups. Delete an unused group with `prisma project variable group delete` before creating a new one. Meta: `status`, `apiCode`.
+`prisma project variable group create` would exceed the per-project limit of custom groups. Delete an unused group with `prisma project variable group delete` before creating a new one. Meta: none.
 
 ### VARIABLE.GROUP_NOT_FOUND
 
@@ -823,6 +819,10 @@ A `prisma project variable` command named a group that does not exist in the pro
 
 `prisma project variable group create` was run without `--equals` or `--starts-with`. A custom group needs a rule that says which branches receive it. Meta: none.
 
+### VARIABLE.GROUPS_NOT_ENABLED
+
+A `prisma project variable` or `group` command reached an API endpoint that requires variable groups, but variable groups are not enabled for this workspace. The `why` carries the API's message. Next actions carry the early-access contact hint from the API. Meta: none.
+
 ### VARIABLE.MISSING_GROUP
 
 A `prisma project variable` write was run without `--group` or `--role`. Writes never pick a group by default, so a value cannot reach production by accident. Meta: none.
@@ -833,7 +833,7 @@ A `prisma project variable` write was run without `--group` or `--role`. Writes 
 
 ### VARIABLE.SERVICE_NOT_FOUND
 
-`prisma project variable list --branch <name> --service <name>` named a service that does not exist on the branch, or the service listing call failed. The fix is to check the service name with `prisma service list`. Meta: none.
+`prisma project variable list --branch <name> --service <name>` named a service that does not exist on the branch. The fix is to pass the service's id instead of its name, or check with `prisma service list`. Meta: none.
 
 ### VARIABLE.USAGE_ERROR
 

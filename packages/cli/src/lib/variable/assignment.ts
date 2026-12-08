@@ -91,6 +91,13 @@ export function parseAssignment(
         `prisma project variable ${command} ${raw}=value --group production`,
       );
     }
+    if (Buffer.byteLength(value, "utf8") > MAX_VALUE_BYTES) {
+      throw usageError(
+        `"${raw}" exceeds the ${MAX_VALUE_BYTES}-byte UTF-8 value limit`,
+        "The value from the shell environment is too long.",
+        "Shorten the value or store it in a secret manager.",
+      );
+    }
     return { key: raw, value };
   }
 

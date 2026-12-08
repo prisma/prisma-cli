@@ -20,11 +20,6 @@ import {
 import { runEnvAddFile } from "../../controllers/app-env-file";
 import { formatScopeLabel } from "../../lib/app/env-config";
 import { runCommand, userChoice } from "../../lib/app/env-errors";
-import {
-  isBuiltInGroup,
-  listVariableGroups,
-  variableErrorToStructured,
-} from "../../lib/variable/api";
 import type { EnvAddResult, EnvSingleWriteResult } from "../../types/app-env";
 import { operationContext } from "./context";
 import {
@@ -77,9 +72,10 @@ export const projectEnvAddCommand = defineCommand({
     },
   },
   help: {
-    summary: "Create an environment variable in one scope",
+    summary:
+      "Create an environment variable in one scope: production, preview, or one branch",
     description:
-      "Creates an environment variable in the named scope. Variables reach a service's environment when it deploys. Writes always name their scope so production is never targeted by accident: --role production, --role preview (shared by every preview branch that no custom group matches), or --branch for one branch's override. The value comes from KEY=VALUE, from the current shell environment when only KEY is given, or from a dotenv file with --file.",
+      "Variables reach a service's environment when it deploys. Writes always name their scope so production is never targeted by accident: --role production, --role preview (shared by every preview branch), or --branch for one branch's override. The value comes from KEY=VALUE, from the current shell environment when only KEY is given, or from a dotenv file with --file.",
     examples: [
       "project env add STRIPE_KEY=sk_test_xxx --role production",
       "project env add STRIPE_KEY=sk_test_xxx --role preview",
@@ -110,26 +106,6 @@ export const projectEnvAddCommand = defineCommand({
       true,
     );
 
-    const previewGroupWarnings: string[] = [];
-    if (scope.kind === "role" && scope.role === "preview") {
-      const groupsResult = await listVariableGroups(
-        ctx.api,
-        projectId,
-        ctx.signal,
-      );
-      if (groupsResult.isErr()) {
-        throw variableErrorToStructured(
-          "Failed to list variable groups",
-          groupsResult.error,
-        );
-      }
-      if (groupsResult.value.some((g) => !isBuiltInGroup(g))) {
-        previewGroupWarnings.push(
-          "This project has custom variable groups. Variables added to the preview group do not reach branches that match a custom group. Use `prisma project variable add` with --group to target a specific group.",
-        );
-      }
-    }
-
     if (input.kind === "file") {
       const written = await runEnvAddFile(
         operationContext(ctx),
@@ -152,10 +128,7 @@ export const projectEnvAddCommand = defineCommand({
         ctx.present(
           {
             data: result,
-            diagnostics: previewDefaultDiagnostics([
-              ...previewGroupWarnings,
-              ...written.warnings,
-            ]),
+            diagnostics: previewDefaultDiagnostics(written.warnings),
           },
           fileWritePresentations(
             {
@@ -244,10 +217,7 @@ export const projectEnvAddCommand = defineCommand({
       ctx.present(
         {
           data: result,
-          diagnostics: previewDefaultDiagnostics([
-            ...previewGroupWarnings,
-            ...warnings,
-          ]),
+          diagnostics: previewDefaultDiagnostics(warnings),
         },
         singlePresentations(result),
       ),

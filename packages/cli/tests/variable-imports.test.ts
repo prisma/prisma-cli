@@ -1,9 +1,9 @@
 /**
- * `prisma project env` is deprecated, and removing it must mean deleting its
- * files only. So nothing `prisma project variable` loads, directly or through
- * another module, may be an env module. The check follows every relative
- * import from the variable command and library files, using the TypeScript
- * parser so multi-line and type-only imports count too.
+ * `prisma project variable` and `prisma project env` are separate commands
+ * with separate code paths. So nothing `prisma project variable` loads,
+ * directly or through another module, may be an env module. The check
+ * follows every relative import from the variable command and library files,
+ * using the TypeScript parser so multi-line and type-only imports count too.
  */
 import { existsSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";

@@ -385,6 +385,12 @@ Rules that bite:
    to see whether your version can send service variables with a deploy.
 7. Keys that start with `COMPOSER_` are written by Composer and shown as
    "Managed by Prisma". They are not overrides; do not move or delete them.
+8. Branch overrides (layer 2 above) are per-branch values set with
+   `project env add --branch <name>`. List a branch's overrides with
+   `project env list --branch <name>` and delete one with
+   `project env delete KEY --branch <name>`. Overrides are a legacy feature;
+   prefer moving values into a custom group so all matching branches
+   receive them without per-branch setup.
 8. `DATABASE_URL` is managed for you when the module declares a database:
    previews get their own fresh database's URL, production gets the
    production database's. Only set it yourself for databases the platform
@@ -480,13 +486,6 @@ Name the gap instead of inventing an API:
 5. **No build on push without a workflow.** The GitHub connection authorises
    deploys and tears previews down; it never starts a build. The
    `prisma/cloud-deploy-action` workflow is the build.
-6. **No `prisma deploy --variable` flag yet.** Service variables can be set
-   with a deploy in a future CLI release. For now, use the Console's service
-   Variables page (not yet shipped) or manage them through the Management API.
-7. **No Console service Variables page yet.** The Save and Deploy workflow and
-   "Move to a custom group" on the service Variables page are not yet live.
-   Until they ship, manage service variables through the Management API and
-   branch variable groups through `prisma project variable`.
 
 For anything else missing, run the nearest group with `--help` before
 concluding it does not exist, and route requests with `prisma feedback`

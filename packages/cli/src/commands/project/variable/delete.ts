@@ -142,6 +142,7 @@ export const projectVariableDeleteCommand = defineCommand({
       ctx.api,
       group.id,
       existing.id,
+      projectId,
       ctx.signal,
     );
     if (deleteResult.isErr()) {

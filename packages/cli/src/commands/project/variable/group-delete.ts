@@ -132,9 +132,8 @@ export const projectVariableGroupDeleteCommand = defineCommand({
     // falsy consent.
     if (!granted) {
       throw new CliStructuredError(
-        "CLI.USER_CANCELLED",
+        "CLI.PROMPT_CANCELLED",
         "Group deletion canceled",
-        { why: "The consent was not given." },
       );
     }
 

@@ -223,6 +223,8 @@ function resultFrame(frames: ReadonlyArray<{ kind: string }>) {
   return frame as Extract<StreamEvent, { kind: "result" }>;
 }
 
+const CHECK_TOKEN_RE = /check.*token/i;
+
 // ---------------------------------------------------------------------------
 // Flag validation
 // ---------------------------------------------------------------------------
@@ -540,6 +542,7 @@ describe("project variable update", () => {
       groupId: "production",
       variableId: "envvar_existing",
     });
+    expect(patch?.init.params?.query).toMatchObject({ projectId: "proj_1" });
     expect(patch?.init.body).toMatchObject({ value: "new_value" });
     const lookup = calls.find(
       (c) =>
@@ -697,6 +700,7 @@ describe("project variable delete", () => {
       groupId: "production",
       variableId: "envvar_del",
     });
+    expect(del?.init.params?.query).toMatchObject({ projectId: "proj_1" });
   });
 
   it("fails with VARIABLE.NOT_FOUND when the variable does not exist", async () => {
@@ -884,7 +888,7 @@ describe("project variable group list", () => {
       columns: ["name", "type", "rule", "branches"],
       rows: expect.arrayContaining([
         ["production", "production", "production branch", "1"],
-        ["preview", "preview", "all other branches", "1"],
+        ["preview", "preview", "branches no custom group claims", "1"],
         ["staging", "custom", "= staging", "1"],
       ]),
     });
@@ -1183,6 +1187,42 @@ describe("project variable group delete", () => {
     expect(resultFrame(result.json).envelope).toMatchObject({
       ok: false,
       error: { code: "VARIABLE.BUILTIN_GROUP_DELETE" },
+    });
+  });
+
+  it("requires explicit consent when --confirm is omitted in non-interactive mode", async () => {
+    const result = await makeCli(variableClient({ groups: ALL_GROUPS })).run(
+      ["project", "variable", "group", "delete", "staging", "--json"],
+      { cwd: await pinnedCwd() },
+    );
+
+    expect(result.exitCode).toBe(2);
+    expect(resultFrame(result.json).envelope).toMatchObject({
+      ok: false,
+      error: { code: "CLI.CONSENT_REQUIRED" },
+    });
+  });
+
+  it("exits 3 when the consent prompt is cancelled interactively", async () => {
+    const result = await makeCli(
+      variableClient({
+        groups: ALL_GROUPS,
+        routes: {
+          "GET /v1/variable-groups": () => ({
+            data: { data: ALL_GROUPS },
+          }),
+        },
+      }),
+    ).run(["project", "variable", "group", "delete", "staging", "--json"], {
+      cwd: await pinnedCwd(),
+      stdin: "",
+      isTty: { stdin: true, stdout: true },
+    });
+
+    expect(result.exitCode).toBe(3);
+    expect(resultFrame(result.json).envelope).toMatchObject({
+      ok: false,
+      error: { code: "CLI.PROMPT_CANCELLED" },
     });
   });
 });
@@ -1743,6 +1783,52 @@ describe("project variable list filters", () => {
       error: { code: "VARIABLE.USAGE_ERROR" },
     });
   });
+
+  it("omits serviceId from resolved-variables query when --service is not given", async () => {
+    const calls: Call[] = [];
+    await makeCli(
+      variableClient({
+        calls,
+        routes: {
+          "GET /v1/projects/{projectId}/branches": () => ({
+            data: {
+              data: [
+                {
+                  id: "br_main",
+                  gitName: "main",
+                  role: "production",
+                  isDefault: true,
+                },
+              ],
+              pagination: { hasMore: false, nextCursor: null },
+            },
+          }),
+          "GET /v1/projects/{projectId}/resolved-variables": () => ({
+            data: {
+              data: {
+                group: {
+                  id: "production",
+                  name: "production",
+                  class: "production",
+                },
+                variables: [],
+              },
+            },
+          }),
+        },
+      }),
+    ).run(["project", "variable", "list", "--branch", "main", "--json"], {
+      cwd: await pinnedCwd(),
+    });
+
+    const resolvedCall = calls.find(
+      (c) => c.path === "/v1/projects/{projectId}/resolved-variables",
+    );
+    expect(resolvedCall).toBeDefined();
+    expect(
+      (resolvedCall?.init.params?.query as Record<string, unknown>)?.serviceId,
+    ).toBeUndefined();
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -1780,13 +1866,16 @@ describe("variable API error mapping", () => {
     });
   });
 
-  it("maps a 403 from group-create to VARIABLE.FORBIDDEN with the API message", async () => {
+  it("maps a 403 permission-denied from group-create to VARIABLE.GROUPS_NOT_ENABLED", async () => {
     const result = await makeCli(
       variableClient({
         routes: {
           "POST /v1/variable-groups": () => ({
             error: {
-              error: { message: "Workspace does not have the venus feature." },
+              error: {
+                code: "permission-denied",
+                message: "Variable groups are not enabled for this workspace",
+              },
             },
             response: new Response(null, { status: 403 }),
           }),
@@ -1806,10 +1895,17 @@ describe("variable API error mapping", () => {
       { cwd: await pinnedCwd() },
     );
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    const envelope = resultFrame(result.json).envelope;
+    expect(envelope).toMatchObject({
       ok: false,
-      error: { code: "VARIABLE.FORBIDDEN", meta: { status: 403 } },
+      error: { code: "VARIABLE.GROUPS_NOT_ENABLED" },
     });
+    if (envelope.ok) {
+      throw new Error("expected error envelope");
+    }
+    const nextActions: ReadonlyArray<{ label: string }> =
+      envelope.error?.nextActions ?? [];
+    expect(nextActions.every((a) => !CHECK_TOKEN_RE.test(a.label))).toBe(true);
   });
 
   it("maps 409 client-error from group-create to VARIABLE.GROUP_ALREADY_EXISTS", async () => {
@@ -1879,6 +1975,250 @@ describe("variable API error mapping", () => {
     expect(resultFrame(result.json).envelope).toMatchObject({
       ok: false,
       error: { code: "VARIABLE.GROUP_LIMIT" },
+    });
+  });
+
+  it("maps 409 from group update to VARIABLE.GROUP_ALREADY_EXISTS", async () => {
+    const result = await makeCli(
+      variableClient({
+        groups: ALL_GROUPS,
+        routes: {
+          "PATCH /v1/variable-groups/{groupId}": () => ({
+            error: {
+              error: {
+                code: "client-error",
+                message: "A group with this name already exists.",
+              },
+            },
+            response: new Response(null, { status: 409 }),
+          }),
+        },
+      }),
+    ).run(
+      [
+        "project",
+        "variable",
+        "group",
+        "update",
+        "staging",
+        "--name",
+        "staging2",
+        "--json",
+      ],
+      { cwd: await pinnedCwd() },
+    );
+
+    expect(resultFrame(result.json).envelope).toMatchObject({
+      ok: false,
+      error: { code: "VARIABLE.GROUP_ALREADY_EXISTS" },
+    });
+  });
+
+  it("rejects an invalid group name before calling the API", async () => {
+    const calls: Call[] = [];
+    const result = await makeCli(variableClient({ calls })).run(
+      [
+        "project",
+        "variable",
+        "group",
+        "create",
+        "INVALID_NAME",
+        "--equals",
+        "staging",
+        "--json",
+      ],
+      { cwd: await pinnedCwd() },
+    );
+
+    expect(result.exitCode).toBe(2);
+    expect(resultFrame(result.json).envelope).toMatchObject({
+      ok: false,
+      error: { code: "VARIABLE.GROUP_INVALID_NAME" },
+    });
+    expect(calls.some((c) => c.method === "POST")).toBe(false);
+  });
+
+  it.each([
+    ["trailing separator", "qa-"],
+    ["double separator", "qa--1"],
+  ])("rejects group name with %s before calling the API", async (_desc, name) => {
+    const calls: Call[] = [];
+    const result = await makeCli(variableClient({ calls })).run(
+      [
+        "project",
+        "variable",
+        "group",
+        "create",
+        name,
+        "--equals",
+        "staging",
+        "--json",
+      ],
+      { cwd: await pinnedCwd() },
+    );
+
+    expect(result.exitCode).toBe(2);
+    expect(resultFrame(result.json).envelope).toMatchObject({
+      ok: false,
+      error: { code: "VARIABLE.GROUP_INVALID_NAME" },
+    });
+    expect(calls.some((c) => c.method === "POST")).toBe(false);
+  });
+
+  it("rejects a group name that starts with a separator", async () => {
+    const calls: Call[] = [];
+    const result = await makeCli(variableClient({ calls })).run(
+      [
+        "project",
+        "variable",
+        "group",
+        "create",
+        "--",
+        "-qa",
+        "--equals",
+        "staging",
+        "--json",
+      ],
+      { cwd: await pinnedCwd() },
+    );
+
+    expect(result.exitCode).toBe(2);
+    expect(calls.some((c) => c.method === "POST")).toBe(false);
+  });
+});
+
+describe("paginated variable list", () => {
+  it("collects all pages of variables in a group", async () => {
+    let page = 0;
+    const result = await makeCli(
+      variableClient({
+        routes: {
+          "GET /v1/variable-groups/{groupId}/variables": (_call) => {
+            page += 1;
+            if (page === 1) {
+              return {
+                data: {
+                  data: [
+                    {
+                      id: "v1",
+                      key: "FIRST",
+                      groupId: "production",
+                      updatedAt: "2024-01-01T00:00:00Z",
+                    },
+                  ],
+                  pagination: { hasMore: true, nextCursor: "cursor_2" },
+                },
+              };
+            }
+            return {
+              data: {
+                data: [
+                  {
+                    id: "v2",
+                    key: "SECOND",
+                    groupId: "production",
+                    updatedAt: "2024-01-02T00:00:00Z",
+                  },
+                ],
+                pagination: { hasMore: false, nextCursor: null },
+              },
+            };
+          },
+        },
+      }),
+    ).run(["project", "variable", "list", "--role", "production", "--json"], {
+      cwd: await pinnedCwd(),
+    });
+
+    expect(result.exitCode).toBe(0);
+    const envelope = resultFrame(result.json).envelope as {
+      ok: boolean;
+      result?: { groups: Array<{ variables: Array<{ key: string }> }> };
+    };
+    if (!envelope.result) {
+      throw new Error("expected ok result with data");
+    }
+    const keys = envelope.result.groups.flatMap((g) =>
+      g.variables.map((v) => v.key),
+    );
+    expect(keys).toContain("FIRST");
+    expect(keys).toContain("SECOND");
+    expect(page).toBe(2);
+  });
+});
+
+describe("paginated service lookup", () => {
+  it("collects services across multiple pages when resolving --service by name", async () => {
+    const calls: Call[] = [];
+    let page = 0;
+    await makeCli(
+      variableClient({
+        calls,
+        routes: {
+          "GET /v1/projects/{projectId}/branches": () => ({
+            data: {
+              data: [
+                {
+                  id: "br_main",
+                  gitName: "main",
+                  role: "production",
+                  isDefault: true,
+                },
+              ],
+              pagination: { hasMore: false, nextCursor: null },
+            },
+          }),
+          "GET /v1/services": () => {
+            page += 1;
+            if (page === 1) {
+              return {
+                data: {
+                  data: [{ id: "cps_other", name: "other" }],
+                  pagination: { hasMore: true, nextCursor: "cursor_2" },
+                },
+              };
+            }
+            return {
+              data: {
+                data: [{ id: "cps_api", name: "api" }],
+                pagination: { hasMore: false, nextCursor: null },
+              },
+            };
+          },
+          "GET /v1/projects/{projectId}/resolved-variables": () => ({
+            data: {
+              data: {
+                group: {
+                  id: "production",
+                  name: "production",
+                  class: "production",
+                },
+                variables: [],
+              },
+            },
+          }),
+        },
+      }),
+    ).run(
+      [
+        "project",
+        "variable",
+        "list",
+        "--branch",
+        "main",
+        "--service",
+        "api",
+        "--json",
+      ],
+      { cwd: await pinnedCwd() },
+    );
+
+    expect(page).toBe(2);
+    const resolvedCall = calls.find(
+      (c) => c.path === "/v1/projects/{projectId}/resolved-variables",
+    );
+    expect(resolvedCall?.init.params?.query).toMatchObject({
+      serviceId: "cps_api",
     });
   });
 });

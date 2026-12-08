@@ -8,6 +8,10 @@ import {
 import { CliStructuredError, ok } from "@prisma/cli-engine/protocol";
 import { listBranches } from "../../../controllers/branch";
 import {
+  type ApiErrorBody,
+  apiErrorDetail,
+} from "../../../lib/management-api-error";
+import {
   getResolvedVariables,
   listEnvVarsInGroup,
   listVariableGroups,
@@ -22,8 +26,11 @@ import { projectFlag, roleFlag, serviceFlag } from "./shared";
 const MANAGED_NOTE = "Managed by Prisma";
 const OVERRIDE_NOTE = "Override";
 
-function isManaged(isManagedBySystem: boolean | undefined): boolean {
-  return isManagedBySystem === true;
+function isManaged(
+  isManagedBySystem: boolean | undefined,
+  key: string,
+): boolean {
+  return isManagedBySystem === true || key.startsWith("COMPOSER_");
 }
 
 interface BranchKey {
@@ -33,7 +40,9 @@ interface BranchKey {
 }
 
 function toBranchKey(item: ResolvedVariable): BranchKey {
-  const note = isManaged(item.isManagedBySystem) ? MANAGED_NOTE : null;
+  const note = isManaged(item.isManagedBySystem, item.key)
+    ? MANAGED_NOTE
+    : null;
   if (item.source.type === "group") {
     return {
       key: item.key,
@@ -150,7 +159,7 @@ function groupsPresentations(
             rows: variables.map((v) => [
               v.key,
               v.id,
-              v.isManagedBySystem ? MANAGED_NOTE : "",
+              isManaged(v.isManagedBySystem, v.key) ? MANAGED_NOTE : "",
             ]),
           },
     );
@@ -308,17 +317,25 @@ export const projectVariableListCommand = defineCommand({
             query.cursor = cursor;
           }
           // biome-ignore lint/performance/noAwaitInLoops: service pagination must run sequentially.
-          // biome-ignore lint/suspicious/noExplicitAny: /v1/services is not in the published SDK yet
-          const { data: svcData, error: svcErr } = await (ctx.api.GET as any)(
-            "/v1/services",
-            { params: { query }, signal: ctx.signal },
-          );
+          const svcRaw = await ctx.api.GET("/v1/services", {
+            params: { query },
+            signal: ctx.signal,
+          });
+          const svcData = svcRaw.data;
+          const svcErr = svcRaw.error;
+          const svcResponse = svcRaw.response;
           if (svcErr || !svcData) {
+            const detail = apiErrorDetail(svcErr as ApiErrorBody);
             throw new CliStructuredError(
               "VARIABLE.API_ERROR",
               `Failed to list services on branch "${branchName}"`,
               {
-                why: "The API call to list services failed.",
+                why:
+                  detail.message ??
+                  `The Management API returned status ${svcResponse?.status ?? "unknown"}.`,
+                ...(svcResponse?.status !== undefined
+                  ? { meta: { status: svcResponse.status } }
+                  : {}),
                 nextActions: [
                   {
                     kind: "run-command",
@@ -329,15 +346,11 @@ export const projectVariableListCommand = defineCommand({
               },
             );
           }
-          const page = svcData as {
-            data: { id: string; name: string }[];
-            pagination: { hasMore: boolean; nextCursor: string | null };
-          };
-          allServices.push(...page.data);
-          if (!page.pagination.hasMore || !page.pagination.nextCursor) {
+          allServices.push(...svcData.data);
+          if (!svcData.pagination.hasMore || !svcData.pagination.nextCursor) {
             break;
           }
-          cursor = page.pagination.nextCursor;
+          cursor = svcData.pagination.nextCursor;
         }
 
         const byId = allServices.find((s) => s.id === serviceName);
@@ -463,7 +476,7 @@ export const projectVariableListCommand = defineCommand({
             key: row.key,
             id: row.id,
             updatedAt: row.updatedAt,
-            isManagedBySystem: isManaged(row.isManagedBySystem),
+            isManagedBySystem: isManaged(row.isManagedBySystem, row.key),
           }))
           .sort((a, b) => a.key.localeCompare(b.key)),
       });
