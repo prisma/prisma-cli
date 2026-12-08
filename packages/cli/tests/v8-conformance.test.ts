@@ -50,10 +50,10 @@ describe("conformance: validator no-throw", () => {
    * fails, which is the point: a new validator gets checked rather than
    * silently skipped.
    */
-  test("the shell mounts the service, composer, orm and skills sections", () => {
+  test("the shell mounts the service, deploy, orm and skills sections", () => {
     expect(sections.map((section) => section.name)).toEqual([
       "service",
-      "composer",
+      "deploy",
       "orm",
       "skills",
     ]);

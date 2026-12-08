@@ -1,6 +1,6 @@
 {
   "name": "@prisma/cli",
-  "version": "8.0.0-rc.41",
+  "version": "8.0.0-rc.42",
   "description": "Command-line interface for the Prisma Developer Platform.",
   "type": "module",
   "bin": {
@@ -50,9 +50,9 @@
   "dependencies": {
     "@manypkg/tools": "^2.1.2",
     "@prisma/cli-engine": "workspace:0.10.4",
-    "@prisma/composer": "0.41.3",
-    "@prisma/composer-cli": "0.41.3",
-    "@prisma/composer-prisma-cloud": "0.41.3",
+    "@prisma/composer": "0.42.0",
+    "@prisma/composer-cli": "0.42.0",
+    "@prisma/composer-prisma-cloud": "0.42.0",
     "@prisma/compute-sdk": "0.53.0",
     "@prisma/management-api-sdk": "1.110.0",
     "@prisma/orm-family-sql": "8.0.0-rc.28",
@@ -72,9 +72,9 @@
   "devDependencies": {
     "@prisma/credentials-store": "^7.8.0",
     "@prisma/studio-core": "0.38.0",
-    "@repo/cli-conformance": "workspace:8.0.0-rc.41",
-    "@repo/cli-telemetry": "workspace:8.0.0-rc.41",
-    "@repo/tsconfig": "workspace:8.0.0-rc.41",
+    "@repo/cli-conformance": "workspace:8.0.0-rc.42",
+    "@repo/cli-telemetry": "workspace:8.0.0-rc.42",
+    "@repo/tsconfig": "workspace:8.0.0-rc.42",
     "@types/node": "^22.19.19",
     "@types/cross-spawn": "^6.0.6",
     "esbuild": "0.28.2",
