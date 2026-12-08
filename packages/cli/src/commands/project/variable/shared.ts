@@ -161,13 +161,17 @@ export function rejectBranchWrite(
 
   throw new CliStructuredError(
     "VARIABLE.NO_BRANCH_WRITE",
-    "`prisma project variable` does not write to individual branches. Use --group or --role to target a variable group.",
+    "`prisma project variable` does not write overrides. Use --group or --role to target a variable group.",
     {
-      why: "`prisma project variable` writes branch variables to groups, and each branch receives the one group that matches its name.",
+      why: "Overrides (values set on one branch) are deprecated. Each branch receives the variables of one group, and a service can replace a value with its own service variable.",
       nextActions: [
         {
           kind: "user-choice",
           label: `Create a custom group for this branch with \`prisma project variable group create <name> --equals ${branchName}\`, then add the value with \`prisma project variable ${command} KEY=value --group <name>\`.`,
+        },
+        {
+          kind: "user-choice",
+          label: `To change or delete an existing override, run \`prisma project env update KEY=value --branch ${branchName}\` or \`prisma project env delete KEY --branch ${branchName}\`.`,
         },
       ],
     },

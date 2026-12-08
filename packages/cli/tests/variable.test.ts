@@ -286,12 +286,21 @@ describe("flag validation", () => {
       error: {
         code: "VARIABLE.NO_BRANCH_WRITE",
         summary:
-          "`prisma project variable` does not write to individual branches. Use --group or --role to target a variable group.",
+          "`prisma project variable` does not write overrides. Use --group or --role to target a variable group.",
+        why: expect.stringContaining(
+          "Overrides (values set on one branch) are deprecated.",
+        ),
         nextActions: [
           {
             kind: "user-choice",
             label: expect.stringContaining(
               "prisma project variable group create",
+            ),
+          },
+          {
+            kind: "user-choice",
+            label: expect.stringContaining(
+              "prisma project env delete KEY --branch feature/foo",
             ),
           },
         ],

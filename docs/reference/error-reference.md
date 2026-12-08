@@ -829,7 +829,7 @@ A `prisma project variable` write was run without `--group` or `--role`. Writes 
 
 ### VARIABLE.NO_BRANCH_WRITE
 
-A `prisma project variable` write passed `--branch`. These commands write branch variables to groups, never to a single branch. The fix is to use `--group <name>` or `--role production|preview` to target a group: create a custom group for that branch with `prisma project variable group create <name> --equals <branch>`, then add the value with `prisma project variable add --group <name>`. An existing per-branch override can still be changed with `prisma project env --branch`. Meta: none.
+A `prisma project variable` write passed `--branch`. These commands write branch variables to groups, never to a single branch. The fix is to use `--group <name>` or `--role production|preview` to target a group: create a custom group for that branch with `prisma project variable group create <name> --equals <branch>`, then add the value with `prisma project variable add --group <name>`. Overrides (values set on one branch) are deprecated. An existing override can still be changed or deleted with `prisma project env update|delete --branch`. Meta: none.
 
 ### VARIABLE.NOT_FOUND
 
