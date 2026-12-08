@@ -88,7 +88,7 @@ export function composerSectionMissingError(
   const paths = files.map((file) => file.path);
   return new CliStructuredError(
     "CLI.CONFIG_SECTION_INVALID",
-    `The 'composer' section is missing: ${
+    `The '${composerSection.name}' section is missing: ${
       paths.length === 0
         ? "no config file was found"
         : "no loaded config file declares it"
@@ -100,7 +100,7 @@ export function composerSectionMissingError(
       nextActions: [
         {
           kind: "user-choice",
-          label: `Declare the 'composer' section in ${paths[0] ?? "prisma.config.ts"}, then run the command again.`,
+          label: `Declare the '${composerSection.name}' section in ${paths[0] ?? "prisma.config.ts"}, then run the command again.`,
         },
       ],
       diagnostics,

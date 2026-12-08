@@ -15,7 +15,10 @@ import { ok } from "@prisma/cli-engine/protocol";
 import { createTestCli, mintTestJwt } from "@prisma/cli-engine/testing";
 import { defineConfig as composer } from "@prisma/composer/config";
 import { nodeBuild } from "@prisma/composer/node/control";
-import { createComposerFamily } from "@prisma/composer-cli/family";
+import {
+  composerSection,
+  createComposerFamily,
+} from "@prisma/composer-cli/family";
 import { createOperationsDouble } from "@prisma/composer-cli/testing";
 import {
   type BuildOutput,
@@ -230,7 +233,9 @@ beforeEach(() => {
 
 describe("deploy: which path runs", () => {
   it("runs Composer's deploy unchanged when a config file declares a composer section", async () => {
-    const h = await harness({ config: { composer: COMPOSER_SECTION } });
+    const h = await harness({
+      config: { [composerSection.name]: COMPOSER_SECTION },
+    });
 
     const result = await h.run(["deploy", "--environment", "staging"]);
 
@@ -251,7 +256,9 @@ describe("deploy: which path runs", () => {
   });
 
   it("reports an invalid composer section as Composer does, and deploys nothing", async () => {
-    const h = await harness({ config: { composer: { extensions: "no" } } });
+    const h = await harness({
+      config: { [composerSection.name]: { extensions: "no" } },
+    });
 
     const result = await h.run(["deploy", "--json"]);
 
@@ -296,7 +303,9 @@ describe("deploy: which path runs", () => {
       ok: false,
       error: {
         code: "CLI.CONFIG_SECTION_INVALID",
-        summary: expect.stringContaining("The 'composer' section is missing"),
+        summary: expect.stringContaining(
+          `The '${composerSection.name}' section is missing`,
+        ),
       },
       diagnostics: [{ code: "CONFIG.SECTION_MISSING" }],
     });
@@ -869,7 +878,7 @@ describe("deploy: what Composer's deploy receives and prints", () => {
   it("prints the result as a Composer deploy does", async () => {
     const service = await harness();
     const composerApp = await harness({
-      config: { composer: COMPOSER_SECTION },
+      config: { [composerSection.name]: COMPOSER_SECTION },
     });
 
     const fromService = await service.run(["deploy"]);

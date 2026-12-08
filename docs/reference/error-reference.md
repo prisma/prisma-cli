@@ -278,7 +278,7 @@ The user passed a Prisma 7 flag that the same-named Prisma 8 command does not ac
 
 ## CONFIG
 
-These codes come from Composer, the command family behind `prisma dev` and `prisma deploy`. They report a problem with the `composer` section of `prisma.config.ts`, or with what its `config` and `secrets` adapters return, and are raised before Composer starts the app.
+These codes come from Composer, the command family behind `prisma dev` and `prisma deploy`. They report a problem with the `composer` section of `prisma.config.ts` (named `deploy` in the Composer releases that rename it), or with what its `config` and `secrets` adapters return, and are raised before Composer starts the app.
 
 ### CONFIG.ADAPTER_FAILED
 
@@ -331,6 +331,10 @@ A `prisma-composer.config.*` file sits beside `prisma.config.ts`. Composer no lo
 ### CONFIG.SECRET_AS_PLAIN_VALUE
 
 A plain value would hold the value of a secret that an `envSecret()` in the app reads: either a field of the root input or a configuration key. Composer writes every plain value it read to a file for the app's process and never writes a secret to a file, so it refuses. The message names where the value is and which secret, never the value. The fix is to read the secret with `envSecret('<NAME>')` where it is used, or to give the plain value text that does not contain the secret. Meta: none.
+
+### CONFIG.SECTION_TWICE
+
+A `prisma.config.ts` sets both `deploy` and `composer`. It is raised only when the installed Composer names its section `deploy`, the name that replaces `composer`, so the file declares the section twice, and using one would silently ignore the other. With an earlier Composer, `deploy` is an unknown section instead (`CLI.CONFIG_UNKNOWN_SECTION`). The summary names the file and both keys, and `where.path` is the file. The fix is to keep `deploy` and delete `composer`. Exits 2. Meta: none.
 
 ## DEPLOY
 
