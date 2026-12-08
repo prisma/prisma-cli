@@ -65,23 +65,47 @@ export function resolveConnection(
   });
 }
 
+/**
+ * The URL with its passwords replaced, and every form of each password
+ * a driver's error text could carry: as written in the URL (percent
+ * escapes and all) and decoded.
+ */
 function redact(url: URL): { redacted: string; secrets: string[] } {
   const copy = new URL(url);
-  const secrets: string[] = [];
+  const secrets = new Set<string>();
   if (copy.password !== "") {
-    // Drivers see the decoded password; a malformed escape cannot be
-    // decoded, and is then redacted as written.
-    const decoded = Result.try(() => decodeURIComponent(copy.password));
-    secrets.push(decoded.isOk() ? decoded.value : copy.password);
+    addForms(secrets, copy.password);
     copy.password = "****";
   }
-  for (const [name, value] of url.searchParams) {
-    if (PASSWORD_PARAM.test(name) && value !== "") {
-      secrets.push(value);
+  for (const pair of url.search.slice(1).split("&")) {
+    const at = pair.indexOf("=");
+    const name = at === -1 ? pair : pair.slice(0, at);
+    const written = at === -1 ? "" : pair.slice(at + 1);
+    if (PASSWORD_PARAM.test(name) && written !== "") {
+      addForms(secrets, written.replaceAll("+", " "));
+      addForms(secrets, written);
+    }
+  }
+  for (const name of new Set(url.searchParams.keys())) {
+    if (PASSWORD_PARAM.test(name) && url.searchParams.get(name) !== "") {
       copy.searchParams.set(name, "****");
     }
   }
-  return { redacted: copy.toString(), secrets };
+  // Longest first, so redactIn never leaves the rest of a secret that
+  // contains a shorter one.
+  return {
+    redacted: copy.toString(),
+    secrets: [...secrets].sort((a, b) => b.length - a.length),
+  };
+}
+
+/** A malformed escape does not decode; the written form still counts. */
+function addForms(secrets: Set<string>, written: string): void {
+  secrets.add(written);
+  const decoded = Result.try(() => decodeURIComponent(written));
+  if (decoded.isOk()) {
+    secrets.add(decoded.value);
+  }
 }
 
 /** Removes the connection's credentials from text a driver wrote. */

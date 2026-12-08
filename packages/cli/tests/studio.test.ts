@@ -116,6 +116,27 @@ describe("resolveConnection", () => {
     );
   });
 
+  it("redacts encoded passwords from driver errors in both forms", () => {
+    const resolved = resolveConnection(
+      "postgresql://app:p%40ss@db.example/app?password=s%33cr%33t",
+      WORK_DIR,
+    );
+    if (resolved.isErr()) {
+      throw resolved.error;
+    }
+    expect(resolved.value.redacted).toBe(
+      "postgresql://app:****@db.example/app?password=****",
+    );
+    expect(
+      redactIn(
+        "failed for postgresql://app:p%40ss@db.example/app?password=s%33cr%33t (p@ss, s3cr3t)",
+        resolved.value,
+      ),
+    ).toBe(
+      "failed for postgresql://app:****@db.example/app?password=**** (****, ****)",
+    );
+  });
+
   it("redacts a password whose escapes do not decode, as written", () => {
     const resolved = resolveConnection(
       "postgres://app:50%zz@localhost/db",
@@ -124,7 +145,7 @@ describe("resolveConnection", () => {
     expect(resolved.isOk() && resolved.value.redacted).toBe(
       "postgres://app:****@localhost/db",
     );
-    expect(resolved.isOk() && resolved.value.secrets).toEqual(["50%zz"]);
+    expect(resolved.isOk() && resolved.value.secrets).toContain("50%zz");
   });
 
   it("leaves a URL without a password alone", () => {
