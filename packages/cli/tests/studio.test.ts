@@ -14,7 +14,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { StreamEvent } from "@prisma/cli-engine";
 import type { Executor } from "@prisma/studio-core/data";
@@ -87,7 +87,9 @@ describe("resolveConnection", () => {
 
   it("resolves a relative SQLite path against the base directory", () => {
     const resolved = resolveConnection("file:./prisma/dev.db?mode=ro", "/app");
-    expect(resolved.isOk() && resolved.value.target).toBe("/app/prisma/dev.db");
+    expect(resolved.isOk() && resolved.value.target).toBe(
+      resolve("/app", "prisma", "dev.db"),
+    );
   });
 
   it("hides the password, in the URL and in query parameters", () => {
@@ -112,6 +114,17 @@ describe("resolveConnection", () => {
     expect(inQuery.isOk() && inQuery.value.redacted).toBe(
       "mysql://app@db.example.com/shop?password=****",
     );
+  });
+
+  it("redacts a password whose escapes do not decode, as written", () => {
+    const resolved = resolveConnection(
+      "postgres://app:50%zz@localhost/db",
+      WORK_DIR,
+    );
+    expect(resolved.isOk() && resolved.value.redacted).toBe(
+      "postgres://app:****@localhost/db",
+    );
+    expect(resolved.isOk() && resolved.value.secrets).toEqual(["50%zz"]);
   });
 
   it("leaves a URL without a password alone", () => {

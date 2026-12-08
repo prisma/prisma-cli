@@ -69,7 +69,10 @@ function redact(url: URL): { redacted: string; secrets: string[] } {
   const copy = new URL(url);
   const secrets: string[] = [];
   if (copy.password !== "") {
-    secrets.push(decodeURIComponent(copy.password));
+    // Drivers see the decoded password; a malformed escape cannot be
+    // decoded, and is then redacted as written.
+    const decoded = Result.try(() => decodeURIComponent(copy.password));
+    secrets.push(decoded.isOk() ? decoded.value : copy.password);
     copy.password = "****";
   }
   for (const [name, value] of url.searchParams) {

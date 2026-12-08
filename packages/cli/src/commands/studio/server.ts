@@ -20,6 +20,7 @@ import {
 } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
+import { pipeline } from "node:stream";
 import { text } from "node:stream/consumers";
 import type { CliStructuredError } from "@prisma/cli-engine/protocol";
 import type { Executor } from "@prisma/studio-core/data";
@@ -390,7 +391,9 @@ function sendAsset(
   });
   stream.once("open", () => {
     response.writeHead(200, { ...HEADERS, "Content-Type": contentType });
-    stream.pipe(response);
+    // pipeline, not pipe: a response the browser abandons also closes
+    // the file.
+    pipeline(stream, response, () => {});
   });
 }
 
