@@ -7,6 +7,7 @@ import {
   loadConfig,
   type Runtime,
 } from "@prisma/cli-engine";
+import { composerSection } from "@prisma/composer-cli/family";
 import { runTelemetry } from "@repo/cli-telemetry";
 import open from "open";
 import {
@@ -108,11 +109,56 @@ function memoizedConfigLoader(
   return (configPath) => {
     let load = loads.get(configPath);
     if (load === undefined) {
-      load = loadConfig(proc.cwd(), configPath, getCliVersion());
+      load = loadConfig(proc.cwd(), configPath, getCliVersion()).then(
+        (loaded) => presentComposerSection(loaded, composerSection.name),
+      );
       loads.set(configPath, load);
     }
     return load;
   };
+}
+
+/**
+ * Composer's section is `deploy` in prisma.config.ts, and `composer` is
+ * its former name. The engine reads a section under one name only, so
+ * each file's section, under either key, is handed on under `name`: the
+ * name of Composer's section token in the installed Composer. A file
+ * that sets both keys is refused, because using one would silently
+ * ignore the other.
+ */
+export function presentComposerSection(
+  loaded: LoadedConfig,
+  name: string,
+): LoadedConfig {
+  const twice: LoadedConfig["diagnostics"][number][] = [];
+  const files = loaded.files.map((file) => {
+    const { deploy, composer, ...rest } = file.sections;
+    if (deploy !== undefined && composer !== undefined) {
+      twice.push({
+        section: null,
+        diagnostic: {
+          code: "CONFIG.SECTION_TWICE",
+          severity: "error",
+          summary: `${file.path} sets both \`deploy\` and \`composer\`, so it declares the deploy section twice.`,
+          why: "`composer` is the former name of the `deploy` section.",
+          nextActions: [
+            {
+              kind: "user-choice",
+              label: "Keep `deploy` and delete `composer`.",
+            },
+          ],
+          where: { path: file.path },
+        },
+      });
+      return { path: file.path, sections: rest };
+    }
+    const section = deploy ?? composer;
+    return {
+      path: file.path,
+      sections: section === undefined ? rest : { ...rest, [name]: section },
+    };
+  });
+  return { files, diagnostics: [...loaded.diagnostics, ...twice] };
 }
 
 /**

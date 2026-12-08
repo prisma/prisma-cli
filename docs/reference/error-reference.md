@@ -20,7 +20,7 @@ Namespaces:
 | `BUCKET` | Bucket and bucket-key management (`prisma bucket`) |
 | `BUILD` | Listing builds and reading a build's log (`prisma build`) |
 | `CLI` | Engine-level invocation: arguments, config loading, prompts, consent, credentials, child processes |
-| `CONFIG` | The `composer` section of `prisma.config.ts` and its `config` and `secrets` adapters (`prisma dev`, `prisma deploy`) |
+| `CONFIG` | The `deploy` section of `prisma.config.ts` and its `config` and `secrets` adapters (`prisma dev`, `prisma deploy`) |
 | `DEPLOY` | Deploying, listing and destroying a Composer app (`prisma deploy`, `prisma deploy list`, and the `deploy` and `destroy` operations of `@prisma/composer/control`), and building the one Service of a repository with no Composer config (`prisma deploy`), whose codes start with `DEPLOY.SERVICE_` |
 | `DEV` | Running an app on this machine with Composer (`prisma dev`, `prisma dev url`, `prisma dev stop`, `prisma emulator list`) |
 | `FEEDBACK` | Sending product feedback (`prisma feedback`) |
@@ -277,15 +277,15 @@ The user passed a Prisma 7 flag that the same-named Prisma 8 command does not ac
 
 ## CONFIG
 
-These codes come from Composer, the command family behind `prisma dev` and `prisma deploy`. They report a problem with the `composer` section of `prisma.config.ts`, or with what its `config` and `secrets` adapters return, and are raised before Composer starts the app.
+These codes come from Composer, the command family behind `prisma dev` and `prisma deploy`. They report a problem with the `deploy` section of `prisma.config.ts` (`composer` is its former name, and is still read), or with what its `config` and `secrets` adapters return, and are raised before Composer starts the app.
 
 ### CONFIG.ADAPTER_FAILED
 
-An adapter in `composer.config` or `composer.secrets` threw while reading the values for the environment. `why` carries the adapter's own error message, and `where.path` is the `prisma.config.ts` that lists it. The fix is to fix the adapter, or to remove it from the list. Meta: `field` (the list and index, such as `secrets[0]`).
+An adapter in `deploy.config` or `deploy.secrets` threw while reading the values for the environment. `why` carries the adapter's own error message, and `where.path` is the `prisma.config.ts` that lists it. The fix is to fix the adapter, or to remove it from the list. Meta: `field` (the list and index, such as `secrets[0]`).
 
 ### CONFIG.ADAPTER_INVALID
 
-An adapter in `composer.config` or `composer.secrets` returned something other than an object of values: a function (usually an adapter factory listed without calling it, such as `dotenv` instead of `dotenv()`), a non-object, or, in `secrets`, a value that is not text. The fix is to return an object whose keys are the value names and, for secrets, whose values are strings. `where.path` is the `prisma.config.ts` that lists the adapter. Meta: `field` (the list and index, such as `config[1]`).
+An adapter in `deploy.config` or `deploy.secrets` returned something other than an object of values: a function (usually an adapter factory listed without calling it, such as `dotenv` instead of `dotenv()`), a non-object, or, in `secrets`, a value that is not text. The fix is to return an object whose keys are the value names and, for secrets, whose values are strings. `where.path` is the `prisma.config.ts` that lists the adapter. Meta: `field` (the list and index, such as `config[1]`).
 
 ### CONFIG.DESCRIPTOR_KIND_MISMATCH
 
@@ -297,39 +297,43 @@ A configured extension has no descriptor for a node type the app uses. `why` lis
 
 ### CONFIG.ENTRY_MISSING
 
-No entry module is set, so there is no app to load. The entry is the module whose default export is the app root, built with `module(...)`. The fix is to set `entry: './module.ts'` in the `composer` section of `prisma.config.ts`, or to pass `--entry <path>`. Meta: `field` (the field at fault, when there is one), `findings` (every problem the check found; the envelope reports the first).
+No entry module is set, so there is no app to load. The entry is the module whose default export is the app root, built with `module(...)`. The fix is to set `entry: './module.ts'` in the `deploy` section of `prisma.config.ts`, or to pass `--entry <path>`. Meta: `field` (the field at fault, when there is one), `findings` (every problem the check found; the envelope reports the first).
 
 ### CONFIG.EXTENSION_DUPLICATE
 
-The same extension is listed more than once in `composer.extensions`. The fix is to remove the repeated entry. Meta: `field` (the field at fault, when there is one), `findings` (every problem the check found; the envelope reports the first).
+The same extension is listed more than once in `deploy.extensions`. The fix is to remove the repeated entry. Meta: `field` (the field at fault, when there is one), `findings` (every problem the check found; the envelope reports the first).
 
 ### CONFIG.EXTENSION_MISSING
 
-The app uses a node from an extension that is not listed in `composer.extensions`. The fix is to import the extension's `/control` entry in `prisma.config.ts` and add its descriptor to `extensions`. Meta: `extension`, `type`.
+The app uses a node from an extension that is not listed in `deploy.extensions`. The fix is to import the extension's `/control` entry in `prisma.config.ts` and add its descriptor to `extensions`. Meta: `extension`, `type`.
 
 ### CONFIG.FIELD_INVALID
 
-A field of the `composer` section has the wrong shape, for example an `entry` that is not a non-empty string, a `state` that is not a state descriptor, or an extension entry whose `nodes` is not an object. The summary names the field and the shape it must have. Meta: `field` (the field at fault, when there is one), `findings` (every problem the check found; the envelope reports the first).
+A field of the `deploy` section has the wrong shape, for example an `entry` that is not a non-empty string, a `state` that is not a state descriptor, or an extension entry whose `nodes` is not an object. The summary names the field and the shape it must have. Meta: `field` (the field at fault, when there is one), `findings` (every problem the check found; the envelope reports the first).
 
 ### CONFIG.FIELD_RETIRED
 
-The `composer` section uses a field Composer no longer reads, such as `configPath`, which pointed at the retired `prisma-composer.config.ts`. The fix is to move what that field pointed at into the `composer` section itself. Meta: `field` (the field at fault, when there is one), `findings` (every problem the check found; the envelope reports the first).
+The `deploy` section uses a field Composer no longer reads, such as `configPath`, which pointed at the retired `prisma-composer.config.ts`. The fix is to move what that field pointed at into the `deploy` section itself. Meta: `field` (the field at fault, when there is one), `findings` (every problem the check found; the envelope reports the first).
 
 ### CONFIG.FIELD_UNKNOWN
 
-The `composer` section has a field Composer does not know. The section takes only `entry`, `extensions`, `state`, `config` and `secrets`. The fix is to remove the field, or, when the field is `composer`, to pass the `composer` property of the config export rather than the whole export. Meta: `field` (the field at fault, when there is one), `findings` (every problem the check found; the envelope reports the first).
+The `deploy` section has a field Composer does not know. The section takes only `entry`, `extensions`, `state`, `config` and `secrets`. The fix is to remove the field, or, when the field is `deploy` or `composer`, to pass that property of the config export rather than the whole export. Meta: `field` (the field at fault, when there is one), `findings` (every problem the check found; the envelope reports the first).
 
 ### CONFIG.FILE_MISSING
 
-The config file Composer was given does not exist. The fix is to pass the path of the `prisma.config.ts` that declares the `composer` section. Meta: `field` (the field at fault, when there is one), `findings` (every problem the check found; the envelope reports the first).
+The config file Composer was given does not exist. The fix is to pass the path of the `prisma.config.ts` that declares the `deploy` section. Meta: `field` (the field at fault, when there is one), `findings` (every problem the check found; the envelope reports the first).
 
 ### CONFIG.FILE_RETIRED
 
-A `prisma-composer.config.*` file sits beside `prisma.config.ts`. Composer no longer reads that file, so its settings would be ignored without notice. The fix is to move its settings into the `composer` section of `prisma.config.ts` and delete the file. Meta: `field` (the field at fault, when there is one), `findings` (every problem the check found; the envelope reports the first).
+A `prisma-composer.config.*` file sits beside `prisma.config.ts`. Composer no longer reads that file, so its settings would be ignored without notice. The fix is to move its settings into the `deploy` section of `prisma.config.ts` and delete the file. Meta: `field` (the field at fault, when there is one), `findings` (every problem the check found; the envelope reports the first).
 
 ### CONFIG.SECRET_AS_PLAIN_VALUE
 
 A plain value would hold the value of a secret that an `envSecret()` in the app reads: either a field of the root input or a configuration key. Composer writes every plain value it read to a file for the app's process and never writes a secret to a file, so it refuses. The message names where the value is and which secret, never the value. The fix is to read the secret with `envSecret('<NAME>')` where it is used, or to give the plain value text that does not contain the secret. Meta: none.
+
+### CONFIG.SECTION_TWICE
+
+A `prisma.config.ts` sets both `deploy` and `composer`. `composer` is the former name of the `deploy` section, so the file declares the section twice, and using one would silently ignore the other. The summary names the file and both keys, and `where.path` is the file. The fix is to keep `deploy` and delete `composer`. Exits 2. Meta: none.
 
 ## DEPLOY
 
@@ -377,19 +381,19 @@ An extension's preflight step failed before the engine ran, or the preflight res
 
 ### DEPLOY.SERVICE_BUILD_FAILED
 
-`prisma deploy` in a repository with no `composer` section ran the Service's build command, and it exited with an error. Nothing was deployed. The command's output is printed before the error (in `--json` mode, as `output` events with `source: "build"`), and `meta.output` holds the end of it. The fix is to run the build command in the Service folder and fix what it reports, or to set `build` in the `service` section of `prisma.config.ts`. Meta: `command`, `seconds`, `output`.
+`prisma deploy` in a repository with no `deploy` section ran the Service's build command, and it exited with an error. Nothing was deployed. The command's output is printed before the error (in `--json` mode, as `output` events with `source: "build"`), and `meta.output` holds the end of it. The fix is to run the build command in the Service folder and fix what it reports, or to set `build` in the `service` section of `prisma.config.ts`. Meta: `command`, `seconds`, `output`.
 
 ### DEPLOY.SERVICE_FILES_OUTSIDE_FOLDER
 
-`prisma deploy` in a repository with no `composer` section built the Service, and its server imports files from outside the Service folder. The build output holds only files of the Service folder, so nothing was deployed. The message names the first such file. This is the case for a member of an npm, pnpm, yarn or Bun workspace, whose packages are installed at the workspace root. A member of a workspace cannot be deployed as a Service yet. The fix is to deploy a Service that installs its packages in its own folder.
+`prisma deploy` in a repository with no `deploy` section built the Service, and its server imports files from outside the Service folder. The build output holds only files of the Service folder, so nothing was deployed. The message names the first such file. This is the case for a member of an npm, pnpm, yarn or Bun workspace, whose packages are installed at the workspace root. A member of a workspace cannot be deployed as a Service yet. The fix is to deploy a Service that installs its packages in its own folder.
 
 ### DEPLOY.SERVICE_INSTALL_FAILED
 
-`prisma deploy` in a repository with no `composer` section ran the Service's install command, and it exited with an error. Nothing was built or deployed. The command's output is printed before the error (in `--json` mode, as `output` events with `source: "build"`), and `meta.output` holds the end of it. The fix is to run the install command in the Service folder and fix what it reports, or to set `install` in the `service` section of `prisma.config.ts`. Meta: `command`, `seconds`, `output`.
+`prisma deploy` in a repository with no `deploy` section ran the Service's install command, and it exited with an error. Nothing was built or deployed. The command's output is printed before the error (in `--json` mode, as `output` events with `source: "build"`), and `meta.output` holds the end of it. The fix is to run the install command in the Service folder and fix what it reports, or to set `install` in the `service` section of `prisma.config.ts`. Meta: `command`, `seconds`, `output`.
 
 ### DEPLOY.SERVICE_NO_START
 
-`prisma deploy` in a repository with no `composer` section found no way to start the Service, so nothing was deployed. No rule matched: the `start` script is missing or runs a development server, the build wrote no folder with a server file or a static site, and the folder holds no entry file such as `index.ts`. A folder counts when the build created it or wrote a file in it. The fix is to add a `start` script to `package.json`, or to set `start` (a command) or `static` (a folder of static files) in the `service` section of `prisma.config.ts`. Meta: none.
+`prisma deploy` in a repository with no `deploy` section found no way to start the Service, so nothing was deployed. No rule matched: the `start` script is missing or runs a development server, the build wrote no folder with a server file or a static site, and the folder holds no entry file such as `index.ts`. A folder counts when the build created it or wrote a file in it. The fix is to add a `start` script to `package.json`, or to set `start` (a command) or `static` (a folder of static files) in the `service` section of `prisma.config.ts`. Meta: none.
 
 ### DEPLOY.STACK_WRITE_FAILED
 

@@ -8,6 +8,7 @@ import { createTestCli, mintTestJwt } from "@prisma/cli-engine/testing";
 import { defineConfig as composer } from "@prisma/composer/config";
 import { nodeBuild } from "@prisma/composer/node/control";
 import {
+  composerSection,
   createComposerFamily,
   type DeployedNode,
   type ListDeployed,
@@ -118,7 +119,7 @@ function shell(emulators: Listing = listing([])) {
       dev: cliGroups.dev,
       emulator: cliGroups.emulator,
     },
-    config: { composer: COMPOSER_SECTION },
+    config: { [composerSection.name]: COMPOSER_SECTION },
     sessions: [
       {
         workspaceId: "ws_1",

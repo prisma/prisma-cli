@@ -79,7 +79,7 @@ this install plus `prisma skills sync`, not before.
 
 One config file, `prisma.config.ts`, configures the CLI and every product
 it runs. Each top-level key is a section owned by one product, and this CLI
-recognises exactly four: `orm`, `composer`, `service`, and `skills`. The composed
+recognises exactly four: `orm`, `deploy`, `service`, and `skills`. The composed
 shape:
 
 ```ts
@@ -93,7 +93,7 @@ import {
 import { defineConfig as orm } from "@prisma/orm-postgres/config";
 
 export default definePrismaConfig({
-  composer: composer({
+  deploy: composer({
     entry: "./module.ts",
     extensions: [prismaCloud(), nodeBuild()],
     state: prismaState(),
@@ -103,13 +103,14 @@ export default definePrismaConfig({
 });
 ```
 
-`dev` reads the `composer` section and nothing else; what goes in it belongs
-to `prisma-composer-core-concepts`. `deploy` reads the `composer` section
-when a file declares one. When none does, `deploy` deploys the folder as one
+`dev` reads the `deploy` section and nothing else; what goes in it belongs
+to `prisma-composer-core-concepts`. `deploy` reads the `deploy` section
+when a file declares one. `composer`, the section's former name, is still
+read; a file that sets both is refused with `CONFIG.SECTION_TWICE`. When none does, `deploy` deploys the folder as one
 Service and reads the `service` section (see below). A separate
 `prisma-composer.config.ts` is no longer read, and the old setup is refused,
 never silently ignored: `CONFIG.SECTION_MISSING` when no loaded
-`prisma.config.ts` declares a `composer` section, `CONFIG.FIELD_RETIRED`
+`prisma.config.ts` declares a `deploy` section, `CONFIG.FIELD_RETIRED`
 when the section still has `configPath`, and `CONFIG.FILE_RETIRED` when a
 `prisma-composer.config.*` sits next to the declaring `prisma.config.ts`.
 All three arrive under the CLI's `CLI.CONFIG_SECTION_INVALID`. For
@@ -212,7 +213,7 @@ branch pushes. A connected repository without the workflow gets branch
 bookkeeping and preview teardown from the platform, and no builds.
 
 **CLI.** `prisma deploy` deploys production directly; add `--environment <name>`
-for a preview. It deploys the entry file named by `entry` in the `composer`
+for a preview. It deploys the entry file named by `entry` in the `deploy`
 section of `prisma.config.ts`; `--entry <path>` overrides it. `prisma deploy
 list` (same `--environment`) lists each deployed node's address, kind, platform ID
 and URL. Authenticate once with `prisma auth login`
@@ -222,7 +223,7 @@ runs. The first deploy creates the project, named after your module; the
 name must be unique in the workspace, and `--name` deploys under a different
 one.
 
-Before deploying, configure the Composer root module and the `composer`
+Before deploying, configure the Composer root module and the `deploy`
 section in `prisma.config.ts`, then build the app. A new project also needs
 a region in `prismaCloud({ region: ... })` or `PRISMA_REGION`. The
 [deployment guide](https://www.prisma.io/docs/composer/deploying) covers
@@ -232,7 +233,7 @@ deployable app.
 Both paths converge the same declaration, so they are mutually idempotent:
 a repo can be connected to GitHub and still be deployed from the CLI.
 
-**A repository with no `composer` section.** `prisma deploy` deploys the
+**A repository with no `deploy` section.** `prisma deploy` deploys the
 current folder as one Service, with no Composer files to write and no
 framework rules. It runs the repository's own commands: install (from the
 lockfile), build (the `build` script), and start. Start is the first of: the

@@ -157,7 +157,7 @@ export const composerCommandFamily: CommandFamily = createComposerFamily();
 /**
  * `deploy` is the shell's own command: Composer's deploy when the
  * repository has a Composer config, a deploy of the folder as one Service
- * otherwise. It is a family of its own because it reads the `composer`
+ * otherwise. It is a family of its own because it reads the `deploy`
  * section through a validator that accepts a missing section.
  */
 export const deployCommand = createDeployCommand(

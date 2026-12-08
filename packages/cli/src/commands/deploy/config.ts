@@ -15,11 +15,12 @@ import type { ServiceConfig } from "@prisma/compute-sdk/service";
 export type ComposerConfig =
   typeof composerSection extends ConfigSection<infer T> ? T : never;
 
-/** The code Composer's validator gives when no loaded prisma.config.ts declares a `composer` section. */
+/** The code Composer's validator gives when no loaded prisma.config.ts declares its section. */
 const COMPOSER_SECTION_MISSING = "CONFIG.SECTION_MISSING";
 
 /**
- * The `composer` section as `deploy` reads it. Composer's own validator
+ * Composer's section, `deploy` in prisma.config.ts, as the `deploy`
+ * command reads it. Composer's own validator
  * decides everything: when it reports the section missing, the value is
  * undefined and `deploy` deploys the folder as one Service. Every other
  * answer, valid or not, is Composer's and is passed on unchanged.
@@ -41,13 +42,13 @@ export const deployConfigSection = defineConfigSection<
   },
 });
 
-/** The file names Composer read its configuration from before the `composer` section replaced them. */
+/** The file names Composer read its configuration from before its section in prisma.config.ts replaced them. */
 const RETIRED_COMPOSER_CONFIG_FILES = ["ts", "mts", "mjs", "js"].map(
   (extension) => `prisma-composer.config.${extension}`,
 );
 
 /**
- * True when a repository with no `composer` section is still a Composer
+ * True when a repository with no `deploy` section is still a Composer
  * app: `--entry` names a file that exists, or a prisma-composer.config.*
  * file is present. An `--entry` that names no file does not count, because
  * prisma/cloud-deploy-action always passes `--entry module.ts`.
@@ -74,7 +75,7 @@ export function isComposerApp(input: {
 }
 
 /**
- * The error for a Composer app that has no `composer` section. It is the
+ * The error for a Composer app that has no `deploy` section. It is the
  * engine's error for a missing section with Composer's own finding beside
  * it, which is what `deploy` printed when it needed the section.
  */
@@ -88,19 +89,17 @@ export function composerSectionMissingError(
   const paths = files.map((file) => file.path);
   return new CliStructuredError(
     "CLI.CONFIG_SECTION_INVALID",
-    `The 'composer' section is missing: ${
+    `The 'deploy' section is missing: ${
       paths.length === 0
         ? "no config file was found"
         : "no loaded config file declares it"
     }.`,
     {
-      ...(paths.length === 0
-        ? {}
-        : { why: `Config files loaded, nearest first: ${paths.join(", ")}.` }),
+      why: `${paths.length === 0 ? "" : `Config files loaded, nearest first: ${paths.join(", ")}. `}The section's former name, 'composer', is still read.`,
       nextActions: [
         {
           kind: "user-choice",
-          label: `Declare the 'composer' section in ${paths[0] ?? "prisma.config.ts"}, then run the command again.`,
+          label: `Declare the 'deploy' section in ${paths[0] ?? "prisma.config.ts"}, then run the command again.`,
         },
       ],
       diagnostics,

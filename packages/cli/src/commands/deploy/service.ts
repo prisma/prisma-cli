@@ -303,7 +303,7 @@ export async function deployService(
     { files: [moduleFile], keys: {} },
   );
   if (!composerConfig.ok) {
-    throw new Error("Composer refused the generated `composer` section");
+    throw new Error("Composer refused the generated `deploy` section");
   }
 
   // Composer resolves a relative report path against its working folder, which is the deploy folder here.
