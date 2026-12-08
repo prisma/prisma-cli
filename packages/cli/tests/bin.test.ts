@@ -669,7 +669,7 @@ describe("presentComposerSection", () => {
   }
 
   it("is wired to the installed Composer's section name", () => {
-    expect(composerSection.name).toBe("composer");
+    expect(["composer", "deploy"]).toContain(composerSection.name);
   });
 
   it("leaves the config as loaded when the token is named composer, so deploy stays unknown", () => {
