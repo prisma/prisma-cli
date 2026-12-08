@@ -390,6 +390,12 @@ function sendAsset(
     }
   });
   stream.once("open", () => {
+    // The browser can leave before the file opens; this callback runs
+    // outside handleRequest's catch, so it must not throw.
+    if (response.destroyed) {
+      stream.destroy();
+      return;
+    }
     response.writeHead(200, { ...HEADERS, "Content-Type": contentType });
     // pipeline, not pipe: a response the browser abandons also closes
     // the file.
