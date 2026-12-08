@@ -264,13 +264,17 @@ describe("flag validation", () => {
     });
   });
 
-  it("rejects --branch on variable add and recommends a group", async () => {
+  it.each([
+    "add",
+    "update",
+    "delete",
+  ])("variable %s does not accept --branch", async (command) => {
     const result = await makeCli(variableClient()).run(
       [
         "project",
         "variable",
-        "add",
-        "KEY=val",
+        command,
+        command === "delete" ? "KEY" : "KEY=val",
         "--branch",
         "feature/foo",
         "--group",
@@ -281,77 +285,10 @@ describe("flag validation", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
-      ok: false,
-      error: {
-        code: "VARIABLE.NO_BRANCH_WRITE",
-        summary:
-          "`prisma project variable` does not write overrides. Use --group or --role to target a variable group.",
-        why: expect.stringContaining(
-          "Overrides (values set on one branch) are deprecated.",
-        ),
-        nextActions: [
-          {
-            kind: "user-choice",
-            label: expect.stringContaining(
-              "prisma project variable group create",
-            ),
-          },
-          {
-            kind: "user-choice",
-            label: expect.stringContaining(
-              "prisma project env delete KEY --branch feature/foo",
-            ),
-          },
-        ],
-      },
-    });
-  });
-
-  it("rejects --branch on variable update", async () => {
-    const result = await makeCli(variableClient()).run(
-      [
-        "project",
-        "variable",
-        "update",
-        "KEY=val",
-        "--branch",
-        "feature/foo",
-        "--group",
-        "production",
-        "--json",
-      ],
-      { cwd: await pinnedCwd() },
+    expect(resultFrame(result.json).envelope).toMatchObject({ ok: false });
+    expect(JSON.stringify(resultFrame(result.json).envelope)).toContain(
+      "branch",
     );
-
-    expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
-      ok: false,
-      error: { code: "VARIABLE.NO_BRANCH_WRITE" },
-    });
-  });
-
-  it("rejects --branch on variable delete", async () => {
-    const result = await makeCli(variableClient()).run(
-      [
-        "project",
-        "variable",
-        "delete",
-        "KEY",
-        "--branch",
-        "feature/foo",
-        "--group",
-        "production",
-        "--json",
-      ],
-      { cwd: await pinnedCwd() },
-    );
-
-    expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
-      ok: false,
-      error: { code: "VARIABLE.NO_BRANCH_WRITE" },
-    });
   });
 });
 

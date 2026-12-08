@@ -16,11 +16,9 @@ import {
 import { resolveActiveWorkspace } from "../../resources-shared/workspace";
 import { resolvePinnedProject } from "../context";
 import {
-  branchFlag,
   enforceRolePreviewCheck,
   groupFlag,
   projectFlag,
-  rejectBranchWrite,
   resolveGroupByTarget,
   resolveGroupTarget,
   roleFlag,
@@ -64,7 +62,6 @@ export const projectVariableDeleteCommand = defineCommand({
     flags: {
       group: groupFlag,
       role: roleFlag,
-      branch: branchFlag,
       project: projectFlag,
     },
   },
@@ -80,8 +77,6 @@ export const projectVariableDeleteCommand = defineCommand({
   },
   needs: { credentials: true },
   handler: async (args, ctx) => {
-    rejectBranchWrite(args.flags.branch, "delete");
-
     const target = resolveGroupTarget(
       args.flags.group,
       args.flags.role,

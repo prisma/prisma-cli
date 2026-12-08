@@ -31,11 +31,6 @@ export const fileFlag = flag.string({
   placeholder: "path",
 });
 
-export const branchFlag = flag.string({
-  brief: "Branch git name",
-  placeholder: "git-name",
-});
-
 export const serviceFlag = flag.string({
   brief:
     "Service name or id; with --branch, also show that service's own service variables",
@@ -148,34 +143,6 @@ export function resolveGroupByTarget(
   }
 
   return found;
-}
-
-/** Shared error handler for --branch writes, which are not supported. */
-export function rejectBranchWrite(
-  branchName: string | undefined,
-  command: "add" | "update" | "delete",
-): void {
-  if (branchName === undefined) {
-    return;
-  }
-
-  throw new CliStructuredError(
-    "VARIABLE.NO_BRANCH_WRITE",
-    "`prisma project variable` does not write overrides. Use --group or --role to target a variable group.",
-    {
-      why: "Overrides (values set on one branch) are deprecated. Each branch receives the variables of one group, and a service can replace a value with its own service variable.",
-      nextActions: [
-        {
-          kind: "user-choice",
-          label: `Create a custom group for this branch with \`prisma project variable group create <name> --equals ${branchName}\`, then add the value with \`prisma project variable ${command} KEY=value --group <name>\`.`,
-        },
-        {
-          kind: "user-choice",
-          label: `To change or delete an existing override, run \`prisma project env update KEY=value --branch ${branchName}\` or \`prisma project env delete KEY --branch ${branchName}\`.`,
-        },
-      ],
-    },
-  );
 }
 
 /** Writes a dotenv file's assignments one at a time, in file order. When a

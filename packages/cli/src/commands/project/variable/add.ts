@@ -19,12 +19,10 @@ import {
 import { resolveActiveWorkspace } from "../../resources-shared/workspace";
 import { resolvePinnedProject } from "../context";
 import {
-  branchFlag,
   enforceRolePreviewCheck,
   fileFlag,
   groupFlag,
   projectFlag,
-  rejectBranchWrite,
   resolveGroupByTarget,
   resolveGroupTarget,
   roleFlag,
@@ -111,14 +109,13 @@ export const projectVariableAddCommand = defineCommand({
       group: groupFlag,
       role: roleFlag,
       file: fileFlag,
-      branch: branchFlag,
       project: projectFlag,
     },
   },
   help: {
     summary: "Add a variable to a group",
     description:
-      "Creates a branch variable in the named group: production, preview, or a custom group. Use --group <name> or --role production|preview. The value comes from KEY=VALUE, from the current shell environment when only KEY is given, or from a dotenv file with --file. The key must not exist in the group yet; use 'prisma project variable update' to change a value. --branch is not accepted: write to a group instead.",
+      "Creates a branch variable in the named group: production, preview, or a custom group. Use --group <name> or --role production|preview. The value comes from KEY=VALUE, from the current shell environment when only KEY is given, or from a dotenv file with --file. The key must not exist in the group yet; use 'prisma project variable update' to change a value.",
     examples: [
       "project variable add STRIPE_KEY=sk_test_xxx --group production",
       "project variable add STRIPE_KEY=sk_test_xxx --role production",
@@ -129,8 +126,6 @@ export const projectVariableAddCommand = defineCommand({
   },
   needs: { credentials: true },
   handler: async (args, ctx) => {
-    rejectBranchWrite(args.flags.branch, "add");
-
     if (
       args.positionals.assignment !== undefined &&
       args.flags.file !== undefined

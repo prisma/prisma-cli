@@ -827,10 +827,6 @@ A `prisma project variable` command named a group that does not exist in the pro
 
 A `prisma project variable` write was run without `--group` or `--role`. Writes never pick a group by default, so a value cannot reach production by accident. Meta: none.
 
-### VARIABLE.NO_BRANCH_WRITE
-
-A `prisma project variable` write passed `--branch`. These commands write branch variables to groups, never to a single branch. The fix is to use `--group <name>` or `--role production|preview` to target a group: create a custom group for that branch with `prisma project variable group create <name> --equals <branch>`, then add the value with `prisma project variable add --group <name>`. Overrides (values set on one branch) are deprecated. An existing override can still be changed or deleted with `prisma project env update|delete --branch`. Meta: none.
-
 ### VARIABLE.NOT_FOUND
 
 `prisma project variable update` or `delete` named a key that does not exist in the target group. With `update --file`, every key in the file is checked before anything is written, and the error lists all missing keys. Nothing is written. The fix for update is `prisma project variable add`; for delete, list the group's keys with `prisma project variable list --group <name>`. Meta: `keys` (update only).

@@ -21,12 +21,10 @@ import {
 import { resolveActiveWorkspace } from "../../resources-shared/workspace";
 import { resolvePinnedProject } from "../context";
 import {
-  branchFlag,
   enforceRolePreviewCheck,
   fileFlag,
   groupFlag,
   projectFlag,
-  rejectBranchWrite,
   resolveGroupByTarget,
   resolveGroupTarget,
   roleFlag,
@@ -115,7 +113,6 @@ export const projectVariableUpdateCommand = defineCommand({
       group: groupFlag,
       role: roleFlag,
       file: fileFlag,
-      branch: branchFlag,
       project: projectFlag,
     },
   },
@@ -131,8 +128,6 @@ export const projectVariableUpdateCommand = defineCommand({
   },
   needs: { credentials: true },
   handler: async (args, ctx) => {
-    rejectBranchWrite(args.flags.branch, "update");
-
     if (
       args.positionals.assignment !== undefined &&
       args.flags.file !== undefined
