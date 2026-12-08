@@ -79,7 +79,7 @@ function redact(url: URL): { redacted: string; secrets: string[] } {
   }
   for (const pair of url.search.slice(1).split("&")) {
     const at = pair.indexOf("=");
-    const name = at === -1 ? pair : pair.slice(0, at);
+    const name = decodedForm(at === -1 ? pair : pair.slice(0, at));
     const written = at === -1 ? "" : pair.slice(at + 1);
     if (PASSWORD_PARAM.test(name) && written !== "") {
       addForms(secrets, written.replaceAll("+", " "));
@@ -87,7 +87,9 @@ function redact(url: URL): { redacted: string; secrets: string[] } {
     }
   }
   for (const name of new Set(url.searchParams.keys())) {
-    if (PASSWORD_PARAM.test(name) && url.searchParams.get(name) !== "") {
+    // Every value of a repeated parameter: a driver may read any one.
+    const values = url.searchParams.getAll(name);
+    if (PASSWORD_PARAM.test(name) && values.some((value) => value !== "")) {
       copy.searchParams.set(name, "****");
     }
   }
@@ -102,10 +104,16 @@ function redact(url: URL): { redacted: string; secrets: string[] } {
 /** A malformed escape does not decode; the written form still counts. */
 function addForms(secrets: Set<string>, written: string): void {
   secrets.add(written);
-  const decoded = Result.try(() => decodeURIComponent(written));
-  if (decoded.isOk()) {
-    secrets.add(decoded.value);
-  }
+  secrets.add(decodedForm(written));
+}
+
+/** A query component as URLSearchParams reads it, or as written when
+ *  an escape is malformed. */
+function decodedForm(written: string): string {
+  const decoded = Result.try(() =>
+    decodeURIComponent(written.replaceAll("+", " ")),
+  );
+  return decoded.isOk() ? decoded.value : written;
 }
 
 /** Removes the connection's credentials from text a driver wrote. */

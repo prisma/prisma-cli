@@ -137,6 +137,26 @@ describe("resolveConnection", () => {
     );
   });
 
+  it("redacts every value of a repeated password parameter, and encoded names", () => {
+    const repeated = resolveConnection(
+      "postgresql://app@db.example/app?password=&password=s3cr3t",
+      WORK_DIR,
+    );
+    expect(repeated.isOk() && repeated.value.redacted).not.toContain("s3cr3t");
+
+    const encodedName = resolveConnection(
+      "postgresql://app@db.example/app?pa%73sword=s3cr3t",
+      WORK_DIR,
+    );
+    if (encodedName.isErr()) {
+      throw encodedName.error;
+    }
+    expect(encodedName.value.redacted).not.toContain("s3cr3t");
+    expect(redactIn("raw: pa%73sword=s3cr3t", encodedName.value)).toBe(
+      "raw: pa%73sword=****",
+    );
+  });
+
   it("redacts a password whose escapes do not decode, as written", () => {
     const resolved = resolveConnection(
       "postgres://app:50%zz@localhost/db",
