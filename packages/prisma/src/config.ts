@@ -8,7 +8,7 @@ import type { ServiceConfig } from "@prisma/compute-sdk/service/settings";
 
 /**
  * The `service` section: the Service config. `prisma deploy` reads it in a
- * repository with no `deploy` section. Every field is optional and
+ * repository with no `composer` section. Every field is optional and
  * replaces what the repository's own files would give.
  */
 export type { ServiceConfig };

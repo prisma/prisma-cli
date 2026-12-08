@@ -36,7 +36,7 @@ const MISSING_PRISMA_CONFIG_PATH = join(
   "missing-prisma.config.ts",
 );
 
-/** A deploy section that still carries the retired `configPath`. */
+/** A composer section that still carries the retired `configPath`. */
 const COMPOSER_CONFIG_PATH_CONFIG_PATH = join(
   dirname(fileURLToPath(import.meta.url)),
   "fixtures",
@@ -44,7 +44,7 @@ const COMPOSER_CONFIG_PATH_CONFIG_PATH = join(
   "composer-config-path.config.ts",
 );
 
-/** A deploy section built with `@prisma/composer/config`. */
+/** A composer section built with `@prisma/composer/config`. */
 const COMPOSER_VALID_CONFIG_PATH = join(
   dirname(fileURLToPath(import.meta.url)),
   "fixtures",
@@ -52,12 +52,12 @@ const COMPOSER_VALID_CONFIG_PATH = join(
   "composer-valid.config.ts",
 );
 
-/** The same section under `composer`, its former name. */
-const COMPOSER_FORMER_NAME_CONFIG_PATH = join(
+/** The same section under `deploy`, its name in Composer releases that rename it. */
+const COMPOSER_DEPLOY_KEY_CONFIG_PATH = join(
   dirname(fileURLToPath(import.meta.url)),
   "fixtures",
   "config",
-  "composer-former-name.config.ts",
+  "composer-deploy-key.config.ts",
 );
 
 /** A file that sets both `deploy` and `composer`. */
@@ -566,7 +566,7 @@ describe("buildCli", () => {
    * composer's own validator before any handler runs, so every
    * platform sees the same refusal.
    */
-  it("refuses a deploy section that still names a config file", async () => {
+  it("refuses a composer section that still names a config file", async () => {
     const { exitCode, error, diagnostics } = await runComposerDev(
       COMPOSER_CONFIG_PATH_CONFIG_PATH,
     );
@@ -593,10 +593,14 @@ describe("buildCli", () => {
    * host passed, which does not exist; on Windows the handler refuses
    * the platform before that.
    */
-  it.each([
-    ["deploy", COMPOSER_VALID_CONFIG_PATH],
-    ["composer", COMPOSER_FORMER_NAME_CONFIG_PATH],
-  ])("hands a valid section under %s to composer's dev", async (_key, configPath) => {
+  it.each(
+    composerSection.name === "deploy"
+      ? [
+          ["composer", COMPOSER_VALID_CONFIG_PATH],
+          ["deploy", COMPOSER_DEPLOY_KEY_CONFIG_PATH],
+        ]
+      : [["composer", COMPOSER_VALID_CONFIG_PATH]],
+  )("hands a valid section under %s to composer's dev", async (_key, configPath) => {
     const { exitCode, error } = await runComposerDev(configPath);
 
     expect(exitCode).toBe(2);
@@ -610,17 +614,32 @@ describe("buildCli", () => {
     );
   });
 
-  it("refuses a file that sets both deploy and composer, naming both", async () => {
-    const { exitCode, error } = await runComposerDev(
-      COMPOSER_BOTH_NAMES_CONFIG_PATH,
-    );
+  it.runIf(composerSection.name === "composer")(
+    "leaves deploy an unknown section while the installed Composer names its section composer",
+    async () => {
+      const { exitCode, error } = await runComposerDev(
+        COMPOSER_DEPLOY_KEY_CONFIG_PATH,
+      );
 
-    expect(exitCode).toBe(2);
-    expect(error).toMatchObject({
-      code: "CONFIG.SECTION_TWICE",
-      summary: `${COMPOSER_BOTH_NAMES_CONFIG_PATH} sets both \`deploy\` and \`composer\`, so it declares the deploy section twice.`,
-    });
-  });
+      expect(exitCode).toBe(2);
+      expect(error).toMatchObject({ code: "CLI.CONFIG_UNKNOWN_SECTION" });
+    },
+  );
+
+  it.runIf(composerSection.name === "deploy")(
+    "refuses a file that sets both deploy and composer, naming both",
+    async () => {
+      const { exitCode, error } = await runComposerDev(
+        COMPOSER_BOTH_NAMES_CONFIG_PATH,
+      );
+
+      expect(exitCode).toBe(2);
+      expect(error).toMatchObject({
+        code: "CONFIG.SECTION_TWICE",
+        summary: `${COMPOSER_BOTH_NAMES_CONFIG_PATH} sets both \`deploy\` and \`composer\`, so it declares the deploy section twice.`,
+      });
+    },
+  );
 
   it("runs --version through the real tree, printing the version with exit 0", async () => {
     const proc = makeProcess({
@@ -653,40 +672,55 @@ describe("presentComposerSection", () => {
     expect(composerSection.name).toBe("composer");
   });
 
-  it.each([
-    "composer",
-    "deploy",
-  ])("presents either key under the section token's name, here %s", (name) => {
+  it("leaves the config as loaded when the token is named composer, so deploy stays unknown", () => {
+    const loaded = chain(
+      { deploy: SECTION },
+      { composer: SECTION },
+      { deploy: SECTION, composer: SECTION },
+    );
+
+    expect(presentComposerSection(loaded, "composer")).toBe(loaded);
+  });
+
+  it("presents composer as deploy when the token is named deploy", () => {
     const presented = presentComposerSection(
       chain(
         { deploy: SECTION, service: { port: 3000 } },
         { composer: SECTION },
         { service: {} },
       ),
-      name,
+      "deploy",
     );
 
     expect(presented).toEqual({
       files: [
         {
           path: "/repo/0/prisma.config.ts",
-          sections: { [name]: SECTION, service: { port: 3000 } },
+          sections: { deploy: SECTION, service: { port: 3000 } },
         },
-        { path: "/repo/1/prisma.config.ts", sections: { [name]: SECTION } },
+        { path: "/repo/1/prisma.config.ts", sections: { deploy: SECTION } },
         { path: "/repo/2/prisma.config.ts", sections: { service: {} } },
       ],
       diagnostics: [],
     });
   });
 
-  it.each([
-    "composer",
-    "deploy",
-  ])("refuses a file that sets both keys when the token is named %s", (name) => {
+  it("keeps an explicit null under composer for the validator to report", () => {
     const presented = presentComposerSection(
-      chain({ deploy: SECTION, composer: SECTION }),
-      name,
+      chain({ composer: null }),
+      "deploy",
     );
+
+    expect(presented.files).toEqual([
+      { path: "/repo/0/prisma.config.ts", sections: { deploy: null } },
+    ]);
+  });
+
+  it.each([
+    [{ deploy: SECTION, composer: SECTION }],
+    [{ deploy: null, composer: SECTION }],
+  ])("refuses a file that sets both keys when the token is named deploy: %j", (sections) => {
+    const presented = presentComposerSection(chain(sections), "deploy");
 
     expect(presented.files).toEqual([
       { path: "/repo/0/prisma.config.ts", sections: {} },

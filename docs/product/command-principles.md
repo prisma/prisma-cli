@@ -97,12 +97,12 @@ Build and release an app into a target branch.
 
 `deploy` has two paths, and the repository decides which one runs:
 
-- **Composer deploy.** A loaded `prisma.config.ts` declares a `deploy` section. Composer's own `deploy` command runs, unchanged. The test is Composer's own: its section validator decides whether the section is missing.
-- **Service deploy.** No loaded `prisma.config.ts` declares a `deploy` section. The CLI deploys the folder as one Service, built from the repository's own install, build and start commands. The CLI holds no framework rules. The SDK holds one framework definition, for Next.js.
+- **Composer deploy.** A loaded `prisma.config.ts` declares a `composer` section. Composer's own `deploy` command runs, unchanged. The test is Composer's own: its section validator decides whether the section is missing.
+- **Service deploy.** No loaded `prisma.config.ts` declares a `composer` section. The CLI deploys the folder as one Service, built from the repository's own install, build and start commands. The CLI holds no framework rules. The SDK holds one framework definition, for Next.js.
 
-A repository that shows another sign of a Composer app still takes the Composer path, and fails with the error for a missing `deploy` section, as before: `--entry` names a file that exists, or a `prisma-composer.config.*` file is present. A Service deploy ignores an `--entry` that names no file, because prisma/cloud-deploy-action always passes `--entry module.ts`.
+A repository that shows another sign of a Composer app still takes the Composer path, and fails with the error for a missing `composer` section, as before: `--entry` names a file that exists, or a `prisma-composer.config.*` file is present. A Service deploy ignores an `--entry` that names no file, because prisma/cloud-deploy-action always passes `--entry module.ts`.
 
-`composer` is the former name of the `deploy` section, and the CLI still reads it. When it loads `prisma.config.ts`, the CLI hands Composer the section under either key, under the name the installed Composer gives its section. A file that sets both keys is refused with `CONFIG.SECTION_TWICE`, because using one would silently ignore the other.
+Composer releases that rename the section to `deploy` ([prisma/composer#491](https://github.com/prisma/composer/pull/491)) need the `deploy` key, and only with such a release installed does the CLI accept it. The CLI then reads both keys, and hands Composer a `composer` key as `deploy`. A file that sets both keys is refused with `CONFIG.SECTION_TWICE`, because using one would silently ignore the other. With an earlier Composer, `prisma dev` reads the file itself and knows only `composer`, so the CLI leaves `deploy` an unknown section.
 
 A Service deploy works like this:
 

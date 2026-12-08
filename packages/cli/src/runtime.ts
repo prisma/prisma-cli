@@ -119,21 +119,31 @@ function memoizedConfigLoader(
 }
 
 /**
- * Composer's section is `deploy` in prisma.config.ts, and `composer` is
- * its former name. The engine reads a section under one name only, so
- * each file's section, under either key, is handed on under `name`: the
- * name of Composer's section token in the installed Composer. A file
- * that sets both keys is refused, because using one would silently
- * ignore the other.
+ * Composer releases that name their section token `deploy` read
+ * prisma.config.ts's section under `deploy`, and `composer` is its
+ * former name. With such a Composer, a file's `composer` key is handed on
+ * as `deploy`, and a file that sets both keys is refused, because using
+ * one would silently ignore the other. An older Composer reads only
+ * `composer`, including in `prisma dev`'s worker, which imports the file
+ * itself, so its config is left as loaded and `deploy` stays an unknown
+ * section.
  */
 export function presentComposerSection(
   loaded: LoadedConfig,
   name: string,
 ): LoadedConfig {
+  if (name !== "deploy") {
+    return loaded;
+  }
+
   const twice: LoadedConfig["diagnostics"][number][] = [];
   const files = loaded.files.map((file) => {
-    const { deploy, composer, ...rest } = file.sections;
-    if (deploy !== undefined && composer !== undefined) {
+    if (!("composer" in file.sections)) {
+      return file;
+    }
+
+    const { deploy: _, composer, ...rest } = file.sections;
+    if ("deploy" in file.sections) {
       twice.push({
         section: null,
         diagnostic: {
@@ -152,11 +162,8 @@ export function presentComposerSection(
       });
       return { path: file.path, sections: rest };
     }
-    const section = deploy ?? composer;
-    return {
-      path: file.path,
-      sections: section === undefined ? rest : { ...rest, [name]: section },
-    };
+
+    return { path: file.path, sections: { ...rest, deploy: composer } };
   });
   return { files, diagnostics: [...loaded.diagnostics, ...twice] };
 }

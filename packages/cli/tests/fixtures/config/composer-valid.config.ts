@@ -5,7 +5,7 @@ import { nodeBuild } from "@prisma/composer/node/control";
 const build = nodeBuild();
 
 export default definePrismaConfig({
-  deploy: composer({
+  composer: composer({
     extensions: [build],
     state: {
       extension: build.id,
