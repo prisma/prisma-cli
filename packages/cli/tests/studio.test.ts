@@ -157,6 +157,20 @@ describe("resolveConnection", () => {
     );
   });
 
+  it("matches a password parameter name with a malformed escape as URLSearchParams does", () => {
+    const resolved = resolveConnection(
+      "postgresql://app@db.example/app?p%61ss%zz=s3cr3t",
+      WORK_DIR,
+    );
+    if (resolved.isErr()) {
+      throw resolved.error;
+    }
+    expect(resolved.value.redacted).not.toContain("s3cr3t");
+    expect(redactIn("raw: p%61ss%zz=s3cr3t", resolved.value)).toBe(
+      "raw: p%61ss%zz=****",
+    );
+  });
+
   it("redacts a password whose escapes do not decode, as written", () => {
     const resolved = resolveConnection(
       "postgres://app:50%zz@localhost/db",
