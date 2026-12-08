@@ -76,6 +76,7 @@ import { serviceVersionShowCommand } from "./commands/service/version-show";
 import { serviceVersionStartCommand } from "./commands/service/version-start";
 import { serviceVersionStopCommand } from "./commands/service/version-stop";
 import { skillsCommandFamily } from "./commands/skills/family";
+import { studioCommand } from "./commands/studio/command";
 import { getCliVersion } from "./lib/version";
 import { v7CommandFamily } from "./v7-redirects";
 
@@ -177,7 +178,26 @@ export const deployCommandFamily: CommandFamily = defineCommandFamily({
  * module imports esbuild and arktype statically, so every invocation of
  * this bin pays that import; fixing that is orm-toolchain's move.
  */
-export const ormCommandFamily: CommandFamily = ormToolchainFamily;
+export const ormCommandFamily: CommandFamily = {
+  ...ormToolchainFamily,
+  // orm-toolchain still retires `studio` as a Prisma 7 command; the shell
+  // mounts its own `studio` (below), and a redirect may not share a path
+  // with a mounted command. Drop this once orm-toolchain drops the entry.
+  redirects: ormToolchainFamily.redirects.filter(
+    (redirect) => !(redirect.from === "studio" && redirect.flag === undefined),
+  ),
+};
+
+/**
+ * Prisma Studio: a local web server that serves Studio's browser UI and
+ * runs its queries on a PostgreSQL database. Without --db it reads
+ * `db.connection` from the ORM's `orm` section itself, so the family
+ * declares no section of its own.
+ */
+export const studioCommandFamily: CommandFamily = defineCommandFamily({
+  docsBaseUrl: DOCS_ERRORS_BASE_URL,
+  commands: { studio: studioCommand },
+});
 
 /**
  * Skill delivery for AI coding agents: one pair of commands for every
@@ -505,6 +525,7 @@ export const mountedCommands: Readonly<Record<string, AnyCommand>> = {
   // config wizard) was removed, by the 2026-08-21 PM review.
   "orm init": ormCommandFamily.commands["orm init"],
   lsp: ormCommandFamily.commands.lsp,
+  studio: studioCommandFamily.commands.studio,
   "migration check": ormCommandFamily.commands["migration check"],
   "migration graph": ormCommandFamily.commands["migration graph"],
   "migration list": ormCommandFamily.commands["migration list"],
@@ -560,6 +581,7 @@ export function buildCli(options: BuildCliOptions = {}): Cli {
       composerCommandFamily,
       deployCommandFamily,
       ormCommandFamily,
+      studioCommandFamily,
       skillsCommandFamily,
       v7CommandFamily,
       ...refused.map((entry) =>

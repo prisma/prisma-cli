@@ -6,7 +6,8 @@ export default defineConfig([
   // package) so this package has one implementation and no dependency on
   // an unpublishable workspace sibling. credentials-store is bundled too
   // because its xdg-app-paths dependency publishes a broken Deno conditional
-  // export; the other published runtime deps stay external.
+  // export; studio-core is bundled for the server-side pieces `studio`
+  // uses, as in @prisma/cli. The other published runtime deps stay external.
   {
     entry: {
       prisma: "src/bin.ts",
@@ -20,6 +21,7 @@ export default defineConfig([
       alwaysBundle: [
         "@prisma/cli",
         "@prisma/credentials-store",
+        "@prisma/studio-core",
         "@repo/cli-telemetry",
       ],
     },

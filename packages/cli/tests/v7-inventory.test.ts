@@ -119,12 +119,6 @@ const CASES: readonly V7Case[] = [
     form: "keep",
   },
   {
-    invocation: "studio",
-    code: "CLI.V7_COMMAND",
-    prisma7: "studio",
-    form: "keep",
-  },
-  {
     invocation: "db pull",
     code: "CLI.V7_COMMAND",
     prisma7: "db pull",

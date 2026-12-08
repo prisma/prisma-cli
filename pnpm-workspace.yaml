@@ -25,6 +25,8 @@ minimumReleaseAgeExclude:
   - '@prisma/composer-cli'
   - '@prisma/composer-prisma-cloud'
   - '@prisma/cli-engine'
+  # Studio's UI and data layer, bundled into `prisma studio`.
+  - '@prisma/studio-core'
   # The ORM packages the shell pins at the toolchain's version.
   - '@prisma/orm-toolchain'
   - '@prisma/orm-framework'

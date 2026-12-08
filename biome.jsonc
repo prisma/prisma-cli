@@ -82,6 +82,19 @@
           }
         }
       }
+    },
+    {
+      // @prisma/cli depends on react only to build `prisma studio`'s
+      // browser bundle (studio-client/). Biome turns its React rules on for
+      // any package that depends on react, and would then read every
+      // `use*` function in the CLI (vitest fixtures, token storage) as a
+      // React hook. Only the browser entry is React code.
+      "includes": ["packages/cli/**", "!packages/cli/studio-client/**"],
+      "linter": {
+        "domains": {
+          "react": "none"
+        }
+      }
     }
   ],
   "assist": {

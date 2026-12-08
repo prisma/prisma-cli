@@ -6,7 +6,11 @@ export default defineConfig([
   // own dist instead of being a published dependency; the sender entry
   // ships the forkable script at dist/sender.js. credentials-store is
   // bundled because its xdg-app-paths dependency publishes a broken Deno
-  // conditional export. Other published deps stay external.
+  // conditional export. @prisma/studio-core is bundled for the few
+  // server-side pieces `studio` uses (the postgres.js executor and the
+  // BFF error serializer), so the published package does not depend on
+  // Studio's React UI; that UI ships prebuilt in dist/studio instead
+  // (scripts/build-studio-assets.mjs). Other published deps stay external.
   {
     entry: {
       cli: "src/bin.ts",
@@ -17,7 +21,11 @@ export default defineConfig([
     shims: true,
     fixedExtension: false,
     deps: {
-      alwaysBundle: ["@prisma/credentials-store", "@repo/cli-telemetry"],
+      alwaysBundle: [
+        "@prisma/credentials-store",
+        "@prisma/studio-core",
+        "@repo/cli-telemetry",
+      ],
     },
     outDir: "dist",
   },
