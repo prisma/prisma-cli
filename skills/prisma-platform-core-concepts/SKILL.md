@@ -407,13 +407,14 @@ Rules that bite:
    any time, then deploy. Service variables change only together with a
    deploy of that service.
 3. Manage branch variables with the `project variable` group. Every write
-   names a group with `--group <name>` or `--role production|preview`; no
-   write picks a group by default. `--file` imports a dotenv file.
+   names a group with `--group <name>`, such as `--group production` or
+   `--group preview`; no write picks a group by default. `--file` imports a
+   dotenv file.
    `project variable group` lists groups and creates, changes, or deletes
    custom groups.
-4. In a project with custom groups, `--role preview` writes fail, because
-   the `preview` group no longer reaches every preview branch. Use
-   `--group preview` to write to the `preview` group only.
+4. In a project with custom groups, the `preview` group no longer reaches
+   every preview branch: a branch that a custom group matches receives that
+   group instead. Write a value to every group whose branches need it.
 5. `project variable list --branch <name>` shows which group a branch
    receives and where each key comes from. Add `--service <name>` to include
    that service's service variables.
@@ -428,7 +429,7 @@ Rules that bite:
    commands will soon be deprecated, and every `project env` command warns
    about it. Do not add new overrides: put the value in a branch variable in
    a custom group, or in a service variable when only one service reads it.
-8. `DATABASE_URL` is managed for you when the module declares a database:
+9. `DATABASE_URL` is managed for you when the module declares a database:
    previews get their own fresh database's URL, production gets the
    production database's. Only set it yourself for databases the platform
    does not manage.

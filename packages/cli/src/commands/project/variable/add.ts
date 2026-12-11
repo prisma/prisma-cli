@@ -19,13 +19,11 @@ import {
 import { resolveActiveWorkspace } from "../../resources-shared/workspace";
 import { resolvePinnedProject } from "../context";
 import {
-  enforceRolePreviewCheck,
   fileFlag,
+  findGroupByName,
   groupFlag,
   projectFlag,
-  resolveGroupByTarget,
-  resolveGroupTarget,
-  roleFlag,
+  requireGroupName,
   variableFieldRows,
   writeFileAssignments,
 } from "./shared";
@@ -107,7 +105,6 @@ export const projectVariableAddCommand = defineCommand({
     },
     flags: {
       group: groupFlag,
-      role: roleFlag,
       file: fileFlag,
       project: projectFlag,
     },
@@ -115,10 +112,9 @@ export const projectVariableAddCommand = defineCommand({
   help: {
     summary: "Add a variable to a group",
     description:
-      "Creates a branch variable in the named group: production, preview, or a custom group. Use --group <name> or --role production|preview. The value comes from KEY=VALUE, from the current shell environment when only KEY is given, or from a dotenv file with --file. The key must not exist in the group yet; use 'prisma project variable update' to change a value.",
+      "Creates a branch variable in the group that --group names: production, preview, or a custom group. The value comes from KEY=VALUE, from the current shell environment when only KEY is given, or from a dotenv file with --file. The key must not exist in the group yet; use 'prisma project variable update' to change a value.",
     examples: [
       "project variable add STRIPE_KEY=sk_test_xxx --group production",
-      "project variable add STRIPE_KEY=sk_test_xxx --role production",
       "project variable add STRIPE_KEY=sk_test_xxx --group staging",
       "project variable add --file .env --group preview",
       "API_URL=https://api.example prisma project variable add API_URL --group production",
@@ -146,7 +142,7 @@ export const projectVariableAddCommand = defineCommand({
       );
     }
 
-    const target = resolveGroupTarget(args.flags.group, args.flags.role, "add");
+    const groupName = requireGroupName(args.flags.group, "add");
     const assignments =
       args.flags.file === undefined
         ? [parseAssignment(args.positionals.assignment, "add", ctx.env)]
@@ -172,9 +168,7 @@ export const projectVariableAddCommand = defineCommand({
         groupsResult.error,
       );
     }
-    const groups = groupsResult.value;
-    enforceRolePreviewCheck(target, groups);
-    const group = resolveGroupByTarget(target, groups);
+    const group = findGroupByName(groupName, groupsResult.value);
 
     const existingResult = await listEnvVarsInGroup(
       ctx.api,

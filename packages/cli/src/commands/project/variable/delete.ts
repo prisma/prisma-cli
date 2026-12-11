@@ -16,12 +16,10 @@ import {
 import { resolveActiveWorkspace } from "../../resources-shared/workspace";
 import { resolvePinnedProject } from "../context";
 import {
-  enforceRolePreviewCheck,
+  findGroupByName,
   groupFlag,
   projectFlag,
-  resolveGroupByTarget,
-  resolveGroupTarget,
-  roleFlag,
+  requireGroupName,
 } from "./shared";
 
 function deletePresentations(result: {
@@ -61,7 +59,6 @@ export const projectVariableDeleteCommand = defineCommand({
     },
     flags: {
       group: groupFlag,
-      role: roleFlag,
       project: projectFlag,
     },
   },
@@ -71,17 +68,13 @@ export const projectVariableDeleteCommand = defineCommand({
       "Removes the variable from the named group. The variable is gone from that group's deploys after the next deploy.",
     examples: [
       "project variable delete STRIPE_KEY --group production",
-      "project variable delete STRIPE_KEY --role preview",
+      "project variable delete STRIPE_KEY --group preview",
       "project variable delete STRIPE_KEY --group staging",
     ],
   },
   needs: { credentials: true },
   handler: async (args, ctx) => {
-    const target = resolveGroupTarget(
-      args.flags.group,
-      args.flags.role,
-      "delete",
-    );
+    const groupName = requireGroupName(args.flags.group, "delete");
 
     const workspace = await resolveActiveWorkspace(ctx);
     const resolved = await resolvePinnedProject(
@@ -103,9 +96,7 @@ export const projectVariableDeleteCommand = defineCommand({
         groupsResult.error,
       );
     }
-    const groups = groupsResult.value;
-    enforceRolePreviewCheck(target, groups);
-    const group = resolveGroupByTarget(target, groups);
+    const group = findGroupByName(groupName, groupsResult.value);
 
     const key = args.positionals.key;
 

@@ -21,7 +21,7 @@ import {
 } from "../../../lib/variable/api";
 import { resolveActiveWorkspace } from "../../resources-shared/workspace";
 import { resolvePinnedProject } from "../context";
-import { projectFlag, roleFlag, serviceFlag } from "./shared";
+import { projectFlag, serviceFlag } from "./shared";
 
 const MANAGED_NOTE = "Managed by Prisma";
 const OVERRIDE_NOTE = "Override";
@@ -190,11 +190,9 @@ export const projectVariableListCommand = defineCommand({
   args: {
     flags: {
       group: flag.string({
-        brief:
-          "Show one group by name: production, preview, or a custom group. Cannot be used with --role",
+        brief: "Show one group by name: production, preview, or a custom group",
         placeholder: "name",
       }),
-      role: roleFlag,
       branch: flag.string({
         brief:
           "Show what one branch receives: its group and every key with its source",
@@ -207,10 +205,10 @@ export const projectVariableListCommand = defineCommand({
   help: {
     summary: "List branch variables by group, or what a branch receives",
     description:
-      "Lists keys and ids, never values. Without flags, shows every group with its keys, one section per group. --group or --role shows one group only. --branch shows what one branch receives at its next deploy: the group it gets and where each key comes from. A key marked 'Override' was set for that one branch with 'prisma project env --branch'. A key marked 'Managed by Prisma' is set by Prisma. Add --service to include that service's service variables: values stored on that one service, which win over branch variables for it.",
+      "Lists keys and ids, never values. Without flags, shows every group with its keys, one section per group. --group shows one group only. --branch shows what one branch receives at its next deploy: the group it gets and where each key comes from. A key marked 'Override' was set for that one branch with 'prisma project env --branch'. A key marked 'Managed by Prisma' is set by Prisma. Add --service to include that service's service variables: values stored on that one service, which win over branch variables for it.",
     examples: [
       "project variable list",
-      "project variable list --role production",
+      "project variable list --group production",
       "project variable list --group staging",
       "project variable list --branch feature/foo",
       "project variable list --branch feature/foo --service api",
@@ -219,36 +217,17 @@ export const projectVariableListCommand = defineCommand({
   needs: { credentials: true },
   // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: the handler covers three distinct list modes (group listing, branch-resolved, and single-group) each requiring validation and a separate API call sequence; splitting them would leave three functions that cannot be tested individually.
   handler: async (args, ctx) => {
-    if (args.flags.group !== undefined && args.flags.role !== undefined) {
+    if (args.flags.branch !== undefined && args.flags.group !== undefined) {
       throw new CliStructuredError(
         "VARIABLE.CONFLICTING_FLAGS",
-        "prisma project variable list accepts --group or --role, not both",
+        "prisma project variable list accepts --branch or --group, not both",
         {
-          why: "--group names any group including built-in ones; --role is a shorthand for production or preview.",
-          nextActions: [
-            {
-              kind: "user-choice",
-              label: "Pass --group <name>, or --role production or preview.",
-            },
-          ],
-        },
-      );
-    }
-
-    if (
-      args.flags.branch !== undefined &&
-      (args.flags.group !== undefined || args.flags.role !== undefined)
-    ) {
-      throw new CliStructuredError(
-        "VARIABLE.CONFLICTING_FLAGS",
-        "prisma project variable list accepts --branch or --group/--role, not both",
-        {
-          why: "--branch shows the resolved variables for a branch; --group and --role filter the group listing.",
+          why: "--branch shows what one branch receives; --group shows one group's variables.",
           nextActions: [
             {
               kind: "user-choice",
               label:
-                "Use --branch to see what a branch receives, or --group/--role to see a group's variables.",
+                "Use --branch to see what a branch receives, or --group to see a group's variables.",
             },
           ],
         },
@@ -431,7 +410,7 @@ export const projectVariableListCommand = defineCommand({
       );
     }
     const allGroups = allGroupsResult.value;
-    const groupName = args.flags.group ?? args.flags.role;
+    const groupName = args.flags.group;
     let targetGroups = allGroups;
     if (groupName !== undefined) {
       const found = allGroups.find((g) => g.name === groupName);

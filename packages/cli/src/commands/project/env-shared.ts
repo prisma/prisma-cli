@@ -199,14 +199,14 @@ export function previewDefaultDiagnostics(
 }
 
 /** The warn diagnostic every `prisma project env` run carries, because
- *  these commands will soon be deprecated. A `--branch` scope is a branch
- *  override, which `prisma project variable` cannot write, so that warning
- *  points to branch variables and service variables instead. */
+ *  these commands will soon be deprecated. A write with a `--branch` scope
+ *  changes a branch override, which `prisma project variable` cannot write,
+ *  so that warning points to branch variables and service variables instead. */
 export function envDeprecationDiagnostic(
   command: "add" | "update" | "delete" | "list",
-  scope?: EnvScope,
+  scope: EnvScope | null,
 ): Diagnostic {
-  if (scope?.kind === "branch") {
+  if (scope?.kind === "branch" && command !== "list") {
     return {
       code: "PROJECT.ENV_OVERRIDE_SOON_DEPRECATED",
       severity: "warn",
@@ -232,10 +232,17 @@ export function envDeprecationDiagnostic(
     };
   }
 
+  let replacement = `prisma project variable ${command}`;
+  if (scope?.kind === "role") {
+    replacement += ` --group ${scope.role}`;
+  } else if (scope?.kind === "branch") {
+    replacement += ` --branch ${scope.branchName}`;
+  }
+
   return {
     code: "PROJECT.ENV_SOON_DEPRECATED",
     severity: "warn",
-    summary: `\`prisma project env\` will soon be deprecated. Use \`prisma project variable ${command}\` instead.`,
+    summary: `\`prisma project env\` will soon be deprecated. Use \`${replacement}\` instead.`,
     nextActions: [runCommand(`prisma project variable ${command} --help`)],
   };
 }

@@ -21,13 +21,11 @@ import {
 import { resolveActiveWorkspace } from "../../resources-shared/workspace";
 import { resolvePinnedProject } from "../context";
 import {
-  enforceRolePreviewCheck,
   fileFlag,
+  findGroupByName,
   groupFlag,
   projectFlag,
-  resolveGroupByTarget,
-  resolveGroupTarget,
-  roleFlag,
+  requireGroupName,
   variableFieldRows,
   writeFileAssignments,
 } from "./shared";
@@ -111,7 +109,6 @@ export const projectVariableUpdateCommand = defineCommand({
     },
     flags: {
       group: groupFlag,
-      role: roleFlag,
       file: fileFlag,
       project: projectFlag,
     },
@@ -122,7 +119,7 @@ export const projectVariableUpdateCommand = defineCommand({
       "Replaces one variable's value in the named group; the variable must already exist (use 'prisma project variable add' to create it). With --file, replaces every variable the dotenv file lists; every key in the file must already exist in the group. New values reach services on their next deploy.",
     examples: [
       "project variable update STRIPE_KEY=sk_new_xxx --group production",
-      "project variable update STRIPE_KEY=sk_new_xxx --role preview",
+      "project variable update STRIPE_KEY=sk_new_xxx --group preview",
       "project variable update --file .env --group staging",
     ],
   },
@@ -148,11 +145,7 @@ export const projectVariableUpdateCommand = defineCommand({
       );
     }
 
-    const target = resolveGroupTarget(
-      args.flags.group,
-      args.flags.role,
-      "update",
-    );
+    const groupName = requireGroupName(args.flags.group, "update");
     const assignments =
       args.flags.file === undefined
         ? [parseAssignment(args.positionals.assignment, "update", ctx.env)]
@@ -178,9 +171,7 @@ export const projectVariableUpdateCommand = defineCommand({
         groupsResult.error,
       );
     }
-    const groups = groupsResult.value;
-    enforceRolePreviewCheck(target, groups);
-    const group = resolveGroupByTarget(target, groups);
+    const group = findGroupByName(groupName, groupsResult.value);
 
     const existingResult = await listEnvVarsInGroup(
       ctx.api,

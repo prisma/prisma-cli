@@ -619,7 +619,7 @@ Not an error: a warn diagnostic emitted on a successful `prisma project env add`
 
 ### PROJECT.ENV_SOON_DEPRECATED
 
-Not an error: a warn diagnostic on every successful `prisma project env` command, except an `add`, `update` or `delete` with `--branch`, which carries `PROJECT.ENV_OVERRIDE_SOON_DEPRECATED` instead. `prisma project env` will soon be deprecated. The summary names the `prisma project variable` command that replaces this one (`add`, `update`, `list` or `delete`), and the next action is that command's `--help`. The command still runs as before. Meta: none.
+Not an error: a warn diagnostic on every successful `prisma project env` command, except an `add`, `update` or `delete` with `--branch`, which carries `PROJECT.ENV_OVERRIDE_SOON_DEPRECATED` instead. `prisma project env` will soon be deprecated. The summary names the `prisma project variable` command that replaces this one, with the same scope: `--role <role>` becomes `--group <role>`, and `list --branch <git-name>` keeps `--branch`. The next action is that command's `--help`. The command still runs as before. Meta: none.
 
 ### PROJECT.ENV_VARIABLE_ALREADY_EXISTS
 
@@ -865,11 +865,7 @@ A Management API call returned HTTP 401. The request was rejected as unauthorize
 
 ### VARIABLE.CONFLICTING_FLAGS
 
-A `prisma project variable` write or `list` passed both `--group` and `--role`. They select the same thing, so pass one. Meta: none.
-
-### VARIABLE.CUSTOM_GROUP_CONFLICT
-
-A `prisma project variable` write passed `--role preview` in a project that has custom groups. Branches that a custom group matches receive that group instead of preview, so `--role preview` would not reach every preview branch. The fix is `--group preview` to write to the preview group only, or `--group <name>` for a custom group. Meta: none.
+`prisma project variable list` passed both `--branch` and `--group`. `--branch` shows what one branch receives and `--group` shows one group's variables, so pass one. Meta: none.
 
 ### VARIABLE.FILE_APPLY_FAILED
 
@@ -913,7 +909,7 @@ A `prisma project variable` or `group` command reached an API endpoint that requ
 
 ### VARIABLE.MISSING_GROUP
 
-A `prisma project variable` write was run without `--group` or `--role`. Writes never pick a group by default, so a value cannot reach production by accident. Meta: none.
+A `prisma project variable` write was run without `--group`. Writes never pick a group by default, so a value cannot reach production by accident. Meta: none.
 
 ### VARIABLE.NOT_FOUND
 

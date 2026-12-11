@@ -2727,23 +2727,37 @@ describe("prisma project env deprecation warnings", () => {
       command: "add",
       args: ["STRIPE_KEY=sk_test", "--role", "production"],
       variables: [],
+      replacement: "prisma project variable add --group production",
     },
     {
       command: "update",
       args: ["STRIPE_KEY=sk_new", "--role", "production"],
       variables: [envRow()],
+      replacement: "prisma project variable update --group production",
     },
     {
       command: "delete",
       args: ["STRIPE_KEY", "--role", "production"],
       variables: [envRow()],
+      replacement: "prisma project variable delete --group production",
     },
-    { command: "list", args: ["--role", "production"], variables: [envRow()] },
-    { command: "list", args: [], variables: [envRow()] },
+    {
+      command: "list",
+      args: ["--role", "production"],
+      variables: [envRow()],
+      replacement: "prisma project variable list --group production",
+    },
+    {
+      command: "list",
+      args: [],
+      variables: [envRow()],
+      replacement: "prisma project variable list",
+    },
   ])("project env $command $args warns that it will soon be deprecated and names its replacement", async ({
     command,
     args,
     variables,
+    replacement,
   }) => {
     const result = await makeCli(envClient({ variables })).run(
       ["project", "env", command, ...args],
@@ -2755,7 +2769,7 @@ describe("prisma project env deprecation warnings", () => {
       {
         code: "PROJECT.ENV_SOON_DEPRECATED",
         severity: "warn",
-        summary: `\`prisma project env\` will soon be deprecated. Use \`prisma project variable ${command}\` instead.`,
+        summary: `\`prisma project env\` will soon be deprecated. Use \`${replacement}\` instead.`,
         nextActions: [
           {
             kind: "run-command",
@@ -2839,8 +2853,16 @@ describe("prisma project env deprecation warnings", () => {
 
     expect(result.exitCode).toBe(0);
     expect(
-      result.presented?.diagnostics.map((diagnostic) => diagnostic.code),
-    ).toEqual(["PROJECT.ENV_SOON_DEPRECATED"]);
+      result.presented?.diagnostics.map((diagnostic) => [
+        diagnostic.code,
+        diagnostic.summary,
+      ]),
+    ).toEqual([
+      [
+        "PROJECT.ENV_SOON_DEPRECATED",
+        "`prisma project env` will soon be deprecated. Use `prisma project variable list --branch feature/foo` instead.",
+      ],
+    ]);
   });
 
   it("prints the warning on stderr and keeps stdout to the command's data", async () => {
@@ -2851,7 +2873,7 @@ describe("prisma project env deprecation warnings", () => {
 
     expect(result.exitCode).toBe(0);
     expect(result.stderr).toContain(
-      "⚠ [PROJECT.ENV_SOON_DEPRECATED] `prisma project env` will soon be deprecated. Use `prisma project variable add` instead.",
+      "⚠ [PROJECT.ENV_SOON_DEPRECATED] `prisma project env` will soon be deprecated. Use `prisma project variable add --group production` instead.",
     );
     expect(result.stdout).not.toContain("deprecated");
   });

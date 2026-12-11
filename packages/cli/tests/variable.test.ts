@@ -230,30 +230,31 @@ const CHECK_TOKEN_RE = /check.*token/i;
 // ---------------------------------------------------------------------------
 
 describe("flag validation", () => {
-  it("rejects --group and --role used together", async () => {
+  it.each([
+    ["add", "KEY=val"],
+    ["update", "KEY=val"],
+    ["delete", "KEY"],
+    ["list"],
+  ])("variable %s does not accept --role", async (command, ...positionals) => {
     const result = await makeCli(variableClient()).run(
       [
         "project",
         "variable",
-        "add",
-        "KEY=val",
-        "--group",
-        "production",
+        command,
+        ...positionals,
         "--role",
-        "preview",
+        "production",
         "--json",
       ],
       { cwd: await pinnedCwd() },
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
-      ok: false,
-      error: { code: "VARIABLE.CONFLICTING_FLAGS" },
-    });
+    expect(resultFrame(result.json).envelope).toMatchObject({ ok: false });
+    expect(JSON.stringify(resultFrame(result.json).envelope)).toContain("role");
   });
 
-  it("rejects add without --group or --role", async () => {
+  it("rejects add without --group", async () => {
     const result = await makeCli(variableClient()).run(
       ["project", "variable", "add", "KEY=val", "--json"],
       { cwd: await pinnedCwd() },
@@ -262,7 +263,10 @@ describe("flag validation", () => {
     expect(result.exitCode).toBe(2);
     expect(resultFrame(result.json).envelope).toMatchObject({
       ok: false,
-      error: { code: "VARIABLE.MISSING_GROUP" },
+      error: {
+        code: "VARIABLE.MISSING_GROUP",
+        summary: "prisma project variable add requires --group",
+      },
     });
   });
 
@@ -291,41 +295,6 @@ describe("flag validation", () => {
     expect(JSON.stringify(resultFrame(result.json).envelope)).toContain(
       "branch",
     );
-  });
-});
-
-// ---------------------------------------------------------------------------
-// Strict preview check
-// ---------------------------------------------------------------------------
-
-describe("strict --role preview check", () => {
-  it("fails when the project has custom groups", async () => {
-    const result = await makeCli(variableClient({ groups: ALL_GROUPS })).run(
-      ["project", "variable", "add", "KEY=val", "--role", "preview", "--json"],
-      { cwd: await pinnedCwd() },
-    );
-
-    expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
-      ok: false,
-      error: { code: "VARIABLE.CUSTOM_GROUP_CONFLICT" },
-    });
-  });
-
-  it("allows --role preview when there are no custom groups", async () => {
-    const result = await makeCli(
-      variableClient({ groups: BUILT_IN_GROUPS }),
-    ).run(
-      ["project", "variable", "add", "KEY=val", "--role", "preview", "--json"],
-      {
-        cwd: await pinnedCwd(),
-      },
-    );
-
-    expect(result.exitCode).toBe(0);
-    expect(resultFrame(result.json).envelope).toMatchObject({
-      ok: true,
-    });
   });
 });
 
@@ -364,21 +333,6 @@ describe("project variable add", () => {
     });
   });
 
-  it("resolves --role production to the production group id in the path", async () => {
-    const calls: Call[] = [];
-    await makeCli(variableClient({ calls })).run(
-      ["project", "variable", "add", "KEY=val", "--role", "production"],
-      { cwd: await pinnedCwd() },
-    );
-
-    const post = calls.find(
-      (c) =>
-        c.method === "POST" &&
-        c.path === "/v1/variable-groups/{groupId}/variables",
-    );
-    expect(post?.init.params?.path).toMatchObject({ groupId: "production" });
-  });
-
   it("uses groupId=preview in the path for --group preview", async () => {
     const calls: Call[] = [];
     const result = await makeCli(
@@ -386,22 +340,6 @@ describe("project variable add", () => {
     ).run(["project", "variable", "add", "KEY=val", "--group", "preview"], {
       cwd: await pinnedCwd(),
     });
-
-    expect(result.exitCode).toBe(0);
-    const post = calls.find(
-      (c) =>
-        c.method === "POST" &&
-        c.path === "/v1/variable-groups/{groupId}/variables",
-    );
-    expect(post?.init.params?.path).toMatchObject({ groupId: "preview" });
-  });
-
-  it("uses groupId=preview in the path for --role preview when there are no custom groups", async () => {
-    const calls: Call[] = [];
-    const result = await makeCli(variableClient({ calls })).run(
-      ["project", "variable", "add", "KEY=val", "--role", "preview"],
-      { cwd: await pinnedCwd() },
-    );
 
     expect(result.exitCode).toBe(0);
     const post = calls.find(
@@ -1461,13 +1399,13 @@ describe("project variable list filters", () => {
     )(call);
   };
 
-  it("--role production lists only the production group", async () => {
+  it("--group production lists only the production group", async () => {
     const result = await makeCli(
       variableClient({
         groups: ALL_GROUPS,
         routes: { "GET /v1/variable-groups/{groupId}/variables": rows },
       }),
-    ).run(["project", "variable", "list", "--role", "production"], {
+    ).run(["project", "variable", "list", "--group", "production"], {
       cwd: await pinnedCwd(),
     });
 
@@ -1475,16 +1413,16 @@ describe("project variable list filters", () => {
     expect(result.stdout).toBe("production\tSTRIPE_KEY\tenvvar_1\n");
   });
 
-  it("rejects --group and --role together", async () => {
+  it("rejects --branch and --group together", async () => {
     const result = await makeCli(variableClient()).run(
       [
         "project",
         "variable",
         "list",
+        "--branch",
+        "feature/foo",
         "--group",
         "staging",
-        "--role",
-        "preview",
         "--json",
       ],
       { cwd: await pinnedCwd() },
@@ -2126,7 +2064,7 @@ describe("paginated variable list", () => {
           },
         },
       }),
-    ).run(["project", "variable", "list", "--role", "production", "--json"], {
+    ).run(["project", "variable", "list", "--group", "production", "--json"], {
       cwd: await pinnedCwd(),
     });
 
