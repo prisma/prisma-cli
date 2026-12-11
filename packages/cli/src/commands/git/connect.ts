@@ -43,8 +43,6 @@ import { installWaitFailedError } from "./errors";
 const WORKFLOW_DOCS_URL =
   "https://github.com/prisma/cloud-deploy-action#readme";
 
-/** A connection built by Prisma Builds deploys every push itself; the
- *  repository needs no workflow, and one would deploy each push again. */
 const PRISMA_BUILDS_DETAIL =
   "Prisma Builds builds and deploys every push: the default branch to production, every other branch to a preview. The repository needs no workflow.";
 const PRISMA_BUILDS_NEXT_STEP =

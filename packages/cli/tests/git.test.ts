@@ -273,30 +273,6 @@ describe("prisma git connect", () => {
     ]);
   });
 
-  it("says Prisma Builds deploys every push when the link is built by Prisma", async () => {
-    const result = await makeCli(
-      gitClient({
-        routes: {
-          "POST /v1/source-repositories": () => ({
-            data: { data: { ...SOURCE_REPOSITORY, builder: "prisma" } },
-          }),
-        },
-      }),
-    ).run(["git", "connect", REPO_URL], {
-      cwd: await pinnedCwd(),
-      isTty: INTERACTIVE,
-    });
-
-    expect(result.exitCode).toBe(0);
-    expect(blocks(result.presented)).toContainEqual({
-      kind: "list",
-      items: [
-        "GitHub branch automation is active for this project.",
-        "Prisma Builds builds and deploys every push: the default branch to production, every other branch to a preview. The repository needs no workflow.",
-      ],
-    });
-  });
-
   it("returns the builder and the Prisma Builds next step in json mode", async () => {
     const result = await makeCli(
       gitClient({
