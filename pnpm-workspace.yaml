@@ -23,10 +23,16 @@ minimumReleaseAgeExclude:
   - '@prisma/management-api-sdk'
   - '@prisma/composer'
   - '@prisma/composer-cli'
+  - '@prisma/composer-prisma-cloud'
   - '@prisma/cli-engine'
-  # The ORM family and the framework it reaches through.
+  # Studio's UI and data layer, bundled into `prisma studio`.
+  - '@prisma/studio-core'
+  # The ORM packages the shell pins at the toolchain's version.
   - '@prisma/orm-toolchain'
   - '@prisma/orm-framework'
+  - '@prisma/orm-postgres'
+  - '@prisma/orm-family-sql'
+  - '@prisma/orm-target-postgres'
   - '@alchemy.run/cloudflare-runtime@2.0.0-beta.74'
   - '@alchemy.run/floci@2.0.0-beta.74'
   - '@alchemy.run/node-utils@2.0.0-beta.74'

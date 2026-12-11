@@ -30,7 +30,9 @@ const NAMESPACES = [
   "AUTH",
   "BRANCH",
   "BUCKET",
+  "BUILD",
   "CLI",
+  "DEPLOY",
   "FEEDBACK",
   "GIT",
   "INIT",
@@ -38,6 +40,7 @@ const NAMESPACES = [
   "PROJECT",
   "SERVICE",
   "SKILLS",
+  "STUDIO",
   "VARIABLE",
 ];
 

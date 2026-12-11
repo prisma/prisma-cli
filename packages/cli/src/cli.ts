@@ -4,6 +4,7 @@ import {
   type CommandFamily,
   createCli,
   defineCommandFamily,
+  type MountedTree,
   telemetryCommandGroup,
   type WorkflowStep,
 } from "@prisma/cli-engine";
@@ -23,6 +24,13 @@ import { bucketKeyCreateCommand } from "./commands/bucket/key-create";
 import { bucketKeyDeleteCommand } from "./commands/bucket/key-delete";
 import { bucketKeyListCommand } from "./commands/bucket/key-list";
 import { bucketListCommand } from "./commands/bucket/list";
+import { buildListCommand } from "./commands/build/list";
+import { buildLogsCommand } from "./commands/build/logs";
+import { createDeployCommand } from "./commands/deploy/command";
+import {
+  deployConfigSection,
+  serviceConfigSection,
+} from "./commands/deploy/config";
 import { feedbackCommand } from "./commands/feedback";
 import { gitConnectCommand } from "./commands/git/connect";
 import { gitDisconnectCommand } from "./commands/git/disconnect";
@@ -76,10 +84,14 @@ import { serviceVersionShowCommand } from "./commands/service/version-show";
 import { serviceVersionStartCommand } from "./commands/service/version-start";
 import { serviceVersionStopCommand } from "./commands/service/version-stop";
 import { skillsCommandFamily } from "./commands/skills/family";
+import { studioCommand } from "./commands/studio/command";
 import { getCliVersion } from "./lib/version";
 import { v7CommandFamily } from "./v7-redirects";
 
 export const platformCommandFamily: CommandFamily = defineCommandFamily({
+  // The `service` section holds the Service config. `deploy` reads it; it
+  // is declared here so prisma.config.ts may carry it.
+  configSection: serviceConfigSection,
   docsBaseUrl: DOCS_ERRORS_BASE_URL,
   commands: {
     login: authLoginCommand,
@@ -125,6 +137,8 @@ export const platformCommandFamily: CommandFamily = defineCommandFamily({
     bucketKeyCreate: bucketKeyCreateCommand,
     bucketKeyDelete: bucketKeyDeleteCommand,
     branchList: branchListCommand,
+    buildList: buildListCommand,
+    buildLogs: buildLogsCommand,
     gitConnect: gitConnectCommand,
     gitDisconnect: gitDisconnectCommand,
     serviceList: serviceListCommand,
@@ -158,6 +172,21 @@ export const platformCommandFamily: CommandFamily = defineCommandFamily({
 export const composerCommandFamily: CommandFamily = createComposerFamily();
 
 /**
+ * `deploy` is the shell's own command: Composer's deploy when the
+ * repository has a Composer config, a deploy of the folder as one Service
+ * otherwise. It is a family of its own because it reads the `composer`
+ * section through a validator that accepts a missing section.
+ */
+export const deployCommand = createDeployCommand(
+  composerCommandFamily.commands.deploy,
+);
+export const deployCommandFamily: CommandFamily = defineCommandFamily({
+  configSection: deployConfigSection,
+  docsBaseUrl: DOCS_ERRORS_BASE_URL,
+  commands: { deploy: deployCommand },
+});
+
+/**
  * The ORM commands, contributed by orm-toolchain's own package, mounted
  * as shipped: the family keys are the mount paths, so the shell adds
  * nothing. The family object carries its `orm` config section, its docs
@@ -165,7 +194,26 @@ export const composerCommandFamily: CommandFamily = createComposerFamily();
  * module imports esbuild and arktype statically, so every invocation of
  * this bin pays that import; fixing that is orm-toolchain's move.
  */
-export const ormCommandFamily: CommandFamily = ormToolchainFamily;
+export const ormCommandFamily: CommandFamily = {
+  ...ormToolchainFamily,
+  // orm-toolchain still retires `studio` as a Prisma 7 command; the shell
+  // mounts its own `studio` (below), and a redirect may not share a path
+  // with a mounted command. Drop this once orm-toolchain drops the entry.
+  redirects: ormToolchainFamily.redirects.filter(
+    (redirect) => !(redirect.from === "studio" && redirect.flag === undefined),
+  ),
+};
+
+/**
+ * Prisma Studio: a local web server that serves Studio's browser UI and
+ * runs its queries on a PostgreSQL database. Without --db it reads
+ * `db.connection` from the ORM's `orm` section itself, so the family
+ * declares no section of its own.
+ */
+export const studioCommandFamily: CommandFamily = defineCommandFamily({
+  docsBaseUrl: DOCS_ERRORS_BASE_URL,
+  commands: { studio: studioCommand },
+});
 
 /**
  * Skill delivery for AI coding agents: one pair of commands for every
@@ -307,6 +355,22 @@ export const cliGroups: Readonly<
     description:
       "A Branch maps to a Git branch of the connected repository. Each is an isolated environment with its own services, databases, buckets, and environment variables: the production branch serves live traffic, every other branch is a preview.",
   },
+  build: {
+    brief:
+      "Inspect the runs that build and deploy your app. List recent builds, print one build's log",
+    description:
+      "A build is one run that built and deployed your app from a Git commit: a GitHub Actions run of the deploy workflow on push, or a 'prisma deploy' from your machine. Each has an id (bld_...) and a state: pending, running, succeeded, failed, or cancelled. 'logs' reads a build's log from GitHub Actions, so it works only for builds that ran there.",
+    workflow: [
+      {
+        run: "build list --state failed",
+        brief: "Find the builds that failed, newest first",
+      },
+      {
+        run: "build logs --errors",
+        brief: "Print the error lines of the newest build",
+      },
+    ],
+  },
   git: {
     brief:
       "Manage the GitHub connection behind deploy-on-push. Connect or disconnect a repository",
@@ -384,9 +448,16 @@ export const cliGroups: Readonly<
       "A migration is an on-disk package describing one schema change, derived from edits to your contract (the PSL description of your data model). Plan writes one; the rest inspect, check integrity, and track what has run where. Apply them with 'db migrate'.",
   },
   "migration ref": {
-    brief: "Manage refs: named pointers to contracts. Set, list, delete",
+    brief:
+      "Manage refs: named environments, such as staging or production, each pointing to a contract. Set, list, delete, and declare policies",
     description:
-      "A ref is a named pointer to a contract, letting commands target a contract by a stable name. Set, list, and delete refs here.",
+      "A ref names an environment, such as staging or production, and points to the contract its database should be at, so commands can target that contract by the environment's name. A ref can also declare policies: how its database may change. Set, list, and delete refs here; 'policy' reads and writes their policies.",
+  },
+  "migration ref policy": {
+    brief:
+      "Manage how a ref's database may change: by migrations or db update, and whether a change may lose data. Set, show, delete",
+    description:
+      "A ref names an environment, such as staging or production, and its policies say how that environment's database may change. The change policy says whether it changes through migrations (migrate), through 'db update' (reconcile), or both. The data protection policy says whether a change may lose data, and whether it may widen who can read or write data. A policy the ref does not declare keeps its default: both ways of changing are allowed, and losing data or widening access needs your explicit consent. These commands read and write only the ref's file under migrations/app/refs/, and never connect to a database.",
   },
   orm: { brief: "Initialize a Prisma ORM project" },
   deploy: {
@@ -456,6 +527,8 @@ export const mountedCommands: Readonly<Record<string, AnyCommand>> = {
   "bucket key create": bucketKeyCreateCommand,
   "bucket key delete": bucketKeyDeleteCommand,
   "branch list": branchListCommand,
+  "build list": buildListCommand,
+  "build logs": buildLogsCommand,
   "git connect": gitConnectCommand,
   "git disconnect": gitDisconnectCommand,
   "service list": serviceListCommand,
@@ -476,9 +549,10 @@ export const mountedCommands: Readonly<Record<string, AnyCommand>> = {
   "service domain delete": serviceDomainDeleteCommand,
   "service domain retry": serviceDomainRetryCommand,
   "service domain wait": serviceDomainWaitCommand,
-  // Composer's product verbs: deploy and dev at the root, their
-  // children beneath them, and the local emulators under their own group.
-  deploy: composerCommandFamily.commands.deploy,
+  // `deploy` chooses between Composer's deploy and a deploy of one Service.
+  // Composer's other verbs mount as shipped: deploy list, dev and its
+  // children, and the local emulators under their own group.
+  deploy: deployCommand,
   "deploy list": composerCommandFamily.commands["deploy list"],
   dev: composerCommandFamily.commands.dev,
   "dev url": composerCommandFamily.commands["dev url"],
@@ -501,6 +575,7 @@ export const mountedCommands: Readonly<Record<string, AnyCommand>> = {
   // config wizard) was removed, by the 2026-08-21 PM review.
   "orm init": ormCommandFamily.commands["orm init"],
   lsp: ormCommandFamily.commands.lsp,
+  studio: studioCommandFamily.commands.studio,
   "migration check": ormCommandFamily.commands["migration check"],
   "migration graph": ormCommandFamily.commands["migration graph"],
   "migration list": ormCommandFamily.commands["migration list"],
@@ -512,6 +587,12 @@ export const mountedCommands: Readonly<Record<string, AnyCommand>> = {
   "migration ref delete": ormCommandFamily.commands["migration ref delete"],
   "migration ref list": ormCommandFamily.commands["migration ref list"],
   "migration ref set": ormCommandFamily.commands["migration ref set"],
+  "migration ref policy delete":
+    ormCommandFamily.commands["migration ref policy delete"],
+  "migration ref policy set":
+    ormCommandFamily.commands["migration ref policy set"],
+  "migration ref policy show":
+    ormCommandFamily.commands["migration ref policy show"],
   // Local utilities: no owning package, no config section, no API.
   init: initCommand,
   "skills sync": skillsCommandFamily.commands.sync,
@@ -521,19 +602,50 @@ export const mountedCommands: Readonly<Record<string, AnyCommand>> = {
   ...telemetry.commands,
 };
 
-export function buildCli(): Cli {
+/** One product family's commands refused for this run, keyed by mount
+ *  path, with the family's docs base so their help links where the
+ *  product's does. */
+export interface RefusedCommands {
+  readonly commands: MountedTree;
+  readonly docsBaseUrl: string | undefined;
+}
+
+export interface BuildCliOptions {
+  /**
+   * Commands refused for this run. The tree's shape is unchanged: each
+   * one is mounted at a path the shipped tree already has, with that
+   * command's help and arguments, and a handler that refuses. The
+   * product families stay mounted, so their config sections and
+   * redirects are unchanged.
+   */
+  readonly refusedCommands?: readonly RefusedCommands[];
+}
+
+export function buildCli(options: BuildCliOptions = {}): Cli {
+  const refused = options.refusedCommands ?? [];
   return createCli({
     name: CLI_NAME,
     version: getCliVersion(),
     commandFamilies: [
       platformCommandFamily,
       composerCommandFamily,
+      deployCommandFamily,
       ormCommandFamily,
+      studioCommandFamily,
       skillsCommandFamily,
       v7CommandFamily,
+      ...refused.map((entry) =>
+        defineCommandFamily({
+          commands: entry.commands,
+          docsBaseUrl: entry.docsBaseUrl,
+        }),
+      ),
     ],
     groups: cliGroups,
-    commands: mountedCommands,
+    commands: Object.assign(
+      { ...mountedCommands },
+      ...refused.map((entry) => entry.commands),
+    ),
     help: {
       tagline: "The Prisma Developer Platform, from your terminal",
       description:

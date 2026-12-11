@@ -1,7 +1,7 @@
 // biome-ignore-all lint/performance/noAwaitInLoops: the allowlist is walked in order — a package resolved from an earlier directory decides what a later one is compared against — and the reads are a handful of stats on small files.
 import { lstat, readdir, realpath, stat } from "node:fs/promises";
 import path from "node:path";
-
+import { type ResolvedPackage, resolvePackage } from "../resolve-package";
 import { compareVersionStrings } from "../semver-order";
 import {
   AGENT_SKILL_DIRS,
@@ -15,7 +15,6 @@ import {
 } from "./allowlist";
 import { readSkillStamp, type SkillStamp } from "./frontmatter";
 import { readSkillsCheckDisabled } from "./opt-out";
-import { type ResolvedPackage, resolvePackage } from "./resolve";
 import { workspaceMemberDirs } from "./workspace-members";
 
 export interface InstalledSourcePackage {
@@ -84,6 +83,9 @@ export interface SkillsStatusOptions {
   readonly agents?: readonly AgentName[];
   /** An opt-out flag the caller already read from that root. */
   readonly checkDisabled?: boolean;
+  /** The root's workspace members, when the caller already expanded
+   *  them. */
+  readonly members?: readonly string[];
 }
 
 /** Reads every skill the installed source packages ship and the state
@@ -101,7 +103,10 @@ export async function readSkillsStatus(
   );
   const checkDisabled =
     options?.checkDisabled ?? (await readSkillsCheckDisabled(projectRoot));
-  const packages = await findInstalledSourcePackages(projectRoot);
+  const packages = await findInstalledSourcePackages(
+    projectRoot,
+    options?.members,
+  );
   const sources = await collectSkillSources(packages);
   const linkedIntoPackage = await linkedIntoPackageTest(projectRoot, packages);
   const skills: SkillStatus[] = [];
@@ -151,8 +156,12 @@ export interface SkillSource {
  */
 export async function findInstalledSourcePackages(
   projectRoot: string,
+  members?: readonly string[],
 ): Promise<InstalledSourcePackage[]> {
-  const searchDirs = [projectRoot, ...(await workspaceMemberDirs(projectRoot))];
+  const searchDirs = [
+    projectRoot,
+    ...(members ?? (await workspaceMemberDirs(projectRoot))),
+  ];
   const found: InstalledSourcePackage[] = [];
 
   for (const name of SKILL_SOURCE_PACKAGES) {

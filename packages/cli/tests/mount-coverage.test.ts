@@ -22,10 +22,12 @@ import { describe, expect, it } from "vitest";
 import {
   cliGroups,
   composerCommandFamily,
+  deployCommandFamily,
   mountedCommands,
   ormCommandFamily,
   platformCommandFamily,
   skillsCommandFamily,
+  studioCommandFamily,
 } from "../src/cli";
 import { CLI_DOCS_URL } from "../src/cli-name";
 import { feedbackCommand } from "../src/commands/feedback";
@@ -88,6 +90,8 @@ const EXPECTED_MOUNT_PATHS: readonly string[] = [
   "bucket key delete",
   "bucket key list",
   "bucket list",
+  "build list",
+  "build logs",
   "contract emit",
   "contract format",
   "contract infer",
@@ -117,6 +121,9 @@ const EXPECTED_MOUNT_PATHS: readonly string[] = [
   "migration plan",
   "migration ref delete",
   "migration ref list",
+  "migration ref policy delete",
+  "migration ref policy set",
+  "migration ref policy show",
   "migration ref set",
   "migration show",
   "migration status",
@@ -171,6 +178,7 @@ const EXPECTED_MOUNT_PATHS: readonly string[] = [
   "service version stop",
   "skills list",
   "skills sync",
+  "studio",
   "telemetry disable",
   "telemetry enable",
   "telemetry status",
@@ -179,8 +187,19 @@ const EXPECTED_MOUNT_PATHS: readonly string[] = [
 const MOUNTED_FAMILIES = {
   platform: platformCommandFamily,
   composer: composerCommandFamily,
+  deploy: deployCommandFamily,
   orm: ormCommandFamily,
   skills: skillsCommandFamily,
+  studio: studioCommandFamily,
+};
+
+/**
+ * Family commands the tree does not mount under their own definition.
+ * Composer's `deploy` is one: the shell's `deploy` is mounted at that
+ * path and runs Composer's command for a repository with a Composer config.
+ */
+const RUN_BY_ANOTHER_COMMAND: Readonly<Record<string, readonly string[]>> = {
+  composer: ["deploy"],
 };
 
 describe("prisma mount coverage", () => {
@@ -190,8 +209,10 @@ describe("prisma mount coverage", () => {
 
   it.each(
     Object.entries(MOUNTED_FAMILIES),
-  )("mounts every command in the %s family", (_name, commandFamily) => {
-    expect(unmountedFamilyCommands(commandFamily, mountedCommands)).toEqual([]);
+  )("mounts every command in the %s family", (name, commandFamily) => {
+    expect(unmountedFamilyCommands(commandFamily, mountedCommands)).toEqual(
+      RUN_BY_ANOTHER_COMMAND[name] ?? [],
+    );
   });
 
   it("gives every mounted command a family, except the deliberately familyless ones", () => {

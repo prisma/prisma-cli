@@ -13,12 +13,16 @@
  * It never changes the exit code and is not conditioned on a TTY:
  * agents run without one and are who this is for.
  */
+
 import { detectCI } from "@prisma/cli-engine";
 import {
+  loadSkillsConfig,
   type ProjectConfigLoader,
-  readProjectSkillsConfig,
+  skillsConfigLoader,
 } from "./commands/skills/config";
+import { configPathFromArgv, flagTokens } from "./lib/argv";
 import { agentSkillDirs, DEFAULT_AGENTS } from "./lib/skills/allowlist";
+import { resolveSkillsAnchor } from "./lib/skills/anchor";
 import { readSkillsCheckDisabled } from "./lib/skills/opt-out";
 import {
   readSkillsStatus,
@@ -51,7 +55,8 @@ export async function maybeWriteSkillsStaleNotice(
     // The persisted opt-out is one small file; reading it first spares
     // an opted-out project the package and directory scans, and the
     // notice never reads the orphan list.
-    if (await readSkillsCheckDisabled(runtime.cwd)) {
+    const anchor = await resolveSkillsAnchor(runtime.cwd);
+    if (await readSkillsCheckDisabled(anchor.dir)) {
       return;
     }
     // Read over every known agent's directory first: the configured
@@ -60,21 +65,25 @@ export async function maybeWriteSkillsStaleNotice(
     // config file — a TypeScript transpile, far more than everything
     // else the check does — is evaluated at most once, and only when
     // the full set already reads as out of date.
-    const status = await readSkillsStatus(runtime.cwd, {
+    const status = await readSkillsStatus(anchor.dir, {
       orphans: false,
       checkDisabled: false,
+      members: anchor.members,
     });
     if (status.upToDate) {
       return;
     }
-    const config = await readProjectSkillsConfig(
-      runtime.loadConfig,
-      configPathFromArgv(runtime.argv),
+    const configPath = configPathFromArgv(runtime.argv);
+    // A broken config falls back to the default agent set rather than
+    // silencing the check; the commands that consume it report it.
+    const loaded = await loadSkillsConfig(
+      skillsConfigLoader(anchor, configPath, runtime.loadConfig),
+      configPath,
     );
-    if (config !== null && !config.check) {
+    if (loaded.isOk() && !loaded.value.config.check) {
       return;
     }
-    const agents = config?.agents ?? DEFAULT_AGENTS;
+    const agents = loaded.isOk() ? loaded.value.config.agents : DEFAULT_AGENTS;
     // `agents: []` is the recorded choice to install no agent skills,
     // so there is nothing to keep current.
     if (agents.length === 0) {
@@ -182,13 +191,6 @@ function invokedGroup(argv: readonly string[]): string | undefined {
   return undefined;
 }
 
-/** Tokens before a bare `--`; everything after it is positional data,
- *  never a flag. */
-function flagTokens(argv: readonly string[]): readonly string[] {
-  const end = argv.indexOf("--");
-  return end === -1 ? argv : argv.slice(0, end);
-}
-
 /** The off switches that cost nothing to read. */
 function isSuppressedByInvocation(runtime: SkillsCheckRuntime): boolean {
   const env = runtime.env;
@@ -227,20 +229,4 @@ function isFormat(tokens: readonly string[], format: string): boolean {
       token === `--format=${format}` ||
       (token === "--format" && tokens[index + 1] === format),
   );
-}
-
-/** The file an explicit --config names, so the check anchors the same
- *  chain the command did. Discovery otherwise anchors at cwd. */
-function configPathFromArgv(argv: readonly string[]): string | undefined {
-  const tokens = flagTokens(argv);
-  for (let index = 0; index < tokens.length; index += 1) {
-    const token = tokens[index] as string;
-    if (token === "--config") {
-      return tokens[index + 1];
-    }
-    if (token.startsWith("--config=")) {
-      return token.slice("--config=".length);
-    }
-  }
-  return undefined;
 }

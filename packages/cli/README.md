@@ -77,9 +77,11 @@ This package exposes `prisma-cli` so it can coexist with the existing
 | `postgres` | Create, inspect, back up, restore, and delete Prisma Postgres databases and their connections. |
 | `bucket` | Create, list, and delete object-store buckets and their access keys. |
 | `service` | Inspect services: versions, logs, domains, promote, roll back, delete. |
-| `dev`, `deploy` | Run a Composer app locally; deploy it to the platform. `dev url` prints a running node's local URL and `dev stop` stops the app. |
+| `build` | List the runs that built and deployed your app, and print one build's log from GitHub Actions. |
+| `dev`, `deploy` | Run a Composer app locally; deploy it to the platform. `dev url` prints a running node's local URL and `dev stop` stops the app. In a repository with no Composer config, `deploy` deploys the folder as one Service, built from its own install, build and start commands. |
 | `emulator` | List the local emulators `prisma dev` runs services, databases and buckets on. |
 | `contract`, `db`, `migration`, `orm init`, `lsp` | The Prisma ORM workflow. |
+| `studio` | Browse and edit a PostgreSQL, MySQL or SQLite database's data in your browser with Prisma Studio, served from this machine. |
 
 Common examples:
 
@@ -107,7 +109,7 @@ npx prisma-cli service version promote VERSION_ID
 
 - Requires Node.js 22.18 or newer on the 22 line, 24.11 or newer on the 24 line, or 26 or newer.
 - This is a release-candidate package and may change quickly.
-- The 8.0.0 release candidates publish as `@prisma/cli` on the `latest` dist-tag.
+- The 8.0.0 release candidates publish as `@prisma/cli` on the `next` dist-tag, and move to `latest` once checked.
 - The package binary is `prisma-cli`; the sibling `prisma` package ships the same CLI under the `prisma` binary.
 - Local project context is cached in `.prisma/local.json`, which is gitignored and not a declarative repo config file.
 

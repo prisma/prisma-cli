@@ -109,6 +109,7 @@ export type ServiceDomainStatus = "pending" | "active";
 
 /** What the hostname is doing now. `active` means it serves the service. */
 export type ServiceDomainState =
+  | "no_domain_ownership"
   | "not_verified"
   | "no_service"
   | "no_live_deployment"
