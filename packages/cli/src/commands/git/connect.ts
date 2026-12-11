@@ -43,9 +43,15 @@ import { installWaitFailedError } from "./errors";
 const WORKFLOW_DOCS_URL =
   "https://github.com/prisma/cloud-deploy-action#readme";
 
-/** The platform never builds on push; the repository's own Actions workflow
- *  does, so a connection without one deploys nothing. Console import writes
- *  the file through a setup pull request; this command does not. */
+/** A connection built by Prisma Builds deploys every push itself; the
+ *  repository needs no workflow, and one would deploy each push again. */
+const PRISMA_BUILDS_DETAIL =
+  "Prisma Builds builds and deploys every push: the default branch to production, every other branch to a preview. The repository needs no workflow.";
+const PRISMA_BUILDS_NEXT_STEP =
+  "Push a commit to deploy it. If the repository has a workflow running prisma/cloud-deploy-action, remove it, or each push deploys twice.";
+
+/** A connection built by GitHub Actions deploys only from the repository's
+ *  own workflow, so a connection without one deploys nothing. */
 const WORKFLOW_DETAIL =
   "Deploys run from the repository's GitHub Actions workflow (prisma/cloud-deploy-action), which must exist on each pushed branch; the platform does not build on push.";
 const WORKFLOW_NEXT_STEP =
@@ -133,28 +139,32 @@ async function resolveInstalledRepository(
   return match;
 }
 
-/** The connect result in every mode: the connection card, plus the
- *  workflow step the platform will not do for you. */
+/** The connect result in every mode: the connection card, plus what
+ *  deploys a push: Prisma Builds, or the workflow you add. */
 function connectPresentations(
   result: ProjectRepositoryConnectionResult,
 ): Presentations {
   const connection = result.repositoryConnection;
+  const prismaBuilds = connection.builder === "prisma";
   return {
     stdout: noDataLines(
       "Connecting a repository has no data to pass on; the repository is the one the user named.",
     ),
     json: () => result,
-    next: () => [
-      {
-        kind: "edit-file",
-        label: WORKFLOW_NEXT_STEP,
-      },
-      {
-        kind: "open-url",
-        label: "Workflow reference (prisma/cloud-deploy-action)",
-        url: WORKFLOW_DOCS_URL,
-      },
-    ],
+    next: () =>
+      prismaBuilds
+        ? [{ kind: "user-choice", label: PRISMA_BUILDS_NEXT_STEP }]
+        : [
+            {
+              kind: "edit-file",
+              label: WORKFLOW_NEXT_STEP,
+            },
+            {
+              kind: "open-url",
+              label: "Workflow reference (prisma/cloud-deploy-action)",
+              url: WORKFLOW_DOCS_URL,
+            },
+          ],
     human: (): Block[] => [
       {
         kind: "summary",
@@ -172,7 +182,10 @@ function connectPresentations(
       },
       {
         kind: "list",
-        items: [formatGitConnectionDetail(connection.status), WORKFLOW_DETAIL],
+        items: [
+          formatGitConnectionDetail(connection.status),
+          prismaBuilds ? PRISMA_BUILDS_DETAIL : WORKFLOW_DETAIL,
+        ],
       },
     ],
   };
@@ -189,10 +202,9 @@ export const gitConnectCommand = defineCommand({
     flags: { project: projectFlag },
   },
   help: {
-    summary:
-      "Connect a project to a GitHub repository so its deploy workflow deploys every push",
+    summary: "Connect a project to a GitHub repository so every push deploys",
     description:
-      "Links the repository to the project. Once connected, the repository's prisma/cloud-deploy-action workflow authenticates each run through GitHub's OIDC token and deploys every pushed branch to a matching Platform Branch, an isolated environment with its own services, databases, and buckets. The platform does not build on push itself: a repository without the workflow must add .github/workflows/prisma-deploy.yml (importing in the Console opens a pull request that adds it). If the Prisma GitHub App does not cover the repository yet, the command opens the install page and waits. Run without a URL to use this repository's origin remote.",
+      "Links the repository to the project. Once connected, Prisma Builds builds and deploys every pushed branch to a matching Platform Branch, an isolated environment with its own services, databases, and buckets; the repository needs no workflow. A repository connected before Prisma Builds keeps deploying through its prisma/cloud-deploy-action workflow, and the command then says how to add one. If the Prisma GitHub App does not cover the repository yet, the command opens the install page and waits. Run without a URL to use this repository's origin remote.",
     examples: [
       "git connect",
       "git connect git@github.com:prisma/prisma-cli.git",

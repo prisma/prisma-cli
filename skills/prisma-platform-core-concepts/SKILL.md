@@ -147,9 +147,9 @@ another project or branch explicitly.
 There is no separate "preview environment" object to create or configure. The
 branch is the environment, and branches come into being by deploying to them:
 
-1. **Push a git branch** (with the GitHub integration connected and the
-   deploy workflow in the repository): the workflow builds and deploys, and
-   the platform creates the branch environment on the fly.
+1. **Push a git branch** (with the GitHub integration connected): Prisma
+   Builds builds and deploys it, and the platform creates the branch
+   environment on the fly.
 2. **Deploy an environment from the CLI**: `prisma deploy --environment pr-42`
    creates a branch named `pr-42` and deploys the identical app graph into
    it. An environment name must be a valid git ref name; an invalid name is
@@ -171,48 +171,24 @@ Preview lifecycle rules:
 
 ## Two ways to deploy
 
-**GitHub (recommended).** Two pieces, both required: the Prisma GitHub App
-connected to the repository, and a GitHub Actions workflow in the repository
-that runs `prisma/cloud-deploy-action`. The platform does not build on push.
-The workflow builds in the repository's own Actions and deploys with a
-short-lived credential exchanged from the run's OIDC token; the connection
-is what authorises that exchange, and it also tears a preview down when its
-git branch is deleted. Importing the repository in the Console opens a setup
-pull request that adds the workflow. `prisma git connect` only creates the
-connection, so a repository connected from the CLI adds the workflow itself.
-The minimal `.github/workflows/prisma-deploy.yml`:
-
-```yaml
-name: prisma-deploy
-on:
-  push:
-permissions:
-  contents: read
-  id-token: write
-jobs:
-  deploy:
-    if: github.ref_type == 'branch'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-      - uses: oven-sh/setup-bun@v2
-      - uses: prisma/cloud-deploy-action@v1
-        with:
-          build-command: npm run build
-```
-
-From then on, every push of a branch that carries the workflow file runs
-it; GitHub reads workflows from the pushed commit, so a branch created
-before the file was added deploys nothing until it contains the file. A
+**GitHub (recommended).** Connect the Prisma GitHub App to the repository,
+by importing it in the Console or with `prisma git connect`, and Prisma
+Builds builds and deploys every push. The repository needs no workflow. A
 push to the default branch deploys production; a push to any other branch
 creates or updates that branch's preview environment, so previews come free
-with every branch.
-Opening a pull request does not itself deploy anything; previews track
-branch pushes. A connected repository without the workflow gets branch
-bookkeeping and preview teardown from the platform, and no builds.
+with every branch. Opening a pull request does not itself deploy anything;
+previews track branch pushes.
+
+Prisma Builds works from the root of the repository: it installs with the
+root lockfile, runs the `build` script of a Composer app, and runs the
+repository's own `prisma deploy`. A Composer app needs a lockfile and
+`prisma` in its dependencies. A build has 18 minutes.
+
+A repository connected before Prisma Builds, or with the GitHub Actions
+builder, deploys only through a workflow in the repository that runs
+`prisma/cloud-deploy-action`; see that action's README for the file. Do not
+keep that workflow on a repository Prisma Builds deploys: each push then
+deploys twice.
 
 **CLI.** `prisma deploy` deploys production directly; add `--environment <name>`
 for a preview. It deploys the entry file named by `entry` in the `composer`
@@ -443,12 +419,12 @@ Windows is not supported for the local stack yet.
 10. **A deployed service errors on its first timestamp read
     (`RUNTIME.TEMPORAL_UNAVAILABLE`).** The runtime has no global
     `Temporal`; see the Compute runtime section for the polyfill.
-11. **The repository is connected, but a push built nothing.** The platform
-    does not build on push; the repository's own workflow does. Make sure
-    `.github/workflows/prisma-deploy.yml` exists on the pushed branch and
-    that a run appears under the repository's Actions tab. A connected
-    repository with no workflow records the branch and deploys nothing, and
-    no error is raised anywhere.
+11. **The repository is connected, but a push built nothing.** Check the
+    build in the Console or with `prisma build list`. A repository on the
+    GitHub Actions builder builds only through its own
+    `.github/workflows/prisma-deploy.yml`, which must exist on the pushed
+    branch; without it the platform records the branch and deploys nothing,
+    and no error is raised anywhere.
 
 ## What the platform doesn't do yet
 
@@ -465,9 +441,6 @@ Name the gap instead of inventing an API:
    enough to name here.
 4. **No bucket rename** and no bucket-to-branch re-association after
    creation; re-create instead.
-5. **No build on push without a workflow.** The GitHub connection authorises
-   deploys and tears previews down; it never starts a build. The
-   `prisma/cloud-deploy-action` workflow is the build.
 
 For anything else missing, run the nearest group with `--help` before
 concluding it does not exist, and route requests with `prisma feedback`

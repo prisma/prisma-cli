@@ -54,7 +54,7 @@ The CLI should keep the meaning of these nouns stable:
 - `service`
 - `version` (always qualified in prose: a service version)
 - `domain`
-- `build` (one run that built and deployed the app from a Git commit, such as a GitHub Actions run of the deploy workflow; its id starts with `bld_`)
+- `build` (one run that built and deployed the app from a Git commit, such as a Prisma Builds run on push; its id starts with `bld_`)
 
 If a noun means one thing in docs and a different thing in commands or output, the model is already drifting.
 

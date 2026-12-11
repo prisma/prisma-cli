@@ -116,6 +116,9 @@ export interface GitRepositoryConnection {
   defaultBranch: string | null;
   isPrivate: boolean | null;
   status: "pending" | "active" | "archived";
+  /** What deploys each push: Prisma Builds, or the repository's own
+   *  prisma/cloud-deploy-action workflow. */
+  builder: "prisma" | "github_actions";
   installation: {
     id: string | null;
     status: "pending" | "connected";

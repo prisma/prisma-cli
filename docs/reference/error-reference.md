@@ -130,7 +130,7 @@ A Management API request made by `prisma build list` or `prisma build logs` fail
 
 ### BUILD.NONE
 
-`prisma build logs` was run without a build id, and the project has no builds yet. A build is reported when the deploy workflow runs on a push, or when `prisma deploy` runs. Meta: none.
+`prisma build logs` was run without a build id, and the project has no builds yet. A build is reported when a push is built, by Prisma Builds or by the deploy workflow, or when `prisma deploy` runs. Meta: none.
 
 ### BUILD.USAGE_ERROR
 

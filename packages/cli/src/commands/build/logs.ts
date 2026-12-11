@@ -141,7 +141,7 @@ export const buildLogsCommand = defineCommand({
           "BUILD.NONE",
           `Project ${target.project.name} has no builds yet`,
           {
-            why: "A build is reported when the deploy workflow runs on a push, or when 'prisma deploy' runs.",
+            why: "A build is reported when a push is built, by Prisma Builds or by the deploy workflow, or when 'prisma deploy' runs.",
             nextActions: [
               {
                 kind: "user-choice",
