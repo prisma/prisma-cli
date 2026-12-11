@@ -24,6 +24,7 @@ import type { EnvAddResult, EnvSingleWriteResult } from "../../types/app-env";
 import { operationContext } from "./context";
 import {
   branchFlag,
+  envDeprecationDiagnostic,
   fileFlag,
   fileWritePresentations,
   previewDefaultDiagnostics,
@@ -128,7 +129,10 @@ export const projectEnvAddCommand = defineCommand({
         ctx.present(
           {
             data: result,
-            diagnostics: previewDefaultDiagnostics(written.warnings),
+            diagnostics: [
+              ...previewDefaultDiagnostics(written.warnings),
+              envDeprecationDiagnostic("add", scope),
+            ],
           },
           fileWritePresentations(
             {
@@ -217,7 +221,10 @@ export const projectEnvAddCommand = defineCommand({
       ctx.present(
         {
           data: result,
-          diagnostics: previewDefaultDiagnostics(warnings),
+          diagnostics: [
+            ...previewDefaultDiagnostics(warnings),
+            envDeprecationDiagnostic("add", scope),
+          ],
         },
         singlePresentations(result),
       ),

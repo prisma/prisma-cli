@@ -424,9 +424,10 @@ Rules that bite:
 8. Branch overrides (layer 2 above) are per-branch values set with
    `project env add --branch <name>`. List a branch's overrides with
    `project env list --branch <name>` and delete one with
-   `project env delete KEY --branch <name>`. Overrides are a legacy feature;
-   prefer moving values into a custom group so all matching branches
-   receive them without per-branch setup.
+   `project env delete KEY --branch <name>`. Overrides and the `project env`
+   commands will soon be deprecated, and every `project env` command warns
+   about it. Do not add new overrides: put the value in a branch variable in
+   a custom group, or in a service variable when only one service reads it.
 8. `DATABASE_URL` is managed for you when the module declares a database:
    previews get their own fresh database's URL, production gets the
    production database's. Only set it yourself for databases the platform

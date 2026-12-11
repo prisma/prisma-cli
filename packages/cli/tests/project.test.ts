@@ -1377,6 +1377,9 @@ describe("prisma project env add", () => {
           'Variable "DATABASE_URL" does not exist in preview. It will only exist on branch:feature/foo.',
         nextActions: [],
       },
+      expect.objectContaining({
+        code: "PROJECT.ENV_OVERRIDE_SOON_DEPRECATED",
+      }),
     ]);
   });
 
@@ -2702,6 +2705,167 @@ describe("prisma project env delete", () => {
         code: "PROJECT.USAGE_ERROR",
         summary: "prisma project env delete requires --role or --branch",
       },
+    });
+  });
+});
+
+describe("prisma project env deprecation warnings", () => {
+  const featureBranch = {
+    id: "br_feature",
+    gitName: "feature/foo",
+    role: "preview" as const,
+    isDefault: false,
+  };
+  const override = envRow({
+    id: "env_br",
+    class: "preview",
+    branchId: "br_feature",
+  });
+
+  it.each([
+    {
+      command: "add",
+      args: ["STRIPE_KEY=sk_test", "--role", "production"],
+      variables: [],
+    },
+    {
+      command: "update",
+      args: ["STRIPE_KEY=sk_new", "--role", "production"],
+      variables: [envRow()],
+    },
+    {
+      command: "delete",
+      args: ["STRIPE_KEY", "--role", "production"],
+      variables: [envRow()],
+    },
+    { command: "list", args: ["--role", "production"], variables: [envRow()] },
+    { command: "list", args: [], variables: [envRow()] },
+  ])("project env $command $args warns that it will soon be deprecated and names its replacement", async ({
+    command,
+    args,
+    variables,
+  }) => {
+    const result = await makeCli(envClient({ variables })).run(
+      ["project", "env", command, ...args],
+      { cwd: await pinnedCwd() },
+    );
+
+    expect(result.exitCode).toBe(0);
+    expect(result.presented?.diagnostics).toEqual([
+      {
+        code: "PROJECT.ENV_SOON_DEPRECATED",
+        severity: "warn",
+        summary: `\`prisma project env\` will soon be deprecated. Use \`prisma project variable ${command}\` instead.`,
+        nextActions: [
+          {
+            kind: "run-command",
+            label: `prisma project variable ${command} --help`,
+            command: `prisma project variable ${command} --help`,
+          },
+        ],
+      },
+    ]);
+  });
+
+  it.each([
+    {
+      command: "add",
+      args: ["STRIPE_KEY=sk_branch", "--branch", "feature/foo"],
+      variables: [envRow({ id: "env_prev", class: "preview" })],
+    },
+    {
+      command: "update",
+      args: ["STRIPE_KEY=sk_new", "--branch", "feature/foo"],
+      variables: [override],
+    },
+    {
+      command: "delete",
+      args: ["STRIPE_KEY", "--branch", "feature/foo"],
+      variables: [override],
+    },
+  ])("project env $command --branch warns that branch overrides will soon be deprecated, and suggests branch and service variables", async ({
+    command,
+    args,
+    variables,
+  }) => {
+    const result = await makeCli(
+      envClient({ branches: [featureBranch], variables }),
+    ).run(["project", "env", command, ...args], { cwd: await pinnedCwd() });
+
+    expect(result.exitCode).toBe(0);
+    expect(result.presented?.diagnostics).toEqual([
+      {
+        code: "PROJECT.ENV_OVERRIDE_SOON_DEPRECATED",
+        severity: "warn",
+        summary:
+          "Branch overrides and `prisma project env` will soon be deprecated. Use a branch variable or a service variable instead.",
+        why: "A branch variable is stored in a variable group, and every branch that receives the group gets it. A service variable is stored on one service, and wins over branch variables for that service only.",
+        nextActions: [
+          {
+            kind: "run-command",
+            label: "Give this branch its own variable group",
+            command:
+              "prisma project variable group create <group-name> --equals feature/foo",
+          },
+          {
+            kind: "run-command",
+            label: "Add a branch variable to the group",
+            command:
+              "prisma project variable add KEY=<value> --group <group-name>",
+          },
+          {
+            kind: "user-choice",
+            label:
+              "For a value that only one service reads, set a service variable on the service's Variables page in Console.",
+          },
+        ],
+      },
+    ]);
+  });
+
+  it("gives project env list --branch the general warning, because project variable list reads a branch too", async () => {
+    const result = await makeCli(
+      envClient({
+        branches: [featureBranch],
+        variables: [override],
+        resolvedVariables: {
+          group: { id: "preview", name: "preview", class: "preview" },
+          variables: [],
+        },
+      }),
+    ).run(["project", "env", "list", "--branch", "feature/foo"], {
+      cwd: await pinnedCwd(),
+    });
+
+    expect(result.exitCode).toBe(0);
+    expect(
+      result.presented?.diagnostics.map((diagnostic) => diagnostic.code),
+    ).toEqual(["PROJECT.ENV_SOON_DEPRECATED"]);
+  });
+
+  it("prints the warning on stderr and keeps stdout to the command's data", async () => {
+    const result = await makeCli(envClient()).run(
+      ["project", "env", "add", "STRIPE_KEY=sk_test", "--role", "production"],
+      { cwd: await pinnedCwd() },
+    );
+
+    expect(result.exitCode).toBe(0);
+    expect(result.stderr).toContain(
+      "⚠ [PROJECT.ENV_SOON_DEPRECATED] `prisma project env` will soon be deprecated. Use `prisma project variable add` instead.",
+    );
+    expect(result.stdout).not.toContain("deprecated");
+  });
+
+  it("puts the warning in the JSON envelope", async () => {
+    const result = await makeCli(envClient({ variables: [envRow()] })).run(
+      ["project", "env", "list", "--role", "production", "--json"],
+      { cwd: await pinnedCwd() },
+    );
+
+    expect(result.exitCode).toBe(0);
+    expect(resultFrame(result.json).envelope).toMatchObject({
+      ok: true,
+      diagnostics: [{ code: "PROJECT.ENV_SOON_DEPRECATED", severity: "warn" }],
     });
   });
 });

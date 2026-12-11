@@ -609,9 +609,17 @@ A `prisma project env` command's `--branch` flag resolved to the project's produ
 
 `prisma project env add --file` or `update --file` failed while writing one of the file's keys, after zero or more earlier keys were already written. The `why` names the keys written before the failure and the underlying cause, and the next actions include a retry command scoped to a file of the remaining keys. Meta: `file`, `failedKey`, `writtenKeys`.
 
+### PROJECT.ENV_OVERRIDE_SOON_DEPRECATED
+
+Not an error: a warn diagnostic on a successful `prisma project env add`, `update` or `delete` that names a branch scope (`--branch <git-name>`), so it changes a branch override. Branch overrides and `prisma project env` will soon be deprecated. The `why` describes the two replacements: a branch variable, stored in a variable group, and a service variable, stored on one service. The next actions create a variable group for the branch with `prisma project variable group create <group-name> --equals <git-name>`, add a branch variable to it, and, for a value that only one service reads, point to the service's Variables page in Console. The command still runs as before. Meta: none.
+
 ### PROJECT.ENV_PREVIEW_DEFAULT_MISSING
 
 Not an error: a warn diagnostic emitted on a successful `prisma project env add` to a branch scope (single key or `--file`) for each key that has no preview-level default, meaning the variable will exist only on that branch. Meta: none.
+
+### PROJECT.ENV_SOON_DEPRECATED
+
+Not an error: a warn diagnostic on every successful `prisma project env` command, except an `add`, `update` or `delete` with `--branch`, which carries `PROJECT.ENV_OVERRIDE_SOON_DEPRECATED` instead. `prisma project env` will soon be deprecated. The summary names the `prisma project variable` command that replaces this one (`add`, `update`, `list` or `delete`), and the next action is that command's `--help`. The command still runs as before. Meta: none.
 
 ### PROJECT.ENV_VARIABLE_ALREADY_EXISTS
 

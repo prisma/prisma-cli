@@ -5,7 +5,11 @@ import type { Diagnostic } from "@prisma/cli-engine/protocol";
 import { resolveScopeToApi } from "../../controllers/app-env";
 import type { ResolvedEnvFileScope } from "../../controllers/app-env-file";
 import { type EnvScope, resolveEnvScope } from "../../lib/app/env-config";
-import { envUsageError } from "../../lib/app/env-errors";
+import {
+  envUsageError,
+  runCommand,
+  userChoice,
+} from "../../lib/app/env-errors";
 import { scopeLabel } from "../../presenters/app-env";
 import type {
   EnvResolvedContext,
@@ -192,4 +196,46 @@ export function previewDefaultDiagnostics(
     summary: warning,
     nextActions: [],
   }));
+}
+
+/** The warn diagnostic every `prisma project env` run carries, because
+ *  these commands will soon be deprecated. A `--branch` scope is a branch
+ *  override, which `prisma project variable` cannot write, so that warning
+ *  points to branch variables and service variables instead. */
+export function envDeprecationDiagnostic(
+  command: "add" | "update" | "delete" | "list",
+  scope?: EnvScope,
+): Diagnostic {
+  if (scope?.kind === "branch") {
+    return {
+      code: "PROJECT.ENV_OVERRIDE_SOON_DEPRECATED",
+      severity: "warn",
+      summary:
+        "Branch overrides and `prisma project env` will soon be deprecated. Use a branch variable or a service variable instead.",
+      why: "A branch variable is stored in a variable group, and every branch that receives the group gets it. A service variable is stored on one service, and wins over branch variables for that service only.",
+      nextActions: [
+        {
+          kind: "run-command",
+          label: "Give this branch its own variable group",
+          command: `prisma project variable group create <group-name> --equals ${scope.branchName}`,
+        },
+        {
+          kind: "run-command",
+          label: "Add a branch variable to the group",
+          command:
+            "prisma project variable add KEY=<value> --group <group-name>",
+        },
+        userChoice(
+          "For a value that only one service reads, set a service variable on the service's Variables page in Console.",
+        ),
+      ],
+    };
+  }
+
+  return {
+    code: "PROJECT.ENV_SOON_DEPRECATED",
+    severity: "warn",
+    summary: `\`prisma project env\` will soon be deprecated. Use \`prisma project variable ${command}\` instead.`,
+    nextActions: [runCommand(`prisma project variable ${command} --help`)],
+  };
 }

@@ -23,7 +23,7 @@ output, and implementation.
 | Variable group | A named set of branch variables in a project. The built-in groups are `production` and `preview`; a custom group has one rule (`equals` or `startsWith`) on the branch's git name. Each branch receives exactly one group. | `prisma project variable group` |
 | Branch variable | A key and value stored in a variable group. Every branch that receives the group gets it. The recommended kind of variable. | `prisma project variable` |
 | Service variable | A key and value stored on one service. It wins over branch variables for that service only, and changes only with a deploy of that service. | `prisma project variable list --service` |
-| Override | Deprecated. A value for one preview branch, set with `prisma project env --branch`. Existing overrides still apply; move them into a custom group. | `prisma project env` |
+| Override | Will soon be deprecated, together with `prisma project env`. A value for one preview branch, set with `prisma project env --branch`. Existing overrides still apply. Use a branch variable in a custom group that matches the branch instead, or a service variable for a value that only one service reads. | `prisma project env` |
 | Bucket key | One-time-credential access key for a bucket, with role `read` or `read_write`. | Resource model |
 | Command group | First command segment after `prisma`, such as `auth` or `app`. | Command spec |
 | Action | Operation inside a command group, such as `deploy` or `whoami`. | Command spec |

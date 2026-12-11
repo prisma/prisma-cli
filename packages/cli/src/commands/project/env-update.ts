@@ -25,6 +25,7 @@ import type { EnvUpdateResult } from "../../types/app-env";
 import { operationContext } from "./context";
 import {
   branchFlag,
+  envDeprecationDiagnostic,
   fileFlag,
   fileWritePresentations,
   projectFlag,
@@ -126,7 +127,10 @@ export const projectEnvUpdateCommand = defineCommand({
       };
       return ok(
         ctx.present(
-          { data: result },
+          {
+            data: result,
+            diagnostics: [envDeprecationDiagnostic("update", scope)],
+          },
           fileWritePresentations(
             {
               title: "Replacing environment variable values from file.",
@@ -190,6 +194,14 @@ export const projectEnvUpdateCommand = defineCommand({
         resolved.descriptor,
       ),
     };
-    return ok(ctx.present({ data: result }, singlePresentations(result)));
+    return ok(
+      ctx.present(
+        {
+          data: result,
+          diagnostics: [envDeprecationDiagnostic("update", scope)],
+        },
+        singlePresentations(result),
+      ),
+    );
   },
 });

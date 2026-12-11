@@ -20,6 +20,7 @@ import type { EnvListResult } from "../../types/app-env";
 import { resolveActiveWorkspace } from "../resources-shared/workspace";
 import { resolvePinnedProject } from "./context";
 import {
+  envDeprecationDiagnostic,
   projectFlag,
   roleFlag,
   variableRows,
@@ -139,7 +140,7 @@ export const projectEnvListCommand = defineCommand({
     };
     return ok(
       ctx.present(
-        { data: result },
+        { data: result, diagnostics: [envDeprecationDiagnostic("list")] },
         listPresentations(result, formatScopeFlag(resolved.addScope)),
       ),
     );
