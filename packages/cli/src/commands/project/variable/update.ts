@@ -249,7 +249,7 @@ export const projectVariableUpdateCommand = defineCommand({
         "update",
         assignments,
         replace,
-        ctx.signal,
+        ctx,
       );
       const result = {
         projectId,

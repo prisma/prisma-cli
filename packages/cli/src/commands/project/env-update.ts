@@ -129,7 +129,9 @@ export const projectEnvUpdateCommand = defineCommand({
         ctx.present(
           {
             data: result,
-            diagnostics: [envDeprecationDiagnostic("update", scope)],
+            diagnostics: [
+              envDeprecationDiagnostic("update", scope, args.flags.project),
+            ],
           },
           fileWritePresentations(
             {
@@ -198,7 +200,9 @@ export const projectEnvUpdateCommand = defineCommand({
       ctx.present(
         {
           data: result,
-          diagnostics: [envDeprecationDiagnostic("update", scope)],
+          diagnostics: [
+            envDeprecationDiagnostic("update", scope, args.flags.project),
+          ],
         },
         singlePresentations(result),
       ),

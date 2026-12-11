@@ -245,7 +245,7 @@ export const projectVariableAddCommand = defineCommand({
         "add",
         assignments,
         create,
-        ctx.signal,
+        ctx,
       );
       const result = {
         projectId,

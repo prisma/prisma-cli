@@ -1,9 +1,10 @@
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { ManagementApiClient, StreamEvent } from "@prisma/cli-engine";
+import { CliStructuredError } from "@prisma/cli-engine/protocol";
 import { createTestCli, mintTestJwt } from "@prisma/cli-engine/testing";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 import { projectVariableAddCommand } from "../src/commands/project/variable/add";
 import { projectVariableDeleteCommand } from "../src/commands/project/variable/delete";
@@ -161,6 +162,9 @@ function variableClient(spec: VariableClientSpec = {}): ManagementApiClient {
         },
       };
     }
+    if (method === "DELETE") {
+      return { response: new Response(null, { status: 204 }) };
+    }
     return { data: { data: {} } };
   };
 
@@ -206,6 +210,7 @@ function makeCli(
 
 async function pinnedCwd() {
   const cwd = await mkdtemp(path.join(os.tmpdir(), "variable-test-"));
+  onTestFinished(() => rm(cwd, { recursive: true, force: true }));
   await mkdir(path.join(cwd, ".prisma"), { recursive: true });
   await writeFile(
     path.join(cwd, ".prisma", "local.json"),
@@ -609,9 +614,7 @@ describe("project variable delete", () => {
             },
           }),
           "DELETE /v1/variable-groups/{groupId}/variables/{variableId}":
-            () => ({
-              data: {},
-            }),
+            () => ({ response: new Response(null, { status: 204 }) }),
         },
       }),
     ).run(
@@ -1052,7 +1055,9 @@ describe("project variable group delete", () => {
           "GET /v1/variable-groups": () => ({
             data: { data: ALL_GROUPS },
           }),
-          "DELETE /v1/variable-groups/{groupId}": () => ({ data: {} }),
+          "DELETE /v1/variable-groups/{groupId}": () => ({
+            response: new Response(null, { status: 204 }),
+          }),
         },
       }),
     ).run(
@@ -1530,12 +1535,18 @@ describe("project variable list filters", () => {
     });
   });
 
-  it("passes a cps_ id directly to resolved-variables without a service lookup", async () => {
+  it("resolves a cps_ id through the branch's service list", async () => {
     const calls: Call[] = [];
     await makeCli(
       variableClient({
         calls,
         routes: {
+          "GET /v1/services": () => ({
+            data: {
+              data: [{ id: "cps_api123", name: "api" }],
+              pagination: { hasMore: false, nextCursor: null },
+            },
+          }),
           "GET /v1/projects/{projectId}/branches": () => ({
             data: {
               data: [
@@ -1577,7 +1588,7 @@ describe("project variable list filters", () => {
       { cwd: await pinnedCwd() },
     );
 
-    expect(calls.some((c) => c.path === "/v1/services")).toBe(false);
+    expect(calls.some((c) => c.path === "/v1/services")).toBe(true);
     const resolvedCall = calls.find(
       (c) => c.path === "/v1/projects/{projectId}/resolved-variables",
     );
@@ -1977,6 +1988,7 @@ describe("variable API error mapping", () => {
   });
 
   it.each([
+    ["leading separator", "/qa"],
     ["trailing separator", "qa-"],
     ["double separator", "qa--1"],
   ])("rejects group name with %s before calling the API", async (_desc, name) => {
@@ -2002,38 +2014,18 @@ describe("variable API error mapping", () => {
     });
     expect(calls.some((c) => c.method === "POST")).toBe(false);
   });
-
-  it("rejects a group name that starts with a separator", async () => {
-    const calls: Call[] = [];
-    const result = await makeCli(variableClient({ calls })).run(
-      [
-        "project",
-        "variable",
-        "group",
-        "create",
-        "--",
-        "-qa",
-        "--equals",
-        "staging",
-        "--json",
-      ],
-      { cwd: await pinnedCwd() },
-    );
-
-    expect(result.exitCode).toBe(2);
-    expect(calls.some((c) => c.method === "POST")).toBe(false);
-  });
 });
 
 describe("paginated variable list", () => {
   it("collects all pages of variables in a group", async () => {
-    let page = 0;
+    const cursors: unknown[] = [];
     const result = await makeCli(
       variableClient({
         routes: {
-          "GET /v1/variable-groups/{groupId}/variables": (_call) => {
-            page += 1;
-            if (page === 1) {
+          "GET /v1/variable-groups/{groupId}/variables": (call) => {
+            const cursor = call.init.params?.query?.cursor;
+            cursors.push(cursor);
+            if (cursor === undefined && cursors.length === 1) {
               return {
                 data: {
                   data: [
@@ -2047,6 +2039,9 @@ describe("paginated variable list", () => {
                   pagination: { hasMore: true, nextCursor: "cursor_2" },
                 },
               };
+            }
+            if (cursor !== "cursor_2") {
+              throw new Error(`unexpected cursor: ${String(cursor)}`);
             }
             return {
               data: {
@@ -2081,14 +2076,14 @@ describe("paginated variable list", () => {
     );
     expect(keys).toContain("FIRST");
     expect(keys).toContain("SECOND");
-    expect(page).toBe(2);
+    expect(cursors).toEqual([undefined, "cursor_2"]);
   });
 });
 
 describe("paginated service lookup", () => {
   it("collects services across multiple pages when resolving --service by name", async () => {
     const calls: Call[] = [];
-    let page = 0;
+    const cursors: unknown[] = [];
     await makeCli(
       variableClient({
         calls,
@@ -2106,15 +2101,19 @@ describe("paginated service lookup", () => {
               pagination: { hasMore: false, nextCursor: null },
             },
           }),
-          "GET /v1/services": () => {
-            page += 1;
-            if (page === 1) {
+          "GET /v1/services": (call) => {
+            const cursor = call.init.params?.query?.cursor;
+            cursors.push(cursor);
+            if (cursor === undefined && cursors.length === 1) {
               return {
                 data: {
                   data: [{ id: "cps_other", name: "other" }],
                   pagination: { hasMore: true, nextCursor: "cursor_2" },
                 },
               };
+            }
+            if (cursor !== "cursor_2") {
+              throw new Error(`unexpected cursor: ${String(cursor)}`);
             }
             return {
               data: {
@@ -2151,12 +2150,217 @@ describe("paginated service lookup", () => {
       { cwd: await pinnedCwd() },
     );
 
-    expect(page).toBe(2);
+    expect(cursors).toEqual([undefined, "cursor_2"]);
     const resolvedCall = calls.find(
       (c) => c.path === "/v1/projects/{projectId}/resolved-variables",
     );
     expect(resolvedCall?.init.params?.query).toMatchObject({
       serviceId: "cps_api",
     });
+  });
+});
+
+describe("errors the API client raises", () => {
+  it("passes a structured error from the API client through unchanged", async () => {
+    const result = await makeCli(
+      variableClient({
+        routes: {
+          "GET /v1/variable-groups": () => {
+            throw new CliStructuredError(
+              "CLI.CREDENTIALS_REQUIRED",
+              "Sign in to continue",
+            );
+          },
+        },
+      }),
+    ).run(["project", "variable", "list", "--json"], {
+      cwd: await pinnedCwd(),
+    });
+
+    expect(resultFrame(result.json).envelope).toMatchObject({
+      ok: false,
+      error: { code: "CLI.CREDENTIALS_REQUIRED" },
+    });
+  });
+
+  it("reports a cancelled request as CLI.ABORTED", async () => {
+    const controller = new AbortController();
+    const result = await makeCli(
+      variableClient({
+        routes: {
+          "GET /v1/variable-groups": () => {
+            controller.abort();
+            throw new DOMException("The operation was aborted.", "AbortError");
+          },
+        },
+      }),
+    ).run(["project", "variable", "list", "--json"], {
+      cwd: await pinnedCwd(),
+      abort: controller.signal,
+    });
+
+    expect(result.exitCode).toBe(130);
+    expect(JSON.stringify(result.json)).toContain("CLI.ABORTED");
+  });
+
+  it("names the keys a cancelled --file import already wrote", async () => {
+    const controller = new AbortController();
+    const cwd = await pinnedCwd();
+    await writeFile(path.join(cwd, ".env"), "A=1\nB=2\nC=3\n", "utf8");
+    const result = await makeCli(
+      variableClient({
+        routes: {
+          "POST /v1/variable-groups/{groupId}/variables": (call) => {
+            const key = (call.init.body as { key: string }).key;
+            if (key === "B") {
+              controller.abort();
+              throw new DOMException(
+                "The operation was aborted.",
+                "AbortError",
+              );
+            }
+            return {
+              data: {
+                data: {
+                  id: `ev_${key}`,
+                  key,
+                  groupId: "production",
+                  updatedAt: "2024-06-01",
+                },
+              },
+            };
+          },
+        },
+      }),
+    ).run(
+      [
+        "project",
+        "variable",
+        "add",
+        "--file",
+        ".env",
+        "--group",
+        "production",
+        "--json",
+      ],
+      { cwd, abort: controller.signal },
+    );
+
+    expect(result.exitCode).toBe(130);
+    expect(result.events).toContainEqual({
+      kind: "message",
+      severity: "warn",
+      text: 'Cancelled. These keys from ".env" were written before the cancellation: A.',
+    });
+  });
+
+  it("fails a group delete that the API answers with an empty error", async () => {
+    const result = await makeCli(
+      variableClient({
+        groups: ALL_GROUPS,
+        routes: {
+          "DELETE /v1/variable-groups/{groupId}": () => ({
+            error: "",
+            response: new Response(null, { status: 500 }),
+          }),
+        },
+      }),
+    ).run(
+      [
+        "project",
+        "variable",
+        "group",
+        "delete",
+        "staging",
+        "--confirm",
+        "staging",
+        "--json",
+      ],
+      { cwd: await pinnedCwd() },
+    );
+
+    expect(resultFrame(result.json).envelope).toMatchObject({
+      ok: false,
+      error: { code: "VARIABLE.API_ERROR", meta: { status: 500 } },
+    });
+  });
+
+  it("fails a variable delete that the API answers with an empty error", async () => {
+    const result = await makeCli(
+      variableClient({
+        routes: {
+          "GET /v1/variable-groups/{groupId}/variables": () => ({
+            data: {
+              data: [
+                {
+                  id: "envvar_old",
+                  key: "OLD_KEY",
+                  groupId: "production",
+                  updatedAt: "2024-01-01T00:00:00Z",
+                },
+              ],
+              pagination: { hasMore: false, nextCursor: null },
+            },
+          }),
+          "DELETE /v1/variable-groups/{groupId}/variables/{variableId}":
+            () => ({
+              error: "",
+              response: new Response(null, { status: 500 }),
+            }),
+        },
+      }),
+    ).run(
+      [
+        "project",
+        "variable",
+        "delete",
+        "OLD_KEY",
+        "--group",
+        "production",
+        "--json",
+      ],
+      { cwd: await pinnedCwd() },
+    );
+
+    expect(resultFrame(result.json).envelope).toMatchObject({
+      ok: false,
+      error: { code: "VARIABLE.API_ERROR", meta: { status: 500 } },
+    });
+  });
+});
+
+describe("dotenv files the key scan cannot fully read", () => {
+  it.each([
+    ["a quoted value that ends with a backslash", 'A="x\\"\nB=2\n', "B"],
+    ["a KEY: value line", "FOO: bar\nA=1\n", "FOO"],
+  ])("refuses %s and writes nothing", async (_name, contents, missing) => {
+    const calls: Call[] = [];
+    const cwd = await pinnedCwd();
+    await writeFile(path.join(cwd, ".env"), contents, "utf8");
+    const result = await makeCli(variableClient({ calls })).run(
+      [
+        "project",
+        "variable",
+        "add",
+        "--file",
+        ".env",
+        "--group",
+        "production",
+        "--json",
+      ],
+      { cwd },
+    );
+
+    expect(resultFrame(result.json).envelope).toMatchObject({
+      ok: false,
+      error: {
+        code: "VARIABLE.USAGE_ERROR",
+        summary: 'Could not read every key in ".env"',
+      },
+    });
+    expect(JSON.stringify(resultFrame(result.json).envelope)).toContain(
+      `${missing} could not be matched`,
+    );
+    expect(calls.some((c) => c.method === "POST")).toBe(false);
   });
 });

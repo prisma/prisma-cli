@@ -201,11 +201,16 @@ export function previewDefaultDiagnostics(
 /** The warn diagnostic every `prisma project env` run carries, because
  *  these commands will soon be deprecated. A write with a `--branch` scope
  *  changes a branch override, which `prisma project variable` cannot write,
- *  so that warning points to branch variables and service variables instead. */
+ *  so that warning points to branch variables and service variables instead.
+ *  The suggested commands repeat the run's `--project`, so they act on the
+ *  same project. */
 export function envDeprecationDiagnostic(
   command: "add" | "update" | "delete" | "list",
   scope: EnvScope | null,
+  project: string | undefined,
 ): Diagnostic {
+  const projectArg = project === undefined ? "" : ` --project ${project}`;
+
   if (scope?.kind === "branch" && command !== "list") {
     return {
       code: "PROJECT.ENV_OVERRIDE_SOON_DEPRECATED",
@@ -217,13 +222,12 @@ export function envDeprecationDiagnostic(
         {
           kind: "run-command",
           label: "Give this branch its own variable group",
-          command: `prisma project variable group create <group-name> --equals ${scope.branchName}`,
+          command: `prisma project variable group create <group-name> --equals ${scope.branchName}${projectArg}`,
         },
         {
           kind: "run-command",
           label: "Add a branch variable to the group",
-          command:
-            "prisma project variable add KEY=<value> --group <group-name>",
+          command: `prisma project variable add KEY=<value> --group <group-name>${projectArg}`,
         },
         userChoice(
           "For a value that only one service reads, set a service variable on the service's Variables page in Console.",
@@ -238,6 +242,7 @@ export function envDeprecationDiagnostic(
   } else if (scope?.kind === "branch") {
     replacement += ` --branch ${scope.branchName}`;
   }
+  replacement += projectArg;
 
   return {
     code: "PROJECT.ENV_SOON_DEPRECATED",

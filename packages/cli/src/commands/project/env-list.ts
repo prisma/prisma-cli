@@ -142,7 +142,9 @@ export const projectEnvListCommand = defineCommand({
       ctx.present(
         {
           data: result,
-          diagnostics: [envDeprecationDiagnostic("list", explicit)],
+          diagnostics: [
+            envDeprecationDiagnostic("list", explicit, args.flags.project),
+          ],
         },
         listPresentations(result, formatScopeFlag(resolved.addScope)),
       ),

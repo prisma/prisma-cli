@@ -23,9 +23,14 @@ const ENV_MODULES = [
   /^presenters\/app-env\.ts$/,
   /^types\/app-env\.ts$/,
 ];
+/** TypeScript resolves `./x.js` and `./x.ts` to the source file `x.ts`. */
+const SOURCE_EXTENSION = /\.(js|ts)$/;
 
 function resolveImport(from: string, specifier: string): string | undefined {
-  const base = path.resolve(path.dirname(from), specifier);
+  const base = path.resolve(
+    path.dirname(from),
+    specifier.replace(SOURCE_EXTENSION, ""),
+  );
   return [`${base}.ts`, path.join(base, "index.ts")].find((candidate) =>
     existsSync(candidate),
   );

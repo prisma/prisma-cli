@@ -126,7 +126,9 @@ export const projectEnvDeleteCommand = defineCommand({
       ctx.present(
         {
           data: result,
-          diagnostics: [envDeprecationDiagnostic("delete", scope)],
+          diagnostics: [
+            envDeprecationDiagnostic("delete", scope, args.flags.project),
+          ],
         },
         deletePresentations(result),
       ),

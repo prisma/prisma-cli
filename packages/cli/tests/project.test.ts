@@ -2865,6 +2865,52 @@ describe("prisma project env deprecation warnings", () => {
     ]);
   });
 
+  it("repeats --project in the commands it suggests", async () => {
+    const roleRun = await makeCli(envClient()).run(
+      [
+        "project",
+        "env",
+        "add",
+        "STRIPE_KEY=sk_test",
+        "--role",
+        "production",
+        "--project",
+        "proj_1",
+      ],
+      { cwd: await pinnedCwd() },
+    );
+    expect(roleRun.exitCode).toBe(0);
+    expect(roleRun.presented?.diagnostics.at(-1)?.summary).toBe(
+      "`prisma project env` will soon be deprecated. Use `prisma project variable add --group production --project proj_1` instead.",
+    );
+
+    const branchRun = await makeCli(
+      envClient({ branches: [featureBranch], variables: [override] }),
+    ).run(
+      [
+        "project",
+        "env",
+        "update",
+        "STRIPE_KEY=sk_new",
+        "--branch",
+        "feature/foo",
+        "--project",
+        "proj_1",
+      ],
+      { cwd: await pinnedCwd() },
+    );
+    expect(branchRun.exitCode).toBe(0);
+    expect(
+      branchRun.presented?.diagnostics
+        .at(-1)
+        ?.nextActions.map((action) => action.command),
+    ).toEqual([
+      "prisma project variable group create <group-name> --equals feature/foo --project proj_1",
+      "prisma project variable add KEY=<value> --group <group-name> --project proj_1",
+      undefined,
+    ]);
+  });
+
   it("prints the warning on stderr and keeps stdout to the command's data", async () => {
     const result = await makeCli(envClient()).run(
       ["project", "env", "add", "STRIPE_KEY=sk_test", "--role", "production"],

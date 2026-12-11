@@ -182,8 +182,9 @@ function makeVariableOpError(
 // ---------------------------------------------------------------------------
 
 /** Convert a variable API error to a CLI structured error.
- *  UnhandledException is re-thrown because it represents a bug, not a user
- *  error.
+ *  An UnhandledException is not a variable API error, so the value it wraps
+ *  is re-thrown as it was thrown: the engine settles a cancellation, a
+ *  structured error from the API client, or a bug only by that value.
  */
 export function variableErrorToStructured(
   summary: string,
@@ -295,7 +296,7 @@ export function variableErrorToStructured(
       });
     },
     UnhandledException: (e) => {
-      throw e;
+      throw e.cause ?? e;
     },
   });
 }
@@ -492,7 +493,7 @@ export async function deleteVariableGroup(
           signal,
         },
       );
-      if (error) {
+      if (error || !response?.ok) {
         const detail = apiErrorDetail(error as ApiErrorBody);
         throw makeApiError(
           response?.status ?? 0,
@@ -794,7 +795,7 @@ export async function deleteGroupVariable(
           signal,
         },
       );
-      if (error) {
+      if (error || !response?.ok) {
         const detail = apiErrorDetail(error as ApiErrorBody);
         throw makeApiError(
           response?.status ?? 0,

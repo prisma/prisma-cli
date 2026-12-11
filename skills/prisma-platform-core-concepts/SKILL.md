@@ -481,8 +481,9 @@ Windows is not supported for the local stack yet.
 5. **A custom domain stays unverified.** The CNAME to the reported target
    must exist first. Fix DNS, then retry the verification.
 6. **A service shows a stale or missing value after a variable change.**
-   Services read variables only when they deploy, so re-deploy (or promote)
-   to pick up the change. If the value is still wrong, run
+   Services read variables only when they deploy, so deploy the branch again
+   to pick up the change. Promote only when you mean to release to
+   production. If the value is still wrong, run
    `prisma project variable list --branch <name> --service <name>`: the
    branch may receive a custom group that lacks the key, or an override or
    service variable may win over the group's value.

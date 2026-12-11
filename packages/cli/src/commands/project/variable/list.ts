@@ -282,7 +282,7 @@ export const projectVariableListCommand = defineCommand({
       }
 
       let serviceId = args.flags.service;
-      if (serviceId !== undefined && !serviceId.startsWith("cps_")) {
+      if (serviceId !== undefined) {
         const serviceName = serviceId;
         const allServices: { id: string; name: string }[] = [];
         let cursor: string | undefined;

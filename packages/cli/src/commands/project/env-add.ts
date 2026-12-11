@@ -131,7 +131,7 @@ export const projectEnvAddCommand = defineCommand({
             data: result,
             diagnostics: [
               ...previewDefaultDiagnostics(written.warnings),
-              envDeprecationDiagnostic("add", scope),
+              envDeprecationDiagnostic("add", scope, args.flags.project),
             ],
           },
           fileWritePresentations(
@@ -223,7 +223,7 @@ export const projectEnvAddCommand = defineCommand({
           data: result,
           diagnostics: [
             ...previewDefaultDiagnostics(warnings),
-            envDeprecationDiagnostic("add", scope),
+            envDeprecationDiagnostic("add", scope, args.flags.project),
           ],
         },
         singlePresentations(result),

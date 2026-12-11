@@ -177,6 +177,15 @@ export function parseDotenvContents(
   }
 
   const values = parseDotenv(contents);
+  const unscanned = Object.keys(values).filter((key) => !firstLine.has(key));
+  if (unscanned.length > 0) {
+    throw usageError(
+      `Could not read every key in "${filePath}"`,
+      `${unscanned.join(", ")} could not be matched to a KEY=VALUE line. The usual causes are a quoted value that ends with \\" and so has no clear closing quote, or a KEY: value line. Nothing was written.`,
+      "Write each variable as KEY=VALUE, check the quotes, and run the command again.",
+    );
+  }
+
   return keys.map(({ key, line }) => {
     const value = values[key];
     if (typeof value !== "string" || value.length === 0) {

@@ -189,6 +189,17 @@ The platform looks DNS up when a hostname is added or checked, not on a timer. S
 
 A hostname on a service is one thing to the CLI, although the API accepts the same hostname on a service more than once. So `add` first looks for the hostname and shows the existing entry; `show`, `retry` and `wait` follow the entry that holds the hostname, which is the one that serves it or will; and `delete` removes every entry the service lists for it. Adding a hostname also creates the workspace's domain ownership for it, which no CLI command shows or removes.
 
+## Variables
+
+`prisma project variable` manages branch variables. A branch variable is stored in a variable group, and every branch that receives the group gets it.
+
+1. Every project has two built-in groups, `production` and `preview`. A custom group has one rule on a branch's git name: `--equals <branch-name>` matches that one branch, and `--starts-with <prefix>` matches every branch whose name starts with the prefix. Two custom groups cannot have the same rule. The CLI sends the rule's value as given, and the platform checks it.
+2. The platform decides which group a branch receives. The production branch receives `production`. A preview branch receives the custom group whose `equals` rule matches its name. If none matches, it receives the custom group with the longest matching `starts-with` prefix. If none matches, it receives `preview`. Groups do not inherit from each other.
+3. Every write names its group with `--group <name>`. No write picks a group by default, so a value cannot reach production by accident, and no write targets a single branch.
+4. `add` and `update` check every key before they write anything: `add` refuses a key that already exists in the group, and `update` refuses a key that does not. `--file` writes the keys one at a time, in file order, and stops at the first failure or cancellation, naming the keys already written.
+5. Values are write-only: `list` shows keys and ids, never values. `list --branch <git-name>` shows the group that branch receives and where each key comes from, and `--service` adds that service's service variables.
+6. `prisma project env` still manages the older scopes and branch overrides. Every successful `project env` run warns that it will soon be deprecated, and names the command that replaces it.
+
 ## Shared Flag Conventions
 
 Shared CLI flag rules:

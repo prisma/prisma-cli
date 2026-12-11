@@ -3,6 +3,7 @@ import { flag } from "@prisma/cli-engine";
 import { CliStructuredError } from "@prisma/cli-engine/protocol";
 import type { RawVariableGroup } from "../../../lib/variable/api";
 import type { VariableAssignment } from "../../../lib/variable/assignment";
+import type { ProjectCommandContext } from "../context";
 
 export const projectFlag = flag.string({
   brief:
@@ -78,15 +79,16 @@ export function findGroupByName(
 }
 
 /** Writes a dotenv file's assignments one at a time, in file order. When a
- *  write fails, the error names the keys already written, so the user knows
- *  what to remove from the file before running the command again. */
+ *  write fails or is cancelled, the user is told which keys were already
+ *  written, so they know what to remove from the file before running the
+ *  command again. */
 // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: the for/try/catch with contextual error construction is the whole point of this function; splitting it would scatter that context.
 export async function writeFileAssignments<T>(
   filePath: string,
   command: "add" | "update",
   assignments: readonly VariableAssignment[],
   write: (assignment: VariableAssignment) => Promise<T>,
-  signal?: AbortSignal,
+  ctx: Pick<ProjectCommandContext, "signal" | "report">,
 ): Promise<T[]> {
   const written: T[] = [];
   const writtenKeys: string[] = [];
@@ -96,7 +98,14 @@ export async function writeFileAssignments<T>(
       written.push(await write(assignment));
       writtenKeys.push(assignment.key);
     } catch (error) {
-      if (signal?.aborted) {
+      if (ctx.signal.aborted) {
+        if (writtenKeys.length > 0) {
+          ctx.report({
+            kind: "message",
+            severity: "warn",
+            text: `Cancelled. These keys from "${filePath}" were written before the cancellation: ${writtenKeys.join(", ")}.`,
+          });
+        }
         throw error;
       }
       const structured = error instanceof CliStructuredError ? error : null;
