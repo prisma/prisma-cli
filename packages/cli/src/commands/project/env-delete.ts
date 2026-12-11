@@ -18,6 +18,7 @@ import { scopeLabel } from "../../presenters/app-env";
 import type { EnvRmResult } from "../../types/app-env";
 import {
   branchFlag,
+  envDeprecationDiagnostic,
   projectFlag,
   requireEnvScope,
   resolveEnvTarget,
@@ -121,6 +122,16 @@ export const projectEnvDeleteCommand = defineCommand({
       scope: resolved.descriptor,
       key,
     };
-    return ok(ctx.present({ data: result }, deletePresentations(result)));
+    return ok(
+      ctx.present(
+        {
+          data: result,
+          diagnostics: [
+            envDeprecationDiagnostic("delete", scope, args.flags.project),
+          ],
+        },
+        deletePresentations(result),
+      ),
+    );
   },
 });

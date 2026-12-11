@@ -147,7 +147,7 @@ describe("prisma branch list", () => {
       { kind: "fields", rows: [{ label: "project", value: "Billing" }] },
       {
         kind: "table",
-        columns: ["Name", "Role", "Env map"],
+        columns: ["Name", "Role", "Variable group"],
         rows: [
           ["main", "production", "production"],
           ["alpha", "preview", "preview"],
@@ -296,6 +296,35 @@ describe("prisma branch list", () => {
       },
       nextActions: [],
     });
+  });
+
+  it("shows the custom group name in the Variable group column when a branch has one", async () => {
+    const result = await makeCli(
+      branchClient({
+        branches: [
+          {
+            id: "br_1",
+            gitName: "staging",
+            role: "preview",
+            variableGroup: {
+              id: "vgrp_staging",
+              name: "staging",
+              class: "custom",
+            },
+          },
+          { id: "br_2", gitName: "main", role: "production" },
+        ],
+      }),
+    ).run(["branch", "list"], {
+      cwd: await pinnedCwd(),
+      isTty: { stdout: true },
+    });
+
+    expect(result.exitCode).toBe(0);
+    expect(result.presented?.presentation.stdout).toEqual([
+      "main\tproduction\tproduction",
+      "staging\tpreview\tstaging",
+    ]);
   });
 
   it("requires credentials", async () => {

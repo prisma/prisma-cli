@@ -5,7 +5,11 @@ import type { Diagnostic } from "@prisma/cli-engine/protocol";
 import { resolveScopeToApi } from "../../controllers/app-env";
 import type { ResolvedEnvFileScope } from "../../controllers/app-env-file";
 import { type EnvScope, resolveEnvScope } from "../../lib/app/env-config";
-import { envUsageError } from "../../lib/app/env-errors";
+import {
+  envUsageError,
+  runCommand,
+  userChoice,
+} from "../../lib/app/env-errors";
 import { scopeLabel } from "../../presenters/app-env";
 import type {
   EnvResolvedContext,
@@ -192,4 +196,58 @@ export function previewDefaultDiagnostics(
     summary: warning,
     nextActions: [],
   }));
+}
+
+/** The warn diagnostic every `prisma project env` run carries, because
+ *  these commands will soon be deprecated. A write with a `--branch` scope
+ *  changes a branch override, which `prisma project variable` cannot write,
+ *  so that warning points to branch variables and service variables instead.
+ *  The suggested commands repeat the run's `--project`, so they act on the
+ *  same project. */
+export function envDeprecationDiagnostic(
+  command: "add" | "update" | "delete" | "list",
+  scope: EnvScope | null,
+  project: string | undefined,
+): Diagnostic {
+  const projectArg = project === undefined ? "" : ` --project ${project}`;
+
+  if (scope?.kind === "branch" && command !== "list") {
+    return {
+      code: "PROJECT.ENV_OVERRIDE_SOON_DEPRECATED",
+      severity: "warn",
+      summary:
+        "Branch overrides and `prisma project env` will soon be deprecated. Use a branch variable or a service variable instead.",
+      why: "A branch variable is stored in a variable group, and every branch that receives the group gets it. A service variable is stored on one service, and wins over branch variables for that service only.",
+      nextActions: [
+        {
+          kind: "run-command",
+          label: "Give this branch its own variable group",
+          command: `prisma project variable group create <group-name> --equals ${scope.branchName}${projectArg}`,
+        },
+        {
+          kind: "run-command",
+          label: "Add a branch variable to the group",
+          command: `prisma project variable add KEY=<value> --group <group-name>${projectArg}`,
+        },
+        userChoice(
+          "For a value that only one service reads, set a service variable on the service's Variables page in Console.",
+        ),
+      ],
+    };
+  }
+
+  let replacement = `prisma project variable ${command}`;
+  if (scope?.kind === "role") {
+    replacement += ` --group ${scope.role}`;
+  } else if (scope?.kind === "branch") {
+    replacement += ` --branch ${scope.branchName}`;
+  }
+  replacement += projectArg;
+
+  return {
+    code: "PROJECT.ENV_SOON_DEPRECATED",
+    severity: "warn",
+    summary: `\`prisma project env\` will soon be deprecated. Use \`${replacement}\` instead.`,
+    nextActions: [runCommand(`prisma project variable ${command} --help`)],
+  };
 }

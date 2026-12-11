@@ -1112,6 +1112,20 @@ function envRow(overrides: Partial<EnvRow> = {}): EnvRow {
   };
 }
 
+interface ResolvedVariablesResponse {
+  group: {
+    id: string;
+    name: string;
+    class: "preview" | "production" | "custom";
+  };
+  variables: Array<{
+    key: string;
+    updatedAt: string;
+    isManagedBySystem: boolean;
+    source: { type: "group" | "override" | "service" };
+  }>;
+}
+
 interface EnvClientSpec {
   variables?: EnvRow[];
   branches?: BranchRow[];
@@ -1120,6 +1134,25 @@ interface EnvClientSpec {
   failWriteStatus?: number;
   createdBranch?: BranchRow;
   failListStatus?: number;
+  customGroups?: {
+    id: string;
+    name: string;
+    class: string;
+    builtIn: boolean;
+  }[];
+  /** Response for GET /v1/projects/{projectId}/resolved-variables. Pass a
+   *  number (e.g. 404) to simulate that status error. */
+  resolvedVariables?: ResolvedVariablesResponse | number;
+  /** Variables per group id for GET /v1/variable-groups/{groupId}/variables. */
+  groupVariables?: Record<
+    string,
+    Array<{
+      id: string;
+      key: string;
+      updatedAt: string;
+      isManagedBySystem?: boolean;
+    }>
+  >;
 }
 
 function envClient(spec: EnvClientSpec = {}): ManagementApiClient {
@@ -1130,7 +1163,13 @@ function envClient(spec: EnvClientSpec = {}): ManagementApiClient {
   return {
     GET: async (
       apiPath: string,
-      init?: { params?: { query?: Record<string, string> } },
+      init?: {
+        params?: {
+          query?: Record<string, string>;
+          path?: Record<string, string>;
+        };
+      },
+      // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: test-only stub covers several API paths; splitting it would scatter the fixture across many functions and obscure the test setup.
     ) => {
       if (apiPath === "/v1/projects") {
         return { data: { data: API_PROJECTS } };
@@ -1145,6 +1184,40 @@ function envClient(spec: EnvClientSpec = {}): ManagementApiClient {
             pagination: page,
           },
         };
+      }
+      if (apiPath === "/v1/projects/{projectId}/resolved-variables") {
+        if (typeof spec.resolvedVariables === "number") {
+          return {
+            error: { error: { message: "Not Found" } },
+            response: new Response(null, { status: spec.resolvedVariables }),
+          };
+        }
+        const rv = spec.resolvedVariables ?? {
+          group: { id: "preview", name: "preview", class: "preview" as const },
+          variables: [],
+        };
+        return { data: { data: rv } };
+      }
+      if (apiPath === "/v1/variable-groups/{groupId}/variables") {
+        // biome-ignore lint/suspicious/noExplicitAny: test-only cast to reach the groupId path parameter, which is not in the base SDK client type
+        const groupId = (init as any)?.params?.path?.groupId as
+          | string
+          | undefined;
+        const vars = spec.groupVariables?.[groupId ?? ""] ?? [];
+        return { data: { data: vars, pagination: page } };
+      }
+      if (apiPath === "/v1/variable-groups") {
+        const groups = [
+          {
+            id: "production",
+            name: "production",
+            class: "production",
+            builtIn: true,
+          },
+          { id: "preview", name: "preview", class: "preview", builtIn: true },
+          ...(spec.customGroups ?? []),
+        ];
+        return { data: { data: groups, pagination: page } };
       }
       if (spec.failListStatus !== undefined) {
         return {
@@ -1304,6 +1377,9 @@ describe("prisma project env add", () => {
           'Variable "DATABASE_URL" does not exist in preview. It will only exist on branch:feature/foo.',
         nextActions: [],
       },
+      expect.objectContaining({
+        code: "PROJECT.ENV_OVERRIDE_SOON_DEPRECATED",
+      }),
     ]);
   });
 
@@ -2225,6 +2301,232 @@ describe("prisma project env list", () => {
       error: { code: "CLI.CREDENTIALS_REQUIRED" },
     });
   });
+
+  it("--branch on the preview group: stdout is the branch-override row", async () => {
+    // A branch on the built-in preview group: resolved-variables returns
+    // class "preview", so the command falls through to the existing
+    // preview-plus-overrides merge path. The override row wins over the
+    // shared preview row.
+    const client = envClient({
+      branches: [
+        {
+          id: "br_feature",
+          gitName: "feature/foo",
+          role: "preview",
+          isDefault: false,
+        },
+      ],
+      variables: [
+        envRow({
+          id: "env_prev",
+          key: "STRIPE_KEY",
+          class: "preview",
+          branchId: null,
+        }),
+        envRow({
+          id: "env_ovr",
+          key: "STRIPE_KEY",
+          class: "preview",
+          branchId: "br_feature",
+        }),
+      ],
+      resolvedVariables: {
+        group: { id: "preview", name: "preview", class: "preview" },
+        variables: [],
+      },
+    });
+
+    const stdoutResult = await makeCli(client).run(
+      ["project", "env", "list", "--branch", "feature/foo"],
+      { cwd: await pinnedCwd(), isTty: { stdout: true } },
+    );
+    expect(stdoutResult.exitCode).toBe(0);
+    expect(stdoutResult.presented?.presentation.stdout).toEqual([
+      "STRIPE_KEY\tenv_ovr\t",
+    ]);
+
+    const jsonResult = await makeCli(client).run(
+      ["project", "env", "list", "--branch", "feature/foo", "--json"],
+      { cwd: await pinnedCwd() },
+    );
+    expect(jsonResult.exitCode).toBe(0);
+    expect(resultFrame(jsonResult.json).envelope).toMatchObject({
+      ok: true,
+      result: {
+        scope: {
+          kind: "branch",
+          branchName: "feature/foo",
+          branchId: "br_feature",
+        },
+        variables: [
+          { id: "env_ovr", key: "STRIPE_KEY", source: "branch:feature/foo" },
+        ],
+      },
+    });
+  });
+
+  it("shows an override on a custom-group branch with source branch:<name>", async () => {
+    const result = await makeCli(
+      envClient({
+        branches: [
+          {
+            id: "br_staging",
+            gitName: "staging",
+            role: "preview",
+            isDefault: false,
+          },
+        ],
+        variables: [
+          envRow({
+            id: "env_ovr",
+            key: "API_URL",
+            class: "preview",
+            branchId: "br_staging",
+          }),
+        ],
+        resolvedVariables: {
+          group: { id: "vgrp_staging", name: "staging", class: "custom" },
+          variables: [
+            {
+              key: "API_URL",
+              source: { type: "override" },
+              isManagedBySystem: false,
+              updatedAt: "2026-01-01T00:00:00.000Z",
+            },
+          ],
+        },
+        groupVariables: { vgrp_staging: [] },
+      }),
+    ).run(["project", "env", "list", "--branch", "staging", "--json"], {
+      cwd: await pinnedCwd(),
+    });
+
+    expect(result.exitCode).toBe(0);
+    const envelope = resultFrame(result.json).envelope;
+    expect(envelope).toMatchObject({
+      ok: true,
+      result: {
+        variables: [
+          {
+            id: "env_ovr",
+            key: "API_URL",
+            source: "branch:staging",
+            scope: {
+              kind: "branch",
+              branchName: "staging",
+              branchId: "br_staging",
+            },
+          },
+        ],
+      },
+    });
+  });
+
+  it("finds an override's id on the second page for a custom-group branch", async () => {
+    const client = envClient({
+      branches: [
+        {
+          id: "br_staging",
+          gitName: "staging",
+          role: "preview",
+          isDefault: false,
+        },
+      ],
+      resolvedVariables: {
+        group: { id: "vgrp_staging", name: "staging", class: "custom" },
+        variables: [
+          {
+            key: "API_URL",
+            source: { type: "override" },
+            isManagedBySystem: false,
+            updatedAt: "2026-01-01T00:00:00.000Z",
+          },
+        ],
+      },
+      groupVariables: { vgrp_staging: [] },
+    });
+    const firstGet = client.GET;
+    client.GET = (async (
+      path: string,
+      init: { params: { query: Record<string, string> } },
+    ) => {
+      if (path !== "/v1/environment-variables") {
+        return firstGet(path as never, init as never);
+      }
+      return init.params.query.cursor === "page2"
+        ? {
+            data: {
+              data: [
+                envRow({
+                  id: "env_ovr",
+                  key: "API_URL",
+                  class: "preview",
+                  branchId: "br_staging",
+                }),
+              ],
+              pagination: { hasMore: false, nextCursor: null },
+            },
+          }
+        : {
+            data: {
+              data: [],
+              pagination: { hasMore: true, nextCursor: "page2" },
+            },
+          };
+    }) as never;
+
+    const result = await makeCli(client).run(
+      ["project", "env", "list", "--branch", "staging", "--json"],
+      { cwd: await pinnedCwd() },
+    );
+
+    expect(resultFrame(result.json).envelope).toMatchObject({
+      result: { variables: [{ id: "env_ovr", source: "branch:staging" }] },
+    });
+  });
+
+  it("falls back to preview-plus-overrides when resolved-variables returns 404", async () => {
+    // Simulates an older server that does not have the resolved-variables
+    // endpoint yet. The command must behave as it did before the custom-group
+    // fix: show preview variables merged with any branch overrides.
+    const result = await makeCli(
+      envClient({
+        branches: [
+          {
+            id: "br_feature",
+            gitName: "feature/foo",
+            role: "preview",
+            isDefault: false,
+          },
+        ],
+        variables: [
+          envRow({
+            id: "env_prev",
+            key: "STRIPE_KEY",
+            class: "preview",
+            branchId: null,
+          }),
+        ],
+        resolvedVariables: 404,
+      }),
+    ).run(["project", "env", "list", "--branch", "feature/foo", "--json"], {
+      cwd: await pinnedCwd(),
+    });
+
+    expect(result.exitCode).toBe(0);
+    const envelope = resultFrame(result.json).envelope;
+    expect(envelope).toMatchObject({
+      ok: true,
+      result: {
+        scope: {
+          kind: "branch",
+          branchName: "feature/foo",
+          branchId: "br_feature",
+        },
+        variables: [{ id: "env_prev", key: "STRIPE_KEY", source: "preview" }],
+      },
+    });
+  });
 });
 
 describe("prisma project env delete", () => {
@@ -2403,6 +2705,235 @@ describe("prisma project env delete", () => {
         code: "PROJECT.USAGE_ERROR",
         summary: "prisma project env delete requires --role or --branch",
       },
+    });
+  });
+});
+
+describe("prisma project env deprecation warnings", () => {
+  const featureBranch = {
+    id: "br_feature",
+    gitName: "feature/foo",
+    role: "preview" as const,
+    isDefault: false,
+  };
+  const override = envRow({
+    id: "env_br",
+    class: "preview",
+    branchId: "br_feature",
+  });
+
+  it.each([
+    {
+      command: "add",
+      args: ["STRIPE_KEY=sk_test", "--role", "production"],
+      variables: [],
+      replacement: "prisma project variable add --group production",
+    },
+    {
+      command: "update",
+      args: ["STRIPE_KEY=sk_new", "--role", "production"],
+      variables: [envRow()],
+      replacement: "prisma project variable update --group production",
+    },
+    {
+      command: "delete",
+      args: ["STRIPE_KEY", "--role", "production"],
+      variables: [envRow()],
+      replacement: "prisma project variable delete --group production",
+    },
+    {
+      command: "list",
+      args: ["--role", "production"],
+      variables: [envRow()],
+      replacement: "prisma project variable list --group production",
+    },
+    {
+      command: "list",
+      args: [],
+      variables: [envRow()],
+      replacement: "prisma project variable list",
+    },
+  ])("project env $command $args warns that it will soon be deprecated and names its replacement", async ({
+    command,
+    args,
+    variables,
+    replacement,
+  }) => {
+    const result = await makeCli(envClient({ variables })).run(
+      ["project", "env", command, ...args],
+      { cwd: await pinnedCwd() },
+    );
+
+    expect(result.exitCode).toBe(0);
+    expect(result.presented?.diagnostics).toEqual([
+      {
+        code: "PROJECT.ENV_SOON_DEPRECATED",
+        severity: "warn",
+        summary: `\`prisma project env\` will soon be deprecated. Use \`${replacement}\` instead.`,
+        nextActions: [
+          {
+            kind: "run-command",
+            label: `prisma project variable ${command} --help`,
+            command: `prisma project variable ${command} --help`,
+          },
+        ],
+      },
+    ]);
+  });
+
+  it.each([
+    {
+      command: "add",
+      args: ["STRIPE_KEY=sk_branch", "--branch", "feature/foo"],
+      variables: [envRow({ id: "env_prev", class: "preview" })],
+    },
+    {
+      command: "update",
+      args: ["STRIPE_KEY=sk_new", "--branch", "feature/foo"],
+      variables: [override],
+    },
+    {
+      command: "delete",
+      args: ["STRIPE_KEY", "--branch", "feature/foo"],
+      variables: [override],
+    },
+  ])("project env $command --branch warns that branch overrides will soon be deprecated, and suggests branch and service variables", async ({
+    command,
+    args,
+    variables,
+  }) => {
+    const result = await makeCli(
+      envClient({ branches: [featureBranch], variables }),
+    ).run(["project", "env", command, ...args], { cwd: await pinnedCwd() });
+
+    expect(result.exitCode).toBe(0);
+    expect(result.presented?.diagnostics).toEqual([
+      {
+        code: "PROJECT.ENV_OVERRIDE_SOON_DEPRECATED",
+        severity: "warn",
+        summary:
+          "Branch overrides and `prisma project env` will soon be deprecated. Use a branch variable or a service variable instead.",
+        why: "A branch variable is stored in a variable group, and every branch that receives the group gets it. A service variable is stored on one service, and wins over branch variables for that service only.",
+        nextActions: [
+          {
+            kind: "run-command",
+            label: "Give this branch its own variable group",
+            command:
+              "prisma project variable group create <group-name> --equals feature/foo",
+          },
+          {
+            kind: "run-command",
+            label: "Add a branch variable to the group",
+            command:
+              "prisma project variable add KEY=<value> --group <group-name>",
+          },
+          {
+            kind: "user-choice",
+            label:
+              "For a value that only one service reads, set a service variable on the service's Variables page in Console.",
+          },
+        ],
+      },
+    ]);
+  });
+
+  it("gives project env list --branch the general warning, because project variable list reads a branch too", async () => {
+    const result = await makeCli(
+      envClient({
+        branches: [featureBranch],
+        variables: [override],
+        resolvedVariables: {
+          group: { id: "preview", name: "preview", class: "preview" },
+          variables: [],
+        },
+      }),
+    ).run(["project", "env", "list", "--branch", "feature/foo"], {
+      cwd: await pinnedCwd(),
+    });
+
+    expect(result.exitCode).toBe(0);
+    expect(
+      result.presented?.diagnostics.map((diagnostic) => [
+        diagnostic.code,
+        diagnostic.summary,
+      ]),
+    ).toEqual([
+      [
+        "PROJECT.ENV_SOON_DEPRECATED",
+        "`prisma project env` will soon be deprecated. Use `prisma project variable list --branch feature/foo` instead.",
+      ],
+    ]);
+  });
+
+  it("repeats --project in the commands it suggests", async () => {
+    const roleRun = await makeCli(envClient()).run(
+      [
+        "project",
+        "env",
+        "add",
+        "STRIPE_KEY=sk_test",
+        "--role",
+        "production",
+        "--project",
+        "proj_1",
+      ],
+      { cwd: await pinnedCwd() },
+    );
+    expect(roleRun.exitCode).toBe(0);
+    expect(roleRun.presented?.diagnostics.at(-1)?.summary).toBe(
+      "`prisma project env` will soon be deprecated. Use `prisma project variable add --group production --project proj_1` instead.",
+    );
+
+    const branchRun = await makeCli(
+      envClient({ branches: [featureBranch], variables: [override] }),
+    ).run(
+      [
+        "project",
+        "env",
+        "update",
+        "STRIPE_KEY=sk_new",
+        "--branch",
+        "feature/foo",
+        "--project",
+        "proj_1",
+      ],
+      { cwd: await pinnedCwd() },
+    );
+    expect(branchRun.exitCode).toBe(0);
+    expect(
+      branchRun.presented?.diagnostics
+        .at(-1)
+        ?.nextActions.map((action) => action.command),
+    ).toEqual([
+      "prisma project variable group create <group-name> --equals feature/foo --project proj_1",
+      "prisma project variable add KEY=<value> --group <group-name> --project proj_1",
+      undefined,
+    ]);
+  });
+
+  it("prints the warning on stderr and keeps stdout to the command's data", async () => {
+    const result = await makeCli(envClient()).run(
+      ["project", "env", "add", "STRIPE_KEY=sk_test", "--role", "production"],
+      { cwd: await pinnedCwd() },
+    );
+
+    expect(result.exitCode).toBe(0);
+    expect(result.stderr).toContain(
+      "⚠ [PROJECT.ENV_SOON_DEPRECATED] `prisma project env` will soon be deprecated. Use `prisma project variable add --group production` instead.",
+    );
+    expect(result.stdout).not.toContain("deprecated");
+  });
+
+  it("puts the warning in the JSON envelope", async () => {
+    const result = await makeCli(envClient({ variables: [envRow()] })).run(
+      ["project", "env", "list", "--role", "production", "--json"],
+      { cwd: await pinnedCwd() },
+    );
+
+    expect(result.exitCode).toBe(0);
+    expect(resultFrame(result.json).envelope).toMatchObject({
+      ok: true,
+      diagnostics: [{ code: "PROJECT.ENV_SOON_DEPRECATED", severity: "warn" }],
     });
   });
 });

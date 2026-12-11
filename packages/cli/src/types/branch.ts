@@ -9,6 +9,7 @@ export interface BranchSummary {
   name: string;
   role: BranchRole;
   envMap: BranchRole;
+  variableGroup: { id: string; name: string; class: string } | null;
 }
 
 export interface BranchListResult {
