@@ -96,7 +96,7 @@ export const buildListCommand = defineCommand({
   help: {
     summary: "List a project's recent builds, newest first",
     description:
-      "A build is one run that built and deployed your app from a Git commit, such as a Prisma Builds run on push, a GitHub Actions run of the deploy workflow, or a 'prisma deploy' from this machine. Use the listed ids with 'build logs'.",
+      "A build is one run that built and deployed your app from a Git commit, such as a Prisma Builds run on push, a GitHub Actions run of the deploy workflow, or a 'prisma deploy' from this machine. Use the id of a GitHub Actions build with 'build logs'.",
     examples: ["build list", "build list --state failed"],
   },
   args: {

@@ -149,7 +149,8 @@ branch is the environment, and branches come into being by deploying to them:
 
 1. **Push a git branch** (with the GitHub integration connected): Prisma
    Builds builds and deploys it, and the platform creates the branch
-   environment on the fly.
+   environment on the fly. A repository on the GitHub Actions builder needs
+   its deploy workflow first; see "Two ways to deploy".
 2. **Deploy an environment from the CLI**: `prisma deploy --environment pr-42`
    creates a branch named `pr-42` and deploys the identical app graph into
    it. An environment name must be a valid git ref name; an invalid name is
