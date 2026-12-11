@@ -149,7 +149,7 @@ describe("prisma build list", () => {
       query: { projectId: "proj_1", limit: 20, state: "failed" },
     });
     expect(result.presented?.presentation.stdout).toEqual([
-      "bld_2\tfailed\tfeature-x\t9f8e7d6c5b4a39281706f5e4d3c2b1a098765432\t2026-12-03T09:11:42.000Z",
+      "bld_2\tfailed\tfeature-x\t9f8e7d6c5b4a39281706f5e4d3c2b1a098765432\t2026-12-03T09:11:42.000Z\tci",
     ]);
   });
 });

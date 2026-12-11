@@ -116,6 +116,7 @@ export interface GitRepositoryConnection {
   defaultBranch: string | null;
   isPrivate: boolean | null;
   status: "pending" | "active" | "archived";
+  builder: "prisma" | "github_actions";
   installation: {
     id: string | null;
     status: "pending" | "connected";

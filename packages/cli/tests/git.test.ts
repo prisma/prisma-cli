@@ -273,6 +273,33 @@ describe("prisma git connect", () => {
     ]);
   });
 
+  it("returns the builder and the Prisma Builds next step in json mode", async () => {
+    const result = await makeCli(
+      gitClient({
+        routes: {
+          "POST /v1/source-repositories": () => ({
+            data: { data: { ...SOURCE_REPOSITORY, builder: "prisma" } },
+          }),
+        },
+      }),
+    ).run(["git", "connect", REPO_URL, "--json"], {
+      cwd: await pinnedCwd(),
+      isTty: INTERACTIVE,
+    });
+
+    expect(result.exitCode).toBe(0);
+    expect(resultFrame(result.json).envelope).toMatchObject({
+      result: { repositoryConnection: { builder: "prisma" } },
+    });
+    expect(resultFrame(result.json).envelope.nextActions).toEqual([
+      {
+        kind: "user-choice",
+        label:
+          "Push a commit to deploy it. If the repository has a workflow running prisma/cloud-deploy-action, remove it, or each push deploys twice.",
+      },
+    ]);
+  });
+
   it("falls back to the origin remote when no url is passed", async () => {
     readOrigin.mockResolvedValue("https://github.com/prisma/prisma-cli");
     const cwd = await pinnedCwd();
@@ -682,6 +709,7 @@ describe("prisma git connect", () => {
             url: "https://github.com/prisma/prisma-cli",
           },
           status: "active",
+          builder: "github_actions",
           installation: { id: "scm_1", status: "connected" },
           automation: { branches: true, pullRequests: false, comments: false },
         },

@@ -23,6 +23,8 @@ const DEFAULT_LIMIT = 20;
 export interface BuildSummary {
   readonly id: string;
   readonly state: (typeof BUILD_STATES)[number];
+  /** `ci` is a GitHub Actions run, the only source 'build logs' reads. */
+  readonly source: "webhook" | "setup" | "manual" | "ci" | "cli";
   readonly branchName: string;
   readonly commitSha: string;
   readonly createdAt: string;
@@ -41,20 +43,22 @@ function listPresentations(result: BuildListResult): Presentations {
   const rows = result.builds.map((build) => [
     build.id,
     build.state,
+    build.source,
     build.branchName,
     build.commitSha.slice(0, 7),
     build.createdAt,
   ]);
+  const logged = result.builds.find((build) => build.source === "ci");
   return {
     json: () => result,
     next: () =>
-      result.builds.length === 0
+      logged === undefined
         ? []
         : [
             {
               kind: "run-command",
               label: "Read a build's log",
-              command: `${CLI_NAME} build logs ${result.builds[0]?.id}`,
+              command: `${CLI_NAME} build logs ${logged.id}`,
             },
           ],
     human: (): Block[] => [
@@ -66,7 +70,7 @@ function listPresentations(result: BuildListResult): Presentations {
         ? { kind: "summary", status: "info", text: "No builds found." }
         : {
             kind: "table",
-            columns: ["Id", "State", "Branch", "Commit", "Created"],
+            columns: ["Id", "State", "Source", "Branch", "Commit", "Created"],
             rows,
           },
       ...(result.hasMore
@@ -87,6 +91,7 @@ function listPresentations(result: BuildListResult): Presentations {
           build.branchName,
           build.commitSha,
           build.createdAt,
+          build.source,
         ].join("\t"),
       ),
   };
@@ -96,7 +101,7 @@ export const buildListCommand = defineCommand({
   help: {
     summary: "List a project's recent builds, newest first",
     description:
-      "A build is one run that built and deployed your app from a Git commit, such as a GitHub Actions run of the deploy workflow or a 'prisma deploy' from this machine. Use the listed ids with 'build logs'.",
+      "A build is one run that built and deployed your app from a Git commit, such as a Prisma Builds run on push, a GitHub Actions run of the deploy workflow, or a 'prisma deploy' from this machine. Use the id of a build whose source is ci, a GitHub Actions run, with 'build logs'.",
     examples: ["build list", "build list --state failed"],
   },
   args: {
@@ -147,6 +152,7 @@ export const buildListCommand = defineCommand({
       builds: data.data.map((build) => ({
         id: build.id,
         state: build.state,
+        source: build.source,
         branchName: build.branchName,
         commitSha: build.commitSha,
         createdAt: build.createdAt,

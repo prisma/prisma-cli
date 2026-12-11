@@ -238,8 +238,7 @@ export const cliGroups: Readonly<
       },
       {
         run: "git connect",
-        brief:
-          "Connect GitHub; branches carrying the deploy workflow deploy on push",
+        brief: "Connect GitHub; every pushed branch deploys",
       },
       {
         run: "project env add KEY=value --role preview",
@@ -317,7 +316,7 @@ export const cliGroups: Readonly<
     brief:
       "Inspect the runs that build and deploy your app. List recent builds, print one build's log",
     description:
-      "A build is one run that built and deployed your app from a Git commit: a GitHub Actions run of the deploy workflow on push, or a 'prisma deploy' from your machine. Each has an id (bld_...) and a state: pending, running, succeeded, failed, or cancelled. 'logs' reads a build's log from GitHub Actions, so it works only for builds that ran there.",
+      "A build is one run that built and deployed your app from a Git commit: a Prisma Builds run on push, a GitHub Actions run of the deploy workflow, or a 'prisma deploy' from your machine. Each has an id (bld_...) and a state: pending, running, succeeded, failed, or cancelled. 'logs' reads a build's log from GitHub Actions, so it works only for builds that ran there.",
     workflow: [
       {
         run: "build list --state failed",
@@ -333,7 +332,7 @@ export const cliGroups: Readonly<
     brief:
       "Manage the GitHub connection behind deploy-on-push. Connect or disconnect a repository",
     description:
-      "Connecting a GitHub repository turns on deploy-on-push: the repository's prisma/cloud-deploy-action workflow authenticates through the connection and deploys every pushed branch to a matching Platform Branch. The platform does not build on push; the workflow does. Disconnecting stops push deploys without touching anything already deployed.",
+      "Connecting a GitHub repository turns on deploy-on-push: Prisma Builds builds and deploys every pushed branch to a matching Platform Branch, with no workflow in the repository. A repository connected before Prisma Builds deploys through its prisma/cloud-deploy-action workflow instead. Disconnecting stops push deploys without touching anything already deployed.",
   },
   service: {
     brief:
@@ -608,8 +607,7 @@ export function buildCli(options: BuildCliOptions = {}): Cli {
         },
         {
           run: "git connect",
-          brief:
-            "Connect GitHub; branches carrying the deploy workflow deploy on push",
+          brief: "Connect GitHub; every pushed branch deploys",
         },
         {
           run: "deploy",
