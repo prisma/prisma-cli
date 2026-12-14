@@ -23,7 +23,6 @@ import type {
   ServiceBuildSettings,
   Source,
   Start,
-  TraceSummary,
 } from "@prisma/compute-sdk/service";
 import { type ComposerConfig, readServiceConfig } from "./config";
 import { serviceBuildError } from "./errors";
@@ -131,12 +130,11 @@ export default appRoot(${JSON.stringify(name)}, ({ provision }) => {
 /**
  * Copies the build output without what `excludedFromBuildOutput` names, at
  * every depth. Composer copies the whole folder it is given, so it gets this
- * copy. `skip` is a folder inside the build output that is left out too.
+ * copy.
  */
 export async function copyBuildOutput(
   from: string,
   to: string,
-  skip: string,
   excluded: (name: string) => boolean,
 ): Promise<void> {
   await mkdir(to, { recursive: true });
@@ -145,11 +143,11 @@ export async function copyBuildOutput(
     entries.map(async (entry) => {
       const source = path.join(from, entry.name);
       const target = path.join(to, entry.name);
-      if (excluded(entry.name) || source === skip) {
+      if (excluded(entry.name)) {
         return;
       }
       if (entry.isDirectory()) {
-        await copyBuildOutput(source, target, skip, excluded);
+        await copyBuildOutput(source, target, excluded);
       } else if (entry.isSymbolicLink()) {
         await symlink(await readlink(source), target);
       } else {
@@ -157,27 +155,6 @@ export async function copyBuildOutput(
       }
     }),
   );
-}
-
-/** The size and the file count of a traced server, and what the trace started from. */
-function tracedServerText(trace: TraceSummary): string {
-  const size =
-    trace.bytes < 1_000_000
-      ? `${Math.ceil(trace.bytes / 1000)} kB`
-      : `${(trace.bytes / 1_000_000).toFixed(1)} MB`;
-  const from =
-    trace.entrypoints.length === 0
-      ? ""
-      : `, traced from ${trace.entrypoints.join(", ")}`;
-  const more = [
-    ...(trace.bins.length === 0 ? [] : [`bins: ${trace.bins.join(", ")}`]),
-    ...(trace.optionalPeerDependencies.length === 0
-      ? []
-      : [
-          `optional peer dependencies: ${trace.optionalPeerDependencies.join(", ")}`,
-        ]),
-  ];
-  return `Build output: ${trace.files} ${trace.files === 1 ? "file" : "files"}, ${size}${from}${more.length === 0 ? "" : ` (${more.join("; ")})`}`;
 }
 
 /** Makes this CLI's Composer packages resolvable from the generated files. */
@@ -200,26 +177,22 @@ async function linkComposerPackages(deployDir: string): Promise<void> {
 
 /**
  * The options of Composer's `service()` that deploy the Service with these
- * settings. Undefined when the installed Composer has no option for them:
- * a static site needs `static`, a Service with no build step needs
- * `build: null`, and `service()` always needs an install command.
+ * settings. A null install or build command stays null: `install: null`
+ * means nothing to install, and `build: null` means no build step.
  */
 export function serviceTemplateOptions(
   settings: Pick<ServiceBuildSettings, "install" | "build" | "port">,
   start: Start,
-): ServiceOptions | undefined {
-  const install = settings.install.value;
-  const build = settings.build.value;
-  if (start.kind === "static" || build === null || install === null) {
-    return undefined;
-  }
-
-  return {
-    install,
-    build,
-    start: start.command,
+): ServiceOptions {
+  const common = {
+    install: settings.install.value,
+    build: settings.build.value,
     ...(settings.port === null ? {} : { port: settings.port.value }),
   };
+
+  return start.kind === "static"
+    ? { ...common, static: start.dir }
+    : { ...common, start: start.command };
 }
 
 /** How many folders above `dir` belong to its repository, counted as the SDK's own build counts them. */
@@ -264,9 +237,15 @@ async function deployTemplate(
     ctx.report({ kind: "message", severity: "warn", text: note });
   }
   for (const text of [
-    `Install command: ${options.install} (from ${from.install})`,
-    `Build command: ${options.build} (from ${from.build})`,
-    `Start command: ${options.start} (from ${from.start})`,
+    options.install === null
+      ? "Install command: none (package.json lists no dependencies)"
+      : `Install command: ${options.install} (from ${from.install})`,
+    options.build === null && from.build === "default"
+      ? "Build command: none (package.json has no build script)"
+      : `Build command: ${options.build ?? "none"} (from ${from.build})`,
+    options.static === undefined
+      ? `Start command: ${options.start} (from ${from.start})`
+      : `Static files: ${options.static} (from ${from.start})`,
   ]) {
     ctx.report({ kind: "message", severity: "info", text });
   }
@@ -289,9 +268,10 @@ async function deployTemplate(
 }
 
 /**
- * Deploys a Service that the `deploy` section cannot describe yet: writes
- * Composer files for an app with one service whose build is a clean copy of
- * the build output, and hands them to Composer's deploy.
+ * Deploys a Next.js app with no start script, which the `deploy` section
+ * cannot describe: writes Composer files for an app with one service whose
+ * build is a clean copy of the build output, and hands them to Composer's
+ * deploy.
  */
 async function deployGeneratedFiles(
   name: string,
@@ -311,14 +291,7 @@ async function deployGeneratedFiles(
         : `Static files: ${start.value.dir} (from ${start.from})`,
     data: { start },
   });
-  // The SDK's note already says why the build output is a whole folder.
-  if (output.kind === "traced server") {
-    ctx.report({
-      kind: "message",
-      severity: "info",
-      text: tracedServerText(output.trace),
-    });
-  } else if (output.kind === "standalone output") {
+  if (output.kind === "standalone output") {
     ctx.report({
       kind: "message",
       severity: "info",
@@ -332,13 +305,7 @@ async function deployGeneratedFiles(
   const deployDir = path.join(ctx.cwd, DEPLOY_DIR);
   const artifactCopy = path.join(deployDir, "artifact");
   await rm(artifactCopy, { recursive: true, force: true });
-  // The deploy folder lies inside the build output only when the build output is the Service folder.
-  await copyBuildOutput(
-    output.dir,
-    artifactCopy,
-    path.join(output.dir, DEPLOY_DIR),
-    excludedFromBuildOutput,
-  );
+  await copyBuildOutput(output.dir, artifactCopy, excludedFromBuildOutput);
   await linkComposerPackages(deployDir);
   const moduleFile = path.join(deployDir, "module.ts");
   await Promise.all([
@@ -392,8 +359,8 @@ async function deployGeneratedFiles(
  * are resolved from its own files, then deployed as the `deploy` section
  * `config(name, { web: service({ install, build, start }) })` deploys them.
  * When only the build output decides the start, the Service is built here
- * first to find it. A Service that section cannot describe yet is built
- * here and deployed through generated Composer files.
+ * first to find it. A Next.js app with no start script is built here and
+ * deployed through generated Composer files.
  */
 export async function deployService(
   args: Parameters<ComposerDeployHandler>[0],
@@ -419,15 +386,11 @@ export async function deployService(
     foldersAbove(ctx.cwd),
   );
   const { start: resolvedStart } = resolved;
-  const options =
-    resolvedStart === "after build"
-      ? undefined
-      : serviceTemplateOptions(resolved, resolvedStart.value);
-  if (options !== undefined && resolvedStart !== "after build") {
+  if (resolvedStart !== "after build") {
     return deployTemplate(
       {
         name,
-        options,
+        options: serviceTemplateOptions(resolved, resolvedStart.value),
         from: {
           install: resolved.install.from,
           build: resolved.build.from,
@@ -471,13 +434,7 @@ export async function deployService(
     data: built.isOk() ? { steps, output: built.value.output } : { steps },
   });
   // Standalone output starts with a server file that only this build stages, so it cannot be a stated start.
-  const afterBuild =
-    built.isOk() &&
-    resolvedStart === "after build" &&
-    built.value.output.kind !== "standalone output"
-      ? serviceTemplateOptions(settings, built.value.start.value)
-      : undefined;
-  if (afterBuild !== undefined && built.isOk()) {
+  if (built.isOk() && built.value.output.kind !== "standalone output") {
     const { output, start } = built.value;
     if (output.kind === "traced server") {
       await rm(output.dir, { recursive: true, force: true });
@@ -485,12 +442,12 @@ export async function deployService(
     ctx.report({
       kind: "message",
       severity: "info",
-      text: "Only the build output decides how this Service starts, so it was built here to find the start command. The deploy builds it again.",
+      text: "Only the build output decides how this Service starts, so it was built here to find out. The deploy builds it again.",
     });
     return deployTemplate(
       {
         name,
-        options: afterBuild,
+        options: serviceTemplateOptions(settings, start.value),
         from: {
           install: settings.install.from,
           build: settings.build.from,

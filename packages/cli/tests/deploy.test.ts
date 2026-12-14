@@ -99,16 +99,6 @@ const DEPLOYED = {
 const ENTRYPOINT = ".prisma/launcher.mjs";
 const ABOUT_BUILD_OUTPUT = /build output/i;
 
-/** The build output of a server that could not be traced: the Service folder. */
-function wholeFolder(dir: string): BuildOutput {
-  return {
-    dir,
-    entrypoint: ENTRYPOINT,
-    kind: "whole folder",
-    reason: "the start command runs no file and no bin that can be followed",
-  };
-}
-
 /** The folder `.prisma/output` of the Service folder, created as the build creates it. */
 function outputFolder(dir: string): string {
   const folder = path.join(dir, ".prisma", "output");
@@ -137,8 +127,18 @@ function tracedServer(
   };
 }
 
-/** A build that succeeded. Without `output`, the build output is the whole Service folder. */
-function built(dir: string, output = wholeFolder(dir)): BuiltService {
+/** The standalone output of a Next.js build, in `.prisma/output` of the Service folder. */
+function standaloneOutput(dir: string): BuildOutput {
+  return {
+    dir: outputFolder(dir),
+    entrypoint: ENTRYPOINT,
+    kind: "standalone output",
+    framework: "Next.js",
+  };
+}
+
+/** A build that succeeded. Without `output`, the build output is the standalone output of Next.js. */
+function built(dir: string, output = standaloneOutput(dir)): BuiltService {
   return {
     settings: SETTINGS,
     start: {
@@ -165,8 +165,9 @@ interface Harness {
 }
 
 /**
- * The default package.json has no dependencies and no build script, so the
- * `deploy` section cannot describe the Service yet and the CLI builds it.
+ * The default package.json is a Next.js app with no start script. Its start
+ * is the server file of the standalone output that only the CLI's build
+ * stages, so the CLI builds it and deploys the generated Composer files.
  */
 async function harness(
   options: {
@@ -180,7 +181,8 @@ async function harness(
     JSON.stringify(
       options.packageJson ?? {
         name: "@acme/web",
-        scripts: { start: "node server.js" },
+        dependencies: { next: "^16.0.0" },
+        scripts: { build: "next build" },
       },
     ),
   );
@@ -443,13 +445,8 @@ describe("deploy: the deploy section a Service is deployed as", () => {
         port: 4000,
       },
     ],
-  ])("maps %s to service()", (_case, input, expected) => {
-    expect(serviceTemplateOptions(...input)).toEqual(expected);
-  });
-
-  it.each<[string, Parameters<typeof serviceTemplateOptions>]>([
     [
-      "a static site, which needs Composer's static option",
+      "a static site to static in place of start",
       [
         {
           install: { value: "npm ci", from: "lockfile" },
@@ -458,9 +455,10 @@ describe("deploy: the deploy section a Service is deployed as", () => {
         },
         { kind: "static", dir: "dist" },
       ],
+      { install: "npm ci", build: "npm run build", static: "dist" },
     ],
     [
-      "a Service with no build step, which needs Composer's build: null",
+      "a Service with no build step to build: null",
       [
         {
           install: { value: "npm ci", from: "lockfile" },
@@ -469,9 +467,10 @@ describe("deploy: the deploy section a Service is deployed as", () => {
         },
         { kind: "command", command: "npm run start" },
       ],
+      { install: "npm ci", build: null, start: "npm run start" },
     ],
     [
-      "a Service with no dependencies, which has no install command",
+      "a Service with no dependencies to install: null",
       [
         {
           install: { value: null, from: "default" },
@@ -480,9 +479,10 @@ describe("deploy: the deploy section a Service is deployed as", () => {
         },
         { kind: "command", command: "npm run start" },
       ],
+      { install: null, build: "npm run build", start: "npm run start" },
     ],
-  ])("maps %s to nothing yet", (_case, input) => {
-    expect(serviceTemplateOptions(...input)).toBeUndefined();
+  ])("maps %s to service()", (_case, input, expected) => {
+    expect(serviceTemplateOptions(...input)).toEqual(expected);
   });
 
   it("keeps the address that earlier releases gave the Service: <name>.web", async () => {
@@ -656,17 +656,21 @@ describe("deploy: the deploy section a Service is deployed as", () => {
         config?: Record<string, unknown>;
         packageJson?: Record<string, unknown>;
       },
+      Record<string, unknown>,
+      string,
     ]
   >([
     [
-      "a static site",
+      "a static site that the Service config names",
       {
         packageJson: SERVER_PACKAGE_JSON,
         config: { service: { static: "dist" } },
       },
+      { install: "npm ci", build: "npm run build", static: "dist" },
+      "Static files: dist (from config)",
     ],
     [
-      "a Service with no build step",
+      "a Service with no build script",
       {
         packageJson: {
           name: "@acme/web",
@@ -674,39 +678,84 @@ describe("deploy: the deploy section a Service is deployed as", () => {
           scripts: { start: "node server.js" },
         },
       },
+      { install: "npm ci", build: null, start: "npm run start" },
+      "Build command: none (package.json has no build script)",
     ],
-  ])("builds %s here and deploys the generated Composer files, until Composer can describe it", async (_case, options) => {
+    [
+      "a Service with build: null in the Service config",
+      {
+        packageJson: SERVER_PACKAGE_JSON,
+        config: { service: { build: null } },
+      },
+      { install: "npm ci", build: null, start: "npm run start" },
+      "Build command: none (from config)",
+    ],
+    [
+      "a Service with no dependencies",
+      {
+        packageJson: {
+          name: "@acme/web",
+          scripts: { build: "node build.js", start: "node server.js" },
+        },
+      },
+      { install: null, build: "npm run build", start: "npm run start" },
+      "Install command: none (package.json lists no dependencies)",
+    ],
+  ])("deploys %s as config() with service(), without building it here", async (_case, options, commands, line) => {
     const h = await harness(options);
+
+    const result = await h.run(["deploy"]);
+
+    expect(result.exitCode).toBe(0);
+    expect(sdk.buildService).not.toHaveBeenCalled();
+    const build = nodesOf(deployedApp(h))[0]?.build;
+    expect(build).toMatchObject({ type: "commands", ...commands });
+    expect(build).not.toHaveProperty("static" in commands ? "start" : "static");
+    expect(result.stderr.split("\n")).toContain(line);
+    expect(existsSync(h.deployDir)).toBe(false);
+  });
+
+  it("builds a Service here first when its build writes a static site, then states that folder", async () => {
+    const h = await harness({
+      packageJson: {
+        name: "site",
+        devDependencies: { vite: "^7.0.0" },
+        scripts: { build: "vite build", dev: "vite" },
+      },
+    });
+    await write(path.join(h.cwd, "dist", "index.html"), "<h1>site</h1>");
+    sdk.buildService.mockResolvedValue(
+      Result.ok({
+        ...built(h.cwd, {
+          dir: path.join(h.cwd, "dist"),
+          entrypoint: ENTRYPOINT,
+          kind: "static site",
+        }),
+        start: { value: { kind: "static", dir: "dist" }, from: "build output" },
+      }),
+    );
+
+    const result = await h.run(["deploy"]);
+
+    expect(result.exitCode).toBe(0);
+    expect(sdk.buildService).toHaveBeenCalledTimes(1);
+    expect(nodesOf(deployedApp(h))[0]).toMatchObject({
+      address: "site.web",
+      build: { install: "npm ci", build: "npm run build", static: "dist" },
+    });
+    expect(result.stderr.split("\n")).toContain(
+      "Static files: dist (from build output)",
+    );
+    // The static site is the build's own folder, not a copy, so it stays.
+    expect(existsSync(path.join(h.cwd, "dist", "index.html"))).toBe(true);
+  });
+
+  it("builds a Next.js app with no start script here and deploys its standalone output in the generated Composer files", async () => {
+    const h = await harness();
 
     await h.run(["deploy"]);
 
     expect(sdk.buildService).toHaveBeenCalledTimes(1);
-    expect(h.composerCalls.deploy[0]).toMatchObject({
-      cwd: h.deployDir,
-      config: { value: { entry: "./module.ts" } },
-    });
-  });
-
-  it("builds a Next.js app with no start script here and deploys its standalone output in the generated Composer files", async () => {
-    const h = await harness({
-      packageJson: {
-        name: "shop",
-        dependencies: { next: "^16.0.0" },
-        scripts: { build: "next build" },
-      },
-    });
-    sdk.buildService.mockResolvedValue(
-      Result.ok(
-        built(h.cwd, {
-          dir: outputFolder(h.cwd),
-          entrypoint: ENTRYPOINT,
-          kind: "standalone output",
-          framework: "Next.js",
-        }),
-      ),
-    );
-
-    await h.run(["deploy"]);
 
     expect(h.composerCalls.deploy[0]).toMatchObject({
       cwd: h.deployDir,
@@ -717,7 +766,7 @@ describe("deploy: the deploy section a Service is deployed as", () => {
 
 describe("deploy: the Service config", () => {
   it("passes the service section to the build", async () => {
-    const service = { build: null, start: "bun server.ts", port: 3000 };
+    const service = { install: "npm ci", build: "next build", port: 3000 };
     const h = await harness({ config: { service } });
 
     await h.run(["deploy"]);
@@ -883,79 +932,8 @@ describe("deploy: a server that imports files from outside the Service folder", 
 });
 
 describe("deploy: what the build output holds", () => {
-  it.each<[string, Partial<TraceSummary>, string]>([
-    [
-      "its size, its file count and its entrypoints",
-      {},
-      "Build output: 312 files, 4.2 MB, traced from server.js",
-    ],
-    [
-      "its bins and optional peer dependencies when it has some",
-      {
-        entrypoints: ["src/index.ts", "setup.js"],
-        bins: ["tsx"],
-        optionalPeerDependencies: ["pg"],
-      },
-      "Build output: 312 files, 4.2 MB, traced from src/index.ts, setup.js (bins: tsx; optional peer dependencies: pg)",
-    ],
-    [
-      "its bins alone when the start command runs no file",
-      { entrypoints: [], bins: ["serve"] },
-      "Build output: 312 files, 4.2 MB (bins: serve)",
-    ],
-    [
-      "one file, and a size below one megabyte in kilobytes",
-      { files: 1, bytes: 18_400 },
-      "Build output: 1 file, 19 kB, traced from server.js",
-    ],
-  ])("says of a traced server: %s", async (_what, trace, line) => {
-    const h = await harness();
-    sdk.buildService.mockResolvedValue(
-      Result.ok(built(h.cwd, tracedServer(h.cwd, trace))),
-    );
-
-    const result = await h.run(["deploy"]);
-
-    expect(result.exitCode).toBe(0);
-    expect(h.composerCalls.deploy).toHaveLength(1);
-    expect(result.stderr.split("\n")).toEqual(
-      expect.arrayContaining([
-        "Start command: node server.js (from package.json)",
-        line,
-      ]),
-    );
-  });
-
-  it("says that the build output is the whole folder once, with the note of the build", async () => {
-    const h = await harness();
-    const note =
-      "The build output is the whole Service folder: the start command runs no file and no bin that can be followed.";
-    sdk.buildService.mockResolvedValue(
-      Result.ok({
-        ...built(h.cwd),
-        settings: { ...SETTINGS, notes: [note] },
-      }),
-    );
-
-    const result = await h.run(["deploy"]);
-
-    expect(
-      result.stderr.split("\n").filter((line) => ABOUT_BUILD_OUTPUT.test(line)),
-    ).toEqual([note]);
-  });
-
   it("says that the build output is the standalone output of a framework, in one line", async () => {
     const h = await harness();
-    sdk.buildService.mockResolvedValue(
-      Result.ok(
-        built(h.cwd, {
-          dir: outputFolder(h.cwd),
-          entrypoint: ENTRYPOINT,
-          kind: "standalone output",
-          framework: "Next.js",
-        }),
-      ),
-    );
 
     const result = await h.run(["deploy"]);
 
@@ -968,7 +946,7 @@ describe("deploy: what the build output holds", () => {
 
   it("gives the kind of the build output and its details with the finished build step", async () => {
     const h = await harness();
-    const output = tracedServer(h.cwd);
+    const output = standaloneOutput(h.cwd);
     sdk.buildService.mockResolvedValue(Result.ok(built(h.cwd, output)));
 
     const result = await h.run(["deploy", "--json"]);
@@ -1072,28 +1050,27 @@ describe("deploy: the generated Composer files", () => {
 });
 
 describe("deploy: the clean copy of the build output", () => {
-  it("leaves out .git and dotenv files at every depth, and the deploy folder itself when the build output is the whole folder", async () => {
+  it("copies only the standalone output, without .git and dotenv files at every depth", async () => {
     const h = await harness();
-    await write(path.join(h.cwd, ".git", "config"), "token");
-    await write(path.join(h.cwd, ".env"), "SECRET=1");
-    await write(path.join(h.cwd, ".env.production"), "SECRET=2");
-    await write(path.join(h.cwd, "packages", "api", ".env"), "SECRET=3");
-    await write(path.join(h.cwd, "packages", "api", ".git", "HEAD"));
-    await write(path.join(h.cwd, "packages", "api", "index.js"), "api");
-    await write(path.join(h.cwd, ".prisma", "launcher.mjs"), "launcher");
+    const output = outputFolder(h.cwd);
+    await write(path.join(output, ".git", "config"), "token");
+    await write(path.join(output, ".env"), "SECRET=1");
+    await write(path.join(output, ".env.production"), "SECRET=2");
+    await write(path.join(output, "packages", "api", ".env"), "SECRET=3");
+    await write(path.join(output, "packages", "api", ".git", "HEAD"));
+    await write(path.join(output, "packages", "api", "index.js"), "api");
+    await write(path.join(output, ".prisma", "launcher.mjs"), "launcher");
+    await write(path.join(output, "server.js"), "server");
+    await write(path.join(h.cwd, "node_modules", "next", "index.js"));
     await write(path.join(h.deployDir, "artifact", "earlier.js"), "earlier");
-    await write(path.join(h.deployDir, "module.ts"), "earlier");
-    await write(path.join(h.cwd, "server.js"), "server");
 
     await h.run(["deploy"]);
 
     const copy = path.join(h.deployDir, "artifact");
-    const files = (await readdir(copy, { recursive: true })).sort();
-    expect(files).toEqual(
+    expect((await readdir(copy, { recursive: true })).sort()).toEqual(
       [
         ".prisma",
         path.join(".prisma", "launcher.mjs"),
-        "package.json",
         "packages",
         path.join("packages", "api"),
         path.join("packages", "api", "index.js"),
@@ -1107,11 +1084,12 @@ describe("deploy: the clean copy of the build output", () => {
     "copies a link as the same link",
     async () => {
       const h = await harness();
-      await write(path.join(h.cwd, "node_modules", "tool", "cli.js"), "tool");
-      await mkdir(path.join(h.cwd, "node_modules", ".bin"));
+      const output = outputFolder(h.cwd);
+      await write(path.join(output, "node_modules", "tool", "cli.js"), "tool");
+      await mkdir(path.join(output, "node_modules", ".bin"));
       await symlink(
         "../tool/cli.js",
-        path.join(h.cwd, "node_modules", ".bin", "tool"),
+        path.join(output, "node_modules", ".bin", "tool"),
       );
 
       await h.run(["deploy"]);
@@ -1124,65 +1102,17 @@ describe("deploy: the clean copy of the build output", () => {
     },
   );
 
-  it("drops a file that the Service no longer has", async () => {
+  it("drops a file that the build output no longer has", async () => {
     const h = await harness();
-    await write(path.join(h.cwd, "old.js"), "old");
+    await write(path.join(outputFolder(h.cwd), "old.js"), "old");
     await h.run(["deploy"]);
-    await rm(path.join(h.cwd, "old.js"));
+    await rm(path.join(outputFolder(h.cwd), "old.js"));
 
     await h.run(["deploy"]);
 
     expect(existsSync(path.join(h.deployDir, "artifact", "old.js"))).toBe(
       false,
     );
-  });
-
-  it("copies only .prisma/output when the build output is a traced server", async () => {
-    const h = await harness();
-    const output = tracedServer(h.cwd);
-    await write(path.join(output.dir, ".prisma", "launcher.mjs"), "launcher");
-    await write(path.join(output.dir, "server.js"), "server");
-    await write(path.join(output.dir, "node_modules", "hono", "index.js"));
-    await write(path.join(output.dir, "config", ".env"), "SECRET=1");
-    await write(path.join(h.cwd, "node_modules", "typescript", "index.js"));
-    await write(path.join(h.deployDir, "artifact", "earlier.js"), "earlier");
-    sdk.buildService.mockResolvedValue(Result.ok(built(h.cwd, output)));
-
-    await h.run(["deploy"]);
-
-    const copy = path.join(h.deployDir, "artifact");
-    expect((await readdir(copy, { recursive: true })).sort()).toEqual(
-      [
-        ".prisma",
-        path.join(".prisma", "launcher.mjs"),
-        "config",
-        "node_modules",
-        path.join("node_modules", "hono"),
-        path.join("node_modules", "hono", "index.js"),
-        "server.js",
-      ].sort(),
-    );
-  });
-
-  it("copies only the built folder when the build output is a static site", async () => {
-    const h = await harness();
-    await write(path.join(h.cwd, "dist", "index.html"), "<h1>site</h1>");
-    await write(path.join(h.cwd, "dist", ".env"), "SECRET=1");
-    sdk.buildService.mockResolvedValue(
-      Result.ok(
-        built(h.cwd, {
-          dir: path.join(h.cwd, "dist"),
-          entrypoint: ENTRYPOINT,
-          kind: "static site",
-        }),
-      ),
-    );
-
-    await h.run(["deploy"]);
-
-    expect(await readdir(path.join(h.deployDir, "artifact"))).toEqual([
-      "index.html",
-    ]);
   });
 });
 

@@ -235,9 +235,11 @@ So the Service's address is `<name>.web`, the same as in earlier releases,
 and every Service gets the project variable `WEB_URL`. Composer stops rather
 than overwrite a `WEB_URL` you set yourself. When only the build output shows
 the start (for example Nuxt's `.output/server/index.mjs`), the folder is built
-once to find it, and the deploy builds it again. To take over, write that
-section in `prisma.config.ts` yourself. The Service must listen on the port
-in `PORT`. Each setting can be replaced in the `service` section:
+once to find it, and the deploy builds it again. A static site gets
+`static: "<folder>"` in place of `start`; a Service with no build step gets
+`build: null`, and one with no dependencies `install: null`. To take over,
+write that section in `prisma.config.ts` yourself. The Service must listen on
+the port in `PORT`. Each setting can be replaced in the `service` section:
 
 ```ts
 import { definePrismaConfig } from "prisma/config";
@@ -253,10 +255,9 @@ one with the Service's name, created on the first deploy, which needs a
 region in `PRISMA_REGION`. `--name` sets the name (default: the `name` in
 `package.json`, else the folder name), and `--environment <name>` deploys a
 preview. `.git` and dotenv files are never uploaded; set the values the
-Service needs with `prisma project env add`. A static site, a Service with
-no build step, a Service with no dependencies, and a Next.js app with no
-`start` script are still built by the CLI itself, with the generated files
-and a copy of what is uploaded in `.prisma/deploy/`, which git ignores. A
+Service needs with `prisma project env add`. A Next.js app with no `start`
+script is still built by the CLI itself, with the generated files and a
+copy of what is uploaded in `.prisma/deploy/`, which git ignores. A
 failed install, a failed build and a missing start stop the deploy before
 anything is created: `DEPLOY.SERVICE_INSTALL_FAILED`,
 `DEPLOY.SERVICE_BUILD_FAILED`, `DEPLOY.SERVICE_NO_START`. A member of a
