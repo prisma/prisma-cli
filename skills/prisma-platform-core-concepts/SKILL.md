@@ -214,12 +214,30 @@ a repo can be connected to GitHub and still be deployed from the CLI.
 
 **A repository with no `composer` section.** `prisma deploy` deploys the
 current folder as one Service, with no Composer files to write and no
-framework rules. It runs the repository's own commands: install (from the
-lockfile), build (the `build` script), and start. Start is the first of: the
-`start` script unless it runs a development server, a server file or a
-static site the build wrote, an entry file such as `index.ts`. The Service
-must listen on the port in `PORT`. Each setting can be replaced in the
-`service` section:
+framework rules. It works out the repository's own commands: install (from
+the lockfile), build (the `build` script), and start. Start is the first of:
+the `start` script unless it runs a development server, a server file or a
+static site the build wrote, an entry file such as `index.ts`. It prints the
+three commands, then deploys exactly what this `deploy` section deploys:
+
+```ts
+import { config, service } from "@prisma/composer-prisma-cloud/control";
+import { definePrismaConfig } from "prisma/config";
+
+export default definePrismaConfig({
+  deploy: config("<name>", {
+    web: service({ install: "npm ci", build: "npm run build", start: "npm run start" }),
+  }),
+});
+```
+
+So the Service's address is `<name>.web`, the same as in earlier releases,
+and every Service gets the project variable `WEB_URL`. Composer stops rather
+than overwrite a `WEB_URL` you set yourself. When only the build output shows
+the start (for example Nuxt's `.output/server/index.mjs`), the folder is built
+once to find it, and the deploy builds it again. To take over, write that
+section in `prisma.config.ts` yourself. The Service must listen on the port
+in `PORT`. Each setting can be replaced in the `service` section:
 
 ```ts
 import { definePrismaConfig } from "prisma/config";
@@ -230,18 +248,20 @@ export default definePrismaConfig({
 ```
 
 The fields are `install`, `build` (`null` skips the build), `start`,
-`static` (a folder of static files to serve) and `port`. The Service is
-deployed as a Composer app with one service: the project is the one with
-the Service's name, created on the first deploy, which needs a region in
-`PRISMA_REGION`. `--name` sets the name (default: the `name` in
+`static` (a folder of static files to serve) and `port`. The project is the
+one with the Service's name, created on the first deploy, which needs a
+region in `PRISMA_REGION`. `--name` sets the name (default: the `name` in
 `package.json`, else the folder name), and `--environment <name>` deploys a
 preview. `.git` and dotenv files are never uploaded; set the values the
-Service needs with `prisma project env add`. The generated files and a copy
-of what is uploaded go to `.prisma/deploy/`, which git ignores. A failed
-install, a failed build and a missing start stop the deploy before anything
-is created: `DEPLOY.SERVICE_INSTALL_FAILED`, `DEPLOY.SERVICE_BUILD_FAILED`,
-`DEPLOY.SERVICE_NO_START`. A member of a workspace (monorepo) cannot be
-deployed as a Service yet: `DEPLOY.SERVICE_FILES_OUTSIDE_FOLDER`.
+Service needs with `prisma project env add`. A static site, a Service with
+no build step, a Service with no dependencies, and a Next.js app with no
+`start` script are still built by the CLI itself, with the generated files
+and a copy of what is uploaded in `.prisma/deploy/`, which git ignores. A
+failed install, a failed build and a missing start stop the deploy before
+anything is created: `DEPLOY.SERVICE_INSTALL_FAILED`,
+`DEPLOY.SERVICE_BUILD_FAILED`, `DEPLOY.SERVICE_NO_START`. A member of a
+workspace (monorepo) cannot be deployed as a Service yet:
+`DEPLOY.SERVICE_FILES_OUTSIDE_FOLDER`.
 
 ## Services and versions
 

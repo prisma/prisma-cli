@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import {
   copyFile,
   mkdir,
@@ -17,9 +17,23 @@ import {
   type Result,
 } from "@prisma/cli-engine/protocol";
 import { composerSection } from "@prisma/composer-cli/family";
-import type { TraceSummary } from "@prisma/compute-sdk/service";
+import type { ServiceOptions } from "@prisma/composer-prisma-cloud/control";
+import type {
+  BuiltService,
+  ServiceBuildSettings,
+  Source,
+  Start,
+  TraceSummary,
+} from "@prisma/compute-sdk/service";
 import { type ComposerConfig, readServiceConfig } from "./config";
 import { serviceBuildError } from "./errors";
+
+/**
+ * The key of the Service in the `deploy` section. Earlier releases provisioned
+ * the Service as `web`, so this key keeps its address `<name>.web`, and with
+ * it the Service and its URL.
+ */
+export const SERVICE_ENTRY = "web";
 
 /**
  * Where the Composer files and the clean copy of the build output go, inside
@@ -185,61 +199,109 @@ async function linkComposerPackages(deployDir: string): Promise<void> {
 }
 
 /**
- * Deploys the folder as one Service: builds it from its own install, build
- * and start commands, then hands the build output to Composer's deploy as
- * an app with one service.
+ * The options of Composer's `service()` that deploy the Service with these
+ * settings. Undefined when the installed Composer has no option for them:
+ * a static site needs `static`, a Service with no build step needs
+ * `build: null`, and `service()` always needs an install command.
  */
-export async function deployService(
+export function serviceTemplateOptions(
+  settings: Pick<ServiceBuildSettings, "install" | "build" | "port">,
+  start: Start,
+): ServiceOptions | undefined {
+  const install = settings.install.value;
+  const build = settings.build.value;
+  if (start.kind === "static" || build === null || install === null) {
+    return undefined;
+  }
+
+  return {
+    install,
+    build,
+    start: start.command,
+    ...(settings.port === null ? {} : { port: settings.port.value }),
+  };
+}
+
+/** How many folders above `dir` belong to its repository, counted as the SDK's own build counts them. */
+function foldersAbove(dir: string): number {
+  let folder = path.resolve(dir);
+  let count = 0;
+  while (!existsSync(path.join(folder, ".git"))) {
+    if (folder === path.dirname(folder)) {
+      return 0;
+    }
+    folder = path.dirname(folder);
+    count += 1;
+  }
+  return count;
+}
+
+/** Where each command of the `deploy` section came from, for the lines that print them. */
+interface CommandSources {
+  readonly install: Source;
+  readonly build: Source;
+  readonly start: Source;
+}
+
+/**
+ * Deploys the Service as the `deploy` section
+ * `config(name, { web: service(options) })` of prisma.config.ts deploys it,
+ * and prints the commands it runs.
+ */
+async function deployTemplate(
+  service: {
+    readonly name: string;
+    readonly options: ServiceOptions;
+    readonly from: CommandSources;
+    readonly notes: readonly string[];
+  },
   args: Parameters<ComposerDeployHandler>[0],
   ctx: CommandContext<unknown>,
   composerDeploy: ComposerDeployHandler,
 ): Promise<Result<PresentedResult<unknown>, CliStructuredError>> {
-  const config = readServiceConfig(ctx.configFiles);
-  const name =
-    typeof args.flags.name === "string"
-      ? args.flags.name
-      : inferServiceName(ctx.cwd);
-  const { buildService, excludedFromBuildOutput } = await import(
-    "@prisma/compute-sdk/service"
-  );
-
-  const startedAt = Date.now();
-  ctx.report({
-    kind: "step-started",
-    step: "build the Service",
-    id: "deploy.build",
-  });
-  const built = await buildService({
-    dir: ctx.cwd,
-    config,
-    log: (text) => {
-      for (const line of text.replace(TRAILING_NEWLINE, "").split("\n")) {
-        ctx.report({
-          kind: "output",
-          source: "build",
-          channel: "diagnostic",
-          line,
-        });
-      }
-    },
-    signal: ctx.signal,
-  });
-  const { settings, steps } = built.isOk() ? built.value : built.error;
-  ctx.report({
-    kind: "step-finished",
-    step: `build the Service (${((Date.now() - startedAt) / 1000).toFixed(1)}s)`,
-    id: "deploy.build",
-    outcome: built.isOk() ? "ok" : "failed",
-    data: built.isOk() ? { steps, output: built.value.output } : { steps },
-  });
-  for (const note of settings.notes) {
+  const { options, from } = service;
+  for (const note of service.notes) {
     ctx.report({ kind: "message", severity: "warn", text: note });
   }
-  if (built.isErr()) {
-    return notOk(serviceBuildError(built.error));
+  for (const text of [
+    `Install command: ${options.install} (from ${from.install})`,
+    `Build command: ${options.build} (from ${from.build})`,
+    `Start command: ${options.start} (from ${from.start})`,
+  ]) {
+    ctx.report({ kind: "message", severity: "info", text });
   }
 
-  const { output, start } = built.value;
+  // Earlier releases wrote their Composer files and a copy of the build output here; nothing reads them now.
+  await rm(path.join(ctx.cwd, DEPLOY_DIR), { recursive: true, force: true });
+  const { config, service: serviceTemplate } = await import(
+    "@prisma/composer-prisma-cloud/control"
+  );
+  // The section goes through Composer's own validator, as a section from prisma.config.ts does.
+  const composerConfig = composerSection.validate(
+    config(service.name, { [SERVICE_ENTRY]: serviceTemplate(options) }),
+    { files: [path.join(ctx.cwd, "prisma.config.ts")], keys: {} },
+  );
+  if (!composerConfig.ok) {
+    throw new Error("Composer refused the `deploy` section of the Service");
+  }
+
+  return composerDeploy(args, { ...ctx, config: composerConfig.value });
+}
+
+/**
+ * Deploys a Service that the `deploy` section cannot describe yet: writes
+ * Composer files for an app with one service whose build is a clean copy of
+ * the build output, and hands them to Composer's deploy.
+ */
+async function deployGeneratedFiles(
+  name: string,
+  port: number | undefined,
+  built: BuiltService,
+  args: Parameters<ComposerDeployHandler>[0],
+  ctx: CommandContext<unknown>,
+  composerDeploy: ComposerDeployHandler,
+): Promise<Result<PresentedResult<unknown>, CliStructuredError>> {
+  const { output, start } = built;
   ctx.report({
     kind: "message",
     severity: "info",
@@ -264,6 +326,9 @@ export async function deployService(
     });
   }
 
+  const { excludedFromBuildOutput } = await import(
+    "@prisma/compute-sdk/service"
+  );
   const deployDir = path.join(ctx.cwd, DEPLOY_DIR);
   const artifactCopy = path.join(deployDir, "artifact");
   await rm(artifactCopy, { recursive: true, force: true });
@@ -284,7 +349,7 @@ export async function deployService(
       path.join(deployDir, "service.ts"),
       serviceFileText(output.entrypoint),
     ),
-    writeFile(moduleFile, moduleFileText(name, config.port)),
+    writeFile(moduleFile, moduleFileText(name, port)),
   ]);
 
   const [{ defineConfig }, { nodeBuild }, { prismaCloud, prismaState }] =
@@ -319,5 +384,138 @@ export async function deployService(
       },
     },
     { ...ctx, cwd: deployDir, config: composerConfig.value },
+  );
+}
+
+/**
+ * Deploys the folder as one Service. Its install, build and start commands
+ * are resolved from its own files, then deployed as the `deploy` section
+ * `config(name, { web: service({ install, build, start }) })` deploys them.
+ * When only the build output decides the start, the Service is built here
+ * first to find it. A Service that section cannot describe yet is built
+ * here and deployed through generated Composer files.
+ */
+export async function deployService(
+  args: Parameters<ComposerDeployHandler>[0],
+  ctx: CommandContext<unknown>,
+  composerDeploy: ComposerDeployHandler,
+): Promise<Result<PresentedResult<unknown>, CliStructuredError>> {
+  const config = readServiceConfig(ctx.configFiles);
+  const name =
+    typeof args.flags.name === "string"
+      ? args.flags.name
+      : inferServiceName(ctx.cwd);
+  const { buildService, resolveServiceBuildSettings } = await import(
+    "@prisma/compute-sdk/service"
+  );
+
+  const resolved = await resolveServiceBuildSettings(
+    (file) => {
+      const filePath = path.join(ctx.cwd, file);
+      return existsSync(filePath) ? readFileSync(filePath, "utf8") : null;
+    },
+    config,
+    ctx.signal,
+    foldersAbove(ctx.cwd),
+  );
+  const { start: resolvedStart } = resolved;
+  const options =
+    resolvedStart === "after build"
+      ? undefined
+      : serviceTemplateOptions(resolved, resolvedStart.value);
+  if (options !== undefined && resolvedStart !== "after build") {
+    return deployTemplate(
+      {
+        name,
+        options,
+        from: {
+          install: resolved.install.from,
+          build: resolved.build.from,
+          start: resolvedStart.from,
+        },
+        notes: resolved.notes,
+      },
+      args,
+      ctx,
+      composerDeploy,
+    );
+  }
+
+  const startedAt = Date.now();
+  ctx.report({
+    kind: "step-started",
+    step: "build the Service",
+    id: "deploy.build",
+  });
+  const built = await buildService({
+    dir: ctx.cwd,
+    config,
+    log: (text) => {
+      for (const line of text.replace(TRAILING_NEWLINE, "").split("\n")) {
+        ctx.report({
+          kind: "output",
+          source: "build",
+          channel: "diagnostic",
+          line,
+        });
+      }
+    },
+    signal: ctx.signal,
+  });
+  const { settings, steps } = built.isOk() ? built.value : built.error;
+  ctx.report({
+    kind: "step-finished",
+    step: `build the Service (${((Date.now() - startedAt) / 1000).toFixed(1)}s)`,
+    id: "deploy.build",
+    outcome: built.isOk() ? "ok" : "failed",
+    data: built.isOk() ? { steps, output: built.value.output } : { steps },
+  });
+  // Standalone output starts with a server file that only this build stages, so it cannot be a stated start.
+  const afterBuild =
+    built.isOk() &&
+    resolvedStart === "after build" &&
+    built.value.output.kind !== "standalone output"
+      ? serviceTemplateOptions(settings, built.value.start.value)
+      : undefined;
+  if (afterBuild !== undefined && built.isOk()) {
+    const { output, start } = built.value;
+    if (output.kind === "traced server") {
+      await rm(output.dir, { recursive: true, force: true });
+    }
+    ctx.report({
+      kind: "message",
+      severity: "info",
+      text: "Only the build output decides how this Service starts, so it was built here to find the start command. The deploy builds it again.",
+    });
+    return deployTemplate(
+      {
+        name,
+        options: afterBuild,
+        from: {
+          install: settings.install.from,
+          build: settings.build.from,
+          start: start.from,
+        },
+        notes: resolved.notes,
+      },
+      args,
+      ctx,
+      composerDeploy,
+    );
+  }
+
+  for (const note of settings.notes) {
+    ctx.report({ kind: "message", severity: "warn", text: note });
+  }
+  if (built.isErr()) {
+    return notOk(serviceBuildError(built.error));
+  }
+  return deployGeneratedFiles(
+    name,
+    config.port,
+    built.value,
+    args,
+    ctx,
+    composerDeploy,
   );
 }

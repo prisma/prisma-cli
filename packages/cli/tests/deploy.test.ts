@@ -13,13 +13,16 @@ import { fileURLToPath } from "node:url";
 import { defineCommandFamily } from "@prisma/cli-engine";
 import { ok } from "@prisma/cli-engine/protocol";
 import { createTestCli, mintTestJwt } from "@prisma/cli-engine/testing";
+import { type AppRootNode, appRoot, Load } from "@prisma/composer";
 import { defineConfig as composer } from "@prisma/composer/config";
+import node from "@prisma/composer/node";
 import { nodeBuild } from "@prisma/composer/node/control";
 import {
   composerSection,
   createComposerFamily,
 } from "@prisma/composer-cli/family";
 import { createOperationsDouble } from "@prisma/composer-cli/testing";
+import { compute } from "@prisma/composer-prisma-cloud";
 import {
   type BuildOutput,
   type BuiltService,
@@ -36,7 +39,9 @@ import { deployConfigSection } from "../src/commands/deploy/config";
 import {
   inferServiceName,
   moduleFileText,
+  SERVICE_ENTRY,
   serviceFileText,
+  serviceTemplateOptions,
 } from "../src/commands/deploy/service";
 import { makeTempCwd, WORKSPACE } from "./service-testkit";
 
@@ -159,14 +164,29 @@ interface Harness {
   ) => ReturnType<ReturnType<typeof createTestCli>["run"]>;
 }
 
+/**
+ * The default package.json has no dependencies and no build script, so the
+ * `deploy` section cannot describe the Service yet and the CLI builds it.
+ */
 async function harness(
-  options: { config?: Record<string, unknown> } = {},
+  options: {
+    config?: Record<string, unknown>;
+    packageJson?: Record<string, unknown>;
+  } = {},
 ): Promise<Harness> {
   const cwd = await makeTempCwd("deploy-");
   await writeFile(
     path.join(cwd, "package.json"),
-    JSON.stringify({ name: "@acme/web", scripts: { start: "node server.js" } }),
+    JSON.stringify(
+      options.packageJson ?? {
+        name: "@acme/web",
+        scripts: { start: "node server.js" },
+      },
+    ),
   );
+  if (options.packageJson !== undefined) {
+    await writeFile(path.join(cwd, "package-lock.json"), "{}");
+  }
   sdk.buildService.mockResolvedValue(Result.ok(built(cwd)));
 
   const double = createOperationsDouble({ deploy: ok(DEPLOYED) });
@@ -325,6 +345,373 @@ describe("deploy: which path runs", () => {
       diagnostics: [{ code: "CONFIG.SECTION_MISSING" }],
     });
     expect(sdk.buildService).not.toHaveBeenCalled();
+  });
+});
+
+/** A server with dependencies, a build script and a start script. */
+const SERVER_PACKAGE_JSON = {
+  name: "@acme/web",
+  dependencies: { hono: "^4.0.0" },
+  scripts: { build: "tsc", start: "node dist/server.js" },
+};
+
+/** The app of the `deploy` section that Composer's deploy received. */
+function deployedApp(h: Harness, call = 0): AppRootNode {
+  const config = h.composerCalls.deploy[call]?.config;
+  if (config === undefined) {
+    throw new Error(`Composer's deploy was not called ${call + 1} times`);
+  }
+  const app = (config.value as { app?: AppRootNode }).app;
+  if (app === undefined) {
+    throw new Error("Composer's deploy received no app");
+  }
+  return app;
+}
+
+/** Each node of an app by its address, with the build of a service. */
+function nodesOf(app: AppRootNode) {
+  return Load(app).nodes.map(({ id, node: n }) => ({
+    address: id,
+    kind: n.kind,
+    ...(n.kind === "service" ? { build: n.build } : {}),
+  }));
+}
+
+describe("deploy: the deploy section a Service is deployed as", () => {
+  it.each<[string, Parameters<typeof serviceTemplateOptions>, unknown]>([
+    [
+      "a start command",
+      [
+        {
+          install: { value: "npm ci", from: "lockfile" },
+          build: { value: "npm run build", from: "package.json" },
+          port: null,
+        },
+        { kind: "command", command: "npm run start" },
+      ],
+      { install: "npm ci", build: "npm run build", start: "npm run start" },
+    ],
+    [
+      "the start of a Next.js app, its next start script",
+      [
+        {
+          install: {
+            value: "pnpm install --frozen-lockfile",
+            from: "lockfile",
+          },
+          build: { value: "pnpm run build", from: "package.json" },
+          port: null,
+        },
+        { kind: "command", command: "pnpm run start" },
+      ],
+      {
+        install: "pnpm install --frozen-lockfile",
+        build: "pnpm run build",
+        start: "pnpm run start",
+      },
+    ],
+    [
+      "the start of a Nuxt app, which its build output decides",
+      [
+        {
+          install: { value: "npm ci", from: "lockfile" },
+          build: { value: "npm run build", from: "package.json" },
+          port: null,
+        },
+        { kind: "command", command: "bun .output/server/index.mjs" },
+      ],
+      {
+        install: "npm ci",
+        build: "npm run build",
+        start: "bun .output/server/index.mjs",
+      },
+    ],
+    [
+      "a stated port",
+      [
+        {
+          install: { value: "npm ci", from: "lockfile" },
+          build: { value: "npm run build", from: "package.json" },
+          port: { value: 4000, from: "config" },
+        },
+        { kind: "command", command: "npm run start" },
+      ],
+      {
+        install: "npm ci",
+        build: "npm run build",
+        start: "npm run start",
+        port: 4000,
+      },
+    ],
+  ])("maps %s to service()", (_case, input, expected) => {
+    expect(serviceTemplateOptions(...input)).toEqual(expected);
+  });
+
+  it.each<[string, Parameters<typeof serviceTemplateOptions>]>([
+    [
+      "a static site, which needs Composer's static option",
+      [
+        {
+          install: { value: "npm ci", from: "lockfile" },
+          build: { value: "npm run build", from: "package.json" },
+          port: null,
+        },
+        { kind: "static", dir: "dist" },
+      ],
+    ],
+    [
+      "a Service with no build step, which needs Composer's build: null",
+      [
+        {
+          install: { value: "npm ci", from: "lockfile" },
+          build: { value: null, from: "default" },
+          port: null,
+        },
+        { kind: "command", command: "npm run start" },
+      ],
+    ],
+    [
+      "a Service with no dependencies, which has no install command",
+      [
+        {
+          install: { value: null, from: "default" },
+          build: { value: "npm run build", from: "package.json" },
+          port: null,
+        },
+        { kind: "command", command: "npm run start" },
+      ],
+    ],
+  ])("maps %s to nothing yet", (_case, input) => {
+    expect(serviceTemplateOptions(...input)).toBeUndefined();
+  });
+
+  it("keeps the address that earlier releases gave the Service: <name>.web", async () => {
+    const h = await harness({ packageJson: SERVER_PACKAGE_JSON });
+    // What the module.ts and service.ts that earlier releases generated provisioned.
+    const earlier = appRoot("web", ({ provision }) => {
+      provision(
+        compute({
+          name: "web",
+          deps: {},
+          build: node({
+            module: import.meta.url,
+            dir: "./artifact",
+            entry: ENTRYPOINT,
+          }),
+        }),
+      );
+    });
+
+    await h.run(["deploy"]);
+
+    const service = nodesOf(deployedApp(h)).filter((n) => n.kind === "service");
+    expect(service.map((n) => n.address)).toEqual(["web.web"]);
+    expect(service.map((n) => n.address)).toEqual(
+      nodesOf(earlier)
+        .filter((n) => n.kind === "service")
+        .map((n) => n.address),
+    );
+    expect(SERVICE_ENTRY).toBe("web");
+  });
+
+  it("deploys a server as config(name, { web: service({ install, build, start }) }), without building it here", async () => {
+    const h = await harness({ packageJson: SERVER_PACKAGE_JSON });
+
+    const result = await h.run(["deploy", "--environment", "pr-12"]);
+
+    expect(result.exitCode).toBe(0);
+    expect(sdk.buildService).not.toHaveBeenCalled();
+    expect(h.composerCalls.deploy[0]).toMatchObject({
+      cwd: h.cwd,
+      environment: "pr-12",
+      config: { file: path.join(h.cwd, "prisma.config.ts") },
+    });
+    expect(nodesOf(deployedApp(h))).toEqual([
+      {
+        address: "web.web",
+        kind: "service",
+        build: {
+          extension: "@prisma/composer-prisma-cloud",
+          type: "commands",
+          dir: ".",
+          install: "npm ci",
+          build: "npm run build",
+          start: "npm run start",
+        },
+      },
+      { address: "web.webUrl", kind: "resource" },
+      { address: "web", kind: "module" },
+    ]);
+    expect(existsSync(h.deployDir)).toBe(false);
+  });
+
+  it("prints the commands it worked out", async () => {
+    const h = await harness({ packageJson: SERVER_PACKAGE_JSON });
+
+    const result = await h.run(["deploy"]);
+
+    expect(result.stderr.split("\n")).toEqual(
+      expect.arrayContaining([
+        "Install command: npm ci (from lockfile)",
+        "Build command: npm run build (from package.json)",
+        "Start command: npm run start (from package.json)",
+      ]),
+    );
+  });
+
+  it("deploys a Next.js app with its next start script as the start, without building it here", async () => {
+    const h = await harness({
+      packageJson: {
+        name: "shop",
+        dependencies: { next: "^16.0.0", react: "^19.0.0" },
+        scripts: { build: "next build", start: "next start" },
+      },
+    });
+
+    await h.run(["deploy"]);
+
+    expect(sdk.buildService).not.toHaveBeenCalled();
+    expect(nodesOf(deployedApp(h))[0]).toMatchObject({
+      address: "shop.web",
+      build: { build: "npm run build", start: "npm run start" },
+    });
+  });
+
+  it("builds a Service here first when only its build output decides the start, then states that start", async () => {
+    const h = await harness({
+      packageJson: {
+        name: "blog",
+        dependencies: { nuxt: "^4.0.0" },
+        scripts: { build: "nuxt build" },
+      },
+    });
+    const output = tracedServer(h.cwd);
+    sdk.buildService.mockResolvedValue(
+      Result.ok({
+        ...built(h.cwd, output),
+        start: {
+          value: { kind: "command", command: "bun .output/server/index.mjs" },
+          from: "build output",
+        },
+      }),
+    );
+
+    const result = await h.run(["deploy"]);
+
+    expect(result.exitCode).toBe(0);
+    expect(sdk.buildService).toHaveBeenCalledTimes(1);
+    expect(nodesOf(deployedApp(h))[0]).toMatchObject({
+      address: "blog.web",
+      build: { start: "bun .output/server/index.mjs" },
+    });
+    expect(result.stderr.split("\n")).toEqual(
+      expect.arrayContaining([
+        "Start command: bun .output/server/index.mjs (from build output)",
+        expect.stringContaining("The deploy builds it again."),
+      ]),
+    );
+    // The build output of this build is not uploaded, so it does not stay in the Service folder.
+    expect(existsSync(output.dir)).toBe(false);
+    expect(existsSync(h.deployDir)).toBe(false);
+  });
+
+  it("gives the Service the port from the Service config", async () => {
+    const h = await harness({
+      packageJson: SERVER_PACKAGE_JSON,
+      config: { service: { port: 4000 } },
+    });
+
+    await h.run(["deploy"]);
+
+    expect(nodesOf(deployedApp(h))[0]).toMatchObject({
+      build: { port: 4000 },
+    });
+    expect(Load(deployedApp(h)).params).toEqual([
+      { serviceAddress: "web.web", slot: "port", binding: 4000 },
+    ]);
+  });
+
+  it("deploys under --name", async () => {
+    const h = await harness({ packageJson: SERVER_PACKAGE_JSON });
+
+    await h.run(["deploy", "--name", "api"]);
+
+    expect(nodesOf(deployedApp(h))[0]?.address).toBe("api.web");
+  });
+
+  it("removes the Composer files and the copy of the build output that earlier releases wrote", async () => {
+    const h = await harness({ packageJson: SERVER_PACKAGE_JSON });
+    await write(path.join(h.deployDir, "module.ts"), "earlier");
+    await write(path.join(h.deployDir, "artifact", "server.js"), "earlier");
+
+    await h.run(["deploy"]);
+
+    expect(existsSync(h.deployDir)).toBe(false);
+  });
+
+  it.each<
+    [
+      string,
+      {
+        config?: Record<string, unknown>;
+        packageJson?: Record<string, unknown>;
+      },
+    ]
+  >([
+    [
+      "a static site",
+      {
+        packageJson: SERVER_PACKAGE_JSON,
+        config: { service: { static: "dist" } },
+      },
+    ],
+    [
+      "a Service with no build step",
+      {
+        packageJson: {
+          name: "@acme/web",
+          dependencies: { hono: "^4.0.0" },
+          scripts: { start: "node server.js" },
+        },
+      },
+    ],
+  ])("builds %s here and deploys the generated Composer files, until Composer can describe it", async (_case, options) => {
+    const h = await harness(options);
+
+    await h.run(["deploy"]);
+
+    expect(sdk.buildService).toHaveBeenCalledTimes(1);
+    expect(h.composerCalls.deploy[0]).toMatchObject({
+      cwd: h.deployDir,
+      config: { value: { entry: "./module.ts" } },
+    });
+  });
+
+  it("builds a Next.js app with no start script here and deploys its standalone output in the generated Composer files", async () => {
+    const h = await harness({
+      packageJson: {
+        name: "shop",
+        dependencies: { next: "^16.0.0" },
+        scripts: { build: "next build" },
+      },
+    });
+    sdk.buildService.mockResolvedValue(
+      Result.ok(
+        built(h.cwd, {
+          dir: outputFolder(h.cwd),
+          entrypoint: ENTRYPOINT,
+          kind: "standalone output",
+          framework: "Next.js",
+        }),
+      ),
+    );
+
+    await h.run(["deploy"]);
+
+    expect(h.composerCalls.deploy[0]).toMatchObject({
+      cwd: h.deployDir,
+      config: { value: { entry: "./module.ts" } },
+    });
   });
 });
 
