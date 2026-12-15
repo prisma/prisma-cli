@@ -70,7 +70,7 @@ export const postgresConnectionRotateCommand = defineCommand({
               `Rotated credentials for ${subject}. The previous credentials no longer work.`,
               result.connectionString,
             ),
-          stdout: () => [result.connectionString],
+          stdout: () => [[result.connectionString]],
           json: () => result,
           next: () => [],
         },

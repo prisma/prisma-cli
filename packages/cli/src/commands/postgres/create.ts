@@ -82,7 +82,7 @@ export const postgresCreateCommand = defineCommand({
               `Created database "${result.database.name}" in ${postgresTargetLabel(projectName, result.database.branchName)}.`,
               result.connectionString,
             ),
-          stdout: () => [result.connectionString],
+          stdout: () => [[result.connectionString]],
           json: () => result,
           next: () => [],
         },

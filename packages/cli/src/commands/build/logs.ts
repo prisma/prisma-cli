@@ -58,6 +58,7 @@ function logsPresentations(result: BuildLogsResult): Presentations {
 }
 
 export const buildLogsCommand = defineCommand({
+  printsDocument: true,
   help: {
     summary:
       "Print a build's log, to see why it failed (default: the newest build)",

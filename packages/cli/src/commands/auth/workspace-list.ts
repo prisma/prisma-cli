@@ -76,14 +76,12 @@ function listPresentations(result: WorkspaceListResult): Presentations {
         : [{ kind: "table", columns, rows } as const]),
     ],
     stdout: () =>
-      result.sessions.map((session) =>
-        [
-          sessionLabel(session),
-          sessionUserLabel(session) ?? "",
-          session.workspaceId,
-          session.workspaceId === result.selectedWorkspaceId ? "current" : "",
-        ].join("\t"),
-      ),
+      result.sessions.map((session) => [
+        sessionLabel(session),
+        sessionUserLabel(session) ?? "",
+        session.workspaceId,
+        session.workspaceId === result.selectedWorkspaceId ? "current" : "",
+      ]),
     json: () => serializeWorkspaceList(result),
     next: () => (result.sessions.length === 0 ? [LOGIN_NEXT_ACTION] : []),
   };

@@ -20,6 +20,22 @@ function resolveKeyRole(role: string | undefined): "read" | "read_write" {
   return role === "read" ? "read" : "read_write";
 }
 
+const PLAIN = /^[\w@%+=:,./-]*$/;
+const SHELL_SPECIAL = /[\\"$`]/g;
+
+/**
+ * A line of the dotenv document this command prints, for a user to
+ * append to `.env` or source in a shell. A value either reader would
+ * misread goes in single quotes, which both read literally. A value
+ * holding a single quote goes in double quotes escaped for a shell; a
+ * dotenv parser keeps those backslashes, which no S3 credential needs.
+ */
+function dotenvLine(name: string, value: string): string {
+  if (PLAIN.test(value)) return `${name}=${value}`;
+  if (!value.includes("'")) return `${name}='${value}'`;
+  return `${name}="${value.replace(SHELL_SPECIAL, (char) => `\\${char}`)}"`;
+}
+
 function createPresentations(result: BucketKeyCreateResult): Presentations {
   return {
     json: () => result,
@@ -48,15 +64,16 @@ function createPresentations(result: BucketKeyCreateResult): Presentations {
       },
     ],
     stdout: () => [
-      `S3_ENDPOINT=${result.endpoint}`,
-      `S3_ACCESS_KEY_ID=${result.accessKeyId}`,
-      `S3_SECRET_ACCESS_KEY=${result.secretAccessKey}`,
-      `S3_BUCKET=${result.bucketName}`,
+      dotenvLine("S3_ENDPOINT", result.endpoint),
+      dotenvLine("S3_ACCESS_KEY_ID", result.accessKeyId),
+      dotenvLine("S3_SECRET_ACCESS_KEY", result.secretAccessKey),
+      dotenvLine("S3_BUCKET", result.bucketName),
     ],
   };
 }
 
 export const bucketKeyCreateCommand = defineCommand({
+  printsDocument: true,
   args: {
     positionals: { bucketId: bucketPositional },
     flags: {

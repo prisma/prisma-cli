@@ -67,7 +67,7 @@ function listPresentations(result: DatabaseListResult): Presentations {
             },
           ]),
     ],
-    stdout: () => stdoutRows.map((row) => row.join("\t")),
+    stdout: () => stdoutRows,
     json: () => serializeDatabaseList(result),
   };
 }

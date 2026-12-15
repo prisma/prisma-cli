@@ -111,7 +111,7 @@ export function syncPresentations(result: SkillsSyncResult): Presentations {
             },
           ]),
     ],
-    stdout: () => syncedRows.map((row) => row.join("\t")),
+    stdout: () => syncedRows,
   };
 }
 
@@ -169,6 +169,6 @@ export function listPresentations(result: SkillsListResult): Presentations {
             },
           ]),
     ],
-    stdout: () => rows.map((row) => row.join("\t")),
+    stdout: () => rows,
   };
 }

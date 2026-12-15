@@ -84,16 +84,14 @@ function listPresentations(result: BuildListResult): Presentations {
         : []),
     ],
     stdout: () =>
-      result.builds.map((build) =>
-        [
-          build.id,
-          build.state,
-          build.branchName,
-          build.commitSha,
-          build.createdAt,
-          build.source,
-        ].join("\t"),
-      ),
+      result.builds.map((build) => [
+        build.id,
+        build.state,
+        build.branchName,
+        build.commitSha,
+        build.createdAt,
+        build.source,
+      ]),
   };
 }
 

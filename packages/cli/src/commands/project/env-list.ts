@@ -57,7 +57,7 @@ function listPresentations(
             },
           ]),
     ],
-    stdout: () => stdoutRows.map((row) => row.join("\t")),
+    stdout: () => stdoutRows,
     json: () => serializeEnvList(result),
     next: () =>
       result.variables.length === 0
