@@ -222,7 +222,7 @@ The `result` a command prints. A concept with a name here keeps that name in eve
 | `job` | The CI job a build log came from: `name`, `url`, `conclusion` | `build logs` |
 | `lines`, `errorLines`, `truncated` | A build log's lines, the lines the job marked as errors, and whether earlier lines are left out | `build logs` |
 | `changed` | `false` when the command found the state it was asked for already in place, and changed nothing: a service or hostname that existed, a version already running, stopped or live; on `link`, whether the command wrote or removed it | `service create`, `domain add`, `version start`, `stop`, `promote`, `rollback`; `link` |
-| `outcome` | How something ended, or what a check found, as a named value. Each command's schema lists its values: `init`'s steps (such as `added`, `exists`, `skipped`), the deploy report (`succeeded` or `failed`), and a check's finding (ADR 0008) | `init`; Composer's deploy report |
+| `outcome` | How something ended, or what a check found, as a named value. Each command's schema lists its values: `init`'s steps (such as `added`, `exists`, `skipped`), the run report (`succeeded` or `failed`), and a check's finding (ADR 0008) | `init`; Composer's deploy report |
 | `reason` | Why a step was skipped: `governing-config` or `workspace-member` | `init` steps |
 | `source` | Where something came from. Its values depend on where it appears, and each schema lists them: a credential's (`stored` or `environment`, in `auth whoami`), a variable's class (the Management API's), a transfer recipient's (`workspace-session` or `recipient-token`). The compounds `projectSource`, `targetNameSource` and `suggestedProjectNameSource` say where `project show` found a project or a name | `auth whoami`, variables, `project transfer`, `project show` |
 | `status` | A resource's state: a string the Management API owns, unless the command's schema closes it | Resources |
@@ -236,24 +236,24 @@ The `result` a command prints. A concept with a name here keeps that name in eve
 
 ### Composer's results
 
-Names in the results of Composer's commands (`deploy`, `deploy list`, `dev url`, `dev stop`, `emulator list`) and its deploy report.
+Names in the results of Composer's commands (`deploy`, `deploy list`, `dev url`, `dev stop`, `emulator list`) and its run report, the file `deploy --report` writes for a program to read (schema `@prisma/composer-cli/cli/run-report.schema.json`). Composer calls what `deploy` prints the deploy report.
 
 | Name | Meaning | Where |
 | --- | --- | --- |
-| `app` | The app: `name`, its root module's name or `--name` | `deploy`, `dev stop`, the deploy report |
-| `environment` | A place the app runs, such as `production`, `pr-42`, or `dev` on a developer's machine; the one the command acted on, after the default. Distinct from `branch`: on Prisma Cloud a deploy resolves an environment to a branch, and under `prisma dev` there is no branch | `deploy`, `dev stop`, the deploy report |
-| `nodes` | The app's nodes | `deploy`, `deploy list`, the deploy report |
+| `app` | The app: `name`, its root module's name or `--name` | `deploy`, `dev stop`, the run report |
+| `environment` | A place the app runs, such as `production`, `pr-42`, or `dev` on a developer's machine; the one the command acted on, after the default. Distinct from `branch`: on Prisma Cloud a deploy resolves an environment to a branch, and under `prisma dev` there is no branch | `deploy`, `dev stop`, the run report |
+| `nodes` | The app's nodes | `deploy`, `deploy list`, the run report |
 | `address` | A node's address: its path from the app name, joined by dots, such as `shop.catalog.database` | Every Composer command |
 | `kind` | On a node: what it is, such as `project`, `service`, `database`, `bucket` or `module`. On an entity: what it became, such as `compute-service`, `postgres-database`, `public-url` or `bucket`. Open sets the target names | Nodes, entities |
-| `entities` | What a node became on the platform: `kind`, `id`, and `url` and `details` (a map of strings) when there are any. `[]` for a node with nothing on the platform | `deploy`, `deploy list`, the deploy report |
+| `entities` | What a node became on the platform: `kind`, `id`, and `url` and `details` (a map of strings) when there are any. `[]` for a node with nothing on the platform | `deploy`, `deploy list`, the run report |
 | `url` | Where a node answers, whatever its kind. For a database, its `postgres://…` address: a local database's (from `prisma dev`) may hold credentials, and it is still this `url`, not `connectionString`, which is a Prisma Postgres database's credentials on the platform. For a bucket, one value: the bucket's address, made of the S3 endpoint followed by `/<bucket>`; it is not `bucket key create`'s `endpoint`, which is the S3 API endpoint alone | Entities, `dev url` |
 | `status` | A node's or instance's running state, as the emulator reports it | `dev url`, `emulator list` instances |
 | `runs` | What a service runs under `dev`: `artifact` or `dev-server` | `dev url` |
 | `stopped` | The nodes the command stopped | `dev stop` |
 | `emulators`, `running`, `instances`, `labels`, `id` | The local emulators, whether each runs, the instances it holds, their labels, and an emulator's or instance's id | `emulator list` |
 | `durationMs` | How long the command took, in milliseconds | `deploy` |
-| `version` | The deploy report's format version, the field readers dispatch on. Distinct from a service's `version{id}` in this repository's results. The report keeps `version`, not the engine's `formatVersion`, because readers of formats 1 and 2 already dispatch on it, so it cannot be renamed | The deploy report |
-| `outcome`, `failure` | `succeeded` or `failed`; the diagnostic that failed it, in the engine's shape | The deploy report |
+| `version` | The run report's format version, the field readers dispatch on. Distinct from a service's `version{id}` in this repository's results. The report keeps `version`, not the engine's `formatVersion`, because readers of formats 1 and 2 already dispatch on it, so it cannot be renamed | The run report |
+| `outcome`, `failure` | `succeeded` or `failed`; the diagnostic that failed it, in the engine's shape | The run report |
 
 ## Data lines
 

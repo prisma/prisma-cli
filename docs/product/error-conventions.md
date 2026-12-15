@@ -173,7 +173,7 @@ Rules:
 - absent optional fields are omitted rather than sent as `null`
 - `summary`, `why` and each next action's `label` are text for people and are not promised; agents and CI should branch on `error.code` and the exit code, never on prose strings
 
-A file a command writes for a program to read reports a failure in the same diagnostic shape. ADR 0008 records this for the deploy report's `failure`, which moves to it before 8.0.
+A file a command writes for a program to read reports a failure in the same diagnostic shape. ADR 0008 records this for the run report's `failure`, which moves to it before 8.0.
 
 ## Error Codes
 
