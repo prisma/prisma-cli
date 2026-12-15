@@ -597,6 +597,10 @@ A Management API call made by the `prisma project env` commands (reading, writin
 
 `prisma project env add --branch <git-name>` will create a missing preview branch, but the project has no default branch yet, and creating the first branch would make it the default while branch env overrides are preview-only. The fix is to create or deploy the default branch first, for example via `prisma git connect`. Meta: none.
 
+### PROJECT.ENV_BRANCH_IN_CUSTOM_GROUP
+
+`prisma project env list --branch <git-name>` named a preview branch that receives a custom variable group instead of `preview`. `prisma project env` lists the preview variables and the branch's overrides, which is not what that branch receives, so the command fails instead of listing them. The next action is `prisma project variable list --branch <git-name>`, which shows the branch's group and where each key comes from. Meta: none.
+
 ### PROJECT.ENV_BRANCH_NOT_FOUND
 
 A `prisma project env` update, list, or delete named a branch scope (`--branch <git-name>`) that does not exist — only `env add` creates missing branches. The fix is to create the branch by deploying it, or to use `project env add --branch` to create its first override. Meta: none.
@@ -615,7 +619,7 @@ Not an error: a warn diagnostic on a successful `prisma project env add`, `updat
 
 ### PROJECT.ENV_PREVIEW_DEFAULT_MISSING
 
-Not an error: a warn diagnostic emitted on a successful `prisma project env add` to a branch scope (single key or `--file`) for each key that has no preview-level default, meaning the variable will exist only on that branch. Meta: none.
+Not an error: a warn diagnostic emitted on a successful `prisma project env add` to a branch scope (single key or `--file`) for each key that has no preview-level default, meaning the variable will exist only on that branch. A branch that receives a custom variable group does not receive the preview variables, so it gets no such warning. Meta: none.
 
 ### PROJECT.ENV_SOON_DEPRECATED
 

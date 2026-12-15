@@ -1133,6 +1133,7 @@ interface BranchRow {
   gitName: string;
   role: "production" | "preview";
   isDefault: boolean;
+  variableGroup?: { id: string; name: string; class: string };
 }
 
 function envRow(overrides: Partial<EnvRow> = {}): EnvRow {
@@ -3738,6 +3739,81 @@ describe("data lines escape tabs and newlines", () => {
       }),
     ).run(["project", "create", "my-app"], { cwd });
     expect(result.presented?.presentation.stdout).toEqual([ESCAPED]);
+  });
+});
+
+describe("prisma project env on a branch in a custom variable group", () => {
+  /** A preview branch whose name a custom group's rule matches: its
+   *  services receive the custom group's variables, not preview's. */
+  const stagingBranch = {
+    id: "br_staging",
+    gitName: "staging",
+    role: "preview" as const,
+    isDefault: false,
+    variableGroup: { id: "vgrp_1", name: "staging", class: "custom" },
+  };
+
+  it("env list --branch fails, and points to project variable list, instead of listing preview's keys", async () => {
+    const result = await makeCli(
+      envClient({
+        branches: [stagingBranch],
+        variables: [envRow({ id: "env_prev", class: "preview" })],
+      }),
+    ).run(
+      [
+        "project",
+        "env",
+        "list",
+        "--branch",
+        "staging",
+        "--project",
+        "Billing",
+        "--json",
+      ],
+      { cwd: await pinnedCwd() },
+    );
+
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      error: {
+        code: "PROJECT.ENV_BRANCH_IN_CUSTOM_GROUP",
+        nextActions: [
+          {
+            kind: "run-command",
+            command:
+              "prisma project variable list --branch staging --project Billing",
+          },
+        ],
+      },
+    });
+  });
+
+  it("env add --branch does not warn that the key is missing from preview", async () => {
+    const result = await makeCli(
+      envClient({ branches: [stagingBranch], variables: [] }),
+    ).run(["project", "env", "add", "ONLY_HERE=1", "--branch", "staging"], {
+      cwd: await pinnedCwd(),
+    });
+
+    expect(result.exitCode).toBe(0);
+    expect(
+      result.presented?.diagnostics.map((diagnostic) => diagnostic.code),
+    ).toEqual(["PROJECT.ENV_OVERRIDE_SOON_DEPRECATED"]);
+  });
+
+  it("env add --file --branch does not warn that the keys are missing from preview", async () => {
+    const cwd = await pinnedCwd();
+    await writeFile(path.join(cwd, ".env"), "A=1\nB=2\n", "utf8");
+    const result = await makeCli(
+      envClient({ branches: [stagingBranch], variables: [] }),
+    ).run(["project", "env", "add", "--file", ".env", "--branch", "staging"], {
+      cwd,
+    });
+
+    expect(result.exitCode).toBe(0);
+    expect(
+      result.presented?.diagnostics.map((diagnostic) => diagnostic.code),
+    ).toEqual(["PROJECT.ENV_OVERRIDE_SOON_DEPRECATED"]);
   });
 });
 

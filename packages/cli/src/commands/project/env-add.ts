@@ -178,6 +178,7 @@ export const projectEnvAddCommand = defineCommand({
 
     const warnings =
       scope.kind === "branch" &&
+      resolved.variableGroup?.class !== "custom" &&
       !(await findVariableByNaturalKey(
         ctx.api,
         projectId,

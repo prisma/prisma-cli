@@ -6,8 +6,9 @@ import {
   flag,
   type Presentations,
 } from "@prisma/cli-engine";
-import { ok } from "@prisma/cli-engine/protocol";
+import { CliStructuredError, ok } from "@prisma/cli-engine/protocol";
 import { CLI_NAME } from "../../cli-name";
+import { formatCommandArgument } from "../../command-arguments";
 import {
   formatScopeFlag,
   listOverviewVariables,
@@ -16,6 +17,7 @@ import {
 } from "../../controllers/app-env";
 import { toMetadata } from "../../controllers/app-env-api";
 import { resolveEnvScope } from "../../lib/app/env-config";
+import { runCommand } from "../../lib/app/env-errors";
 import { listTargetLabel, serializeEnvList } from "../../presenters/app-env";
 import type { EnvListResult } from "../../types/app-env";
 import { projectRef } from "../../types/project";
@@ -119,6 +121,28 @@ export const projectEnvListCommand = defineCommand({
       explicit ?? undefined,
       { signal: ctx.signal },
     );
+    if (
+      resolved.kind === "scoped" &&
+      explicit?.kind === "branch" &&
+      resolved.variableGroup?.class === "custom"
+    ) {
+      const project =
+        args.flags.project === undefined
+          ? ""
+          : ` --project ${formatCommandArgument(args.flags.project)}`;
+      throw new CliStructuredError(
+        "PROJECT.ENV_BRANCH_IN_CUSTOM_GROUP",
+        `Branch "${explicit.branchName}" receives the variable group "${resolved.variableGroup.name}", which prisma project env cannot list`,
+        {
+          why: "prisma project env lists the preview variables and the branch's overrides. This branch receives a custom variable group instead of preview.",
+          nextActions: [
+            runCommand(
+              `prisma project variable list --branch ${formatCommandArgument(explicit.branchName)}${project}`,
+            ),
+          ],
+        },
+      );
+    }
 
     const rows =
       resolved.kind === "scoped"

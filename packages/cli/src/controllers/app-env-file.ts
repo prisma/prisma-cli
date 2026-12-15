@@ -76,13 +76,16 @@ export async function runEnvAddFile(
     );
   }
 
-  const warnings = await missingPreviewDefaultWarnings(
-    client,
-    projectId,
-    resolved.scope,
-    assignments.map((assignment) => assignment.key),
-    context.runtime.signal,
-  );
+  const warnings =
+    resolved.variableGroup?.class === "custom"
+      ? []
+      : await missingPreviewDefaultWarnings(
+          client,
+          projectId,
+          resolved.scope,
+          assignments.map((assignment) => assignment.key),
+          context.runtime.signal,
+        );
 
   const variables: EnvVariableMetadata[] = [];
   for (const assignment of assignments) {

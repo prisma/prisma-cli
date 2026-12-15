@@ -31,6 +31,7 @@ type ResolvedListScope =
       target: EnvListTarget;
       apiTarget: { class: EnvVarRole; branchId: string | null };
       addScope: EnvScope;
+      variableGroup?: { name: string; class: string };
     }
   | {
       kind: "overview";
@@ -52,6 +53,7 @@ interface RawBranchRecord {
   gitName: string;
   role: EnvVarRole;
   isDefault: boolean;
+  variableGroup?: { id: string; name: string; class: string };
 }
 
 export function resolveEnvWriteSource(
@@ -175,6 +177,14 @@ export async function resolveScopeToApi(
       branchId: branch.id,
     },
     apiTarget: { class: "preview", branchId: branch.id },
+    ...(branch.variableGroup === undefined
+      ? {}
+      : {
+          variableGroup: {
+            name: branch.variableGroup.name,
+            class: branch.variableGroup.class,
+          },
+        }),
   };
 }
 
@@ -197,6 +207,9 @@ export async function resolveListScopeToApi(
       target: targetFromExplicitScope(resolved.descriptor),
       apiTarget: resolved.apiTarget,
       addScope: resolved.scope,
+      ...(resolved.variableGroup === undefined
+        ? {}
+        : { variableGroup: resolved.variableGroup }),
     };
   }
 

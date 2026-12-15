@@ -198,7 +198,7 @@ A hostname on a service is one thing to the CLI, although the API accepts the sa
 3. Every write names its group with `--group <name>`. No write picks a group by default, so a value cannot reach production by accident, and no write targets a single branch.
 4. `add` and `update` check every key before they write anything: `add` refuses a key that already exists in the group, and `update` refuses a key that does not. `--file` writes the keys one at a time, in file order, and stops at the first failure or cancellation. A failed write keeps its own error code. Either way, a warning names the keys already written and, after a cancellation, the key that was being written, which may have been written too.
 5. Values are write-only: `list` shows keys, never values. `list --branch <git-name>` shows the group that branch receives and where each key comes from, and `--service` adds that service's service variables.
-6. `prisma project env` still manages the older scopes and branch overrides. Every successful `project env` run warns that it will soon be deprecated, and names the command that replaces it.
+6. `prisma project env` still manages the older scopes and branch overrides. Every successful `project env` run warns that it will soon be deprecated, and names the command that replaces it. A branch that receives a custom group does not receive the preview variables, so `project env list --branch` refuses it and names `prisma project variable list --branch`, and `project env add --branch` does not warn that a key is missing from preview.
 
 ## Shared Flag Conventions
 
