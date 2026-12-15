@@ -1112,20 +1112,6 @@ function envRow(overrides: Partial<EnvRow> = {}): EnvRow {
   };
 }
 
-interface ResolvedVariablesResponse {
-  group: {
-    id: string;
-    name: string;
-    class: "preview" | "production" | "custom";
-  };
-  variables: Array<{
-    key: string;
-    updatedAt: string;
-    isManagedBySystem: boolean;
-    source: { type: "group" | "override" | "service" };
-  }>;
-}
-
 interface EnvClientSpec {
   variables?: EnvRow[];
   branches?: BranchRow[];
@@ -1134,25 +1120,6 @@ interface EnvClientSpec {
   failWriteStatus?: number;
   createdBranch?: BranchRow;
   failListStatus?: number;
-  customGroups?: {
-    id: string;
-    name: string;
-    class: string;
-    builtIn: boolean;
-  }[];
-  /** Response for GET /v1/projects/{projectId}/resolved-variables. Pass a
-   *  number (e.g. 404) to simulate that status error. */
-  resolvedVariables?: ResolvedVariablesResponse | number;
-  /** Variables per group id for GET /v1/variable-groups/{groupId}/variables. */
-  groupVariables?: Record<
-    string,
-    Array<{
-      id: string;
-      key: string;
-      updatedAt: string;
-      isManagedBySystem?: boolean;
-    }>
-  >;
 }
 
 function envClient(spec: EnvClientSpec = {}): ManagementApiClient {
@@ -1163,13 +1130,7 @@ function envClient(spec: EnvClientSpec = {}): ManagementApiClient {
   return {
     GET: async (
       apiPath: string,
-      init?: {
-        params?: {
-          query?: Record<string, string>;
-          path?: Record<string, string>;
-        };
-      },
-      // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: test-only stub covers several API paths; splitting it would scatter the fixture across many functions and obscure the test setup.
+      init?: { params?: { query?: Record<string, string> } },
     ) => {
       if (apiPath === "/v1/projects") {
         return { data: { data: API_PROJECTS } };
@@ -1184,40 +1145,6 @@ function envClient(spec: EnvClientSpec = {}): ManagementApiClient {
             pagination: page,
           },
         };
-      }
-      if (apiPath === "/v1/projects/{projectId}/resolved-variables") {
-        if (typeof spec.resolvedVariables === "number") {
-          return {
-            error: { error: { message: "Not Found" } },
-            response: new Response(null, { status: spec.resolvedVariables }),
-          };
-        }
-        const rv = spec.resolvedVariables ?? {
-          group: { id: "preview", name: "preview", class: "preview" as const },
-          variables: [],
-        };
-        return { data: { data: rv } };
-      }
-      if (apiPath === "/v1/variable-groups/{groupId}/variables") {
-        // biome-ignore lint/suspicious/noExplicitAny: test-only cast to reach the groupId path parameter, which is not in the base SDK client type
-        const groupId = (init as any)?.params?.path?.groupId as
-          | string
-          | undefined;
-        const vars = spec.groupVariables?.[groupId ?? ""] ?? [];
-        return { data: { data: vars, pagination: page } };
-      }
-      if (apiPath === "/v1/variable-groups") {
-        const groups = [
-          {
-            id: "production",
-            name: "production",
-            class: "production",
-            builtIn: true,
-          },
-          { id: "preview", name: "preview", class: "preview", builtIn: true },
-          ...(spec.customGroups ?? []),
-        ];
-        return { data: { data: groups, pagination: page } };
       }
       if (spec.failListStatus !== undefined) {
         return {
@@ -2302,11 +2229,7 @@ describe("prisma project env list", () => {
     });
   });
 
-  it("--branch on the preview group: stdout is the branch-override row", async () => {
-    // A branch on the built-in preview group: resolved-variables returns
-    // class "preview", so the command falls through to the existing
-    // preview-plus-overrides merge path. The override row wins over the
-    // shared preview row.
+  it("--branch: the branch-override row wins over the preview row", async () => {
     const client = envClient({
       branches: [
         {
@@ -2330,10 +2253,6 @@ describe("prisma project env list", () => {
           branchId: "br_feature",
         }),
       ],
-      resolvedVariables: {
-        group: { id: "preview", name: "preview", class: "preview" },
-        variables: [],
-      },
     });
 
     const stdoutResult = await makeCli(client).run(
@@ -2365,7 +2284,7 @@ describe("prisma project env list", () => {
     });
   });
 
-  it("shows an override on a custom-group branch with source branch:<name>", async () => {
+  it("shows an override with source branch:<name>", async () => {
     const result = await makeCli(
       envClient({
         branches: [
@@ -2384,18 +2303,6 @@ describe("prisma project env list", () => {
             branchId: "br_staging",
           }),
         ],
-        resolvedVariables: {
-          group: { id: "vgrp_staging", name: "staging", class: "custom" },
-          variables: [
-            {
-              key: "API_URL",
-              source: { type: "override" },
-              isManagedBySystem: false,
-              updatedAt: "2026-01-01T00:00:00.000Z",
-            },
-          ],
-        },
-        groupVariables: { vgrp_staging: [] },
       }),
     ).run(["project", "env", "list", "--branch", "staging", "--json"], {
       cwd: await pinnedCwd(),
@@ -2422,7 +2329,7 @@ describe("prisma project env list", () => {
     });
   });
 
-  it("finds an override's id on the second page for a custom-group branch", async () => {
+  it("finds an override's id on the second page", async () => {
     const client = envClient({
       branches: [
         {
@@ -2432,18 +2339,6 @@ describe("prisma project env list", () => {
           isDefault: false,
         },
       ],
-      resolvedVariables: {
-        group: { id: "vgrp_staging", name: "staging", class: "custom" },
-        variables: [
-          {
-            key: "API_URL",
-            source: { type: "override" },
-            isManagedBySystem: false,
-            updatedAt: "2026-01-01T00:00:00.000Z",
-          },
-        ],
-      },
-      groupVariables: { vgrp_staging: [] },
     });
     const firstGet = client.GET;
     client.GET = (async (
@@ -2485,10 +2380,7 @@ describe("prisma project env list", () => {
     });
   });
 
-  it("falls back to preview-plus-overrides when resolved-variables returns 404", async () => {
-    // Simulates an older server that does not have the resolved-variables
-    // endpoint yet. The command must behave as it did before the custom-group
-    // fix: show preview variables merged with any branch overrides.
+  it("--branch shows the preview row when the branch has no override", async () => {
     const result = await makeCli(
       envClient({
         branches: [
@@ -2507,7 +2399,6 @@ describe("prisma project env list", () => {
             branchId: null,
           }),
         ],
-        resolvedVariables: 404,
       }),
     ).run(["project", "env", "list", "--branch", "feature/foo", "--json"], {
       cwd: await pinnedCwd(),
@@ -2839,14 +2730,7 @@ describe("prisma project env deprecation warnings", () => {
 
   it("gives project env list --branch the general warning, because project variable list reads a branch too", async () => {
     const result = await makeCli(
-      envClient({
-        branches: [featureBranch],
-        variables: [override],
-        resolvedVariables: {
-          group: { id: "preview", name: "preview", class: "preview" },
-          variables: [],
-        },
-      }),
+      envClient({ branches: [featureBranch], variables: [override] }),
     ).run(["project", "env", "list", "--branch", "feature/foo"], {
       cwd: await pinnedCwd(),
     });

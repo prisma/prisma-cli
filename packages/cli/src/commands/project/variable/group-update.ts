@@ -9,25 +9,26 @@ import {
 import { CliStructuredError, ok } from "@prisma/cli-engine/protocol";
 import {
   formatGroupRule,
-  isBuiltInGroup,
-  listVariableGroups,
+  groupType,
   updateVariableGroup,
+  type VariableGroupRule,
   variableErrorToStructured,
 } from "../../../lib/variable/api";
 import { resolveActiveWorkspace } from "../../resources-shared/workspace";
 import { resolvePinnedProject } from "../context";
-import { projectFlag } from "./shared";
-
-const GROUP_NAME_RE = /^[a-z0-9]+([/-][a-z0-9]+)*$/;
+import {
+  BUILT_IN_GROUP_NAMES,
+  projectFlag,
+  requireValidGroupName,
+} from "./shared";
 
 function updatePresentations(result: {
   projectId: string;
   group: {
     id: string;
     name: string;
-    class: string;
-    rule: string | null;
-    ruleValue: string | null;
+    builtIn: boolean;
+    rule: VariableGroupRule | null;
     displayRule: string;
   };
 }): Presentations {
@@ -38,9 +39,8 @@ function updatePresentations(result: {
       group: {
         id: result.group.id,
         name: result.group.name,
-        class: result.group.class,
+        builtIn: result.group.builtIn,
         rule: result.group.rule,
-        ruleValue: result.group.ruleValue,
       },
     }),
     next: () => [],
@@ -55,7 +55,7 @@ function updatePresentations(result: {
         rows: [
           { label: "project", value: result.projectId },
           { label: "name", value: result.group.name },
-          { label: "type", value: result.group.class },
+          { label: "type", value: groupType(result.group) },
           { label: "rule", value: result.group.displayRule },
           { label: "id", value: result.group.id },
         ],
@@ -93,10 +93,10 @@ export const projectVariableGroupUpdateCommand = defineCommand({
     description:
       "Updates a variable group: rename it with --name, replace its rule with --equals or --starts-with, or do both at once. The built-in groups, production and preview, cannot be changed.",
     examples: [
-      "project variable group update staging --name staging/eu",
+      "project variable group update staging --name staging-eu",
       "project variable group update staging --equals staging-branch",
       "project variable group update features --starts-with feature/",
-      "project variable group update staging --name staging/new --equals staging-new",
+      "project variable group update staging --name staging-new --equals staging-new",
     ],
   },
   needs: { credentials: true },
@@ -120,20 +120,8 @@ export const projectVariableGroupUpdateCommand = defineCommand({
       );
     }
 
-    if (args.flags.name !== undefined && !GROUP_NAME_RE.test(args.flags.name)) {
-      throw new CliStructuredError(
-        "VARIABLE.GROUP_INVALID_NAME",
-        `"${args.flags.name}" is not a valid group name`,
-        {
-          why: "Group names must be lowercase letters and digits, with single - or / separators between segments.",
-          nextActions: [
-            {
-              kind: "user-choice",
-              label: "Examples: staging, feat/eu, preview-v2.",
-            },
-          ],
-        },
-      );
+    if (args.flags.name !== undefined) {
+      requireValidGroupName(args.flags.name);
     }
 
     if (
@@ -157,51 +145,11 @@ export const projectVariableGroupUpdateCommand = defineCommand({
       );
     }
 
-    const workspace = await resolveActiveWorkspace(ctx);
-    const resolved = await resolvePinnedProject(
-      ctx,
-      workspace,
-      args.flags.project,
-      "project variable group update",
-    );
-    const projectId = resolved.project.id;
-
-    const groupsResult = await listVariableGroups(
-      ctx.api,
-      projectId,
-      ctx.signal,
-    );
-    if (groupsResult.isErr()) {
-      throw variableErrorToStructured(
-        "Failed to list variable groups",
-        groupsResult.error,
-      );
-    }
-    const existing = groupsResult.value.find(
-      (g) => g.name === args.positionals.currentName,
-    );
-
-    if (!existing) {
-      throw new CliStructuredError(
-        "VARIABLE.GROUP_NOT_FOUND",
-        `Variable group "${args.positionals.currentName}" not found`,
-        {
-          why: "No group with this name exists in the project.",
-          nextActions: [
-            {
-              kind: "user-choice",
-              label:
-                "Run `prisma project variable group list` to see all groups.",
-            },
-          ],
-        },
-      );
-    }
-
-    if (isBuiltInGroup(existing)) {
+    const currentName = args.positionals.currentName;
+    if (BUILT_IN_GROUP_NAMES.has(currentName)) {
       throw new CliStructuredError(
         "VARIABLE.BUILTIN_GROUP_UPDATE",
-        `Built-in group "${existing.name}" cannot be changed`,
+        `Built-in group "${currentName}" cannot be changed`,
         {
           why: "Every project has the production and preview groups. They are part of the platform, so they cannot be renamed, given a rule, or deleted.",
           nextActions: [
@@ -215,10 +163,16 @@ export const projectVariableGroupUpdateCommand = defineCommand({
       );
     }
 
-    const patch: {
-      name?: string;
-      rule?: { type: "equals" | "startsWith"; value: string };
-    } = {};
+    const workspace = await resolveActiveWorkspace(ctx);
+    const resolved = await resolvePinnedProject(
+      ctx,
+      workspace,
+      args.flags.project,
+      "project variable group update",
+    );
+    const projectId = resolved.project.id;
+
+    const patch: { name?: string; rule?: VariableGroupRule } = {};
 
     if (args.flags.name !== undefined) {
       patch.name = args.flags.name;
@@ -232,7 +186,8 @@ export const projectVariableGroupUpdateCommand = defineCommand({
 
     const updateResult = await updateVariableGroup(
       ctx.api,
-      existing.id,
+      projectId,
+      currentName,
       patch,
       ctx.signal,
     );
@@ -249,9 +204,8 @@ export const projectVariableGroupUpdateCommand = defineCommand({
       group: {
         id: updated.id,
         name: updated.name,
-        class: updated.class,
+        builtIn: updated.builtIn,
         rule: updated.rule,
-        ruleValue: updated.ruleValue,
         displayRule: formatGroupRule(updated),
       },
     };

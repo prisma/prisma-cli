@@ -9,16 +9,15 @@ import {
 import { CliStructuredError, ok } from "@prisma/cli-engine/protocol";
 import {
   deleteGroupVariable,
-  findEnvVarInGroup,
-  listVariableGroups,
   variableErrorToStructured,
 } from "../../../lib/variable/api";
+import { validateKey } from "../../../lib/variable/assignment";
 import { resolveActiveWorkspace } from "../../resources-shared/workspace";
 import { resolvePinnedProject } from "../context";
 import {
-  findGroupByName,
   groupFlag,
   projectFlag,
+  requireGroup,
   requireGroupName,
 } from "./shared";
 
@@ -75,6 +74,8 @@ export const projectVariableDeleteCommand = defineCommand({
   needs: { credentials: true },
   handler: async (args, ctx) => {
     const groupName = requireGroupName(args.flags.group, "delete");
+    const key = args.positionals.key;
+    validateKey(key, "delete");
 
     const workspace = await resolveActiveWorkspace(ctx);
     const resolved = await resolvePinnedProject(
@@ -85,55 +86,11 @@ export const projectVariableDeleteCommand = defineCommand({
     );
     const projectId = resolved.project.id;
 
-    const groupsResult = await listVariableGroups(
-      ctx.api,
-      projectId,
-      ctx.signal,
-    );
-    if (groupsResult.isErr()) {
-      throw variableErrorToStructured(
-        "Failed to list variable groups",
-        groupsResult.error,
-      );
-    }
-    const group = findGroupByName(groupName, groupsResult.value);
-
-    const key = args.positionals.key;
-
-    const findResult = await findEnvVarInGroup(
-      ctx.api,
-      { projectId, groupId: group.id, key },
-      ctx.signal,
-    );
-    if (findResult.isErr()) {
-      throw variableErrorToStructured(
-        `Failed to look up ${key}`,
-        findResult.error,
-      );
-    }
-    const existing = findResult.value;
-
-    if (!existing) {
-      throw new CliStructuredError(
-        "VARIABLE.NOT_FOUND",
-        `Variable "${key}" not found in group "${group.name}"`,
-        {
-          why: "No variable with this key exists in the targeted group.",
-          nextActions: [
-            {
-              kind: "user-choice",
-              label: `Run \`prisma project variable list --group ${group.name}\` to see the available variables.`,
-            },
-          ],
-        },
-      );
-    }
-
     const deleteResult = await deleteGroupVariable(
       ctx.api,
-      group.id,
-      existing.id,
       projectId,
+      groupName,
+      key,
       ctx.signal,
     );
     if (deleteResult.isErr()) {
@@ -143,7 +100,25 @@ export const projectVariableDeleteCommand = defineCommand({
       );
     }
 
-    const result = { projectId, groupName: group.name, key };
+    if (!deleteResult.value) {
+      // The delete answers 404 for a missing group too.
+      await requireGroup(ctx, projectId, groupName, `Failed to delete ${key}`);
+      throw new CliStructuredError(
+        "VARIABLE.NOT_FOUND",
+        `Variable "${key}" not found in group "${groupName}"`,
+        {
+          why: "No variable with this key exists in the targeted group.",
+          nextActions: [
+            {
+              kind: "user-choice",
+              label: `Run \`prisma project variable list --group ${groupName}\` to see the available variables.`,
+            },
+          ],
+        },
+      );
+    }
+
+    const result = { projectId, groupName, key };
     return ok(ctx.present({ data: result }, deletePresentations(result)));
   },
 });

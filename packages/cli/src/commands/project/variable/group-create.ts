@@ -10,22 +10,21 @@ import { CliStructuredError, ok } from "@prisma/cli-engine/protocol";
 import {
   createVariableGroup,
   formatGroupRule,
+  groupType,
+  type VariableGroupRule,
   variableErrorToStructured,
 } from "../../../lib/variable/api";
 import { resolveActiveWorkspace } from "../../resources-shared/workspace";
 import { resolvePinnedProject } from "../context";
-import { projectFlag } from "./shared";
-
-const GROUP_NAME_RE = /^[a-z0-9]+([/-][a-z0-9]+)*$/;
+import { projectFlag, requireValidGroupName } from "./shared";
 
 function createPresentations(result: {
   projectId: string;
   group: {
     id: string;
     name: string;
-    class: string;
-    rule: string | null;
-    ruleValue: string | null;
+    builtIn: boolean;
+    rule: VariableGroupRule | null;
     displayRule: string;
   };
 }): Presentations {
@@ -36,9 +35,8 @@ function createPresentations(result: {
       group: {
         id: result.group.id,
         name: result.group.name,
-        class: result.group.class,
+        builtIn: result.group.builtIn,
         rule: result.group.rule,
-        ruleValue: result.group.ruleValue,
       },
     }),
     next: () => [],
@@ -53,7 +51,7 @@ function createPresentations(result: {
         rows: [
           { label: "project", value: result.projectId },
           { label: "name", value: result.group.name },
-          { label: "type", value: result.group.class },
+          { label: "type", value: groupType(result.group) },
           { label: "rule", value: result.group.displayRule },
           { label: "id", value: result.group.id },
         ],
@@ -67,7 +65,7 @@ export const projectVariableGroupCreateCommand = defineCommand({
     positionals: {
       name: positional.string({
         brief:
-          "Group name: lowercase letters and digits, with - or / between them",
+          "Group name: lowercase letters and digits, with - between them, at most 64 characters",
         placeholder: "name",
       }),
     },
@@ -135,26 +133,12 @@ export const projectVariableGroupCreateCommand = defineCommand({
     }
 
     const name = args.positionals.name;
-    if (!GROUP_NAME_RE.test(name)) {
-      throw new CliStructuredError(
-        "VARIABLE.GROUP_INVALID_NAME",
-        `"${name}" is not a valid group name`,
-        {
-          why: "Group names must be lowercase letters and digits, with single - or / separators between segments.",
-          nextActions: [
-            {
-              kind: "user-choice",
-              label: "Examples: staging, feat/eu, preview-v2.",
-            },
-          ],
-        },
-      );
-    }
+    requireValidGroupName(name);
 
-    const rule =
+    const rule: VariableGroupRule =
       args.flags.equals !== undefined
-        ? { type: "equals" as const, value: args.flags.equals }
-        : { type: "startsWith" as const, value: args.flags.startsWith ?? "" };
+        ? { type: "equals", value: args.flags.equals }
+        : { type: "startsWith", value: args.flags.startsWith ?? "" };
 
     const workspace = await resolveActiveWorkspace(ctx);
     const resolved = await resolvePinnedProject(
@@ -183,9 +167,8 @@ export const projectVariableGroupCreateCommand = defineCommand({
       group: {
         id: group.id,
         name: group.name,
-        class: group.class,
+        builtIn: group.builtIn,
         rule: group.rule,
-        ruleValue: group.ruleValue,
         displayRule: formatGroupRule(group),
       },
     };

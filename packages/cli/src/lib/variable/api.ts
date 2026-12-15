@@ -1,10 +1,10 @@
 // biome-ignore-all lint/performance/noAwaitInLoops: Variable list pagination requests must run sequentially.
-/** Typed wrappers for variable-group endpoints not yet in the published SDK.
+/** Typed wrappers for the variable group and variable endpoints, which the
+ *  published @prisma/management-api-sdk does not have yet.
  *
- *  The @prisma/management-api-sdk v1.101.0 predates these endpoints.
  *  Rather than cast at every call site, this module holds one typed
- *  boundary: local interfaces match the OpenAPI contract, and each
- *  function casts once to call the raw client.
+ *  boundary: local interfaces match the OpenAPI contract, and `send` casts
+ *  once to call the raw client.
  */
 import { CliStructuredError } from "@prisma/cli-engine/protocol";
 import type { ManagementApiClient } from "@prisma/management-api-sdk";
@@ -12,7 +12,7 @@ import {
   matchError,
   Result,
   TaggedError,
-  UnhandledException,
+  type UnhandledException,
 } from "better-result";
 import { type ApiErrorBody, apiErrorDetail } from "../management-api-error";
 
@@ -20,8 +20,11 @@ import { type ApiErrorBody, apiErrorDetail } from "../management-api-error";
 // Local types that mirror the OpenAPI shapes
 // ---------------------------------------------------------------------------
 
-export type VariableGroupClass = "production" | "preview" | "custom";
-export type VariableGroupRule = "equals" | "startsWith";
+/** The rule that picks a custom group's branches by their git name. */
+export interface VariableGroupRule {
+  type: "equals" | "startsWith";
+  value: string;
+}
 
 /** A variable group as the API returns it.
  *
@@ -29,59 +32,60 @@ export type VariableGroupRule = "equals" | "startsWith";
  *  equals their name, `builtIn` is true, and they have no rule. Custom
  *  groups have a `vgrp_`-prefixed id.
  */
-export interface RawVariableGroup {
+export interface VariableGroup {
   id: string;
   type: "variable-group";
   url: string;
   projectId: string;
   name: string;
-  class: VariableGroupClass;
   builtIn: boolean;
   rule: VariableGroupRule | null;
-  ruleValue: string | null;
   matchedBranchIds: string[];
   createdAt: string | null;
   updatedAt: string | null;
 }
 
-export type ResolvedVariableSource =
-  | {
-      type: "group";
-      groupId: string;
-      groupName: string;
-      groupClass: VariableGroupClass;
-    }
-  | { type: "service"; serviceId: string }
-  | { type: "override" };
-
-/** An environment variable row in a variable group. */
-export interface RawGroupVariable {
-  id: string;
+/** A key in a variable group. The API never returns its value. */
+export interface BranchVariable {
+  type: "branch-variable";
+  url: string;
+  projectId: string;
+  /** The name of the group that holds the key. */
+  group: string;
   key: string;
-  groupId: string;
-  isManagedBySystem?: boolean;
-  updatedAt: string;
-}
-
-export interface ResolvedVariable {
-  key: string;
-  updatedAt: string;
   isManagedBySystem: boolean;
-  source: ResolvedVariableSource;
+  createdAt: string;
+  updatedAt: string;
 }
 
-export interface ResolvedVariablesResult {
-  data: {
-    group: { id: string; name: string; class: VariableGroupClass };
-    variables: ResolvedVariable[];
-  };
+/** A key that a branch's services, or one service, receive at their next
+ *  deploy, and where its value comes from. */
+export interface ReceivedVariable {
+  key: string;
+  isManagedBySystem: boolean;
+  updatedAt: string;
+  source:
+    | { type: "group"; group: string }
+    | { type: "override" }
+    | { type: "service"; serviceId: string };
+}
+
+interface Page<T> {
+  data: T[];
+  pagination: { nextCursor: string | null; hasMore: boolean };
 }
 
 // ---------------------------------------------------------------------------
 // Tagged error types for expected API failures
 // ---------------------------------------------------------------------------
 
-/** HTTP 409 from a group mutation: a group with the same name or rule exists. */
+/** HTTP 404 from a route whose only 404 is a missing project or group. The
+ *  command resolved the project first, so the group is the one missing. */
+export class VariableApiGroupNotFound extends TaggedError(
+  "VariableApiGroupNotFound",
+)<{ groupName: string }>() {}
+
+/** HTTP 409 from a group mutation: another group has the same name or rule. */
 export class VariableApiGroupConflict extends TaggedError(
   "VariableApiGroupConflict",
 )<{ apiMessage: string | undefined }>() {}
@@ -90,11 +94,6 @@ export class VariableApiGroupConflict extends TaggedError(
 export class VariableApiGroupQuotaExceeded extends TaggedError(
   "VariableApiGroupQuotaExceeded",
 )<{ apiMessage: string | undefined }>() {}
-
-/** HTTP 409 from a variable mutation: the key already exists in the group. */
-export class VariableApiVariableConflict extends TaggedError(
-  "VariableApiVariableConflict",
-)<{ key: string; apiMessage: string | undefined }>() {}
 
 /** HTTP 403 permission-denied: variable groups are not enabled for this workspace. */
 export class VariableApiGroupsNotEnabled extends TaggedError(
@@ -111,26 +110,57 @@ export class VariableApiError extends TaggedError("VariableApiError")<{
 
 /** Union of all expected variable API failures plus unexpected exceptions. */
 export type VariableApiErrors =
+  | VariableApiGroupNotFound
   | VariableApiGroupConflict
   | VariableApiGroupQuotaExceeded
   | VariableApiGroupsNotEnabled
-  | VariableApiVariableConflict
   | VariableApiError
   | UnhandledException;
 
 // ---------------------------------------------------------------------------
-// Internal helpers for constructing typed errors
+// Internal helpers for sending requests and constructing typed errors
 // ---------------------------------------------------------------------------
+
+interface ApiResponse<T> {
+  data?: T;
+  error?: unknown;
+  response?: Response;
+}
+
+interface RequestOptions {
+  params: {
+    path: Record<string, string>;
+    query?: Record<string, string>;
+  };
+  body?: unknown;
+  signal: AbortSignal;
+}
+
+/** Sends one request through the raw client. A rejection is a cancellation,
+ *  a structured error from the client, or a bug, so it is kept unchanged in
+ *  an UnhandledException. */
+function send<T>(
+  client: ManagementApiClient,
+  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
+  path: string,
+  options: RequestOptions,
+): Promise<Result<ApiResponse<T>, UnhandledException>> {
+  return Result.tryPromise(
+    () =>
+      // biome-ignore lint/suspicious/noExplicitAny: these API paths and fields are not in the published SDK yet
+      (client as any)[method](path, options) as Promise<ApiResponse<T>>,
+  );
+}
 
 const GROUPS_NOT_ENABLED_MESSAGE =
   "Variable groups are not enabled for this workspace";
 
-function makeApiError(
-  status: number,
-  code: string | undefined,
-  message: string | undefined,
-  hint: string | undefined,
+function apiError(
+  response: Response | undefined,
+  error: unknown,
 ): VariableApiGroupsNotEnabled | VariableApiError {
+  const status = response?.status ?? 0;
+  const { code, message, hint } = apiErrorDetail(error as ApiErrorBody);
   if (
     status === 403 &&
     code === "permission-denied" &&
@@ -141,39 +171,32 @@ function makeApiError(
   return new VariableApiError({ status, code, message, hint });
 }
 
-function makeGroupOpError(
-  status: number,
-  code: string | undefined,
-  message: string | undefined,
-  hint: string | undefined,
+function groupRouteError(
+  groupName: string,
+  response: Response | undefined,
+  error: unknown,
+): VariableApiGroupNotFound | VariableApiGroupsNotEnabled | VariableApiError {
+  if (response?.status === 404) {
+    return new VariableApiGroupNotFound({ groupName });
+  }
+  return apiError(response, error);
+}
+
+function groupWriteError(
+  response: Response | undefined,
+  error: unknown,
 ):
   | VariableApiGroupConflict
   | VariableApiGroupQuotaExceeded
   | VariableApiGroupsNotEnabled
   | VariableApiError {
-  if (status === 409) {
-    if (code === "quota-exceeded") {
-      return new VariableApiGroupQuotaExceeded({ apiMessage: message });
-    }
-    return new VariableApiGroupConflict({ apiMessage: message });
+  if (response?.status === 409) {
+    const { code, message } = apiErrorDetail(error as ApiErrorBody);
+    return code === "quota-exceeded"
+      ? new VariableApiGroupQuotaExceeded({ apiMessage: message })
+      : new VariableApiGroupConflict({ apiMessage: message });
   }
-  return makeApiError(status, code, message, hint);
-}
-
-function makeVariableOpError(
-  status: number,
-  code: string | undefined,
-  message: string | undefined,
-  hint: string | undefined,
-  key: string,
-):
-  | VariableApiVariableConflict
-  | VariableApiGroupsNotEnabled
-  | VariableApiError {
-  if (status === 409 && code === "client-error") {
-    return new VariableApiVariableConflict({ key, apiMessage: message });
-  }
-  return makeApiError(status, code, message, hint);
+  return apiError(response, error);
 }
 
 // ---------------------------------------------------------------------------
@@ -191,11 +214,22 @@ export function variableErrorToStructured(
   error: VariableApiErrors,
 ): CliStructuredError {
   return matchError(error, {
+    VariableApiGroupNotFound: (e) =>
+      new CliStructuredError("VARIABLE.GROUP_NOT_FOUND", summary, {
+        why: `The project has no variable group named "${e.groupName}".`,
+        nextActions: [
+          {
+            kind: "run-command",
+            label: "prisma project variable group list",
+            command: "prisma project variable group list",
+          },
+        ],
+      }),
     VariableApiGroupConflict: (e) =>
       new CliStructuredError("VARIABLE.GROUP_ALREADY_EXISTS", summary, {
         why:
           e.apiMessage ??
-          "A variable group with this name already exists in the project.",
+          "Another variable group in the project has this name or rule.",
         nextActions: [
           {
             kind: "user-choice",
@@ -227,19 +261,6 @@ export function variableErrorToStructured(
             label:
               e.hint ??
               "Variable groups are in early access. Contact Prisma support to request access.",
-          },
-        ],
-      }),
-    VariableApiVariableConflict: (e) =>
-      new CliStructuredError("VARIABLE.ALREADY_EXISTS", summary, {
-        why:
-          e.apiMessage ??
-          `Variable "${e.key}" already exists in the target group.`,
-        nextActions: [
-          {
-            kind: "user-choice",
-            label:
-              "Use `prisma project variable update` to change an existing variable's value.",
           },
         ],
       }),
@@ -305,57 +326,77 @@ export function variableErrorToStructured(
 // Variable group API calls
 // ---------------------------------------------------------------------------
 
-/** List all variable groups for a project. */
-export async function listVariableGroups(
+/** List the project's variable groups: production and preview, then the
+ *  custom groups by name. */
+export function listVariableGroups(
   client: ManagementApiClient,
   projectId: string,
   signal: AbortSignal,
 ): Promise<
   Result<
-    RawVariableGroup[],
+    VariableGroup[],
     VariableApiGroupsNotEnabled | VariableApiError | UnhandledException
   >
 > {
-  return Result.tryPromise({
-    try: async () => {
-      // biome-ignore lint/suspicious/noExplicitAny: these API paths and fields are not in the published SDK yet
-      const { data, error, response } = await (client as any).GET(
-        "/v1/variable-groups",
-        {
-          params: { query: { projectId } },
-          signal,
-        },
-      );
-      if (error || !data) {
-        const detail = apiErrorDetail(error as ApiErrorBody);
-        throw makeApiError(
-          response?.status ?? 0,
-          detail.code,
-          detail.message,
-          detail.hint,
-        );
-      }
-      return (data.data as RawVariableGroup[]) ?? [];
-    },
-    catch: (e) =>
-      e instanceof VariableApiGroupsNotEnabled || e instanceof VariableApiError
-        ? e
-        : new UnhandledException({ cause: e }),
+  return Result.gen(async function* () {
+    const { data, error, response } = yield* Result.await(
+      send<Page<VariableGroup>>(
+        client,
+        "GET",
+        "/v1/projects/{projectId}/variable-groups",
+        { params: { path: { projectId } }, signal },
+      ),
+    );
+    if (error || !data) {
+      return Result.err(apiError(response, error));
+    }
+    return Result.ok(data.data);
+  });
+}
+
+/** Read one group by its name. */
+export function getVariableGroup(
+  client: ManagementApiClient,
+  projectId: string,
+  groupName: string,
+  signal: AbortSignal,
+): Promise<
+  Result<
+    VariableGroup,
+    | VariableApiGroupNotFound
+    | VariableApiGroupsNotEnabled
+    | VariableApiError
+    | UnhandledException
+  >
+> {
+  return Result.gen(async function* () {
+    const { data, error, response } = yield* Result.await(
+      send<{ data: VariableGroup }>(
+        client,
+        "GET",
+        "/v1/projects/{projectId}/variable-groups/{groupName}",
+        { params: { path: { projectId, groupName } }, signal },
+      ),
+    );
+    if (error || !data) {
+      return Result.err(groupRouteError(groupName, response, error));
+    }
+    return Result.ok(data.data);
   });
 }
 
 /** Create a custom variable group. */
-export async function createVariableGroup(
+export function createVariableGroup(
   client: ManagementApiClient,
   input: {
     projectId: string;
     name: string;
-    rule: { type: "equals" | "startsWith"; value: string };
+    rule: VariableGroupRule;
   },
   signal: AbortSignal,
 ): Promise<
   Result<
-    RawVariableGroup,
+    VariableGroup,
     | VariableApiGroupConflict
     | VariableApiGroupQuotaExceeded
     | VariableApiGroupsNotEnabled
@@ -363,87 +404,99 @@ export async function createVariableGroup(
     | UnhandledException
   >
 > {
-  return Result.tryPromise({
-    try: async () => {
-      // biome-ignore lint/suspicious/noExplicitAny: these API paths and fields are not in the published SDK yet
-      const { data, error, response } = await (client as any).POST(
-        "/v1/variable-groups",
+  return Result.gen(async function* () {
+    const { data, error, response } = yield* Result.await(
+      send<{ data: VariableGroup }>(
+        client,
+        "POST",
+        "/v1/projects/{projectId}/variable-groups",
         {
-          body: {
-            projectId: input.projectId,
-            name: input.name,
-            rule: input.rule,
-          },
+          params: { path: { projectId: input.projectId } },
+          body: { name: input.name, rule: input.rule },
           signal,
         },
-      );
-      if (error || !data) {
-        const detail = apiErrorDetail(error as ApiErrorBody);
-        throw makeGroupOpError(
-          response?.status ?? 0,
-          detail.code,
-          detail.message,
-          detail.hint,
-        );
-      }
-      return data.data as RawVariableGroup;
-    },
-    catch: (e) =>
-      e instanceof VariableApiGroupConflict ||
-      e instanceof VariableApiGroupQuotaExceeded ||
-      e instanceof VariableApiGroupsNotEnabled ||
-      e instanceof VariableApiError
-        ? e
-        : new UnhandledException({ cause: e }),
+      ),
+    );
+    if (error || !data) {
+      return Result.err(groupWriteError(response, error));
+    }
+    return Result.ok(data.data);
   });
 }
 
-/** Update a variable group's name and/or rule. */
-export async function updateVariableGroup(
+/** Rename a custom group, change its rule, or both. */
+export function updateVariableGroup(
   client: ManagementApiClient,
-  groupId: string,
+  projectId: string,
+  groupName: string,
   patch: {
     name?: string;
-    rule?: { type: "equals" | "startsWith"; value: string };
+    rule?: VariableGroupRule;
   },
   signal: AbortSignal,
 ): Promise<
   Result<
-    RawVariableGroup,
+    VariableGroup,
+    | VariableApiGroupNotFound
     | VariableApiGroupConflict
+    | VariableApiGroupQuotaExceeded
     | VariableApiGroupsNotEnabled
     | VariableApiError
     | UnhandledException
   >
 > {
-  return Result.tryPromise({
-    try: async () => {
-      // biome-ignore lint/suspicious/noExplicitAny: these API paths and fields are not in the published SDK yet
-      const { data, error, response } = await (client as any).PATCH(
-        "/v1/variable-groups/{groupId}",
+  return Result.gen(async function* () {
+    const { data, error, response } = yield* Result.await(
+      send<{ data: VariableGroup }>(
+        client,
+        "PATCH",
+        "/v1/projects/{projectId}/variable-groups/{groupName}",
         {
-          params: { path: { groupId } },
+          params: { path: { projectId, groupName } },
           body: patch,
           signal,
         },
+      ),
+    );
+    if (error || !data) {
+      return Result.err(
+        response?.status === 404
+          ? new VariableApiGroupNotFound({ groupName })
+          : groupWriteError(response, error),
       );
-      if (error || !data) {
-        const detail = apiErrorDetail(error as ApiErrorBody);
-        throw makeGroupOpError(
-          response?.status ?? 0,
-          detail.code,
-          detail.message,
-          detail.hint,
-        );
-      }
-      return data.data as RawVariableGroup;
-    },
-    catch: (e) =>
-      e instanceof VariableApiGroupConflict ||
-      e instanceof VariableApiGroupsNotEnabled ||
-      e instanceof VariableApiError
-        ? e
-        : new UnhandledException({ cause: e }),
+    }
+    return Result.ok(data.data);
+  });
+}
+
+/** Delete a custom variable group and all its variables. */
+export function deleteVariableGroup(
+  client: ManagementApiClient,
+  projectId: string,
+  groupName: string,
+  signal: AbortSignal,
+): Promise<
+  Result<
+    void,
+    | VariableApiGroupNotFound
+    | VariableApiGroupsNotEnabled
+    | VariableApiError
+    | UnhandledException
+  >
+> {
+  return Result.gen(async function* () {
+    const { error, response } = yield* Result.await(
+      send<never>(
+        client,
+        "DELETE",
+        "/v1/projects/{projectId}/variable-groups/{groupName}",
+        { params: { path: { projectId, groupName } }, signal },
+      ),
+    );
+    if (error || !response?.ok) {
+      return Result.err(groupRouteError(groupName, response, error));
+    }
+    return Result.ok(undefined);
   });
 }
 
@@ -451,363 +504,216 @@ export async function updateVariableGroup(
 // Presentation helpers
 // ---------------------------------------------------------------------------
 
-/** True for the production and preview groups. */
-export function isBuiltInGroup(group: RawVariableGroup): boolean {
-  return group.builtIn === true;
+/** "built-in" for production and preview, "custom" for every other group. */
+export function groupType(group: Pick<VariableGroup, "builtIn">): string {
+  return group.builtIn ? "built-in" : "custom";
 }
 
 /** Format a group's rule for display. */
-export function formatGroupRule(group: RawVariableGroup): string {
-  if (isBuiltInGroup(group)) {
-    return group.class === "production"
+export function formatGroupRule(group: VariableGroup): string {
+  if (group.builtIn) {
+    return group.name === "production"
       ? "production branch"
       : "branches no custom group claims";
   }
-  if (group.rule === "equals") {
-    return `= ${group.ruleValue}`;
+  if (group.rule?.type === "equals") {
+    return `= ${group.rule.value}`;
   }
-  if (group.rule === "startsWith") {
-    return `starts-with ${group.ruleValue}`;
+  if (group.rule?.type === "startsWith") {
+    return `starts-with ${group.rule.value}`;
   }
   return "";
 }
 
-/** Delete a custom variable group and all its variables. */
-export async function deleteVariableGroup(
-  client: ManagementApiClient,
-  groupId: string,
-  signal: AbortSignal,
-): Promise<
-  Result<
-    void,
-    VariableApiGroupsNotEnabled | VariableApiError | UnhandledException
-  >
-> {
-  return Result.tryPromise({
-    try: async () => {
-      // biome-ignore lint/suspicious/noExplicitAny: these API paths and fields are not in the published SDK yet
-      const { error, response } = await (client as any).DELETE(
-        "/v1/variable-groups/{groupId}",
-        {
-          params: { path: { groupId } },
-          signal,
-        },
-      );
-      if (error || !response?.ok) {
-        const detail = apiErrorDetail(error as ApiErrorBody);
-        throw makeApiError(
-          response?.status ?? 0,
-          detail.code,
-          detail.message,
-          detail.hint,
-        );
-      }
-    },
-    catch: (e) =>
-      e instanceof VariableApiGroupsNotEnabled || e instanceof VariableApiError
-        ? e
-        : new UnhandledException({ cause: e }),
-  });
-}
-
 // ---------------------------------------------------------------------------
-// Resolved variables
+// The variables of a group
 // ---------------------------------------------------------------------------
 
-/** Get the resolved variable set a branch receives at deploy time. */
-export async function getResolvedVariables(
+/** List every key in a group, following the cursor through each page. */
+export function listGroupVariables(
   client: ManagementApiClient,
   projectId: string,
-  options: {
-    branchId?: string;
-    serviceId?: string;
-    signal: AbortSignal;
-  },
-): Promise<
-  Result<
-    ResolvedVariablesResult,
-    VariableApiGroupsNotEnabled | VariableApiError | UnhandledException
-  >
-> {
-  return Result.tryPromise({
-    try: async () => {
-      const query: Record<string, string | undefined> = {};
-      if (options.branchId !== undefined) {
-        query.branchId = options.branchId;
-      }
-      if (options.serviceId !== undefined) {
-        query.serviceId = options.serviceId;
-      }
-
-      // biome-ignore lint/suspicious/noExplicitAny: these API paths and fields are not in the published SDK yet
-      const { data, error, response } = await (client as any).GET(
-        "/v1/projects/{projectId}/resolved-variables",
-        {
-          params: { path: { projectId }, query },
-          signal: options.signal,
-        },
-      );
-      if (error || !data) {
-        const detail = apiErrorDetail(error as ApiErrorBody);
-        throw makeApiError(
-          response?.status ?? 0,
-          detail.code,
-          detail.message,
-          detail.hint,
-        );
-      }
-      return data as ResolvedVariablesResult;
-    },
-    catch: (e) =>
-      e instanceof VariableApiGroupsNotEnabled || e instanceof VariableApiError
-        ? e
-        : new UnhandledException({ cause: e }),
-  });
-}
-
-// ---------------------------------------------------------------------------
-// Env var creation with groupId
-// ---------------------------------------------------------------------------
-
-export interface CreateEnvVarWithGroupInput {
-  projectId: string;
-  key: string;
-  value: string;
-  groupId: string;
-}
-
-/** Create an env var in a named group. */
-export async function createEnvVarInGroup(
-  client: ManagementApiClient,
-  input: CreateEnvVarWithGroupInput,
+  groupName: string,
   signal: AbortSignal,
 ): Promise<
   Result<
-    RawGroupVariable,
-    | VariableApiVariableConflict
+    BranchVariable[],
+    | VariableApiGroupNotFound
     | VariableApiGroupsNotEnabled
     | VariableApiError
     | UnhandledException
   >
 > {
-  return Result.tryPromise({
-    try: async () => {
-      // biome-ignore lint/suspicious/noExplicitAny: these API paths and fields are not in the published SDK yet
-      const { data, error, response } = await (client as any).POST(
-        "/v1/variable-groups/{groupId}/variables",
-        {
-          params: { path: { groupId: input.groupId } },
-          body: {
-            projectId: input.projectId,
-            key: input.key,
-            value: input.value,
-          },
-          signal,
-        },
-      );
-      if (error || !data) {
-        const detail = apiErrorDetail(error as ApiErrorBody);
-        throw makeVariableOpError(
-          response?.status ?? 0,
-          detail.code,
-          detail.message,
-          detail.hint,
-          input.key,
-        );
-      }
-      return data.data as RawGroupVariable;
-    },
-    catch: (e) =>
-      e instanceof VariableApiVariableConflict ||
-      e instanceof VariableApiGroupsNotEnabled ||
-      e instanceof VariableApiError
-        ? e
-        : new UnhandledException({ cause: e }),
-  });
-}
-
-/** Find one variable by key in one group, or null when the group has no such key. */
-export async function findEnvVarInGroup(
-  client: ManagementApiClient,
-  input: { projectId: string; groupId: string; key: string },
-  signal: AbortSignal,
-): Promise<
-  Result<
-    RawGroupVariable | null,
-    VariableApiGroupsNotEnabled | VariableApiError | UnhandledException
-  >
-> {
-  return Result.tryPromise({
-    try: async () => {
-      // biome-ignore lint/suspicious/noExplicitAny: these API paths and fields are not in the published SDK yet
-      const { data, error, response } = await (client as any).GET(
-        "/v1/variable-groups/{groupId}/variables",
-        {
-          params: {
-            path: { groupId: input.groupId },
-            query: {
-              projectId: input.projectId,
-              key: input.key,
-            },
-          },
-          signal,
-        },
-      );
-      if (error || !data) {
-        const detail = apiErrorDetail(error as ApiErrorBody);
-        throw makeApiError(
-          response?.status ?? 0,
-          detail.code,
-          detail.message,
-          detail.hint,
-        );
-      }
-      return (data.data as RawGroupVariable[])[0] ?? null;
-    },
-    catch: (e) =>
-      e instanceof VariableApiGroupsNotEnabled || e instanceof VariableApiError
-        ? e
-        : new UnhandledException({ cause: e }),
-  });
-}
-
-/** List env vars in one group by groupId. */
-export async function listEnvVarsInGroup(
-  client: ManagementApiClient,
-  projectId: string,
-  groupId: string,
-  signal: AbortSignal,
-): Promise<
-  Result<
-    RawGroupVariable[],
-    VariableApiGroupsNotEnabled | VariableApiError | UnhandledException
-  >
-> {
-  return Result.tryPromise({
-    try: async () => {
-      const collected: RawGroupVariable[] = [];
-      let cursor: string | undefined;
-
-      while (true) {
-        const query: Record<string, string | undefined> = { projectId };
-        if (cursor !== undefined) {
-          query.cursor = cursor;
-        }
-
-        // biome-ignore lint/suspicious/noExplicitAny: these API paths and fields are not in the published SDK yet
-        const { data, error, response } = await (client as any).GET(
-          "/v1/variable-groups/{groupId}/variables",
+  return Result.gen(async function* () {
+    const collected: BranchVariable[] = [];
+    let cursor: string | undefined;
+    do {
+      const { data, error, response } = yield* Result.await(
+        send<Page<BranchVariable>>(
+          client,
+          "GET",
+          "/v1/projects/{projectId}/variable-groups/{groupName}/variables",
           {
-            params: { path: { groupId }, query },
+            params: {
+              path: { projectId, groupName },
+              query: cursor === undefined ? {} : { cursor },
+            },
             signal,
           },
-        );
-        if (error || !data) {
-          const detail = apiErrorDetail(error as ApiErrorBody);
-          throw makeApiError(
-            response?.status ?? 0,
-            detail.code,
-            detail.message,
-            detail.hint,
-          );
-        }
-
-        collected.push(...(data.data as RawGroupVariable[]));
-
-        if (!data.pagination.hasMore || !data.pagination.nextCursor) {
-          break;
-        }
-        cursor = data.pagination.nextCursor;
+        ),
+      );
+      if (error || !data) {
+        return Result.err(groupRouteError(groupName, response, error));
       }
-
-      return collected;
-    },
-    catch: (e) =>
-      e instanceof VariableApiGroupsNotEnabled || e instanceof VariableApiError
-        ? e
-        : new UnhandledException({ cause: e }),
+      collected.push(...data.data);
+      cursor = data.pagination.hasMore
+        ? (data.pagination.nextCursor ?? undefined)
+        : undefined;
+    } while (cursor !== undefined);
+    return Result.ok(collected);
   });
 }
 
-/** Update a variable's value in a group. */
-export async function updateGroupVariable(
+/** Read one key of a group. The result is null when the API answers 404,
+ *  which it does both for a missing key and for a missing group. */
+export function getGroupVariable(
   client: ManagementApiClient,
-  groupId: string,
-  variableId: string,
   projectId: string,
+  groupName: string,
+  key: string,
+  signal: AbortSignal,
+): Promise<
+  Result<
+    BranchVariable | null,
+    VariableApiGroupsNotEnabled | VariableApiError | UnhandledException
+  >
+> {
+  return Result.gen(async function* () {
+    const { data, error, response } = yield* Result.await(
+      send<{ data: BranchVariable }>(
+        client,
+        "GET",
+        "/v1/projects/{projectId}/variable-groups/{groupName}/variables/{key}",
+        { params: { path: { projectId, groupName, key } }, signal },
+      ),
+    );
+    if (response?.status === 404) {
+      return Result.ok(null);
+    }
+    if (error || !data) {
+      return Result.err(apiError(response, error));
+    }
+    return Result.ok(data.data);
+  });
+}
+
+/** Set a key in a group: the API creates the key, or replaces its value
+ *  when the key exists. */
+export function setGroupVariable(
+  client: ManagementApiClient,
+  projectId: string,
+  groupName: string,
+  key: string,
   value: string,
   signal: AbortSignal,
 ): Promise<
   Result<
-    RawGroupVariable,
-    VariableApiGroupsNotEnabled | VariableApiError | UnhandledException
+    BranchVariable,
+    | VariableApiGroupNotFound
+    | VariableApiGroupsNotEnabled
+    | VariableApiError
+    | UnhandledException
   >
 > {
-  return Result.tryPromise({
-    try: async () => {
-      // biome-ignore lint/suspicious/noExplicitAny: these API paths and fields are not in the published SDK yet
-      const { data, error, response } = await (client as any).PATCH(
-        "/v1/variable-groups/{groupId}/variables/{variableId}",
+  return Result.gen(async function* () {
+    const { data, error, response } = yield* Result.await(
+      send<{ data: BranchVariable }>(
+        client,
+        "PUT",
+        "/v1/projects/{projectId}/variable-groups/{groupName}/variables/{key}",
         {
-          params: { path: { groupId, variableId }, query: { projectId } },
+          params: { path: { projectId, groupName, key } },
           body: { value },
           signal,
         },
-      );
-      if (error || !data) {
-        const detail = apiErrorDetail(error as ApiErrorBody);
-        throw makeApiError(
-          response?.status ?? 0,
-          detail.code,
-          detail.message,
-          detail.hint,
-        );
-      }
-      return data.data as RawGroupVariable;
-    },
-    catch: (e) =>
-      e instanceof VariableApiGroupsNotEnabled || e instanceof VariableApiError
-        ? e
-        : new UnhandledException({ cause: e }),
+      ),
+    );
+    if (error || !data) {
+      return Result.err(groupRouteError(groupName, response, error));
+    }
+    return Result.ok(data.data);
   });
 }
 
-/** Delete a variable from a group. */
-export async function deleteGroupVariable(
+/** Delete one key from a group. The result is false when the API answers
+ *  404, which it does both for a missing key and for a missing group. */
+export function deleteGroupVariable(
   client: ManagementApiClient,
-  groupId: string,
-  variableId: string,
   projectId: string,
+  groupName: string,
+  key: string,
   signal: AbortSignal,
 ): Promise<
   Result<
-    void,
+    boolean,
     VariableApiGroupsNotEnabled | VariableApiError | UnhandledException
   >
 > {
-  return Result.tryPromise({
-    try: async () => {
-      // biome-ignore lint/suspicious/noExplicitAny: these API paths and fields are not in the published SDK yet
-      const { error, response } = await (client as any).DELETE(
-        "/v1/variable-groups/{groupId}/variables/{variableId}",
-        {
-          params: { path: { groupId, variableId }, query: { projectId } },
-          signal,
-        },
-      );
-      if (error || !response?.ok) {
-        const detail = apiErrorDetail(error as ApiErrorBody);
-        throw makeApiError(
-          response?.status ?? 0,
-          detail.code,
-          detail.message,
-          detail.hint,
-        );
-      }
-    },
-    catch: (e) =>
-      e instanceof VariableApiGroupsNotEnabled || e instanceof VariableApiError
-        ? e
-        : new UnhandledException({ cause: e }),
+  return Result.gen(async function* () {
+    const { error, response } = yield* Result.await(
+      send<never>(
+        client,
+        "DELETE",
+        "/v1/projects/{projectId}/variable-groups/{groupName}/variables/{key}",
+        { params: { path: { projectId, groupName, key } }, signal },
+      ),
+    );
+    if (response?.status === 404) {
+      return Result.ok(false);
+    }
+    if (error || !response?.ok) {
+      return Result.err(apiError(response, error));
+    }
+    return Result.ok(true);
+  });
+}
+
+// ---------------------------------------------------------------------------
+// The variables a branch or a service receives
+// ---------------------------------------------------------------------------
+
+/** List the keys every service on a branch receives at its next deploy, or,
+ *  given a service, the keys that one service receives, with its own service
+ *  variables. Each key says where its value comes from. */
+export function listReceivedVariables(
+  client: ManagementApiClient,
+  target: { branchId: string } | { serviceId: string },
+  signal: AbortSignal,
+): Promise<
+  Result<
+    ReceivedVariable[],
+    VariableApiGroupsNotEnabled | VariableApiError | UnhandledException
+  >
+> {
+  return Result.gen(async function* () {
+    const { data, error, response } = yield* Result.await(
+      "serviceId" in target
+        ? send<Page<ReceivedVariable>>(
+            client,
+            "GET",
+            "/v1/services/{serviceId}/variables",
+            { params: { path: { serviceId: target.serviceId } }, signal },
+          )
+        : send<Page<ReceivedVariable>>(
+            client,
+            "GET",
+            "/v1/branches/{branchId}/variables",
+            { params: { path: { branchId: target.branchId } }, signal },
+          ),
+    );
+    if (error || !data) {
+      return Result.err(apiError(response, error));
+    }
+    return Result.ok(data.data);
   });
 }

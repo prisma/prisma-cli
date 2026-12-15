@@ -9,13 +9,11 @@ import {
 import { CliStructuredError, ok } from "@prisma/cli-engine/protocol";
 import {
   deleteVariableGroup,
-  isBuiltInGroup,
-  listVariableGroups,
   variableErrorToStructured,
 } from "../../../lib/variable/api";
 import { resolveActiveWorkspace } from "../../resources-shared/workspace";
 import { resolvePinnedProject } from "../context";
-import { projectFlag } from "./shared";
+import { BUILT_IN_GROUP_NAMES, projectFlag, requireGroup } from "./shared";
 
 function deletePresentations(result: {
   projectId: string;
@@ -67,49 +65,10 @@ export const projectVariableGroupDeleteCommand = defineCommand({
   handler: async (args, ctx) => {
     const groupName = args.positionals.name;
 
-    const workspace = await resolveActiveWorkspace(ctx);
-    const resolved = await resolvePinnedProject(
-      ctx,
-      workspace,
-      args.flags.project,
-      "project variable group delete",
-    );
-    const projectId = resolved.project.id;
-
-    const groupsResult = await listVariableGroups(
-      ctx.api,
-      projectId,
-      ctx.signal,
-    );
-    if (groupsResult.isErr()) {
-      throw variableErrorToStructured(
-        "Failed to list variable groups",
-        groupsResult.error,
-      );
-    }
-    const existing = groupsResult.value.find((g) => g.name === groupName);
-
-    if (!existing) {
-      throw new CliStructuredError(
-        "VARIABLE.GROUP_NOT_FOUND",
-        `Variable group "${groupName}" not found`,
-        {
-          why: "No group with this name exists in the project.",
-          nextActions: [
-            {
-              kind: "user-choice",
-              label:
-                "Run `prisma project variable group list` to see all groups.",
-            },
-          ],
-        },
-      );
-    }
-
-    if (isBuiltInGroup(existing)) {
+    if (BUILT_IN_GROUP_NAMES.has(groupName)) {
       throw new CliStructuredError(
         "VARIABLE.BUILTIN_GROUP_DELETE",
-        `Built-in group "${existing.name}" cannot be deleted`,
+        `Built-in group "${groupName}" cannot be deleted`,
         {
           why: "Every project has the production and preview groups. They are part of the platform, so they cannot be renamed, given a rule, or deleted.",
           nextActions: [
@@ -122,6 +81,23 @@ export const projectVariableGroupDeleteCommand = defineCommand({
         },
       );
     }
+
+    const workspace = await resolveActiveWorkspace(ctx);
+    const resolved = await resolvePinnedProject(
+      ctx,
+      workspace,
+      args.flags.project,
+      "project variable group delete",
+    );
+    const projectId = resolved.project.id;
+
+    // Read the group first, so the prompt never asks about a group that does not exist.
+    await requireGroup(
+      ctx,
+      projectId,
+      groupName,
+      "Failed to delete variable group",
+    );
 
     const granted = await ctx.prompt.consent(
       `Delete variable group "${groupName}" and all its branch variables?`,
@@ -139,7 +115,8 @@ export const projectVariableGroupDeleteCommand = defineCommand({
 
     const deleteResult = await deleteVariableGroup(
       ctx.api,
-      existing.id,
+      projectId,
+      groupName,
       ctx.signal,
     );
     if (deleteResult.isErr()) {

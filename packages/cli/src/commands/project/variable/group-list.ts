@@ -7,8 +7,9 @@ import {
 import { ok } from "@prisma/cli-engine/protocol";
 import {
   formatGroupRule,
-  isBuiltInGroup,
+  groupType,
   listVariableGroups,
+  type VariableGroupRule,
   variableErrorToStructured,
 } from "../../../lib/variable/api";
 import { resolveActiveWorkspace } from "../../resources-shared/workspace";
@@ -18,10 +19,8 @@ import { projectFlag } from "./shared";
 interface GroupListRow {
   id: string;
   name: string;
-  class: string;
   builtIn: boolean;
-  rule: string | null;
-  ruleValue: string | null;
+  rule: VariableGroupRule | null;
   displayRule: string;
   matchedBranchIds: string[];
 }
@@ -32,7 +31,7 @@ function listPresentations(result: {
 }): Presentations {
   const tableRows = result.groups.map((g) => [
     g.name,
-    g.class,
+    groupType(g),
     g.displayRule,
     String(g.matchedBranchIds.length),
   ]);
@@ -43,10 +42,8 @@ function listPresentations(result: {
       groups: result.groups.map((g) => ({
         id: g.id,
         name: g.name,
-        class: g.class,
         builtIn: g.builtIn,
         rule: g.rule,
-        ruleValue: g.ruleValue,
         matchedBranchIds: g.matchedBranchIds,
       })),
     }),
@@ -82,7 +79,7 @@ export const projectVariableGroupListCommand = defineCommand({
   help: {
     summary: "List all variable groups for a project",
     description:
-      "Shows the production and preview groups, then any custom groups ordered by name. Each row shows the group's name, class, matching rule, and how many branches it currently serves.",
+      "Shows the production and preview groups, then any custom groups ordered by name. Each row shows the group's name, whether it is built-in or custom, its rule, and how many branches receive it now.",
     examples: [
       "project variable group list",
       "project variable group list --project my-app",
@@ -117,10 +114,8 @@ export const projectVariableGroupListCommand = defineCommand({
       groups: groups.map((g) => ({
         id: g.id,
         name: g.name,
-        class: g.class,
-        builtIn: isBuiltInGroup(g),
+        builtIn: g.builtIn,
         rule: g.rule,
-        ruleValue: g.ruleValue,
         displayRule: formatGroupRule(g),
         matchedBranchIds: g.matchedBranchIds,
       })),

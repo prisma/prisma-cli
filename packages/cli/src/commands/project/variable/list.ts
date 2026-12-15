@@ -12,16 +12,17 @@ import {
   apiErrorDetail,
 } from "../../../lib/management-api-error";
 import {
-  getResolvedVariables,
-  listEnvVarsInGroup,
+  groupType,
+  listGroupVariables,
+  listReceivedVariables,
   listVariableGroups,
-  type RawVariableGroup,
-  type ResolvedVariable,
+  type ReceivedVariable,
+  type VariableGroup,
   variableErrorToStructured,
 } from "../../../lib/variable/api";
 import { resolveActiveWorkspace } from "../../resources-shared/workspace";
 import { resolvePinnedProject } from "../context";
-import { projectFlag, serviceFlag } from "./shared";
+import { projectFlag, requireGroup, serviceFlag } from "./shared";
 
 const MANAGED_NOTE = "Managed by Prisma";
 const OVERRIDE_NOTE = "Override";
@@ -39,16 +40,12 @@ interface BranchKey {
   note: string | null;
 }
 
-function toBranchKey(item: ResolvedVariable): BranchKey {
+function toBranchKey(item: ReceivedVariable): BranchKey {
   const note = isManaged(item.isManagedBySystem, item.key)
     ? MANAGED_NOTE
     : null;
   if (item.source.type === "group") {
-    return {
-      key: item.key,
-      source: `group:${item.source.groupName}`,
-      note,
-    };
+    return { key: item.key, source: `group:${item.source.group}`, note };
   }
   if (item.source.type === "override") {
     return { key: item.key, source: "override", note: OVERRIDE_NOTE };
@@ -58,20 +55,18 @@ function toBranchKey(item: ResolvedVariable): BranchKey {
 
 interface GroupVariable {
   key: string;
-  id: string;
   updatedAt: string;
   isManagedBySystem: boolean;
 }
 
 interface GroupWithVariables {
-  group: RawVariableGroup;
+  group: VariableGroup;
   variables: GroupVariable[];
 }
 
 interface BranchResolved {
   branchName: string;
   groupName: string;
-  groupClass: string;
   keys: BranchKey[];
 }
 
@@ -99,10 +94,7 @@ function branchPresentations(
         rows: [
           { label: "project", value: projectId },
           { label: "branch", value: branch.branchName },
-          {
-            label: "project variable group",
-            value: `${branch.groupName} (${branch.groupClass})`,
-          },
+          { label: "project variable group", value: branch.groupName },
         ],
       },
       rows.length === 0
@@ -144,7 +136,7 @@ function groupsPresentations(
     humanBlocks.push({
       kind: "summary",
       status: "info",
-      text: `Group: ${group.name} (${group.class})`,
+      text: `Group: ${group.name} (${groupType(group)})`,
     });
     humanBlocks.push(
       variables.length === 0
@@ -155,10 +147,9 @@ function groupsPresentations(
           }
         : {
             kind: "table",
-            columns: ["key", "id", "note"],
+            columns: ["key", "note"],
             rows: variables.map((v) => [
               v.key,
-              v.id,
               isManaged(v.isManagedBySystem, v.key) ? MANAGED_NOTE : "",
             ]),
           },
@@ -180,7 +171,7 @@ function groupsPresentations(
         : [],
     stdout: () =>
       groups.flatMap(({ group, variables }) =>
-        variables.map((v) => `${group.name}\t${v.key}\t${v.id}`),
+        variables.map((v) => `${group.name}\t${v.key}`),
       ),
     human: () => humanBlocks,
   };
@@ -205,7 +196,7 @@ export const projectVariableListCommand = defineCommand({
   help: {
     summary: "List branch variables by group, or what a branch receives",
     description:
-      "Lists keys and ids, never values. Without flags, shows every group with its keys, one section per group. --group shows one group only. --branch shows what one branch receives at its next deploy: the group it gets and where each key comes from. A key marked 'Override' was set for that one branch with 'prisma project env --branch'. A key marked 'Managed by Prisma' is set by Prisma. Add --service to include that service's service variables: values stored on that one service, which win over branch variables for it.",
+      "Lists keys, never values. Without flags, shows every group with its keys, one section per group. --group shows one group only. --branch shows what one branch receives at its next deploy: the group it gets and where each key comes from. A key marked 'Override' was set for that one branch with 'prisma project env --branch'. A key marked 'Managed by Prisma' is set by Prisma. Add --service to include that service's service variables: values stored on that one service, which win over branch variables for it.",
     examples: [
       "project variable list",
       "project variable list --group production",
@@ -373,22 +364,21 @@ export const projectVariableListCommand = defineCommand({
         }
       }
 
-      const resolvedResult = await getResolvedVariables(ctx.api, projectId, {
-        branchId: branch.id,
-        serviceId,
-        signal: ctx.signal,
-      });
-      if (resolvedResult.isErr()) {
+      const receivedResult = await listReceivedVariables(
+        ctx.api,
+        serviceId === undefined ? { branchId: branch.id } : { serviceId },
+        ctx.signal,
+      );
+      if (receivedResult.isErr()) {
         throw variableErrorToStructured(
-          "Failed to get resolved variables",
-          resolvedResult.error,
+          `Failed to list the variables branch "${branchName}" receives`,
+          receivedResult.error,
         );
       }
       const branchResolved: BranchResolved = {
         branchName,
-        groupName: resolvedResult.value.data.group.name,
-        groupClass: resolvedResult.value.data.group.class,
-        keys: resolvedResult.value.data.variables.map(toBranchKey),
+        groupName: branch.variableGroup?.name ?? branch.role,
+        keys: receivedResult.value.map(toBranchKey),
       };
       return ok(
         ctx.present(
@@ -398,48 +388,39 @@ export const projectVariableListCommand = defineCommand({
       );
     }
 
-    const allGroupsResult = await listVariableGroups(
-      ctx.api,
-      projectId,
-      ctx.signal,
-    );
-    if (allGroupsResult.isErr()) {
-      throw variableErrorToStructured(
-        "Failed to list variable groups",
-        allGroupsResult.error,
-      );
-    }
-    const allGroups = allGroupsResult.value;
     const groupName = args.flags.group;
-    let targetGroups = allGroups;
-    if (groupName !== undefined) {
-      const found = allGroups.find((g) => g.name === groupName);
-      if (!found) {
-        throw new CliStructuredError(
-          "VARIABLE.GROUP_NOT_FOUND",
-          `Variable group "${groupName}" not found in this project`,
-          {
-            why: "No group with this name exists.",
-            nextActions: [
-              {
-                kind: "run-command",
-                label: "prisma project variable group list",
-                command: "prisma project variable group list",
-              },
-            ],
-          },
+    let targetGroups: VariableGroup[];
+    if (groupName === undefined) {
+      const allGroupsResult = await listVariableGroups(
+        ctx.api,
+        projectId,
+        ctx.signal,
+      );
+      if (allGroupsResult.isErr()) {
+        throw variableErrorToStructured(
+          "Failed to list variable groups",
+          allGroupsResult.error,
         );
       }
-      targetGroups = [found];
+      targetGroups = allGroupsResult.value;
+    } else {
+      targetGroups = [
+        await requireGroup(
+          ctx,
+          projectId,
+          groupName,
+          `Failed to list variables for group "${groupName}"`,
+        ),
+      ];
     }
 
     const groups: GroupWithVariables[] = [];
     for (const group of targetGroups) {
       // biome-ignore lint/performance/noAwaitInLoops: sequential group fetches are acceptable for a list command.
-      const rowsResult = await listEnvVarsInGroup(
+      const rowsResult = await listGroupVariables(
         ctx.api,
         projectId,
-        group.id,
+        group.name,
         ctx.signal,
       );
       if (rowsResult.isErr()) {
@@ -453,7 +434,6 @@ export const projectVariableListCommand = defineCommand({
         variables: rowsResult.value
           .map((row) => ({
             key: row.key,
-            id: row.id,
             updatedAt: row.updatedAt,
             isManagedBySystem: isManaged(row.isManagedBySystem, row.key),
           }))

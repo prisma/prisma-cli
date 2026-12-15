@@ -877,11 +877,11 @@ A Management API call returned HTTP 403. The API rejected the request as forbidd
 
 ### VARIABLE.GROUP_ALREADY_EXISTS
 
-`prisma project variable group create` or `update --name` named a group whose name is already taken in the project, or `update --equals` or `update --starts-with` conflicts with an existing group's rule. `create` with a name that is already taken also raises this code when the name matches a built-in group. The fix is to choose a different name or rule, or delete the conflicting group first. Meta: none.
+`prisma project variable group create` or `update --name` named a group whose name is already taken in the project, or `create`, `update --equals` or `update --starts-with` gave a rule that another group already has. The fix is to choose a different name or rule, or delete the conflicting group first. Meta: none.
 
 ### VARIABLE.GROUP_INVALID_NAME
 
-`prisma project variable group create` or `update --name` supplied a name that does not match the allowed pattern: lowercase letters and digits only, with a single `-` or `/` between segments. Examples: `staging`, `feat/eu`, `preview-v2`. Meta: none.
+`prisma project variable group create` or `update --name` supplied a name that is not allowed. A group name uses lowercase letters and digits only, with a single `-` between segments, is at most 64 characters long, and is not `production` or `preview`. Examples: `staging`, `feat-eu`, `preview-v2`. Meta: none.
 
 ### VARIABLE.GROUP_LIMIT
 
@@ -921,4 +921,4 @@ A `prisma project variable` write was run without `--group`. Writes never pick a
 
 ### VARIABLE.USAGE_ERROR
 
-`prisma project variable add` or `update` got input it cannot use: no `KEY=VALUE` and no `--file`, a key that is not valid (keys contain only uppercase letters, digits, and underscores, and do not start with a digit), an empty value, a value that exceeds 8,192 bytes (UTF-8), a key given alone that is not set in the shell, or a dotenv file that cannot be read, has no assignments, sets a key twice, sets an empty value, sets a value that exceeds 8,192 bytes, or sets a key that cannot be matched to a `KEY=VALUE` line (a `KEY: value` line, or a line after a quoted value that ends with `\"`). The `why` says which. Nothing is written. Meta: none.
+`prisma project variable add`, `update` or `delete` got input it cannot use: no `KEY=VALUE` and no `--file`, a key that is not valid (keys contain only uppercase letters, digits, and underscores, and do not start with a digit), an empty value, a value that exceeds 8,192 bytes (UTF-8), a key given alone that is not set in the shell, or a dotenv file that cannot be read, has no assignments, sets a key twice, sets an empty value, sets a value that exceeds 8,192 bytes, or sets a key that cannot be matched to a `KEY=VALUE` line (a `KEY: value` line, or a line after a quoted value that ends with `\"`). The `why` says which. Nothing is written. Meta: none.

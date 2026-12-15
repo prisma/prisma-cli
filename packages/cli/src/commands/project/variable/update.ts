@@ -8,10 +8,7 @@ import {
 } from "@prisma/cli-engine";
 import { CliStructuredError, ok } from "@prisma/cli-engine/protocol";
 import {
-  listEnvVarsInGroup,
-  listVariableGroups,
-  type RawGroupVariable,
-  updateGroupVariable,
+  setGroupVariable,
   variableErrorToStructured,
 } from "../../../lib/variable/api";
 import {
@@ -22,9 +19,10 @@ import { resolveActiveWorkspace } from "../../resources-shared/workspace";
 import { resolvePinnedProject } from "../context";
 import {
   fileFlag,
-  findGroupByName,
+  findExistingKeys,
   groupFlag,
   projectFlag,
+  requireGroup,
   requireGroupName,
   variableFieldRows,
   writeFileAssignments,
@@ -32,7 +30,6 @@ import {
 
 interface WrittenVariable {
   key: string;
-  id: string;
   updatedAt: string;
 }
 
@@ -41,7 +38,7 @@ function updatePresentations(
 ): Presentations {
   return {
     stdout: noDataLines(
-      "Replacing a value has no data; the variable keeps its key and id.",
+      "Replacing a value has no data; the variable keeps its key.",
     ),
     json: () => result,
     next: () => [],
@@ -57,7 +54,6 @@ function updatePresentations(
           result.projectId,
           result.groupName,
           result.key,
-          result.id,
           result.updatedAt,
         ),
       },
@@ -72,7 +68,7 @@ function updateFilePresentations(result: {
   variables: WrittenVariable[];
 }): Presentations {
   return {
-    stdout: () => result.variables.map((v) => `${v.key}\t${v.id}`),
+    stdout: () => result.variables.map((v) => v.key),
     json: () => result,
     next: () => [],
     human: (): Block[] => [
@@ -91,8 +87,8 @@ function updateFilePresentations(result: {
       },
       {
         kind: "table",
-        columns: ["key", "id"],
-        rows: result.variables.map((v) => [v.key, v.id]),
+        columns: ["key"],
+        rows: result.variables.map((v) => [v.key]),
       },
     ],
   };
@@ -160,43 +156,30 @@ export const projectVariableUpdateCommand = defineCommand({
     );
     const projectId = resolved.project.id;
 
-    const groupsResult = await listVariableGroups(
-      ctx.api,
+    const keys = assignments.map((a) => a.key);
+    const existing = await findExistingKeys(
+      ctx,
       projectId,
-      ctx.signal,
+      groupName,
+      keys,
+      args.flags.file,
     );
-    if (groupsResult.isErr()) {
-      throw variableErrorToStructured(
-        "Failed to list variable groups",
-        groupsResult.error,
-      );
-    }
-    const group = findGroupByName(groupName, groupsResult.value);
-
-    const existingResult = await listEnvVarsInGroup(
-      ctx.api,
-      projectId,
-      group.id,
-      ctx.signal,
-    );
-    if (existingResult.isErr()) {
-      throw variableErrorToStructured(
-        "Failed to list existing variables",
-        existingResult.error,
-      );
-    }
-    const existing = new Map<string, RawGroupVariable>(
-      existingResult.value.map((row) => [row.key, row]),
-    );
-    const missing = assignments
-      .map((a) => a.key)
-      .filter((key) => !existing.has(key));
+    const missing = keys.filter((key) => !existing.has(key));
     if (missing.length > 0) {
+      if (args.flags.file === undefined) {
+        // The key read answers 404 for a missing group too.
+        await requireGroup(
+          ctx,
+          projectId,
+          groupName,
+          `Failed to update ${missing[0]}`,
+        );
+      }
       throw new CliStructuredError(
         "VARIABLE.NOT_FOUND",
         missing.length === 1
-          ? `Variable "${missing[0]}" not found in group "${group.name}"`
-          : `${missing.length} variables not found in group "${group.name}"`,
+          ? `Variable "${missing[0]}" not found in group "${groupName}"`
+          : `${missing.length} variables not found in group "${groupName}"`,
         {
           why: `Missing keys: ${missing.join(", ")}. Nothing was written.`,
           meta: { keys: missing },
@@ -205,7 +188,7 @@ export const projectVariableUpdateCommand = defineCommand({
               kind: "user-choice",
               label:
                 args.flags.file === undefined
-                  ? `Use \`prisma project variable add ${missing[0]}=<value> --group ${group.name}\` to create it.`
+                  ? `Use \`prisma project variable add ${missing[0]}=<value> --group ${groupName}\` to create it.`
                   : "Move the missing keys into a separate file and import it with prisma project variable add.",
             },
           ],
@@ -220,13 +203,11 @@ export const projectVariableUpdateCommand = defineCommand({
       key: string;
       value: string;
     }): Promise<WrittenVariable> => {
-      // biome-ignore lint/style/noNonNullAssertion: every key was checked against the group above.
-      const row = existing.get(key)!;
-      const result = await updateGroupVariable(
+      const result = await setGroupVariable(
         ctx.api,
-        group.id,
-        row.id,
         projectId,
+        groupName,
+        key,
         value,
         ctx.signal,
       );
@@ -236,11 +217,7 @@ export const projectVariableUpdateCommand = defineCommand({
           result.error,
         );
       }
-      return {
-        key: result.value.key,
-        id: result.value.id,
-        updatedAt: result.value.updatedAt,
-      };
+      return { key: result.value.key, updatedAt: result.value.updatedAt };
     };
 
     if (args.flags.file !== undefined) {
@@ -253,7 +230,7 @@ export const projectVariableUpdateCommand = defineCommand({
       );
       const result = {
         projectId,
-        groupName: group.name,
+        groupName,
         file: { path: args.flags.file, count: variables.length },
         variables,
       };
@@ -262,7 +239,7 @@ export const projectVariableUpdateCommand = defineCommand({
 
     const result = {
       projectId,
-      groupName: group.name,
+      groupName,
       ...(await replace(assignments[0])),
     };
     return ok(ctx.present({ data: result }, updatePresentations(result)));

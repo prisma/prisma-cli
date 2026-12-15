@@ -7,9 +7,7 @@ import {
 } from "@prisma/cli-engine";
 import { CliStructuredError, ok } from "@prisma/cli-engine/protocol";
 import {
-  createEnvVarInGroup,
-  listEnvVarsInGroup,
-  listVariableGroups,
+  setGroupVariable,
   variableErrorToStructured,
 } from "../../../lib/variable/api";
 import {
@@ -20,7 +18,7 @@ import { resolveActiveWorkspace } from "../../resources-shared/workspace";
 import { resolvePinnedProject } from "../context";
 import {
   fileFlag,
-  findGroupByName,
+  findExistingKeys,
   groupFlag,
   projectFlag,
   requireGroupName,
@@ -30,7 +28,6 @@ import {
 
 interface WrittenVariable {
   key: string;
-  id: string;
   updatedAt: string;
 }
 
@@ -38,7 +35,7 @@ function addPresentations(
   result: { projectId: string; groupName: string } & WrittenVariable,
 ): Presentations {
   return {
-    stdout: () => [result.id],
+    stdout: () => [result.key],
     json: () => result,
     next: () => [],
     human: (): Block[] => [
@@ -53,7 +50,6 @@ function addPresentations(
           result.projectId,
           result.groupName,
           result.key,
-          result.id,
           result.updatedAt,
         ),
       },
@@ -68,7 +64,7 @@ function addFilePresentations(result: {
   variables: WrittenVariable[];
 }): Presentations {
   return {
-    stdout: () => result.variables.map((v) => `${v.key}\t${v.id}`),
+    stdout: () => result.variables.map((v) => v.key),
     json: () => result,
     next: () => [],
     human: (): Block[] => [
@@ -87,8 +83,8 @@ function addFilePresentations(result: {
       },
       {
         kind: "table",
-        columns: ["key", "id"],
-        rows: result.variables.map((v) => [v.key, v.id]),
+        columns: ["key"],
+        rows: result.variables.map((v) => [v.key]),
       },
     ],
   };
@@ -157,41 +153,21 @@ export const projectVariableAddCommand = defineCommand({
     );
     const projectId = resolved.project.id;
 
-    const groupsResult = await listVariableGroups(
-      ctx.api,
+    const keys = assignments.map((a) => a.key);
+    const existing = await findExistingKeys(
+      ctx,
       projectId,
-      ctx.signal,
+      groupName,
+      keys,
+      args.flags.file,
     );
-    if (groupsResult.isErr()) {
-      throw variableErrorToStructured(
-        "Failed to list variable groups",
-        groupsResult.error,
-      );
-    }
-    const group = findGroupByName(groupName, groupsResult.value);
-
-    const existingResult = await listEnvVarsInGroup(
-      ctx.api,
-      projectId,
-      group.id,
-      ctx.signal,
-    );
-    if (existingResult.isErr()) {
-      throw variableErrorToStructured(
-        "Failed to list existing variables",
-        existingResult.error,
-      );
-    }
-    const existingKeys = new Set(existingResult.value.map((row) => row.key));
-    const conflicts = assignments
-      .map((a) => a.key)
-      .filter((key) => existingKeys.has(key));
+    const conflicts = keys.filter((key) => existing.has(key));
     if (conflicts.length > 0) {
       throw new CliStructuredError(
         "VARIABLE.ALREADY_EXISTS",
         conflicts.length === 1
-          ? `Variable "${conflicts[0]}" already exists in group "${group.name}"`
-          : `${conflicts.length} variables already exist in group "${group.name}"`,
+          ? `Variable "${conflicts[0]}" already exists in group "${groupName}"`
+          : `${conflicts.length} variables already exist in group "${groupName}"`,
         {
           why: `Existing keys: ${conflicts.join(", ")}. Nothing was written.`,
           meta: { keys: conflicts },
@@ -207,8 +183,8 @@ export const projectVariableAddCommand = defineCommand({
               ? [
                   {
                     kind: "run-command" as const,
-                    label: `prisma project variable update ${conflicts[0]}=<value> --group ${group.name}`,
-                    command: `prisma project variable update ${conflicts[0]}=<value> --group ${group.name}`,
+                    label: `prisma project variable update ${conflicts[0]}=<value> --group ${groupName}`,
+                    command: `prisma project variable update ${conflicts[0]}=<value> --group ${groupName}`,
                   },
                 ]
               : []),
@@ -224,19 +200,18 @@ export const projectVariableAddCommand = defineCommand({
       key: string;
       value: string;
     }): Promise<WrittenVariable> => {
-      const result = await createEnvVarInGroup(
+      const result = await setGroupVariable(
         ctx.api,
-        { projectId, groupId: group.id, key, value },
+        projectId,
+        groupName,
+        key,
+        value,
         ctx.signal,
       );
       if (result.isErr()) {
         throw variableErrorToStructured(`Failed to add ${key}`, result.error);
       }
-      return {
-        key: result.value.key,
-        id: result.value.id,
-        updatedAt: result.value.updatedAt,
-      };
+      return { key: result.value.key, updatedAt: result.value.updatedAt };
     };
 
     if (args.flags.file !== undefined) {
@@ -249,7 +224,7 @@ export const projectVariableAddCommand = defineCommand({
       );
       const result = {
         projectId,
-        groupName: group.name,
+        groupName,
         file: { path: args.flags.file, count: variables.length },
         variables,
       };
@@ -258,7 +233,7 @@ export const projectVariableAddCommand = defineCommand({
 
     const result = {
       projectId,
-      groupName: group.name,
+      groupName,
       ...(await create(assignments[0])),
     };
     return ok(ctx.present({ data: result }, addPresentations(result)));

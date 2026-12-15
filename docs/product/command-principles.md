@@ -197,7 +197,7 @@ A hostname on a service is one thing to the CLI, although the API accepts the sa
 2. The platform decides which group a branch receives. The production branch receives `production`. A preview branch receives the custom group whose `equals` rule matches its name. If none matches, it receives the custom group with the longest matching `starts-with` prefix. If none matches, it receives `preview`. Groups do not inherit from each other.
 3. Every write names its group with `--group <name>`. No write picks a group by default, so a value cannot reach production by accident, and no write targets a single branch.
 4. `add` and `update` check every key before they write anything: `add` refuses a key that already exists in the group, and `update` refuses a key that does not. `--file` writes the keys one at a time, in file order, and stops at the first failure or cancellation, naming the keys already written.
-5. Values are write-only: `list` shows keys and ids, never values. `list --branch <git-name>` shows the group that branch receives and where each key comes from, and `--service` adds that service's service variables.
+5. Values are write-only: `list` shows keys, never values. `list --branch <git-name>` shows the group that branch receives and where each key comes from, and `--service` adds that service's service variables.
 6. `prisma project env` still manages the older scopes and branch overrides. Every successful `project env` run warns that it will soon be deprecated, and names the command that replaces it.
 
 ## Shared Flag Conventions

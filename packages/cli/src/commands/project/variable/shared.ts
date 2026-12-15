@@ -1,7 +1,13 @@
 /** Flags and utilities shared across the `prisma project variable` commands. */
 import { flag } from "@prisma/cli-engine";
 import { CliStructuredError } from "@prisma/cli-engine/protocol";
-import type { RawVariableGroup } from "../../../lib/variable/api";
+import {
+  getGroupVariable,
+  getVariableGroup,
+  listGroupVariables,
+  type VariableGroup,
+  variableErrorToStructured,
+} from "../../../lib/variable/api";
 import type { VariableAssignment } from "../../../lib/variable/assignment";
 import type { ProjectCommandContext } from "../context";
 
@@ -27,6 +33,42 @@ export const serviceFlag = flag.string({
     "Service name or id; with --branch, also show that service's own service variables",
   placeholder: "id-or-name",
 });
+
+/** The groups every project has. They cannot be renamed, given a rule, or
+ *  deleted, and no custom group can take their names. */
+export const BUILT_IN_GROUP_NAMES: ReadonlySet<string> = new Set([
+  "production",
+  "preview",
+]);
+
+const GROUP_NAME_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+const MAX_GROUP_NAME_LENGTH = 64;
+
+/** Fails with VARIABLE.GROUP_INVALID_NAME unless `name` can name a custom
+ *  group. The API applies the same rule. */
+export function requireValidGroupName(name: string): void {
+  if (
+    GROUP_NAME_RE.test(name) &&
+    name.length <= MAX_GROUP_NAME_LENGTH &&
+    !BUILT_IN_GROUP_NAMES.has(name)
+  ) {
+    return;
+  }
+
+  throw new CliStructuredError(
+    "VARIABLE.GROUP_INVALID_NAME",
+    `"${name}" is not a valid group name`,
+    {
+      why: `Group names use lowercase letters and digits, with a single - between segments. They are at most ${MAX_GROUP_NAME_LENGTH} characters long and are not production or preview.`,
+      nextActions: [
+        {
+          kind: "user-choice",
+          label: "Examples: staging, feat-eu, preview-v2.",
+        },
+      ],
+    },
+  );
+}
 
 /** The group a write targets. A write never picks a group by default, so a
  *  value cannot reach production by accident. */
@@ -54,28 +96,67 @@ export function requireGroupName(
   );
 }
 
-export function findGroupByName(
-  name: string,
-  groups: RawVariableGroup[],
-): RawVariableGroup {
-  const found = groups.find((g) => g.name === name);
-  if (!found) {
-    throw new CliStructuredError(
-      "VARIABLE.GROUP_NOT_FOUND",
-      `Variable group "${name}" not found in this project`,
-      {
-        why: "No group with this name exists.",
-        nextActions: [
-          {
-            kind: "user-choice",
-            label: "Run prisma project variable group list to see all groups.",
-          },
-        ],
-      },
+/** Reads the group by its name, and fails with VARIABLE.GROUP_NOT_FOUND when
+ *  the project has no group with that name. */
+export async function requireGroup(
+  ctx: Pick<ProjectCommandContext, "api" | "signal">,
+  projectId: string,
+  groupName: string,
+  summary: string,
+): Promise<VariableGroup> {
+  const result = await getVariableGroup(
+    ctx.api,
+    projectId,
+    groupName,
+    ctx.signal,
+  );
+  if (result.isErr()) {
+    throw variableErrorToStructured(summary, result.error);
+  }
+  return result.value;
+}
+
+/** The keys among `keys` that the group has. Without a file there is one
+ *  key, and it is read on its own: the API answers 404 for it both when the
+ *  key and when the group is missing, so a missing group looks like a
+ *  missing key. The keys of a file are checked against one listing of the
+ *  group, which fails with VARIABLE.GROUP_NOT_FOUND before anything is
+ *  written when the group is missing. */
+export async function findExistingKeys(
+  ctx: Pick<ProjectCommandContext, "api" | "signal">,
+  projectId: string,
+  groupName: string,
+  keys: readonly string[],
+  file: string | undefined,
+): Promise<Set<string>> {
+  if (file === undefined) {
+    const [key] = keys;
+    const result = await getGroupVariable(
+      ctx.api,
+      projectId,
+      groupName,
+      key,
+      ctx.signal,
     );
+    if (result.isErr()) {
+      throw variableErrorToStructured(`Failed to look up ${key}`, result.error);
+    }
+    return new Set(result.value === null ? [] : [key]);
   }
 
-  return found;
+  const result = await listGroupVariables(
+    ctx.api,
+    projectId,
+    groupName,
+    ctx.signal,
+  );
+  if (result.isErr()) {
+    throw variableErrorToStructured(
+      `Failed to list the variables in group "${groupName}"`,
+      result.error,
+    );
+  }
+  return new Set(result.value.map((variable) => variable.key));
 }
 
 /** Writes a dotenv file's assignments one at a time, in file order. When a
@@ -146,14 +227,12 @@ export function variableFieldRows(
   projectId: string,
   groupName: string,
   key: string,
-  id: string,
   updatedAt: string,
 ): Array<{ label: string; value: string }> {
   return [
     { label: "project", value: projectId },
     { label: "group", value: groupName },
     { label: "key", value: key },
-    { label: "id", value: id },
     { label: "last updated", value: updatedAt },
   ];
 }

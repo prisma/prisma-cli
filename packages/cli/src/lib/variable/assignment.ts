@@ -1,6 +1,7 @@
 // biome-ignore-all lint/performance/useTopLevelRegex: The dotenv key scan keeps its regexes next to the code that uses them.
 /** Reads the KEY=VALUE input of `prisma project variable add` and `update`:
- *  one positional assignment, or every assignment in a dotenv file. */
+ *  one positional assignment, or every assignment in a dotenv file. Also
+ *  checks the key that `delete` names. */
 import { Buffer } from "node:buffer";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
@@ -52,14 +53,20 @@ function invalidKeyReason(key: string): string | null {
   return null;
 }
 
-function validateKey(key: string, command: WriteCommand): void {
+/** Fails with VARIABLE.USAGE_ERROR unless `key` is a valid variable key. */
+export function validateKey(
+  key: string,
+  command: WriteCommand | "delete",
+): void {
   const reason = invalidKeyReason(key);
   if (reason !== null) {
     throw usageError(
       `Variable key "${key}" is not valid`,
       reason,
       "Use a key such as STRIPE_KEY.",
-      `prisma project variable ${command} STRIPE_KEY=value --group production`,
+      command === "delete"
+        ? "prisma project variable delete STRIPE_KEY --group production"
+        : `prisma project variable ${command} STRIPE_KEY=value --group production`,
     );
   }
 }
