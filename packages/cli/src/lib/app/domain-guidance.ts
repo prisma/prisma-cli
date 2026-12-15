@@ -92,11 +92,32 @@ export function cannotBecomeActive(
   );
 }
 
+/** The full `service domain` commands for this hostname's service. */
+export interface DomainGuidanceCommands {
+  wait: string;
+  retry: string;
+}
+
+/**
+ * The API names a certificate's failure reason only when DNS caused it. A
+ * CAA record that forbids the certificate authority is another cause, and
+ * a retry cannot succeed until the record changes, while each retry uses
+ * one of the workspace's certificate orders.
+ */
+function certificateFailureFix(
+  domain: DomainGuidanceInput,
+  retry: string,
+): string | null {
+  if (domain.failureReason) {
+    return null;
+  }
+  return `If the domain has a CAA record, change it to allow the certificate authority Prisma uses before you run ${retry}. Until it does, every retry fails and uses one of the workspace's 10 certificate orders per hour.`;
+}
+
 /** What a hostname that is not serving yet waits on. Null once it serves. */
 export function domainStateGuidance(
   domain: DomainGuidanceInput,
-  /** The full `service domain retry` command for this hostname's service. */
-  retry: string,
+  { wait, retry }: DomainGuidanceCommands,
 ): DomainStateGuidance | null {
   const records = formatRecords(domain.dnsRecords);
   const routingRecords = formatRecords(
@@ -118,7 +139,7 @@ export function domainStateGuidance(
       return {
         failed: false,
         waitingOn: "Proof in DNS that this workspace owns the domain.",
-        fix: `Publish ${records} at your DNS provider, then run ${retry}. ${apexNote}`,
+        fix: `Publish ${records} at your DNS provider, then run ${wait}. ${apexNote}`,
       };
     case "no_service":
       return {
@@ -148,8 +169,8 @@ export function domainStateGuidance(
           ? `The hostname's DNS does not point at Prisma. The platform reported: ${domain.dnsDetail}`
           : "The hostname's DNS does not point at Prisma.",
         fix: routingRecords
-          ? `Publish ${routingRecords} at your DNS provider, then run ${retry}. ${apexNote}`
-          : `Point the hostname at Prisma, then run ${retry}.`,
+          ? `Publish ${routingRecords} at your DNS provider, then run ${wait}. ${apexNote}`
+          : `Point the hostname at Prisma, then run ${wait}.`,
       };
     case "provisioning_certificate":
       return {
@@ -158,7 +179,11 @@ export function domainStateGuidance(
         fix: null,
       };
     case "certificate_failed":
-      return { failed: true, waitingOn: certificateFailure(domain), fix: null };
+      return {
+        failed: true,
+        waitingOn: certificateFailure(domain),
+        fix: certificateFailureFix(domain, retry),
+      };
     case "updating":
       return {
         failed: false,

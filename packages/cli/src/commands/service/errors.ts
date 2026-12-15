@@ -4,6 +4,7 @@ import { CLI_NAME } from "../../cli-name";
 import { formatCommandArgument } from "../../command-arguments";
 import { DomainApiError, type DomainRecord } from "../../lib/app/app-provider";
 import {
+  type DomainGuidanceCommands,
   domainStateGuidance,
   waitsForPlatform,
 } from "../../lib/app/domain-guidance";
@@ -17,6 +18,16 @@ export function domainRecoveryCommand(
   target: ServiceDomainTarget,
 ): string {
   return `service domain ${command} ${formatCommandArgument(hostname)} --service ${formatCommandArgument(target.service.id)} --project ${formatCommandArgument(target.project.id)} --branch ${formatCommandArgument(target.branch.name)}`;
+}
+
+export function domainGuidanceCommands(
+  hostname: string,
+  target: ServiceDomainTarget,
+): DomainGuidanceCommands {
+  return {
+    wait: `${CLI_NAME} ${domainRecoveryCommand("wait", hostname, target)}`,
+    retry: `${CLI_NAME} ${domainRecoveryCommand("retry", hostname, target)}`,
+  };
 }
 
 export function runCommandAction(label: string, command: string): NextAction {
@@ -393,7 +404,7 @@ export function domainVerificationFailedError(
 ): CliStructuredError {
   const guidance = domainStateGuidance(
     { ...domain, serviceId: domain.appId },
-    `${CLI_NAME} ${domainRecoveryCommand("retry", hostname, target)}`,
+    domainGuidanceCommands(hostname, target),
   );
   return new CliStructuredError(
     "SERVICE.DOMAIN_VERIFICATION_FAILED",
@@ -428,7 +439,7 @@ export function domainVerificationTimeoutError(
 ): CliStructuredError {
   const guidance = domainStateGuidance(
     { ...domain, serviceId: domain.appId },
-    `${CLI_NAME} ${domainRecoveryCommand("retry", hostname, target)}`,
+    domainGuidanceCommands(hostname, target),
   );
   return new CliStructuredError(
     "SERVICE.DOMAIN_VERIFICATION_TIMEOUT",

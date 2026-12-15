@@ -199,7 +199,7 @@ describe("prisma service domain wait", () => {
       routes: waitRoutes(
         [
           provisioning(),
-          certificateFailedRecord("CAA record forbids the issuer"),
+          certificateFailedRecord("dns: the CNAME points at old.example.net"),
           activeRecord(),
         ],
         reads,
@@ -219,7 +219,7 @@ describe("prisma service domain wait", () => {
     expect(frame.error).toMatchObject({
       code: "SERVICE.DOMAIN_VERIFICATION_FAILED",
       summary: 'Custom domain "shop.acme.com" cannot become active',
-      why: "Provisioning failed. The platform reported: CAA record forbids the issuer",
+      why: "Provisioning failed. The platform reported: dns: the CNAME points at old.example.net",
       meta: { state: "certificate_failed" },
     });
     expect(frame.error.nextActions).toEqual([
@@ -330,7 +330,7 @@ describe("prisma service domain wait", () => {
     expect(frame.error.nextActions).toEqual([
       {
         kind: "user-choice",
-        label: `Publish CNAME shop.acme.com -> switchboard.cdg.prisma.build at your DNS provider, then run prisma service domain retry shop.acme.com --service svc_1 --project proj_1 --branch main. ${APEX_NOTE}`,
+        label: `Publish CNAME shop.acme.com -> switchboard.cdg.prisma.build at your DNS provider, then run prisma service domain wait shop.acme.com --service svc_1 --project proj_1 --branch main. ${APEX_NOTE}`,
       },
       {
         kind: "run-command",

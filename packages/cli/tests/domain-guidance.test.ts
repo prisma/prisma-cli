@@ -41,11 +41,14 @@ function input(overrides: Partial<GuidanceInput>): GuidanceInput {
   };
 }
 
-const RETRY =
-  "prisma service domain retry shop.acme.com --service svc_1 --project proj_1 --branch main";
+const COMMANDS = {
+  wait: "prisma service domain wait shop.acme.com --service svc_1 --project proj_1 --branch main",
+  retry:
+    "prisma service domain retry shop.acme.com --service svc_1 --project proj_1 --branch main",
+};
 
 function guidance(domain: GuidanceInput) {
-  return domainStateGuidance(domain, RETRY);
+  return domainStateGuidance(domain, COMMANDS);
 }
 
 describe("domainStateGuidance", () => {
@@ -59,7 +62,7 @@ describe("domainStateGuidance", () => {
     ).toEqual({
       failed: false,
       waitingOn: "Proof in DNS that this workspace owns the domain.",
-      fix: `Publish TXT _prisma-verification.shop.acme.com -> prisma-verification=3f9a and CNAME shop.acme.com -> switchboard.cdg.prisma.build at your DNS provider, then run prisma service domain retry shop.acme.com --service svc_1 --project proj_1 --branch main. ${APEX_NOTE}`,
+      fix: `Publish TXT _prisma-verification.shop.acme.com -> prisma-verification=3f9a and CNAME shop.acme.com -> switchboard.cdg.prisma.build at your DNS provider, then run prisma service domain wait shop.acme.com --service svc_1 --project proj_1 --branch main. ${APEX_NOTE}`,
     });
   });
 
@@ -178,7 +181,7 @@ describe("domainStateGuidance", () => {
       failed: false,
       waitingOn:
         "The hostname's DNS does not point at Prisma. The platform reported: the CNAME points at old.example.net",
-      fix: `Publish CNAME shop.acme.com -> switchboard.cdg.prisma.build at your DNS provider, then run prisma service domain retry shop.acme.com --service svc_1 --project proj_1 --branch main. ${APEX_NOTE}`,
+      fix: `Publish CNAME shop.acme.com -> switchboard.cdg.prisma.build at your DNS provider, then run prisma service domain wait shop.acme.com --service svc_1 --project proj_1 --branch main. ${APEX_NOTE}`,
     });
   });
 
@@ -188,7 +191,7 @@ describe("domainStateGuidance", () => {
     ).toEqual({
       failed: false,
       waitingOn: "The hostname's DNS does not point at Prisma.",
-      fix: "Point the hostname at Prisma, then run prisma service domain retry shop.acme.com --service svc_1 --project proj_1 --branch main.",
+      fix: "Point the hostname at Prisma, then run prisma service domain wait shop.acme.com --service svc_1 --project proj_1 --branch main.",
     });
   });
 
@@ -205,13 +208,13 @@ describe("domainStateGuidance", () => {
       guidance(
         input({
           state: "certificate_failed",
-          failureReason: "CAA record forbids the issuer",
+          failureReason: "dns: the CNAME points at old.example.net",
         }),
       ),
     ).toEqual({
       failed: true,
       waitingOn:
-        "Provisioning failed. The platform reported: CAA record forbids the issuer",
+        "Provisioning failed. The platform reported: dns: the CNAME points at old.example.net",
       fix: null,
     });
   });
@@ -241,13 +244,24 @@ describe("domainStateGuidance", () => {
     );
   });
 
-  it("reports a certificate failure without a reason as a failure we cannot explain", () => {
+  it("reports a certificate failure without a reason as a failure we cannot explain, and asks to check a CAA record before retrying", () => {
     expect(guidance(input({ state: "certificate_failed" }))).toEqual({
       failed: true,
       waitingOn:
         "Provisioning failed for reasons we are not sure about. You can try again, or contact support.",
-      fix: null,
+      fix: "If the domain has a CAA record, change it to allow the certificate authority Prisma uses before you run prisma service domain retry shop.acme.com --service svc_1 --project proj_1 --branch main. Until it does, every retry fails and uses one of the workspace's 10 certificate orders per hour.",
     });
+  });
+
+  it("asks to check a CAA record when a failed certificate has no reason of its own, though the platform reported on the DNS", () => {
+    expect(
+      guidance(
+        input({
+          state: "certificate_failed",
+          dnsDetail: "the CNAME points at switchboard.cdg.prisma.build",
+        }),
+      )?.fix,
+    ).toContain("If the domain has a CAA record");
   });
 
   it("asks nothing while the platform updates the hostname", () => {
