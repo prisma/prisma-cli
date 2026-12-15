@@ -38,21 +38,21 @@ describeCommand("build list", () => {
   it("lists the project's builds, including one just reported", async () => {
     const run = await scratch.run(["build", "list"]);
     const result = run.envelope.result as {
-      readonly projectId: string;
-      readonly builds: ReadonlyArray<{
+      readonly context: { readonly project: { readonly id: string } };
+      readonly items: ReadonlyArray<{
         readonly id: string;
         readonly state: string;
-        readonly branchName: string;
+        readonly branch: { readonly name: string };
       }>;
     };
 
     expect(run.exitCode).toBe(0);
-    expect(result.projectId).toBe(scratch.project().id);
-    expect(result.builds).toContainEqual(
+    expect(result.context.project.id).toBe(scratch.project().id);
+    expect(result.items).toContainEqual(
       expect.objectContaining({
         id: buildId,
         state: "pending",
-        branchName: "main",
+        branch: { name: "main" },
       }),
     );
   });
