@@ -1,4 +1,5 @@
 /** The `project transfer` command. */
+
 import {
   type Block,
   defineCommand,
@@ -32,6 +33,7 @@ import {
   resolveProjectForSetup,
   toProjectSummary,
 } from "../../lib/project/setup";
+import { serializeProjectTransfer } from "../../presenters/project";
 import type { ProjectTransferResult } from "../../types/project";
 import { resolveActiveWorkspace } from "../resources-shared/workspace";
 import {
@@ -131,7 +133,7 @@ function transferPresentations(
     stdout: noDataLines(
       "A transfer moves the project to another workspace and leaves nothing here to pass on.",
     ),
-    json: () => result,
+    json: () => serializeProjectTransfer(result),
     human: (): Block[] => [
       { kind: "summary", status: "ok", text: "Transferring project." },
       {

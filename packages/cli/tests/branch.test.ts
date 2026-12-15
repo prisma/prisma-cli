@@ -4,8 +4,8 @@ import path from "node:path";
 import type { ManagementApiClient } from "@prisma/cli-engine";
 import { createTestCli, mintTestJwt } from "@prisma/cli-engine/testing";
 import { describe, expect, it } from "vitest";
-
 import { branchListCommand } from "../src/commands/branch/list";
+import { printedResult } from "./helpers/printed-result";
 
 const ACME_SESSION = {
   workspaceId: "ws_1",
@@ -268,6 +268,8 @@ describe("prisma branch list", () => {
     );
 
     expect(result.exitCode).toBe(0);
+
+    printedResult(result.stdout);
 
     expect(result.envelope).toMatchObject({
       ok: true,

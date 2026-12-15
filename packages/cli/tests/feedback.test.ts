@@ -3,8 +3,8 @@ import type { AddressInfo } from "node:net";
 import type { Envelope } from "@prisma/cli-engine";
 import { createTestCli } from "@prisma/cli-engine/testing";
 import { afterEach, describe, expect, it } from "vitest";
-
 import { feedbackCommand } from "../src/commands/feedback";
+import { printedResult } from "./helpers/printed-result";
 import { mountsFor } from "./service-testkit";
 
 /** The client identifies itself by the binary's name, which the rename
@@ -107,7 +107,7 @@ describe("prisma feedback", () => {
     expect(result.presented?.data).toEqual({
       id: "fb_test",
       email: null,
-      context: {
+      client: {
         cliVersion: expect.any(String),
         runtime: { name: "node", version: "v22.12.0" },
         platform: "linux",
@@ -119,8 +119,8 @@ describe("prisma feedback", () => {
       message: "loving the deploy flow",
       meta: {
         cliVersion: (
-          result.presented?.data as { context: { cliVersion: string } }
-        ).context.cliVersion,
+          result.presented?.data as { client: { cliVersion: string } }
+        ).client.cliVersion,
         nodeVersion: "v22.12.0",
         platform: "linux",
         arch: "x64",
@@ -155,7 +155,7 @@ describe("prisma feedback", () => {
     const envelope = completedFrame(result);
     expect(envelope.commandId).toBe("feedback");
     expect(envelope.result).toMatchObject({ id: "fb_test" });
-    expect(JSON.parse(result.stdout).result).not.toHaveProperty("email");
+    expect(printedResult(result.stdout)).not.toHaveProperty("email");
   });
 
   it("reports a null id when the service response has none", async () => {

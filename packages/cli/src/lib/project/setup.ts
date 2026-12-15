@@ -102,13 +102,15 @@ function localStateWriteFailedError(
 }
 
 export function toProjectSummary(
-  project: Pick<ProjectCandidate, "id" | "name" | "url" | "region">,
+  project: Pick<ProjectCandidate, "id" | "name" | "url" | "defaultRegion">,
 ): ProjectSummary {
   return {
     id: project.id,
     name: project.name,
     ...(project.url ? { url: project.url } : {}),
-    ...(project.region === undefined ? {} : { region: project.region }),
+    ...(project.defaultRegion === undefined
+      ? {}
+      : { defaultRegion: project.defaultRegion }),
   };
 }
 

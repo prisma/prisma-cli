@@ -1,6 +1,14 @@
 import type { AuthWorkspace } from "../../types/auth";
-import type { BranchKind } from "../../types/branch";
+import type { BranchRole } from "../../types/branch";
 import type { ProjectRef, ProjectSummary } from "../../types/project";
+
+/** The branch a service command acted on: `id` when the branch exists,
+ *  and its role. */
+export interface ServiceBranch {
+  id?: string;
+  name: string;
+  role: BranchRole;
+}
 
 export interface ServiceSummary {
   id: string;
@@ -28,13 +36,13 @@ export interface ServiceListEntry {
 
 export interface ServiceListResult {
   project: ProjectRef;
-  branch: string;
+  branch: ServiceBranch;
   services: ServiceListEntry[];
 }
 
 export interface ServiceCreateResult {
   project: ProjectRef;
-  branch: string;
+  branch: ServiceBranch;
   service: ServiceListEntry;
   /** True when a service of that name already existed on the branch and
    *  this run returned it instead of creating a second one. */
@@ -73,16 +81,20 @@ export interface ServicePromoteResult {
   version: ServiceVersionSummary;
   /** The address the service now serves on, when known. */
   liveUrl?: string;
+  /** False when the version was already live, and nothing ran. */
+  changed: boolean;
 }
 
 export interface ServiceRollbackResult {
   project: ProjectRef;
-  branch: string;
+  branch: ServiceBranch;
   service: ServiceSummary;
   version: ServiceVersionSummary;
   previousLiveVersionId: string | null;
   /** The address the service now serves on, when known. */
   liveUrl?: string;
+  /** False when the version was already live, and nothing ran. */
+  changed: boolean;
 }
 
 /** What `service version start` and `stop` report. `alreadyInState`
@@ -102,7 +114,7 @@ export interface ServiceVersionDeleteResult {
 
 export interface ServiceDeleteResult {
   project: ProjectRef;
-  branch: string;
+  branch: ServiceBranch;
   service: ServiceSummary;
   deleted: true;
   /** How many versions the deletion removed with the service. */
@@ -172,7 +184,9 @@ export interface ServiceDomainTarget {
   project: ProjectSummary;
   branch: {
     name: string;
-    kind: BranchKind;
+    /** Left out when the branch does not exist yet. */
+    id?: string;
+    role: BranchRole;
   };
   service: ServiceSummary;
 }

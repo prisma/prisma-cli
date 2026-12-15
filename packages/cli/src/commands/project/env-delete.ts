@@ -15,7 +15,7 @@ import {
 } from "../../controllers/app-env-api";
 import { formatScopeLabel } from "../../lib/app/env-config";
 import { runCommand, userChoice } from "../../lib/app/env-errors";
-import { scopeLabel } from "../../presenters/app-env";
+import { scopeLabel, serializeEnvDelete } from "../../presenters/app-env";
 import type { EnvRmResult } from "../../types/app-env";
 import { projectRef } from "../../types/project";
 import {
@@ -31,7 +31,7 @@ const TITLE = "Deleting the environment variable from the scope.";
 function deletePresentations(result: EnvRmResult): Presentations {
   return {
     stdout: noDataLines("A delete has no data; its exit code is the result."),
-    json: () => result,
+    json: () => serializeEnvDelete(result),
     next: () => [],
     human: (): Block[] => [
       { kind: "summary", status: "info", text: TITLE },

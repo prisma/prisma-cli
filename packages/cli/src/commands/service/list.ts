@@ -6,6 +6,7 @@ import type { ServiceListResult } from "./results";
 import {
   listServices,
   resolveServiceProjectContext,
+  serviceBranch,
   serviceProvider,
   toServiceListEntry,
 } from "./target";
@@ -47,7 +48,7 @@ export const serviceListCommand = defineCommand({
 
     const result: ServiceListResult = {
       project: projectRef(target.project),
-      branch: target.branch.name,
+      branch: serviceBranch(target.branch),
       services: services.map(toServiceListEntry),
     };
     return ok(ctx.present({ data: result }, listPresentations(result)));

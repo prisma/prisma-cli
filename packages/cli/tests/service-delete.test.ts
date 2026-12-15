@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { printedResult } from "./helpers/printed-result";
 import {
   makeServiceCli,
   page,
@@ -27,7 +28,7 @@ describe("prisma service delete", () => {
     expect(result.exitCode).toBe(0);
     expect(result.presented?.data).toEqual({
       project: { id: "proj_1", name: "acme-app" },
-      branch: "main",
+      branch: expect.objectContaining({ name: "main", role: "production" }),
       service: { id: "svc_1", name: "hello-world" },
       deleted: true,
       versionsDeleted: 2,
@@ -100,6 +101,7 @@ describe("prisma service delete", () => {
     );
 
     expect(result.exitCode).toBe(0);
+    printedResult(result.stdout);
     const frame = result.envelope;
     if (frame === undefined || !frame.ok) {
       throw new Error("expected a completed envelope");
@@ -183,6 +185,7 @@ describe("prisma service delete", () => {
     );
 
     expect(result.exitCode).toBe(0);
+    printedResult(result.stdout);
     const frame = result.envelope;
     if (frame === undefined || !frame.ok) {
       throw new Error("expected a completed envelope");
@@ -368,7 +371,9 @@ describe("prisma service delete", () => {
       },
     );
     expect(deleted.exitCode).toBe(0);
-    expect(deleted.presented?.data).toMatchObject({ branch: "trunk" });
+    expect(deleted.presented?.data).toMatchObject({
+      branch: { name: "trunk" },
+    });
     expect(askedBranches).toEqual(["trunk", "trunk"]);
   });
 

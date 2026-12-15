@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { printedResult } from "./helpers/printed-result";
 import {
   makeServiceCli,
   presentedSummary,
@@ -206,6 +207,7 @@ describe("prisma service version stop", () => {
     );
 
     expect(result.exitCode).toBe(0);
+    printedResult(result.stdout);
     const frame = result.envelope;
     if (frame === undefined || !frame.ok) {
       throw new Error("expected a completed envelope");

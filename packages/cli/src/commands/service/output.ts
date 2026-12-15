@@ -32,17 +32,6 @@ function present<T>(value: T | null | undefined): T | undefined {
   return value ?? undefined;
 }
 
-export interface BranchRef {
-  name: string;
-}
-
-/** A branch named with its role, as `branch list` reports it. */
-export interface BranchWithRole {
-  name: string;
-  /** `production` or `preview`. */
-  role: string;
-}
-
 export interface VersionOutput {
   id: string;
   /** The Management API's status of the version, such as `running` or
@@ -98,7 +87,19 @@ export interface DomainOutput {
   setupUrl?: string;
   createdAt: string;
   updatedAt: string;
-  dnsRecords: ServiceDomainSummary["dnsRecords"];
+  dnsRecords: DnsRecordOutput[];
+}
+
+/** A DNS record still to publish. */
+export interface DnsRecordOutput {
+  /** The condition it satisfies. Known values: ownershipVerified,
+   *  dnsPointsAtSwitchboard. The Management API owns the set. */
+  condition: string;
+  /** Known values: TXT, CNAME. The Management API owns the set. */
+  type: string;
+  name: string;
+  value: string;
+  ttl: number;
 }
 
 export function versionOutput(version: ServiceVersionSummary): VersionOutput {
@@ -161,7 +162,7 @@ function domainTarget(target: ServiceDomainTarget) {
   return {
     workspace: target.workspace,
     project: { id: target.project.id, name: target.project.name },
-    branch: { name: target.branch.name, role: target.branch.kind },
+    branch: target.branch,
     service: target.service,
   };
 }
@@ -170,7 +171,7 @@ export function serializeServiceList(result: ServiceListResult) {
   return {
     context: {
       project: result.project,
-      branch: { name: result.branch } satisfies BranchRef,
+      branch: result.branch,
     },
     items: result.services.map(serviceListItem),
     count: result.services.length,
@@ -180,7 +181,7 @@ export function serializeServiceList(result: ServiceListResult) {
 export function serializeServiceCreate(result: ServiceCreateResult) {
   return {
     project: result.project,
-    branch: { name: result.branch } satisfies BranchRef,
+    branch: result.branch,
     service: serviceListItem(result.service),
     /** False when a service of that name already existed on the branch
      *  and this run returned it. */
@@ -230,17 +231,19 @@ export function serializePromote(result: ServicePromoteResult) {
     service: result.service,
     version: versionOutput(result.version),
     liveUrl: result.liveUrl,
+    changed: result.changed,
   };
 }
 
 export function serializeRollback(result: ServiceRollbackResult) {
   return {
     project: result.project,
-    branch: { name: result.branch } satisfies BranchRef,
+    branch: result.branch,
     service: result.service,
     version: versionOutput(result.version),
     previousLiveVersion: ref(result.previousLiveVersionId),
     liveUrl: result.liveUrl,
+    changed: result.changed,
   };
 }
 
@@ -263,7 +266,7 @@ export function serializeVersionDelete(result: ServiceVersionDeleteResult) {
 export function serializeServiceDelete(result: ServiceDeleteResult) {
   return {
     project: result.project,
-    branch: { name: result.branch } satisfies BranchRef,
+    branch: result.branch,
     service: result.service,
     versionsDeleted: result.versionsDeleted,
   };

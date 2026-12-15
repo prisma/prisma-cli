@@ -4,6 +4,7 @@
  * layouts npm and pnpm produce, a workspace with two members, and every
  * state a copy can be in.
  */
+
 import {
   chmod,
   lstat,
@@ -18,7 +19,6 @@ import path from "node:path";
 import { realpathOr } from "@prisma/cli-engine";
 import { createTestCli } from "@prisma/cli-engine/testing";
 import { describe, expect, it } from "vitest";
-
 import { skillsCommandFamily } from "../src/commands/skills/family";
 import type {
   SkillsListResult,
@@ -29,6 +29,7 @@ import {
   agentSkillDirs,
   DEFAULT_AGENTS,
 } from "../src/lib/skills/allowlist";
+import { printedResult } from "./helpers/printed-result";
 import {
   installPackage,
   isolateModuleResolution,
@@ -1065,7 +1066,7 @@ describe("skills list", () => {
     });
 
     expect(run.stdout).not.toContain(":null");
-    const targets = JSON.parse(run.stdout).result.skills[0]?.targets ?? [];
+    const targets = printedResult(run.stdout).skills[0]?.targets ?? [];
     expect(
       targets.find(
         (target: { dir: string }) => target.dir === ".agents/skills",

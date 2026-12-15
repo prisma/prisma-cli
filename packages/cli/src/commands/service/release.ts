@@ -51,15 +51,9 @@ export function resolveRollbackTarget(
  * `endpoint` event for the promoted URL, and a warning message when the
  * SDK reports a promotion failure before rejecting.
  */
-/** What a promotion reported that its result carries. */
-export interface PromoteOutcome {
-  liveUrl?: string;
-}
-
 export function promoteProgressReporter(
   ctx: Pick<ServiceContext, "report">,
   deploymentId: string,
-  outcome: PromoteOutcome = {},
 ): PromoteProgress {
   let previousStatus: string | null = null;
   const status = (next: string) => {
@@ -84,7 +78,6 @@ export function promoteProgressReporter(
     onPromoted: (appEndpointDomain) => {
       status("promoted");
       if (appEndpointDomain) {
-        outcome.liveUrl = `https://${appEndpointDomain}`;
         ctx.report({
           kind: "endpoint",
           name: "live",
@@ -108,15 +101,9 @@ export function promoteProgressReporter(
  * delete phases become `progress` counts and the terminal delete becomes
  * a `status` event for the service.
  */
-/** What an app teardown reported that its result carries. */
-export interface DestroyOutcome {
-  versionsDeleted: number;
-}
-
 export function destroyProgressReporter(
   ctx: Pick<ServiceContext, "report">,
   serviceName: string,
-  outcome: DestroyOutcome = { versionsDeleted: 0 },
 ): DestroyAppProgress {
   let stopping = 0;
   let stopped = 0;
@@ -153,7 +140,6 @@ export function destroyProgressReporter(
     },
     onDeploymentDeleted: () => {
       deleted += 1;
-      outcome.versionsDeleted = deleted;
       ctx.report({
         kind: "progress",
         step: "delete-versions",

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { printedResult } from "./helpers/printed-result";
 import {
   makeServiceCli,
   page,
@@ -171,6 +172,7 @@ describe("prisma service open", () => {
       name: "Live URL",
       url: "https://hello.prisma.app",
     });
+    printedResult(result.stdout);
     const last = result.envelope;
     if (last === undefined || !last.ok) {
       throw new Error("expected a completed envelope");

@@ -1,5 +1,4 @@
 export type BranchRole = "preview" | "production";
-export type BranchKind = BranchRole;
 
 export interface BranchSummary {
   id: string;

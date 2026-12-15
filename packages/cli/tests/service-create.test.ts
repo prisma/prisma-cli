@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { printedResult } from "./helpers/printed-result";
 
 import {
   makeServiceCli,
@@ -66,7 +67,7 @@ describe("prisma service create", () => {
     expect(result.events).toEqual([]);
     expect(result.presented?.data).toEqual({
       project: { id: "proj_1", name: "acme-app" },
-      branch: "main",
+      branch: expect.objectContaining({ name: "main", role: "production" }),
       service: {
         id: "svc_new",
         name: "worker",
@@ -187,7 +188,7 @@ describe("prisma service create", () => {
     expect(created.bodies).toEqual([
       expect.objectContaining({ branchId: "br_trunk" }),
     ]);
-    expect(result.presented?.data).toMatchObject({ branch: "trunk" });
+    expect(result.presented?.data).toMatchObject({ branch: { name: "trunk" } });
   });
 
   it("without --branch, on a project with no branches, creates a branch named main", async () => {
@@ -272,7 +273,9 @@ describe("prisma service create", () => {
     expect(created.bodies).toEqual([
       expect.objectContaining({ branchId: "br_feature" }),
     ]);
-    expect(result.presented?.data).toMatchObject({ branch: "feature" });
+    expect(result.presented?.data).toMatchObject({
+      branch: { name: "feature" },
+    });
   });
 
   it("without --branch, on a project whose branches include no default, refuses instead of using main", async () => {
@@ -407,6 +410,7 @@ describe("prisma service create", () => {
     );
 
     expect(result.exitCode).toBe(0);
+    printedResult(result.stdout);
     const frame = result.envelope;
     if (frame === undefined || !frame.ok) {
       throw new Error("expected a completed envelope");
@@ -420,7 +424,7 @@ describe("prisma service create", () => {
     });
     // No live url and no live version until the first promote: left out
     // of the JSON a script reads.
-    expect(JSON.parse(result.stdout).result.service).toEqual({
+    expect(printedResult(result.stdout).service).toEqual({
       id: "svc_new",
       name: "worker",
       region: "eu-central-1",

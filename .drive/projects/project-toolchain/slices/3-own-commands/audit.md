@@ -165,61 +165,79 @@ Each owner is the Management API SDK's resource (`/v1/<resource>`), unless the c
 
 ## Changed fields (3b)
 
-Every field 3b renamed or removed in a `--json` result, for create-prisma's slice. "Left out" means the field is now absent instead of `null`. Readers create-prisma has today are marked **create-prisma**.
+Every field 3b renamed or removed in a `--json` result, compared with `main` before 3b, as the branch leaves it. Slice 6 and any `cli-breaks.json` entries are written from this list. "Left out" means the field is now absent where it was `null`. Fields create-prisma reads today are marked **create-prisma**.
 
-### Dispatch 1: names and absent values
+### `auth`
 
-- `auth login`, `auth workspace use`, `auth workspace logout`: `workspace.name`, `user` and `user.{id, email, name}` are left out when unknown.
-- `auth workspace use` (**create-prisma** reads `workspace`, which is unchanged): `previousWorkspaceId` → `previousWorkspace{id, name}`.
-- `auth workspace logout`: `wasSelected` → `wasCurrent`.
-- `auth workspace list` (**create-prisma**): `items[].workspaceId`/`workspaceName` → `items[].workspace{id, name}`; `context.currentWorkspaceId` → `context.currentWorkspace{id, name}`; `user` and `expiresAt` left out when unknown.
-- `project list` (**create-prisma**, which reads `items[].id` and `name`, both unchanged): `context.workspace` (a name) → `{id, name}`; `items[].status` removed; `items[]` gain `region`, `url`; `localBinding` left out when not read.
-- `project show`, `create`, `link`, `rename`, `delete`, `transfer`: `project.defaultRegion` → `project.region`. `project show` keeps its `null`s.
-- `project transfer`: `recipient.workspaceId`/`workspaceName` → `recipient.workspace{id, name}`, left out for a recipient token.
-- `project env add`, `update`, `delete`: `projectId` → `project{id, name}`.
-- `project env list`: `projectId`, `scope`, `target` → `context.{project, scope, target}`; `context.target` was a label, now the object; `items[]` were `{name: "KEY (source)", id, status}`, now the variables; `variables` removed.
-- `postgres` (all): `projectId`/`projectName` → `project{id, name}`. Database objects: `projectId` removed, `branchId`/`branchName` → `branch{id, name}`, nulls left out. Connection objects: `databaseId` removed.
-- `postgres list`: `branchName` → `context.branch{name}`; `databases` removed (`items` are the databases); `items[].status: "default"` → `items[].isDefault`.
-- `postgres connection list`, `backup list`: `context.project`/`context.database` names → objects; `connections`, `backups` removed.
-- `postgres backup restore`: `source{databaseId, backupId}` → `restoredFrom{database{id}, backup{id}}`.
-- `postgres usage`: unreported `used`, `unit`, `period.*`, `generatedAt` left out.
-- `bucket list`: `projectId`/`projectName`/`branchName` → `context.project`, `context.branch`; `buckets` removed; `branchId` → `branch{id}`.
-- `bucket create`: `projectId`/`projectName` → `project`.
-- `bucket key list`: `context.bucket` (an id) → `{id}`; `bucketId`, `keys` removed.
-- `bucket key create`: `bucketId`/`bucketName` → `bucket{id, name}`.
-- `branch list`: `projectId`/`projectName` → `context.project`; `branches` → `items`; `envMap` removed.
-- `build list`: `projectId`/`projectName` → `context.project`; `builds` → `items`; `branchName` → `branch{name}`; null `failingStep`, `errorMessage` left out.
-- `build logs`: `buildId` → `build{id}`; null `job.conclusion` left out.
-- `service` (all): `projectId` → `project{id, name}`; `branch` (a string) → `branch{name}`.
-- `service list`: `services` → `items`; `liveVersionId` → `liveVersion{id}`; null `region`, `liveUrl` left out.
-- `service create`: `existing` → `changed` (inverted).
-- `service open`: `url` → `liveUrl`.
-- `service show`: null `liveVersion`, `liveUrl` left out.
-- `service version list`: `versions` → `items`, with `context{project, service}`.
-- Versions: null `url`, `live` left out.
-- `service version rollback`: `previousLiveVersionId` → `previousLiveVersion{id}`.
-- `service version start`, `stop`: `alreadyInState` → `changed` (inverted).
-- `service version delete`: `versionId` → `version{id}`.
-- `service domain` (all): `branch.kind` → `branch.role`. Domain objects: `serviceId` → `service{id}`; `heldBy.{workspaceId, projectId, serviceId}` → `heldBy.{workspace, project, service}{id}`; nulls left out.
-- `service domain add`: `existing` → `changed` (inverted).
-- `init`, `skills sync`, `skills list`, `feedback`: null fields left out (`script`, `agents`, `sync`, `library`, `syncedVersion`, `id`, `email`).
+- `auth login`: `workspace.name`, `user` and `user.{id, email, name}` left out when unknown.
+- `auth workspace use` (**create-prisma** reads `workspace{id, name}`): `workspace.name` is still `null` when unknown, unchanged, until create-prisma accepts an absent field. `user` left out when unknown. `previousWorkspaceId` → `previousWorkspace{id, name}`.
+- `auth workspace logout`: `workspace.name` and `user` left out when unknown. `wasSelected` → `wasCurrent`.
+- `auth workspace list` (**create-prisma** reads `items[].workspaceId`, `workspaceName`, `current`): `items[].workspaceId`/`workspaceName` → `items[].workspace{id, name}`; `context.scope` removed; `context.environmentCredentialInForce` → `environmentCredentialInForce`, beside `items`; `context.currentWorkspaceId` → `currentWorkspace{id, name}`, beside `items`; `context` is now `{}`; `user`, `expiresAt` left out when unknown.
 
-### Dispatch 2: data that was only in events
+### `project`
 
-- `service version promote`: gains `liveUrl` (was only an `endpoint` event).
-- `service version rollback`: gains `liveUrl`.
-- `service delete`: gains `versionsDeleted` (was only `progress` events).
-- `service domain wait`: `hostname`, `status`, `state` → `domain{id, hostname, status}` (`domain.id` was only in `status` events; `state` was always `active`); gains `waitedMs`.
+- `project list` (**create-prisma** reads `items[].id`, `name`, both unchanged): `context.workspace` (a name) → `{id, name}`; `items[].status` removed; `items[]` gain `defaultRegion`, `url`; `localBinding` → `link{status}`, left out when not read.
+- `project show` (**create-prisma** reads `workspace`, `project`, unchanged): one shape. `localBinding` and `recoveryCommands` (the same commands as `nextActions`) removed; `suggestedProjectName`, `suggestedProjectNameSource`, `candidates` move into `setup`, there only when the directory is not linked. `project` is still `null` when unlinked.
+- `project create`, `link`: `localPin{path, written}` → `link{path, status: "linked", changed: true}`.
+- `project delete`: `localPin{cleared}` → `link{path, status: "not-linked", changed: true}` when cleared, else `link{changed: false}`.
+- `project transfer`: `localPin{action}` → `link`: `rewritten` → `{path, status: "linked", changed: true}`, `cleared` → `{path, status: "not-linked", changed: true}`, `none` → `{changed: false}`. `recipient.workspaceId`/`workspaceName` → `recipient.workspace{id, name}`, left out for a recipient token.
+- `project env add`, `update`: `projectId` → `project{id, name}`; one shape with or without `--file`: `variable` → `variables` (one entry without `--file`), `file` only with `--file`. A branch scope `{kind: "branch", branchName, branchId}` → `{kind: "branch", branch{id, name, role}}`, in `scope` and in each variable's `scope`.
+- `project env list`: `projectId` → `context.project`; `scope` → `context.scope` (branch scope as above); `target` removed (it repeated the scope: `source`, `envMap`, `branchName`, `branchId`, `branchRole`, `branchExists`); `items[]` were `{name: "KEY (source)", id, status}`, now the variables; `variables` removed.
+- `project env delete`: `projectId` → `project{id, name}`; `scope`, `key` → `variable{id, key, scope}`.
 
-### Dispatch 3: the rest of the rules
+### `postgres`
 
-- `project show` (**create-prisma** reads `workspace` and `project`, unchanged): one shape. `localBinding` and `recoveryCommands` (the same commands as `nextActions`) removed; `suggestedProjectName`, `suggestedProjectNameSource`, `candidates` move into `setup`, there only when the directory is not linked. `project` is still `null` when unlinked.
-- `project create`, `link`: `localPin.written` (always `true`) removed.
-- `project env add`, `update`: one shape with or without `--file`: `variable` → `variables` (one entry without `--file`); `file` only with `--file`.
-- `project env delete`: `scope`, `key` → `variable{id, key, scope}`.
+- All: `projectId`/`projectName` → `project{id, name}`.
+- Database objects: `projectId` removed; `branchId`/`branchName` → `branch{id, name}`; null `region`, `status`, `isDefault`, `createdAt` left out.
+- Connection objects (`show`, `create`, `connection list`, `connection create`, `rotate`): `databaseId` removed; null `createdAt` left out.
+- `postgres list`: `branchName` → `context.branch{name}`; `databases` removed; `items[]` are the databases (were `{name, id, status}`); `items[].status: "default"` → `isDefault`.
 - `postgres delete`: `database` holds `{id, name}` only.
-- `bucket key delete`: gains `bucket{id}`.
-- `service delete`, `service version delete`: `deleted` (always `true`) removed.
-- `service domain delete`: `hostname` → `domain{hostname}`; `deleted` removed.
+- `postgres usage`: unreported `used`, `unit`, `period.start`, `period.end`, `generatedAt` left out.
+- `postgres backup list`: `context.project`/`context.database` names → objects; `projectId`, `backups` removed; `items[]` are the backups (were `{name, id, status}`); `retentionDays` and each backup's `size` left out when unknown.
+- `postgres backup restore`: `source{databaseId, backupId}` → `restoredFrom{database{id}, backup{id}}`.
+- `postgres connection list`: `context` names → objects; `projectId`, `connections` removed; `items[]` are the connections.
+- `postgres connection rotate`: `database` left out when unknown.
 
-Kept, under rule 2: `build list` `errorMessage` and the domain's `failureReason`, `dnsDetail` and `heldBy.message` are the platform's text for people, passed on and documented as not promised; `feedback` `context` is what was sent with the feedback; `project rename` `previousName` is data (the name before).
+### `bucket`, `branch`, `build`
+
+- `bucket list`: `projectId`/`projectName`/`branchName` → `context.project`, `context.branch{name}`; `buckets` removed; `items[]` are the buckets; `branchId` → `branch{id}`.
+- `bucket create`: `projectId`/`projectName` → `project{id, name}`; `bucket.branchId` → `bucket.branch{id}`.
+- `bucket key list`: `context.bucket` (an id) → `{id}`; `bucketId`, `keys` removed; `items[]` are the keys (`id`, `name`, `role`, `valueHint`, `createdAt`), were `{name, id, status}`.
+- `bucket key create`: `bucketId`/`bucketName` → `bucket{id, name}`.
+- `bucket key delete`: gains `bucket{id}`.
+- `branch list`: `projectId`/`projectName` → `context.project`; `branches` → `items`; `envMap` removed.
+- `build list`: `projectId`/`projectName` → `context.project`; `builds` → `items`; `branchName` → `branch{name}`; `source` → `trigger`; null `failingStep`, `errorMessage` left out.
+- `build logs`: `buildId` → `build{id}`; `errors` → `errorLines`; null `job.conclusion` left out.
+
+### `service`
+
+- All: `projectId` → `project{id, name}`; `branch` (a name) → `branch{id, name, role}`.
+- Versions everywhere: null `url`, `live` left out.
+- `service list`: `projectName` removed (in `context.project`); `services` → `items`; `liveVersionId` → `liveVersion{id}`; null `region`, `liveUrl` left out.
+- `service create`: the same for `service`; `existing` → `changed` (inverted).
+- `service show`: null `liveVersion`, `liveUrl` left out.
+- `service open`: `url` → `liveUrl`.
+- `service version list`: `versions` → `items`, with `context{project, service}`.
+- `service version show`: `service` left out when not resolved.
+- `service version promote`: gains `liveUrl` and `changed`.
+- `service version rollback`: `previousLiveVersionId` → `previousLiveVersion{id}`; gains `liveUrl` and `changed`.
+- `service version start`, `stop`: `alreadyInState` → `changed` (inverted).
+- `service version delete`: `versionId` → `version{id}`; `deleted` removed.
+- `service delete`: `deleted` removed; gains `versionsDeleted`.
+- `service domain` (all): `branch{name, kind}` → `branch{id, name, role}`; `project` is `{id, name}` only (it carried `url` and `defaultRegion` when the resolver had them). Domain objects: `serviceId` → `service{id}`; `heldBy.{workspaceId, projectId, serviceId}` → `heldBy.{workspace, project, service}{id}`; nulls left out.
+- `service domain add`: `existing` → `changed` (inverted).
+- `service domain delete`: `hostname` → `domain{hostname}`; `deleted` removed.
+- `service domain wait`: `hostname`, `status`, `state` → `domain{id, hostname, status}` (`state` was always `active`); gains `waitedMs`.
+
+### Others
+
+- `init`, `skills sync`, `skills list`: null fields left out (`script`, `agents`, `sync`, `library`, `syncedVersion`).
+- `feedback`: `context` → `client`; null `id`, `email` left out.
+- `git connect`, `git disconnect`: unchanged.
+
+### Decisions kept, and why
+
+- Rule 2: `build list` `errorMessage` and the domain's `failureReason`, `dnsDetail` and `heldBy.message` are the platform's text for people about one item, passed on and marked not promised (ADR 0008 rule 2, amended). `feedback` `client` is what was sent with the feedback; `project rename` `previousName` is data (the name before).
+- `bucket key create` keeps `accessKeyId`, `secretAccessKey` and `endpoint` flat, beside `key`, not grouped in `credentials`: they are the four values a user copies into S3 environment variables, the dotenv block prints them under the same names, and one level less keeps the most-read fields at the top.
+- `build logs` `errorLines` are data, not findings (rule 8): they are lines of the build's log that its CI job marked as errors, the log's content. A finding is something this command concluded about its own run.
+- Exit codes: `skills list` declares none. The audit proposed an `outcome` and a declared code for stale skills; that is withdrawn. `skills list` is a report, `upToDate` is its data, and `skills sync` is the action. A non-zero exit for stale skills would break scripts that run it under `set -e`. A `service domain wait` timeout is in `deferred.md`.

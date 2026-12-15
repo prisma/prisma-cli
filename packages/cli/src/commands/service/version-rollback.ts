@@ -9,7 +9,6 @@ import {
 } from "./errors";
 import { rollbackPresentations } from "./presentation";
 import {
-  type PromoteOutcome,
   promoteProgressReporter,
   requireVersionForService,
   resolveRollbackTarget,
@@ -19,6 +18,7 @@ import {
   describeServiceLocation,
   resolveCurrentLiveVersionId,
   resolveServiceReadState,
+  serviceBranch,
   servicePositional,
   toServiceSummary,
 } from "./target";
@@ -102,17 +102,17 @@ export const serviceVersionRollbackCommand = defineCommand({
     }
 
     const alreadyLive = currentLiveDeploymentId === targetVersion.id;
-    const promoted: PromoteOutcome = {};
+    let promotedUrl: string | undefined;
 
     if (!alreadyLive) {
       ctx.report({ kind: "step-started", step: "rollback" });
       try {
-        await state.provider.promoteDeployment({
+        ({ liveUrl: promotedUrl } = await state.provider.promoteDeployment({
           appId: state.service.id,
           deploymentId: targetVersion.id,
           signal: ctx.signal,
-          progress: promoteProgressReporter(ctx, targetVersion.id, promoted),
-        });
+          progress: promoteProgressReporter(ctx, targetVersion.id),
+        }));
       } catch (error) {
         ctx.report({
           kind: "step-finished",
@@ -131,11 +131,12 @@ export const serviceVersionRollbackCommand = defineCommand({
 
     const result: ServiceRollbackResult = {
       project: projectRef(state.target.project),
-      branch: state.target.branch.name,
+      branch: serviceBranch(state.target.branch),
       service: toServiceSummary(deploymentsResult.app),
       version: { ...targetVersion, status: "running", live: true },
       previousLiveVersionId: currentLiveDeploymentId,
-      liveUrl: promoted.liveUrl ?? deploymentsResult.app.liveUrl ?? undefined,
+      liveUrl: promotedUrl ?? deploymentsResult.app.liveUrl ?? undefined,
+      changed: !alreadyLive,
     };
     const diagnostics: Diagnostic[] = alreadyLive
       ? [

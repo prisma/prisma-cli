@@ -21,7 +21,7 @@ function projectRows(result: ProjectListResult): string[][] {
   return result.projects.map((project) => [
     project.name,
     project.id,
-    project.region ?? "",
+    project.defaultRegion ?? "",
   ]);
 }
 
@@ -31,7 +31,7 @@ function projectStdoutRows(result: ProjectListResult): string[][] {
   return result.projects.map((project) => [
     project.name,
     project.id,
-    project.region ?? "",
+    project.defaultRegion ?? "",
   ]);
 }
 

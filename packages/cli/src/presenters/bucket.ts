@@ -22,6 +22,15 @@ export interface BucketOutput {
   createdAt: string;
 }
 
+export interface KeyOutput {
+  id: string;
+  name: string;
+  /** Known values: read, read_write. The Management API owns the set. */
+  role: string;
+  valueHint: string;
+  createdAt: string;
+}
+
 function bucketOutput(bucket: BucketSummary): BucketOutput {
   return {
     id: bucket.id,
@@ -54,7 +63,7 @@ export function serializeBucketCreate(result: BucketCreateResult) {
 export function serializeBucketKeyList(result: BucketKeyListResult) {
   return {
     context: { bucket: { id: result.bucketId } },
-    items: result.keys,
+    items: result.keys.map((key): KeyOutput => ({ ...key })),
     count: result.keys.length,
   };
 }
@@ -62,7 +71,7 @@ export function serializeBucketKeyList(result: BucketKeyListResult) {
 export function serializeBucketKeyCreate(result: BucketKeyCreateResult) {
   return {
     bucket: { id: result.bucketId, name: result.bucketName },
-    key: result.key,
+    key: { ...result.key } satisfies KeyOutput,
     accessKeyId: result.accessKeyId,
     secretAccessKey: result.secretAccessKey,
     endpoint: result.endpoint,

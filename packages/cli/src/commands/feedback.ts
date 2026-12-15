@@ -33,7 +33,8 @@ interface FeedbackContext {
 interface FeedbackResult {
   id: string | null;
   email: string | null;
-  context: FeedbackContext;
+  /** The client the feedback was sent from, as the feedback carried it. */
+  client: FeedbackContext;
 }
 
 function sendFailedError(detail: string): CliStructuredError {
@@ -112,7 +113,7 @@ function feedbackPresentations(result: FeedbackResult): Presentations {
           { label: "sent as", value: result.email ?? "anonymous" },
           {
             label: "included",
-            value: `CLI ${result.context.cliVersion}, ${result.context.runtime.name} ${result.context.runtime.version}, ${result.context.platform} ${result.context.arch}`,
+            value: `CLI ${result.client.cliVersion}, ${result.client.runtime.name} ${result.client.runtime.version}, ${result.client.platform} ${result.client.arch}`,
           },
         ],
       },
@@ -271,7 +272,7 @@ export const feedbackCommand = defineCommand({
     const result: FeedbackResult = {
       id,
       email: email ?? null,
-      context,
+      client: context,
     };
     return ok(ctx.present({ data: result }, feedbackPresentations(result)));
   },

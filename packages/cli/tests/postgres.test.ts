@@ -4,7 +4,6 @@ import path from "node:path";
 import type { ManagementApiClient } from "@prisma/cli-engine";
 import { createTestCli, mintTestJwt } from "@prisma/cli-engine/testing";
 import { describe, expect, it } from "vitest";
-
 import { postgresBackupListCommand } from "../src/commands/postgres/backup-list";
 import { postgresBackupRestoreCommand } from "../src/commands/postgres/backup-restore";
 import { postgresConnectionCreateCommand } from "../src/commands/postgres/connection-create";
@@ -20,6 +19,7 @@ import {
   type AddressFixture,
   addressListing,
 } from "./helpers/fake-address-api";
+import { printedResult } from "./helpers/printed-result";
 
 const ACME_SESSION = {
   workspaceId: "ws_1",
@@ -344,6 +344,8 @@ describe("prisma postgres list", () => {
 
     expect(result.exitCode).toBe(0);
 
+    printedResult(result.stdout);
+
     expect(result.envelope).toMatchObject({
       ok: true,
       commandId: "postgres.list",
@@ -636,6 +638,8 @@ describe("prisma postgres show", () => {
 
     expect(result.exitCode).toBe(0);
 
+    printedResult(result.stdout);
+
     expect(result.envelope).toMatchObject({
       ok: true,
       commandId: "postgres.show",
@@ -870,6 +874,8 @@ describe("prisma postgres create", () => {
 
     expect(result.exitCode).toBe(0);
 
+    printedResult(result.stdout);
+
     expect(result.envelope).toMatchObject({
       ok: true,
       commandId: "postgres.create",
@@ -1072,6 +1078,8 @@ describe("prisma postgres usage", () => {
 
     expect(result.exitCode).toBe(0);
 
+    printedResult(result.stdout);
+
     expect(result.envelope).toMatchObject({
       ok: true,
       commandId: "postgres.usage",
@@ -1168,7 +1176,7 @@ describe("prisma postgres usage", () => {
     expect(result.exitCode).toBe(0);
     // An unreported value is left out of the JSON a script reads, so a
     // script tells "not reported" from zero by the field's absence.
-    const printed = JSON.parse(result.stdout).result;
+    const printed = printedResult(result.stdout);
     expect(printed).toMatchObject({
       period: {},
       metrics: { operations: {}, storage: {} },
@@ -1516,6 +1524,8 @@ describe("prisma postgres backup restore", () => {
 
     expect(result.exitCode).toBe(0);
 
+    printedResult(result.stdout);
+
     expect(result.envelope).toMatchObject({
       ok: true,
       commandId: "postgres.backup.restore",
@@ -1710,6 +1720,8 @@ describe("prisma postgres delete", () => {
 
     expect(result.exitCode).toBe(0);
 
+    printedResult(result.stdout);
+
     expect(result.envelope).toMatchObject({
       ok: true,
       commandId: "postgres.delete",
@@ -1720,7 +1732,7 @@ describe("prisma postgres delete", () => {
       nextActions: [],
     });
     // A delete names what it deleted, and nothing more.
-    expect(JSON.parse(result.stdout).result.database).toEqual({
+    expect(printedResult(result.stdout).database).toEqual({
       id: "db_1",
       name: "acme-production",
     });
@@ -1927,6 +1939,8 @@ describe("prisma postgres backup list", () => {
 
     expect(result.exitCode).toBe(0);
 
+    printedResult(result.stdout);
+
     expect(result.envelope).toMatchObject({
       ok: true,
       commandId: "postgres.backup.list",
@@ -2033,6 +2047,8 @@ describe("prisma postgres connection list", () => {
     });
 
     expect(result.exitCode).toBe(0);
+
+    printedResult(result.stdout);
 
     expect(result.envelope).toMatchObject({
       ok: true,
@@ -2186,6 +2202,8 @@ describe("prisma postgres connection create", () => {
     });
 
     expect(result.exitCode).toBe(0);
+
+    printedResult(result.stdout);
 
     expect(result.envelope).toMatchObject({
       ok: true,
@@ -2461,6 +2479,8 @@ describe("prisma postgres connection rotate", () => {
 
     expect(result.exitCode).toBe(0);
 
+    printedResult(result.stdout);
+
     expect(result.envelope).toMatchObject({
       ok: true,
       commandId: "postgres.connection.rotate",
@@ -2619,6 +2639,8 @@ describe("prisma postgres connection delete", () => {
     );
 
     expect(result.exitCode).toBe(0);
+
+    printedResult(result.stdout);
 
     expect(result.envelope).toMatchObject({
       ok: true,
@@ -2820,6 +2842,7 @@ describe("postgres commands given an address", () => {
     );
 
     expect(result.exitCode).toBe(0);
+    printedResult(result.stdout);
     expect(result.envelope).toMatchObject({
       ok: true,
       result: {

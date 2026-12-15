@@ -43,12 +43,12 @@ export function serializeWorkspaceList(result: WorkspaceListResult) {
     (session) => session.workspaceId === result.selectedWorkspaceId,
   );
   return {
-    context: {
-      scope: "local-sessions" as const,
-      environmentCredentialInForce: result.environmentCredentialInForce,
-      currentWorkspace:
-        current === undefined ? undefined : sessionWorkspace(current),
-    },
+    context: {},
+    /** Whether a PRISMA_SERVICE_TOKEN credential overrides the sessions. */
+    environmentCredentialInForce: result.environmentCredentialInForce,
+    /** The workspace commands use now; left out when none is selected. */
+    currentWorkspace:
+      current === undefined ? undefined : sessionWorkspace(current),
     items: result.sessions.map(
       (session): WorkspaceListItem => ({
         workspace: sessionWorkspace(session),

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { printedResult } from "./helpers/printed-result";
 import {
   activeRecord,
   certificateFailedRecord,
@@ -137,7 +138,7 @@ describe("prisma service domain wait", () => {
     );
 
     expect(result.exitCode).toBe(0);
-    const printed = JSON.parse(result.stdout).result;
+    const printed = printedResult(result.stdout);
     expect(printed).toMatchObject({
       branch: { name: "main", role: "production" },
       domain: { hostname: "shop.acme.com", status: "active" },
@@ -517,6 +518,7 @@ describe("prisma service domain wait", () => {
     expect(result.exitCode).toBe(0);
     const kinds = result.events.map((event) => event.kind);
     expect(kinds.filter((kind) => kind === "status")).toHaveLength(2);
+    printedResult(result.stdout);
     const last = result.envelope;
     if (last === undefined || !last.ok) {
       throw new Error("expected a completed envelope");

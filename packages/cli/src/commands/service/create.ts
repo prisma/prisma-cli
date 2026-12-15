@@ -10,6 +10,7 @@ import { createPresentations } from "./presentation";
 import type { ServiceCreateResult } from "./results";
 import {
   resolveServiceProjectContext,
+  serviceBranch,
   serviceProvider,
   toServiceListEntry,
 } from "./target";
@@ -81,7 +82,7 @@ export const serviceCreateCommand = defineCommand({
 
     const result: ServiceCreateResult = {
       project: projectRef(target.project),
-      branch: target.branch.name,
+      branch: serviceBranch(target.branch),
       service: toServiceListEntry(created.service),
       existing: created.existing,
     };

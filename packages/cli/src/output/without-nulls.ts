@@ -28,7 +28,7 @@ function strip(value: unknown): unknown {
   if (Array.isArray(value)) {
     return value.map((item) => (item === null ? null : strip(item)));
   }
-  if (typeof value !== "object" || value === null) {
+  if (!isPlainObject(value)) {
     return value;
   }
   return Object.fromEntries(
@@ -36,4 +36,12 @@ function strip(value: unknown): unknown {
       .filter(([, field]) => field !== null)
       .map(([key, field]) => [key, strip(field)]),
   );
+}
+
+/** Only arrays and plain objects are walked: a `Date`, `URL` or class
+ *  instance is left for `JSON.stringify` to write as it always has. */
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== "object" || value === null) return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
 }

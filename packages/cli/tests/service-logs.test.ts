@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { printedResult } from "./helpers/printed-result";
 import {
   makeServiceCli,
   page,
@@ -469,6 +470,7 @@ describe("prisma service logs", () => {
         data: { byteStart: 10, byteEnd: 16 },
       }),
     );
+    printedResult(result.stdout);
     const last = result.envelope;
     if (last === undefined || !last.ok) {
       throw new Error("expected a completed envelope");

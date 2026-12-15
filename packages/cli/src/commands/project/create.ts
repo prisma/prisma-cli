@@ -76,7 +76,7 @@ export const projectCreateCommand = defineCommand({
         id: created.id,
         name: created.name,
         ...(created.defaultRegion != null
-          ? { region: created.defaultRegion }
+          ? { defaultRegion: created.defaultRegion }
           : {}),
       },
       "created",

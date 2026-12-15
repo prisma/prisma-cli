@@ -26,7 +26,9 @@ import {
 } from "./session-ref";
 
 export interface WorkspaceUseResult {
-  readonly workspace: SessionWorkspace;
+  /** `name` is `null` when unknown: create-prisma reads it as a required
+   *  key until it accepts an absent field. */
+  readonly workspace: { readonly id: string; readonly name: string | null };
   readonly user?: SessionUser;
   /** Left out when no workspace was current before. */
   readonly previousWorkspace?: SessionWorkspace;
@@ -139,7 +141,10 @@ export const authWorkspaceUseCommand = defineCommand({
       chosen.workspaceId,
     );
     const result: WorkspaceUseResult = {
-      workspace: sessionWorkspace(session),
+      workspace: {
+        id: session.workspaceId,
+        name: session.workspaceName ?? null,
+      },
       user: sessionUser(session),
       previousWorkspace:
         previous === undefined ? undefined : sessionWorkspace(previous),

@@ -23,7 +23,7 @@ import {
   sortProjects,
 } from "../../lib/project/resolution";
 import type { AuthWorkspace } from "../../types/auth";
-import type { BranchKind } from "../../types/branch";
+import type { BranchRole } from "../../types/branch";
 import type { ProjectResolution, ProjectSummary } from "../../types/project";
 import {
   branchNotFoundError,
@@ -43,6 +43,7 @@ import {
   workspaceRequiredError,
 } from "./errors";
 import type {
+  ServiceBranch,
   ServiceDomainSummary,
   ServiceDomainTarget,
   ServiceListEntry,
@@ -83,7 +84,7 @@ export interface ResolvedServiceProjectContext {
 export interface ResolvedServiceBranch {
   id: string | null;
   name: string;
-  kind: BranchKind;
+  role: BranchRole;
   isDefault: boolean;
 }
 
@@ -113,7 +114,15 @@ function resolutionContext(ctx: ServiceContext): ProjectResolutionContext {
   return { runtime: { cwd: ctx.cwd, signal: ctx.signal } };
 }
 
-export function toBranchKind(name: string): BranchKind {
+export function serviceBranch(branch: ResolvedServiceBranch): ServiceBranch {
+  return {
+    id: branch.id ?? undefined,
+    name: branch.name,
+    role: branch.role,
+  };
+}
+
+export function toBranchRole(name: string): BranchRole {
   return name === "production" || name === "main" ? "production" : "preview";
 }
 
@@ -155,7 +164,7 @@ async function listWorkspaceProjects(
         : {}),
       ...("defaultRegion" in project &&
       typeof project.defaultRegion === "string"
-        ? { region: project.defaultRegion }
+        ? { defaultRegion: project.defaultRegion }
         : {}),
       slug:
         "slug" in project && typeof project.slug === "string"
@@ -184,13 +193,13 @@ function listedBranch(branch: BranchRecord): ResolvedServiceBranch {
   return {
     id: branch.id,
     name: branch.gitName,
-    kind: branch.role,
+    role: branch.role,
     isDefault: branch.isDefault,
   };
 }
 
 function namedBranch(name: string): ResolvedServiceBranch {
-  return { id: null, name, kind: toBranchKind(name), isDefault: false };
+  return { id: null, name, role: toBranchRole(name), isDefault: false };
 }
 
 /** A Branch named with `--branch`, as the Project lists it. Only
@@ -700,8 +709,7 @@ export async function resolveServiceDomainTarget(
       workspace: target.workspace,
       project: target.project,
       branch: {
-        name: target.branch.name,
-        kind: target.branch.kind,
+        ...serviceBranch(target.branch),
       },
       service: toServiceSummary(service),
     },

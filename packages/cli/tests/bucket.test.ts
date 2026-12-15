@@ -6,7 +6,6 @@ import type { ManagementApiClient } from "@prisma/cli-engine";
 import { createTestCli, mintTestJwt } from "@prisma/cli-engine/testing";
 import { parse as parseDotenv } from "dotenv";
 import { describe, expect, it } from "vitest";
-
 import { bucketCreateCommand } from "../src/commands/bucket/create";
 import { bucketDeleteCommand } from "../src/commands/bucket/delete";
 import { bucketKeyCreateCommand } from "../src/commands/bucket/key-create";
@@ -17,6 +16,7 @@ import {
   type AddressFixture,
   addressListing,
 } from "./helpers/fake-address-api";
+import { printedResult } from "./helpers/printed-result";
 
 const ACME_SESSION = {
   workspaceId: "ws_1",
@@ -273,6 +273,8 @@ describe("prisma bucket list", () => {
 
     expect(result.exitCode).toBe(0);
 
+    printedResult(result.stdout);
+
     expect(result.envelope).toMatchObject({
       ok: true,
       commandId: "bucket.list",
@@ -406,6 +408,8 @@ describe("prisma bucket create", () => {
     ).run(["bucket", "create", "--json"], { cwd: await pinnedCwd() });
 
     expect(result.exitCode).toBe(0);
+
+    printedResult(result.stdout);
 
     expect(result.envelope).toMatchObject({
       ok: true,
@@ -570,6 +574,8 @@ describe("prisma bucket delete", () => {
 
     expect(result.exitCode).toBe(0);
 
+    printedResult(result.stdout);
+
     expect(result.envelope).toMatchObject({
       ok: true,
       commandId: "bucket.delete",
@@ -672,6 +678,8 @@ describe("prisma bucket key list", () => {
     );
 
     expect(result.exitCode).toBe(0);
+
+    printedResult(result.stdout);
 
     expect(result.envelope).toMatchObject({
       ok: true,
@@ -839,6 +847,8 @@ describe("prisma bucket key create", () => {
 
     expect(result.exitCode).toBe(0);
 
+    printedResult(result.stdout);
+
     expect(result.envelope).toMatchObject({
       ok: true,
       commandId: "bucket.key.create",
@@ -948,6 +958,8 @@ describe("prisma bucket key delete", () => {
     );
 
     expect(result.exitCode).toBe(0);
+
+    printedResult(result.stdout);
 
     expect(result.envelope).toMatchObject({
       ok: true,

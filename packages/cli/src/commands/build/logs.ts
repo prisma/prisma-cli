@@ -37,7 +37,9 @@ function logsPresentations(result: BuildLogsResult): Presentations {
       },
       lines: result.lines,
       truncated: result.truncated,
-      errors: result.errors,
+      // The log lines the CI job marked as errors: the log's content,
+      // not findings of this command, so not diagnostics.
+      errorLines: result.errors,
     }),
     next: () => [],
     human: (): Block[] => [

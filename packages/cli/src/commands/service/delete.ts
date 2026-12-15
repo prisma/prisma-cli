@@ -1,13 +1,15 @@
 import { defineCommand, flag } from "@prisma/cli-engine";
 import { ok } from "@prisma/cli-engine/protocol";
+import type { RemovedAppRecord } from "../../lib/app/app-provider";
 import { projectRef } from "../../types/project";
 import { deleteFailedError, userCancelledError } from "./errors";
 import { deletePresentations } from "./presentation";
-import { type DestroyOutcome, destroyProgressReporter } from "./release";
+import { destroyProgressReporter } from "./release";
 import type { ServiceDeleteResult } from "./results";
 import {
   describeServiceLocation,
   resolveServiceReadState,
+  serviceBranch,
   servicePositional,
   toServiceSummary,
 } from "./target";
@@ -66,12 +68,11 @@ export const serviceDeleteCommand = defineCommand({
       subject: state.service.name,
       status: "deleting",
     });
-    let deletedService: { id: string; name: string };
-    const destroyed: DestroyOutcome = { versionsDeleted: 0 };
+    let deletedService: RemovedAppRecord;
     try {
       deletedService = await state.provider.removeApp(state.service.id, {
         signal: ctx.signal,
-        progress: destroyProgressReporter(ctx, state.service.name, destroyed),
+        progress: destroyProgressReporter(ctx, state.service.name),
       });
     } catch (error) {
       ctx.report({ kind: "step-finished", step: "delete", outcome: "failed" });
@@ -85,10 +86,10 @@ export const serviceDeleteCommand = defineCommand({
 
     const result: ServiceDeleteResult = {
       project: projectRef(state.target.project),
-      branch: state.target.branch.name,
+      branch: serviceBranch(state.target.branch),
       service: toServiceSummary(deletedService),
       deleted: true,
-      versionsDeleted: destroyed.versionsDeleted,
+      versionsDeleted: deletedService.versionsDeleted,
     };
     return ok(ctx.present({ data: result }, deletePresentations(result)));
   },

@@ -17,8 +17,9 @@ export interface ProjectSummary {
   id: string;
   name: string;
   url?: string;
-  /** The project's default region. */
-  region?: string;
+  /** Where the project creates resources unless told otherwise: the
+   *  Management API's `defaultRegion`. */
+  defaultRegion?: string;
 }
 
 export type ProjectSource =
@@ -56,9 +57,25 @@ export interface ProjectListOutput {
   context: { workspace: AuthWorkspace };
   items: ProjectSummary[];
   count: number;
-  /** Whether this directory is linked to a project; left out when it
-   *  was not read. */
-  localBinding?: ProjectLocalBindingState;
+  /** This directory's link to a project; left out when it was not
+   *  read. */
+  link?: ProjectLink;
+}
+
+/**
+ * This directory's link to a project: the file that holds it, its state
+ * after the command, and whether the command changed it. One shape in
+ * every command that reports it.
+ */
+export interface ProjectLink {
+  /** The file that holds the link, relative to the directory. */
+  path?: string;
+  /** `linked`, `not-linked` or `invalid` (the file cannot be read).
+   *  Left out when the command did not read it. */
+  status?: "linked" | "not-linked" | "invalid";
+  /** Whether this command wrote or removed the link. Left out by
+   *  commands that only read it. */
+  changed?: boolean;
 }
 
 export interface ProjectSetupSuggestion {
@@ -129,33 +146,34 @@ export interface ProjectTransferResult {
 }
 
 export interface GitRepositoryConnection {
-  /** Left out before the Management API has recorded the connection. */
-  id?: string;
+  id: string;
   provider: "github";
-  repoId?: number;
+  repoId: number;
   repository: {
     owner: string;
     name: string;
     fullName: string;
     url: string;
   };
-  defaultBranch?: string;
-  isPrivate?: boolean;
+  defaultBranch: string;
+  isPrivate: boolean;
   /** Known values: pending, active, archived. The Management API owns the
    *  set: a reader must expect new values. */
   status: string;
-  builder: "prisma" | "github_actions";
+  /** Known values: prisma, github_actions. */
+  builder: string;
   installation: {
-    id?: string;
-    status: "pending" | "connected";
+    id: string;
+    /** Known values: pending, connected. */
+    status: string;
   };
   automation: {
     branches: boolean;
     pullRequests: boolean;
     comments: boolean;
   };
-  connectedAt?: string;
-  updatedAt?: string;
+  connectedAt: string;
+  updatedAt: string;
 }
 
 export interface ProjectRepositoryConnectionResult

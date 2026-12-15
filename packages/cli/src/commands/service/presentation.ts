@@ -185,7 +185,7 @@ export function listPresentations(result: ServiceListResult): Presentations {
       title("Listing services for the selected project."),
       fields([
         { label: "project", value: result.project.name },
-        { label: "branch", value: result.branch },
+        { label: "branch", value: result.branch.name },
       ]),
       ...(result.services.length === 0
         ? [
@@ -243,12 +243,12 @@ export function createPresentations(
     human: () => [
       result.existing
         ? title(
-            `${result.service.name} already exists on ${result.branch}; showing it.`,
+            `${result.service.name} already exists on ${result.branch.name}; showing it.`,
           )
-        : completed(`Created ${result.service.name} on ${result.branch}.`),
+        : completed(`Created ${result.service.name} on ${result.branch.name}.`),
       fields([
         { label: "project", value: result.project.id },
-        { label: "branch", value: result.branch },
+        { label: "branch", value: result.branch.name },
         { label: "service", value: result.service.name },
         { label: "id", value: result.service.id },
         { label: "region", value: result.service.region ?? "" },
@@ -493,7 +493,7 @@ export function rollbackPresentations(
       ),
       fields([
         { label: "project", value: result.project.id },
-        { label: "branch", value: result.branch },
+        { label: "branch", value: result.branch.name },
         { label: "service", value: result.service.name },
         { label: "version", value: result.version.id },
         { label: "status", value: result.version.status },
@@ -592,11 +592,11 @@ export function deletePresentations(
     json: () => serializeServiceDelete(result),
     human: () => [
       completed(
-        `Deleted ${result.service.name} and every version it owned from branch ${result.branch}.`,
+        `Deleted ${result.service.name} and every version it owned from branch ${result.branch.name}.`,
       ),
       fields([
         { label: "project", value: result.project.id },
-        { label: "branch", value: result.branch },
+        { label: "branch", value: result.branch.name },
         { label: "service", value: result.service.name },
         { label: "deleted", value: "yes" },
       ]),

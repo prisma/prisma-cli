@@ -37,10 +37,10 @@ export interface BuildOutput {
   /** Known values: pending, running, succeeded, failed, cancelled. The
    *  Management API owns the set: a reader must expect new values. */
   readonly state: string;
-  /** What started the build. Known values: webhook, setup, manual, ci
-   *  (a GitHub Actions run, the only source 'build logs' reads), cli.
-   *  The Management API owns the set. */
-  readonly source: string;
+  /** What started the build: the Management API's `source`. Known
+   *  values: webhook, setup, manual, ci (a GitHub Actions run, the only
+   *  kind 'build logs' reads), cli. The Management API owns the set. */
+  readonly trigger: string;
   readonly branch: { readonly name: string };
   readonly commitSha: string;
   readonly createdAt: string;
@@ -57,7 +57,7 @@ function serializeBuildList(result: BuildListResult) {
       (build): BuildOutput => ({
         id: build.id,
         state: build.state,
-        source: build.source,
+        trigger: build.source,
         branch: { name: build.branchName },
         commitSha: build.commitSha,
         createdAt: build.createdAt,

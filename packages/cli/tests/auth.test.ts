@@ -4,6 +4,7 @@
  * read-back). Byte pins live in golden-rendering.test.ts and
  * whoami.test.ts.
  */
+
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import {
@@ -27,6 +28,7 @@ import { authWorkspaceListCommand } from "../src/commands/auth/workspace-list";
 import { authWorkspaceLogoutCommand } from "../src/commands/auth/workspace-logout";
 import { authWorkspaceUseCommand } from "../src/commands/auth/workspace-use";
 import { attachAccountMetadata } from "./helpers/account-aware-credential-manager";
+import { printedResult } from "./helpers/printed-result";
 
 vi.mock("../src/auth/operations", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/auth/operations")>()),
@@ -240,6 +242,7 @@ describe("auth login", () => {
     const result = await cli.run(["auth", "login", "--json"]);
 
     expect(result.exitCode).toBe(0);
+    printedResult(result.stdout);
     expect(resultOf(result)).toEqual({
       workspace: { id: "ws_1" },
       user: {
@@ -314,6 +317,7 @@ describe("auth logout", () => {
     const result = await cli.run(["auth", "logout", "--json"]);
 
     expect(result.exitCode).toBe(0);
+    printedResult(result.stdout);
     expect(resultOf(result)).toEqual({
       endedCount: 2,
       workspaceIds: ["ws_1", "ws_2"],
@@ -328,6 +332,7 @@ describe("auth logout", () => {
     const result = await makeCli().run(["auth", "logout", "--json"]);
 
     expect(result.exitCode).toBe(0);
+    printedResult(result.stdout);
     expect(resultOf(result)).toEqual({ endedCount: 0, workspaceIds: [] });
   });
 
@@ -359,6 +364,7 @@ describe("auth logout", () => {
     const result = await cli.run(["auth", "logout", "--json"]);
 
     expect(result.exitCode).toBe(0);
+    printedResult(result.stdout);
     expect(resultOf(result)).toEqual({ endedCount: 0, workspaceIds: [] });
   });
 });
@@ -533,12 +539,12 @@ describe("auth workspace list", () => {
 
     const result = await cli.run(["auth", "workspace", "list", "--json"]);
 
+    printedResult(result.stdout);
+
     expect(resultOf(result)).toEqual({
-      context: {
-        scope: "local-sessions",
-        environmentCredentialInForce: false,
-        currentWorkspace: { id: "ws_1", name: "Acme Inc" },
-      },
+      context: {},
+      environmentCredentialInForce: false,
+      currentWorkspace: { id: "ws_1", name: "Acme Inc" },
       items: [
         {
           workspace: { id: "ws_1", name: "Acme Inc" },
@@ -571,14 +577,14 @@ describe("auth workspace list", () => {
 
     const result = await cli.run(["auth", "workspace", "list", "--json"]);
 
+    printedResult(result.stdout);
+
     expect(resultOf(result)).toMatchObject({
       items: [{ workspace: { id: "ws_legacy" } }],
     });
     // What a script reads: the JSON on stdout, where an absent field is
     // left out.
-    expect(JSON.parse(result.stdout).result.items[0]).not.toHaveProperty(
-      "user",
-    );
+    expect(printedResult(result.stdout).items[0]).not.toHaveProperty("user");
     expect(result.stdout).not.toContain("undefined");
   });
 
@@ -591,11 +597,11 @@ describe("auth workspace list", () => {
 
     const result = await cli.run(["auth", "workspace", "list", "--json"]);
 
+    printedResult(result.stdout);
+
     expect(resultOf(result)).toMatchObject({
-      context: {
-        environmentCredentialInForce: true,
-        currentWorkspace: { id: "ws_1" },
-      },
+      environmentCredentialInForce: true,
+      currentWorkspace: { id: "ws_1" },
     });
   });
 
@@ -629,11 +635,10 @@ describe("auth workspace list", () => {
 
     const result = await cli.run(["auth", "workspace", "list", "--json"]);
 
+    printedResult(result.stdout);
+
     expect(resultOf(result)).toMatchObject({
-      context: {
-        scope: "local-sessions",
-        currentWorkspace: { id: "ws_work" },
-      },
+      currentWorkspace: { id: "ws_work" },
       items: [
         {
           workspace: { id: "ws_personal" },
@@ -671,6 +676,7 @@ describe("auth workspace list", () => {
     const result = await cli.run(["auth", "workspace", "list", "--json"]);
 
     expect(enrichSessions).toHaveBeenCalledTimes(1);
+    printedResult(result.stdout);
     expect(resultOf(result)).toMatchObject({
       items: [
         {
@@ -706,6 +712,7 @@ describe("auth workspace use", () => {
     ]);
 
     expect(result.exitCode).toBe(0);
+    printedResult(result.stdout);
     expect(resultOf(result)).toEqual({
       workspace: { id: "ws_2", name: "Globex" },
       user: {
@@ -899,6 +906,7 @@ describe("auth workspace logout", () => {
     ]);
 
     expect(result.exitCode).toBe(0);
+    printedResult(result.stdout);
     expect(resultOf(result)).toEqual({
       workspace: { id: "ws_1", name: "Acme Inc" },
       user: {
@@ -926,6 +934,8 @@ describe("auth workspace logout", () => {
       "ws_1",
       "--json",
     ]);
+
+    printedResult(result.stdout);
 
     expect(resultOf(result)).toMatchObject({ wasCurrent: true });
     expect(cli.credentialManager?.state()).toEqual({
@@ -994,6 +1004,7 @@ describe("auth workspace logout", () => {
     ]);
 
     expect(result.exitCode).toBe(0);
+    printedResult(result.stdout);
     expect(resultOf(result)).toEqual({
       workspace: { id: "ws_1", name: "Acme Inc" },
       user: {
