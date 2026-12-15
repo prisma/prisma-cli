@@ -1381,6 +1381,51 @@ describe("project variable group delete", () => {
     });
   });
 
+  it("names the group, not the id it was addressed by, and takes the name as the token", async () => {
+    const calls: Call[] = [];
+    const result = await makeCli(
+      variableClient({ calls, groups: ALL_GROUPS }),
+    ).run(
+      [
+        "project",
+        "variable",
+        "group",
+        "delete",
+        "vgrp_custom",
+        "--confirm",
+        "staging",
+        "--json",
+      ],
+      { cwd: await pinnedCwd() },
+    );
+
+    expect(result.exitCode).toBe(0);
+    expect(result.envelope).toMatchObject({
+      ok: true,
+      result: { groupName: "staging" },
+    });
+    expect(calls.at(-1)?.init.params?.path).toEqual({
+      projectId: "proj_1",
+      groupName: "vgrp_custom",
+    });
+  });
+
+  it("asks about the group by its name when it was addressed by its id", async () => {
+    const result = await makeCli(variableClient({ groups: ALL_GROUPS })).run(
+      ["project", "variable", "group", "delete", "vgrp_custom"],
+      {
+        cwd: await pinnedCwd(),
+        stdin: "",
+        isTty: { stdin: true, stdout: true, stderr: true },
+      },
+    );
+
+    expect(result.exitCode).toBe(3);
+    expect(result.stderr).toContain(
+      'Delete variable group "staging" and all its branch variables?',
+    );
+  });
+
   it("exits 3 when the consent prompt is cancelled interactively", async () => {
     const result = await makeCli(variableClient({ groups: ALL_GROUPS })).run(
       ["project", "variable", "group", "delete", "staging", "--json"],

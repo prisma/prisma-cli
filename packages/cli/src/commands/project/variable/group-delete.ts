@@ -91,8 +91,9 @@ export const projectVariableGroupDeleteCommand = defineCommand({
     );
     const projectId = resolved.project.id;
 
-    // Read the group first, so the prompt never asks about a group that does not exist.
-    await requireGroup(
+    // Read the group first, so the prompt never asks about a group that
+    // does not exist, and names the group when it was given by its id.
+    const group = await requireGroup(
       ctx,
       projectId,
       groupName,
@@ -100,8 +101,8 @@ export const projectVariableGroupDeleteCommand = defineCommand({
     );
 
     const granted = await ctx.prompt.consent(
-      `Delete variable group "${groupName}" and all its branch variables?`,
-      { token: groupName },
+      `Delete variable group "${group.name}" and all its branch variables?`,
+      { token: group.name },
     );
     // A token consent resolves to true or throws, so this guard only fires if
     // that contract ever loosens — never proceed with a destructive call on a
@@ -126,7 +127,7 @@ export const projectVariableGroupDeleteCommand = defineCommand({
       );
     }
 
-    const result = { projectId, groupName };
+    const result = { projectId, groupName: group.name };
     return ok(ctx.present({ data: result }, deletePresentations(result)));
   },
 });
