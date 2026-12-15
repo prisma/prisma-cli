@@ -45,7 +45,8 @@
     "typecheck": "tsc --noEmit",
     "test": "pnpm run build && vitest run",
     "test:e2e": "vitest run --config vitest.e2e.config.ts",
-    "conformance": "tsx scripts/conformance.ts"
+    "conformance": "tsx scripts/conformance.ts",
+    "compat": "tsx scripts/compat-check.ts"
   },
   "dependencies": {
     "@manypkg/tools": "^2.1.2",

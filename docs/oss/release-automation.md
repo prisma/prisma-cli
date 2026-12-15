@@ -68,6 +68,36 @@ The change therefore lands as one pull request that mounts the command and moves
 2. When every product it needs has released, run `node scripts/update-product-versions.mjs --channel release` and `pnpm bump-version` on the branch, push, and mark it ready. First check with `npm view` that the pinned Composer release names, as its peers, the ORM version the branch now pins; otherwise the install carries two copies of the ORM. Title it `Release <version>: ...`, not `Bump to version ...`: the `update-product-versions.yml` workflow closes open pull requests with that title.
 3. The workflow's own `product-versions/...` pull request, opened when the product published, fails `check:grammar`. Close it once this one merges; the next run then finds nothing to change.
 
+## Breaking what a script relies on: `cli-breaks.json`
+
+The required `CLI Compatibility` check in [`pr-quality.yml`](../../.github/workflows/pr-quality.yml) builds `prisma` from the pull request and compares what it promises scripts (the command list from `prisma --help --json`, the engine's JSON Schemas, and each command's result schema) with the last release: the highest `prisma` on npm under `latest` or `next`. [ADR 0008](../architecture/adrs/0008-what-scripts-may-depend-on.md) says which changes break a script. The check fails on any such change unless [`packages/cli/cli-breaks.json`](../../packages/cli/cli-breaks.json) records it. Run it locally with `pnpm check:compat` after `pnpm exec turbo run build --filter=prisma`.
+
+To make a break on purpose, add an entry to the record in the same pull request:
+
+```json
+{
+  "since": "8.0.0-rc.43",
+  "breaks": [
+    {
+      "command": "deploy",
+      "kind": "flag-removed",
+      "at": "--stage",
+      "reason": "renamed to --environment"
+    }
+  ]
+}
+```
+
+- `since` is the release the breaks are measured from: the last release, which the check prints.
+- `command`, `kind` and `at` are copied from the check's output. `command` is the command path, `(shared flags)`, or an engine schema's file name. `at` is the flag, argument, exit code, event kind or place in a schema, and is left out when the finding shows none.
+- `reason` says why the break is made, for the reviewer.
+
+A command or flag whose level in the last release was below GA may change in any way. The check reports those changes without failing, and they need no entry.
+
+**Releasing.** Once a release is out, the check compares with it, and the recorded breaks are part of what it shipped. The record does not need emptying by the release pull request: the check applies the entries only while `since` names the last release. That keeps the release pull request itself passing, since it still compares with the release before it. After the release, the check lists any old entries as removable. The next pull request that makes a break sets `since` to the new release and replaces the entries.
+
+**The first release with a command list.** No release before the one with `@prisma/cli-engine` 0.11.0 prints a command list, so until that release is out the check reports that there is nothing to compare, and passes.
+
 ## The shared secret: `DEPLOY_GITHUB_TOKEN`
 
 One fine-grained personal access token, stored under the same secret name in all three repositories.
