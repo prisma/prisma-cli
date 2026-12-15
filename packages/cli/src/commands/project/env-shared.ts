@@ -2,6 +2,7 @@
  *  `project env *` commands. */
 import { type Block, flag, type Presentations } from "@prisma/cli-engine";
 import type { Diagnostic } from "@prisma/cli-engine/protocol";
+import { formatCommandArgument } from "../../command-arguments";
 import { resolveScopeToApi } from "../../controllers/app-env";
 import type { ResolvedEnvFileScope } from "../../controllers/app-env-file";
 import { type EnvScope, resolveEnvScope } from "../../lib/app/env-config";
@@ -203,14 +204,16 @@ export function previewDefaultDiagnostics(
  *  these commands will soon be deprecated. A write with a `--branch` scope
  *  changes a branch override, which `prisma project variable` cannot write,
  *  so that warning points to branch variables and service variables instead.
- *  The suggested commands repeat the run's `--project`, so they act on the
- *  same project. */
+ *  The suggested commands repeat the run's `--project` and quote every
+ *  value for the shell. An override's replacements need values only the
+ *  user has, so they are named in text, not as commands to run. */
 export function envDeprecationDiagnostic(
   command: "add" | "update" | "delete" | "list",
   scope: EnvScope | null,
   project: string | undefined,
 ): Diagnostic {
-  const projectArg = project === undefined ? "" : ` --project ${project}`;
+  const projectArg =
+    project === undefined ? "" : ` --project ${formatCommandArgument(project)}`;
 
   if (scope?.kind === "branch" && command !== "list") {
     return {
@@ -220,16 +223,12 @@ export function envDeprecationDiagnostic(
         "Branch overrides and `prisma project env` will soon be deprecated. Use a branch variable or a service variable instead.",
       why: "A branch variable is stored in a variable group, and every branch that receives the group gets it. A service variable is stored on one service, and wins over branch variables for that service only.",
       nextActions: [
-        {
-          kind: "run-command",
-          label: "Give this branch its own variable group",
-          command: `prisma project variable group create <group-name> --equals ${scope.branchName}${projectArg}`,
-        },
-        {
-          kind: "run-command",
-          label: "Add a branch variable to the group",
-          command: `prisma project variable add KEY=<value> --group <group-name>${projectArg}`,
-        },
+        userChoice(
+          `Give this branch its own variable group: \`prisma project variable group create <group-name> --equals ${formatCommandArgument(scope.branchName)}${projectArg}\`.`,
+        ),
+        userChoice(
+          `Add a branch variable to the group: \`prisma project variable add KEY=<value> --group <group-name>${projectArg}\`.`,
+        ),
         userChoice(
           "For a value that only one service reads, set a service variable on the service's Variables page in Console.",
         ),
@@ -241,7 +240,7 @@ export function envDeprecationDiagnostic(
   if (scope?.kind === "role") {
     replacement += ` --group ${scope.role}`;
   } else if (scope?.kind === "branch") {
-    replacement += ` --branch ${scope.branchName}`;
+    replacement += ` --branch ${formatCommandArgument(scope.branchName)}`;
   }
   replacement += projectArg;
 

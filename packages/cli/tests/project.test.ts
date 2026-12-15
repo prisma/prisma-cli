@@ -16,6 +16,7 @@ import { projectDeleteCommand } from "../src/commands/project/delete";
 import { projectEnvAddCommand } from "../src/commands/project/env-add";
 import { projectEnvDeleteCommand } from "../src/commands/project/env-delete";
 import { projectEnvListCommand } from "../src/commands/project/env-list";
+import { envDeprecationDiagnostic } from "../src/commands/project/env-shared";
 import { projectEnvUpdateCommand } from "../src/commands/project/env-update";
 import { projectLinkCommand } from "../src/commands/project/link";
 import { projectListCommand } from "../src/commands/project/list";
@@ -2772,16 +2773,14 @@ describe("prisma project env deprecation warnings", () => {
         why: "A branch variable is stored in a variable group, and every branch that receives the group gets it. A service variable is stored on one service, and wins over branch variables for that service only.",
         nextActions: [
           {
-            kind: "run-command",
-            label: "Give this branch its own variable group",
-            command:
-              "prisma project variable group create <group-name> --equals feature/foo",
+            kind: "user-choice",
+            label:
+              "Give this branch its own variable group: `prisma project variable group create <group-name> --equals feature/foo`.",
           },
           {
-            kind: "run-command",
-            label: "Add a branch variable to the group",
-            command:
-              "prisma project variable add KEY=<value> --group <group-name>",
+            kind: "user-choice",
+            label:
+              "Add a branch variable to the group: `prisma project variable add KEY=<value> --group <group-name>`.",
           },
           {
             kind: "user-choice",
@@ -2852,11 +2851,11 @@ describe("prisma project env deprecation warnings", () => {
     expect(
       branchRun.presented?.diagnostics
         .at(-1)
-        ?.nextActions.map((action) => action.command),
+        ?.nextActions.map((action) => action.label),
     ).toEqual([
-      "prisma project variable group create <group-name> --equals feature/foo --project proj_1",
-      "prisma project variable add KEY=<value> --group <group-name> --project proj_1",
-      undefined,
+      "Give this branch its own variable group: `prisma project variable group create <group-name> --equals feature/foo --project proj_1`.",
+      "Add a branch variable to the group: `prisma project variable add KEY=<value> --group <group-name> --project proj_1`.",
+      "For a value that only one service reads, set a service variable on the service's Variables page in Console.",
     ]);
   });
 
@@ -3739,5 +3738,41 @@ describe("data lines escape tabs and newlines", () => {
       }),
     ).run(["project", "create", "my-app"], { cwd });
     expect(result.presented?.presentation.stdout).toEqual([ESCAPED]);
+  });
+});
+
+describe("the commands the env deprecation warnings suggest", () => {
+  it("quote the project and the branch for the shell", () => {
+    const branch = { kind: "branch", branchName: "feature/$USER" } as const;
+
+    expect(envDeprecationDiagnostic("list", branch, "My App").summary).toBe(
+      "`prisma project env` will soon be deprecated. Use `prisma project variable list --branch 'feature/$USER' --project 'My App'` instead.",
+    );
+    expect(
+      JSON.stringify(envDeprecationDiagnostic("add", branch, "My App")),
+    ).toContain("--equals 'feature/$USER' --project 'My App'");
+  });
+
+  it("suggest the override replacements as text, because they need values only the user has", () => {
+    const diagnostic = envDeprecationDiagnostic(
+      "add",
+      { kind: "branch", branchName: "feature/foo" },
+      undefined,
+    );
+
+    expect(diagnostic.nextActions.map((action) => action.kind)).toEqual([
+      "user-choice",
+      "user-choice",
+      "user-choice",
+    ]);
+    expect(diagnostic.nextActions.map((action) => action.label)).toEqual([
+      expect.stringContaining(
+        "prisma project variable group create <group-name> --equals feature/foo",
+      ),
+      expect.stringContaining(
+        "prisma project variable add KEY=<value> --group <group-name>",
+      ),
+      "For a value that only one service reads, set a service variable on the service's Variables page in Console.",
+    ]);
   });
 });
