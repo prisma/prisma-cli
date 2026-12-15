@@ -16,10 +16,11 @@ The repository is a pnpm workspace. The root owns shared scripts, docs, release 
 
 ## The engine
 
-`@prisma/cli-engine` is one library package. Product CLI packages (`@prisma/composer-cli`, `@prisma/orm-toolchain`) build their command families against it and declare it as an exact peer, so one install holds one engine ([ADR 0004](adrs/0004-engine-version-pinning.md)). It has three entry points:
+`@prisma/cli-engine` is one library package. Product CLI packages (`@prisma/composer-cli`, `@prisma/orm-toolchain`) build their command families against it and declare it as an exact peer, so one install holds one engine ([ADR 0004](adrs/0004-engine-version-pinning.md)). It has four entry points:
 
 - `@prisma/cli-engine`: command definitions, flag and positional builders, the context and runtime types, the credential manager contract, and `createCli`.
-- `@prisma/cli-engine/protocol`: the shapes that cross package and process boundaries, for consumers that need them without the engine's runtime. It is a small runtime module, not types only: it exports `CliStructuredError`, `STRUCTURED_ERROR`, and the result constructors `ok`, `notOk`, and `okVoid`, alongside the `Diagnostic`, `NextAction`, `CliErrorEnvelope`, `Ok`, `NotOk`, and `Result` types. Products import `ok`, `notOk`, and `CliStructuredError` from it.
+- `@prisma/cli-engine/protocol`: the shapes that cross package and process boundaries, for consumers that need them without the engine's runtime. It is a small runtime module, not types only: it exports `CliStructuredError`, `STRUCTURED_ERROR`, and the result constructors `ok`, `notOk`, and `okVoid`, alongside the `Diagnostic`, `NextAction`, `Ok`, `NotOk`, and `Result` types. Products import `ok`, `notOk`, and `CliStructuredError` from it.
+- `@prisma/cli-engine/schemas`: JSON Schemas for what a script reads from `--json` (the envelope, a stream event, the diagnostic, and the command list from `--help --json`), with the arktype types they are generated from. It loads arktype and no engine code.
 - `@prisma/cli-engine/testing`: the in-process test harness, the in-memory credential manager, and the JWT minter that seeds it.
 
 Authentication (token storage, refresh, the login flow) lives in this repository's CLI package (`packages/cli/src/auth`), separate from any Prisma Cloud product code. The engine defines the `CredentialManager` contract and consumes it; the CLI supplies the implementation. See [Credentials and sessions](credential-manager.md).

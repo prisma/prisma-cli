@@ -26,6 +26,23 @@ Definitions of each surface: a group's *brief* is the one-line text on its paren
 8. Groups with a common multi-command path declare a Workflow section: ordered, copy-pastable steps whose purpose column states action and consequence, standing alone like any row.
 9. Current product names only. Prisma ORM is called Prisma ORM; retired names such as "Prisma Next" never appear.
 
+## Maturity
+
+A command or a flag below general availability (GA) declares its level with `maturity`: `"ea"`, `"preview"` or `"rc"`. Without it, the level is GA. Help states every level below GA, in the same words everywhere, and says nothing for GA:
+
+| Level | Help says |
+| --- | --- |
+| `ea` | Early Access |
+| `preview` | Preview |
+| `rc` | Release Candidate |
+
+- On a group's listing, the command's row ends with the level in parentheses, dimmed: `new    Create a thing (Preview)`.
+- On the command's own card, after the usage line, one line says: `Preview: this command may change in a minor release.`
+- A flag's level comes first in its suffix, before its values and default: `--mode    How to build (Early Access; fast|safe; default: safe)`.
+- Markdown help says the same: the level in parentheses after the row's or the flag's description, and the line on the command's card as its own paragraph.
+
+The level is stated in help and in the command list (`prisma --help --json`), never in a command's or flag's name, so a script does not break when the command or flag reaches GA. Do not repeat the level in a summary, description or brief.
+
 ## What This Buys
 
 1. Self-documenting: the installed binary is the reference for its own version; no doc site round trip.

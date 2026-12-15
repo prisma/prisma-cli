@@ -4,6 +4,8 @@
 
 Proposed (2026-12-15). Amends [ADR 0003](0003-structured-output-and-errors.md). Where this record and [output conventions](../../product/output-conventions.md), [error conventions](../../product/error-conventions.md) or prisma/orm's CLI Style Guide disagree, this record wins and those documents are corrected.
 
+Amended 2026-12-15 while building the engine's part in `@prisma/cli-engine` 0.11.0, to record what that work decided and this record did not say: how a command declares that it streams or runs until stopped, how it declares that it prints a document, string data lines during the move to fields, the default maturity, and the command list's and schemas' details. Still Proposed.
+
 ## Context
 
 Scripts, CI jobs and agents call `prisma` commands and read what they print. From 8.0 the versioning policy promises that such a reader keeps working across every 8.x release. Nobody has written down what that reader may rely on, and the outputs were never designed together: each command's JSON is whatever was chosen when it was written.
@@ -41,8 +43,8 @@ The engine defines commands of three kinds, and a result command may also start 
 | Kind | Examples | Under `--json` |
 | --- | --- | --- |
 | Result command (`defineCommand`) | `migration status`, `project list`, `orm init` | One envelope on stdout, nothing else |
-| Result command that streams | `deploy` | One event per line, ending in a `result` event that holds the envelope. A command declares that it streams in its definition |
-| Session command (`defineSessionCommand`), or any command that runs until stopped | `studio`, `service logs`, Composer's `dev` without `--detach` | Streams, as above. Being stopped by SIGINT or SIGTERM is its normal end, so the envelope says `ok: true` and the exit code is 130 or 143. Composer's `dev` is built as a result command today; it follows this row |
+| Result command that streams | `deploy` | One event per line, ending in a `result` event that holds the envelope. A command declares that it streams in its definition, with `streams: true` |
+| Session command (`defineSessionCommand`), or a result command declared with `runsUntilStopped: true` | `studio`, `service logs`, Composer's `dev` without `--detach` | Streams, as above. Being stopped by SIGINT or SIGTERM is its normal end, so the envelope says `ok: true` and the exit code is 130 or 143. Composer's `dev` is built as a result command today; it declares `runsUntilStopped: true` and follows this row. A session command always streams and runs until stopped, with no declaration |
 | Server command (`defineServerCommand`) | `lsp` | Speaks its own protocol on stdio, such as the Language Server Protocol. Its flags are promised. It does not take `--json`; passing it is a usage error, exit 2 |
 | Result command that starts a child (`maySpawn`) | Composer's `deploy` | One envelope, or a stream if it declares one. The child's output goes to stderr. When the child fails, the error is `CLI.CHILD_PROCESS_FAILED`, and the exit code is the child's |
 
@@ -88,7 +90,7 @@ These are checked per command.
 
 **What is compatible.** A release may add a field to a result, a value to an open set, a new event kind, a new command, a new optional flag, and a new exit code for a situation that did not exist before. A reader must ignore fields it does not know. Breaking: removing or renaming a field, changing its type or meaning, making an optional field required or a required one optional, adding a value to a closed set, and changing the exit code an existing situation gives.
 
-**Schemas.** Each command exports its result's schema from the package that owns the command, under a `cli/<command>-output` entrypoint, as `@prisma/orm-toolchain/cli/init-output` does today. The engine publishes the envelope, the events and the diagnostic as JSON Schema. The deploy report gets one. `CliErrorEnvelope`, a flat error type that nothing writes, is removed from `@prisma/cli-engine/protocol`.
+**Schemas.** Each command exports its result's schema from the package that owns the command, under a `cli/<command>-output` entrypoint, as `@prisma/orm-toolchain/cli/init-output` does today. The engine publishes the envelope, the events, the diagnostic and the command list as JSON Schema, from `@prisma/cli-engine/schemas`. The deploy report gets one. `CliErrorEnvelope`, a flat error type that nothing writes, is removed from `@prisma/cli-engine/protocol`.
 
 ### Errors and exit codes
 
@@ -110,7 +112,7 @@ A failure gets a code of its own from 4 to 99 only when a script would act on it
 
 ### Data lines
 
-The rules in [output conventions](../../product/output-conventions.md#data-lines) stand. The engine, not each command, escapes tab, newline, carriage return and backslash in every field. A command that prints a document raw, such as `contract print`, declares that in its definition. Every result command either prints data lines or says why not, Composer's `dev` included.
+The rules in [output conventions](../../product/output-conventions.md#data-lines) stand. The engine, not each command, escapes tab, newline, carriage return and backslash in every field: a command gives each line as a list of fields, and the engine escapes each and joins them with tabs. A line given as one string is written unchanged until every command returns fields, because the ORM and Composer already escape their strings with their own helpers and escaping them again would corrupt them; once every command returns fields, the engine refuses string lines from a command that does not print a document. A command that prints a document raw, such as `contract print`, declares `printsDocument: true` in its definition; its lines are strings, written as they are. Every result command either prints data lines or says why not, Composer's `dev` included.
 
 ### Markdown
 
@@ -118,9 +120,9 @@ The rules in [output conventions](../../product/output-conventions.md#data-lines
 
 ### The command list and maturity
 
-`prisma --help --json` prints one envelope whose result lists commands as data: each command's path, kind, flags with values and defaults, positional arguments, declared exit codes, whether it streams or starts a child, its result schema's entrypoint, and its maturity level. Run on a group or a command (`prisma db --help --json`), it lists only that part. It is the input to the compatibility check, and it lets an agent find flags without reading help text.
+`prisma --help --json` prints one envelope, with `commandId` `help`, whose result lists commands as data: each command's path, kind, flags with values and defaults, positional arguments, declared exit codes, whether it streams or starts a child, its result schema's entrypoint, and its maturity level. Run on a group or a command (`prisma db --help --json`), it lists only that part. The flags every command but a server command takes are listed once, as `sharedFlags`, and each command says whether it takes them (`takesSharedFlags`, false for a server command). A command declares its result schema's entrypoint in its definition as `outputSchema`. Summaries and briefs may be included; they are help text and not promised. It is the input to the compatibility check, and it lets an agent find flags without reading help text.
 
-The engine gets a maturity field for commands and for flags. Help states the level when it is below GA. A flag states its level the same way a command does, in help and in the command list, not in its name.
+The engine gets a maturity field for commands and for flags: `ea` (Early Access), `preview`, `rc` (Release Candidate) or `ga`. A command or flag that does not declare one is GA, until the separate decision on which commands are GA at 8.0 says otherwise. Help states the level when it is below GA. A flag states its level the same way a command does, in help and in the command list, not in its name.
 
 ### Files and environment
 
