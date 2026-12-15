@@ -9,6 +9,7 @@ import {
   type FlagRuntimeSpec,
   flagRuntime,
   kebabCase,
+  type Maturity,
   type PositionalSpec,
   positionalRuntime,
 } from "../args";
@@ -177,6 +178,8 @@ export interface HelpCard {
   readonly tagline: string | undefined;
   /** Leaf only. */
   readonly usage: string | undefined;
+  /** Leaf only: the sentence stating a level below GA. */
+  readonly maturity: string | undefined;
   readonly description: string | undefined;
   readonly commands: readonly HelpRow[];
   readonly workflow: readonly HelpStep[];
@@ -230,6 +233,7 @@ function nodeCard(
     name: [spec.name, ...path].join(" "),
     tagline: atRoot ? spec.help?.tagline : group?.brief,
     usage: undefined,
+    maturity: undefined,
     description: atRoot ? spec.help?.description : group?.description,
     commands: nodeRows(spec, node, path),
     workflow: resolvedSteps(
@@ -271,6 +275,7 @@ function leafCard(
     name: [spec.name, ...path].join(" "),
     tagline: def.help.summary,
     usage,
+    maturity: maturityNotice(def.maturity),
     description: def.help.description,
     commands:
       subcommands === undefined ? [] : nodeRows(spec, subcommands, path),
@@ -324,6 +329,10 @@ function renderHelpTerminal(card: HelpCard, paint: Paint): string {
     );
   } else {
     railRows(card.commands, paint, lines);
+  }
+  if (card.maturity !== undefined) {
+    lines.push(rail(paint));
+    proseLines(card.maturity, paint, lines);
   }
   if (card.description !== undefined) {
     lines.push(rail(paint));
@@ -573,8 +582,37 @@ function ownFlagRows(def: AnyCommand): readonly HelpRow[] {
   });
 }
 
+const MATURITY_LABELS: Readonly<Record<Maturity, string | undefined>> = {
+  ea: "Early Access",
+  preview: "Preview",
+  rc: "Release Candidate",
+  ga: undefined,
+};
+
+/** The level's name, or undefined at GA. A definition or flag built by
+ *  an older engine carries no level, and is GA. */
+function maturityLabel(maturity: Maturity | undefined): string | undefined {
+  return MATURITY_LABELS[maturity ?? "ga"];
+}
+
+function maturitySuffix(maturity: Maturity | undefined): string | undefined {
+  const label = maturityLabel(maturity);
+  return label === undefined ? undefined : `(${label})`;
+}
+
+function maturityNotice(maturity: Maturity | undefined): string | undefined {
+  const label = maturityLabel(maturity);
+  return label === undefined
+    ? undefined
+    : `${label}: this command may change in a minor release.`;
+}
+
 function flagSuffix(runtime: FlagRuntimeSpec): string | undefined {
   const parts: string[] = [];
+  const level = maturityLabel(runtime.maturity);
+  if (level !== undefined) {
+    parts.push(level);
+  }
   if (runtime.values !== undefined && runtime.values.length > 0) {
     parts.push(runtime.values.join("|"));
   }
@@ -642,6 +680,7 @@ function nodeRows(
       rows.push({
         name: usageName(name, entry.def),
         brief: entry.def.help.summary,
+        suffix: maturitySuffix(entry.def.maturity),
       });
     } else if (node.children.has(name)) {
       const childPath = depth === 0 ? name : `${groupPath} ${name}`;

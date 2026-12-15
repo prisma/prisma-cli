@@ -8,6 +8,8 @@ import type {
 import type { ManagementApiClient } from "../management-api";
 import { resolvePackageManager } from "../package-manager";
 import {
+  type DataLine,
+  dataLineText,
   PRESENTED,
   type Presentations,
   type PresentedResult,
@@ -87,6 +89,7 @@ function materializePresentation(
   state: RunState,
   ui: Ui,
   presentations: Presentations,
+  def: AnyCommand,
 ): PresentedResult<unknown>["presentation"] {
   if (state.format === "json") {
     return {
@@ -106,10 +109,28 @@ function materializePresentation(
   }
   return {
     human: presentations.human(ui),
-    stdout: presentations.stdout?.() ?? [],
+    stdout: dataLines(state, def, presentations.stdout?.() ?? []),
     json: undefined,
     next: presentations.next?.() ?? [],
   };
+}
+
+/** A command that prints a document writes its lines raw, so a line
+ *  of fields from it cannot be what it meant. */
+function dataLines(
+  state: RunState,
+  def: AnyCommand,
+  lines: readonly DataLine[],
+): readonly string[] {
+  if (
+    def.printsDocument === true &&
+    lines.some((line) => Array.isArray(line))
+  ) {
+    throw new Error(
+      `@prisma/cli-engine: command '${state.commandId}' declares printsDocument, and its stdout presentation returned a line of fields; a document's lines are strings`,
+    );
+  }
+  return lines.map(dataLineText);
 }
 
 /** The capability flags the command declared: each one adds a surface
@@ -159,7 +180,7 @@ export function makeContext(
       data: outcome.data,
       exitCode,
       diagnostics,
-      presentation: materializePresentation(state, ui, presentations),
+      presentation: materializePresentation(state, ui, presentations, def),
     });
   };
   let api: ManagementApiClient | undefined;

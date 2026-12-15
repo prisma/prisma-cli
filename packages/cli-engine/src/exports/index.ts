@@ -13,6 +13,7 @@ export {
   type CommandArgs,
   type FlagSpec,
   flag,
+  type Maturity,
   type PositionalSpec,
   positional,
 } from "../args";
@@ -128,6 +129,8 @@ export type {
 } from "../package-manager";
 export {
   type Block,
+  type DataField,
+  type DataLine,
   type Format,
   noDataLines,
   type Outcome,

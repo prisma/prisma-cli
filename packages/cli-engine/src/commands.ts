@@ -3,6 +3,7 @@ import type {
   ArgsSpec,
   CommandArgs,
   FlagSpec,
+  Maturity,
   PositionalSpec,
 } from "./args";
 import type { ConfigSection } from "./config-section";
@@ -153,6 +154,17 @@ export interface SpawnDeclarations {
 export interface OutputDeclarations {
   readonly streams?: true;
   readonly runsUntilStopped?: true;
+  /**
+   * The command prints a document raw on stdout, such as a contract,
+   * rather than data lines. Its stdout lines are strings, written as
+   * they are.
+   */
+  readonly printsDocument?: true;
+  /**
+   * The module specifier of the command's result schema, such as
+   * `@prisma/orm-toolchain/cli/init-output`.
+   */
+  readonly outputSchema?: string;
 }
 
 /**
@@ -225,6 +237,11 @@ export interface CommandDefinition<
   /** See OutputDeclarations. True whenever runsUntilStopped is. */
   readonly streams: boolean;
   readonly runsUntilStopped: boolean;
+  readonly printsDocument: boolean;
+  readonly outputSchema: string | undefined;
+
+  /** How settled the command is; "ga" unless declared. */
+  readonly maturity: Maturity;
 
   /**
    * A CAPABILITY, not a need: when true, ctx.packages appears on the
@@ -309,6 +326,7 @@ export function defineCommand<
     readonly managesCredentials?: TManagesCredentials;
     readonly installsPackages?: TInstallsPackages;
     readonly statements?: Readonly<Record<string, StatementSpec>>;
+    readonly maturity?: Maturity;
     readonly handler: Handler<
       TFlags,
       TPositionals,
@@ -338,6 +356,9 @@ export function defineCommand<
     maySpawn: def.maySpawn ?? false,
     streams: def.streams === true || def.runsUntilStopped === true,
     runsUntilStopped: def.runsUntilStopped === true,
+    printsDocument: def.printsDocument === true,
+    outputSchema: def.outputSchema,
+    maturity: def.maturity ?? "ga",
     installsPackages: (def.installsPackages ?? false) as TInstallsPackages,
     statements: Object.freeze({ ...def.statements }),
     handler: def.handler,
@@ -378,6 +399,8 @@ export interface SessionCommandDefinition<
   /** A session always streams and runs until stopped. */
   readonly streams: true;
   readonly runsUntilStopped: true;
+  readonly printsDocument: false;
+  readonly maturity: Maturity;
   readonly handler: (
     args: Args<TFlags, TPositionals>,
     ctx: CommandContext<TConfig>,
@@ -399,6 +422,7 @@ export function defineSessionCommand<
     readonly help: HelpSpec;
     readonly args?: ArgsSpec<TFlags, TPositionals>;
     readonly needs?: NeedsSpec<TConfig>;
+    readonly maturity?: Maturity;
     readonly handler: SessionCommandDefinition<
       TFlags,
       TPositionals,
@@ -419,6 +443,8 @@ export function defineSessionCommand<
     maySpawn: def.maySpawn ?? false,
     streams: true as const,
     runsUntilStopped: true as const,
+    printsDocument: false as const,
+    maturity: def.maturity ?? "ga",
     handler: def.handler,
   });
 }
@@ -446,6 +472,8 @@ export interface ServerCommandDefinition<
   /** Always false: a server command prints no JSON of the engine's. */
   readonly streams: false;
   readonly runsUntilStopped: false;
+  readonly printsDocument: false;
+  readonly maturity: Maturity;
   readonly handler: (
     args: Args<TFlags, Record<never, PositionalSpec<unknown>>>,
     io: {
@@ -470,6 +498,7 @@ export function defineServerCommand<
   readonly help: HelpSpec;
   readonly args?: ArgsSpec<TFlags, Record<never, PositionalSpec<unknown>>>;
   readonly needs?: NeedsSpec<TConfig>;
+  readonly maturity?: Maturity;
   readonly handler: ServerCommandDefinition<TFlags, TConfig>["handler"];
 }): ServerCommandDefinition<TFlags, TConfig> {
   if (Object.hasOwn(def, "statements")) {
@@ -485,6 +514,8 @@ export function defineServerCommand<
     maySpawn: false as const,
     streams: false as const,
     runsUntilStopped: false as const,
+    printsDocument: false as const,
+    maturity: def.maturity ?? "ga",
     handler: def.handler,
   });
 }
