@@ -295,12 +295,12 @@ describe("prisma service create", () => {
       { cwd: harness.cwd, env: harness.env },
     );
 
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
     expect(result.exitCode).toBe(2);
-    expect(frame.envelope.error).toMatchObject({
+    expect(frame.error).toMatchObject({
       code: "SERVICE.DEFAULT_BRANCH_MISSING",
       meta: { projectId: "proj_1" },
       nextActions: [
@@ -366,11 +366,11 @@ describe("prisma service create", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.envelope.error.code).toBe("SERVICE.NAME_REQUIRED");
+    expect(frame.error.code).toBe("SERVICE.NAME_REQUIRED");
     expect(created.bodies).toEqual([]);
   });
 
@@ -389,12 +389,12 @@ describe("prisma service create", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.envelope.error.code).toBe("SERVICE.DEPLOY_FAILED");
-    expect(frame.envelope.error.summary).toBe("Failed to create service");
+    expect(frame.error.code).toBe("SERVICE.DEPLOY_FAILED");
+    expect(frame.error.summary).toBe("Failed to create service");
   });
 
   it("emits the completed json envelope with commandId service.create", async () => {
@@ -407,12 +407,12 @@ describe("prisma service create", () => {
     );
 
     expect(result.exitCode).toBe(0);
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || !frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || !frame.ok) {
       throw new Error("expected a completed envelope");
     }
-    expect(frame.envelope.commandId).toBe("service.create");
-    expect(frame.envelope.result).toMatchObject({
+    expect(frame.commandId).toBe("service.create");
+    expect(frame.result).toMatchObject({
       service: { id: "svc_new", liveUrl: null },
       existing: false,
     });

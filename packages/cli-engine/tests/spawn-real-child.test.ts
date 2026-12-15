@@ -297,19 +297,19 @@ function startHost(
 describe.skipIf(process.platform === "win32")(
   "ctx.spawn, real child through a real engine host",
   () => {
-    test("structured mode routes child output to diagnostics and keeps stdout framed", async () => {
+    test("structured mode routes child output to diagnostics and keeps stdout one envelope", async () => {
       const dir = scratch();
 
       const host = startHost("unframed-stdout", dir);
       const run = await host.done;
 
       expect(run.exitCode).toBe(0);
-      const frames = run.stdout
-        .trim()
-        .split("\n")
-        .map((line) => JSON.parse(line) as { kind: string; text?: string });
-      expect(frames.map((frame) => frame.kind)).toEqual(["message", "result"]);
-      expect(frames[0]?.text).toBe("during-child");
+      const lines = run.stdout.trim().split("\n");
+      expect(lines).toHaveLength(1);
+      expect(JSON.parse(lines[0] ?? "")).toMatchObject({
+        formatVersion: 1,
+        ok: true,
+      });
       expect(run.stdout).not.toContain("child-said-hello");
       expect(run.stderr).toContain("child-said-hello");
       expect(run.stderr).toContain("child-said-stderr");
@@ -336,7 +336,7 @@ describe.skipIf(process.platform === "win32")(
       expect(run.exitCode).toBe(130);
     });
 
-    test("two signals during the window: abort, then force exit after the handler's turn", async () => {
+    test("two signals during the window: abort, then force exit with the settled code after the handler's turn", async () => {
       const dir = scratch();
 
       const host = startHost("double-sigint", dir);
@@ -360,7 +360,9 @@ describe.skipIf(process.platform === "win32")(
       ) as { exitCode: number | null; signal: string | null; aborted: boolean };
       expect(result.aborted).toBe(true);
       expect(result.signal).toBe("SIGTERM");
-      expect(run.exitCode).toBe(130);
+      // The run settled with the child's status, 128 + SIGTERM, and the
+      // force exit uses the code the run settled.
+      expect(run.exitCode).toBe(143);
     });
 
     test("a child the handler abandoned is ended before the engine exits", async () => {

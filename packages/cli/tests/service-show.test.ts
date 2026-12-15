@@ -150,16 +150,16 @@ describe("prisma service show", () => {
     );
 
     expect(result.exitCode).toBe(0);
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result") {
+    const frame = result.envelope;
+    if (frame === undefined) {
       throw new Error("expected a result frame");
     }
-    expect(frame.envelope.ok).toBe(true);
-    expect(frame.envelope.commandId).toBe("service.show");
-    if (!frame.envelope.ok) {
+    expect(frame.ok).toBe(true);
+    expect(frame.commandId).toBe("service.show");
+    if (!frame.ok) {
       throw new Error("expected a completed envelope");
     }
-    expect(frame.envelope.result).toMatchObject({
+    expect(frame.result).toMatchObject({
       projectId: "proj_1",
       service: { id: "svc_1", name: "hello-world" },
     });
@@ -181,12 +181,12 @@ describe("prisma service show", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.envelope.error.code).toBe("SERVICE.DEPLOY_FAILED");
-    expect(frame.envelope.error.summary).toBe("Failed to inspect service");
+    expect(frame.error.code).toBe("SERVICE.DEPLOY_FAILED");
+    expect(frame.error.summary).toBe("Failed to inspect service");
   });
 
   it("fails early with the engine sign-in error when unauthenticated", async () => {
@@ -210,11 +210,11 @@ describe("prisma service show", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.envelope.error.code).toBe("SERVICE.SELECTION_INVALID");
+    expect(frame.error.code).toBe("SERVICE.SELECTION_INVALID");
   });
 
   it("prefers an id match over a name match for the same argument", async () => {
@@ -274,13 +274,13 @@ describe("prisma service show", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.envelope.error.code).toBe("SERVICE.TARGET_REQUIRED");
-    expect(frame.envelope.error.summary).toContain("requires a service");
-    expect(frame.envelope.nextActions).toContainEqual({
+    expect(frame.error.code).toBe("SERVICE.TARGET_REQUIRED");
+    expect(frame.error.summary).toContain("requires a service");
+    expect(frame.nextActions).toContainEqual({
       kind: "run-command",
       label: "List services",
       command: "prisma service list",

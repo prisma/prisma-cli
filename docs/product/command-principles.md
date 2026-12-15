@@ -194,7 +194,7 @@ A hostname on a service is one thing to the CLI, although the API accepts the sa
 Shared CLI flag rules:
 
 - long flags use kebab-case
-- boolean negation uses `--no-<flag>`
+- a plain boolean flag (`flag.boolean`) takes no `--no-<flag>` form; only a flag declared `flag.optionalBoolean`, and the shared `--interactive` and `--color`, take one. `--json`, `--verbose`, `--quiet` and `--yes` have none
 - short aliases exist only for high-frequency flags
 - flag meaning should stay stable across commands
 

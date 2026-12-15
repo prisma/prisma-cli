@@ -1,7 +1,7 @@
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { LoadedConfig, Runtime, StreamEvent } from "@prisma/cli-engine";
+import type { LoadedConfig, Runtime } from "@prisma/cli-engine";
 import type { Diagnostic } from "@prisma/cli-engine/protocol";
 import { composerSection } from "@prisma/composer-cli/family";
 import { describe, expect, it } from "vitest";
@@ -17,6 +17,7 @@ import {
   makeOnSignal,
   presentComposerSection,
 } from "../src/runtime";
+import { envelopeFromStdout } from "./helpers/json-output";
 
 /** A real config file outside any test's cwd, so --config is the only
  *  way to reach it. */
@@ -523,17 +524,13 @@ describe("buildCli", () => {
     readonly error: Diagnostic;
     readonly diagnostics: readonly Diagnostic[];
   } {
-    const frames = stdoutText
-      .split("\n")
-      .filter((line) => line !== "")
-      .map((line) => JSON.parse(line) as StreamEvent);
-    const last = frames.at(-1);
-    if (last?.kind !== "result" || last.envelope.ok) {
+    const last = envelopeFromStdout(stdoutText);
+    if (last === undefined || last.ok) {
       throw new Error(`expected a failed result frame, got: ${stdoutText}`);
     }
     return {
-      error: last.envelope.error,
-      diagnostics: last.envelope.diagnostics,
+      error: last.error,
+      diagnostics: last.diagnostics,
     };
   }
 

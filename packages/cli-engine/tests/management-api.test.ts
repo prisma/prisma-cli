@@ -250,17 +250,15 @@ describe("ctx.api construction", () => {
     const cli = createTestCli({
       commands: { toy: callApi },
     });
-    const { exitCode, stderr, json } = await cli.run(["toy", "--json"]);
+    const { exitCode, stderr, envelope } = await cli.run(["toy", "--json"]);
     expect(exitCode).toBe(2);
     expect(stderr).toBe("");
-    const result = json.find((frame) => frame.kind === "result");
+    const result = envelope;
     expect(result).toMatchObject({
-      envelope: {
-        ok: false,
-        error: {
-          code: "CLI.CREDENTIALS_REQUIRED",
-          summary: "You must be signed in to run this command.",
-        },
+      ok: false,
+      error: {
+        code: "CLI.CREDENTIALS_REQUIRED",
+        summary: "You must be signed in to run this command.",
       },
     });
   });
@@ -403,16 +401,14 @@ describe("the stored-session refresh path", () => {
       selectedWorkspaceId: "workspace-1",
       managementApiClientConfig: CLIENT_CONFIG,
     });
-    const { exitCode, json } = await cli.run(["toy", "--json"]);
+    const { exitCode, envelope } = await cli.run(["toy", "--json"]);
     expect(exitCode).toBe(2);
-    const result = json.find((frame) => frame.kind === "result");
+    const result = envelope;
     expect(result).toMatchObject({
-      envelope: {
-        ok: false,
-        error: {
-          code: "CLI.CREDENTIALS_REQUIRED",
-          summary: "Your session has expired — sign in again.",
-        },
+      ok: false,
+      error: {
+        code: "CLI.CREDENTIALS_REQUIRED",
+        summary: "Your session has expired — sign in again.",
       },
     });
     expect(cli.credentialManager.state()).toEqual({
@@ -433,16 +429,14 @@ describe("the stored-session refresh path", () => {
       selectedWorkspaceId: "workspace-1",
       managementApiClientConfig: CLIENT_CONFIG,
     });
-    const { exitCode, json } = await cli.run(["toy", "--json"]);
+    const { exitCode, envelope } = await cli.run(["toy", "--json"]);
     expect(exitCode).toBe(2);
-    const result = json.find((frame) => frame.kind === "result");
+    const result = envelope;
     expect(result).toMatchObject({
-      envelope: {
-        ok: false,
-        error: {
-          code: "CLI.CREDENTIALS_REQUIRED",
-          summary: "Your session has expired — sign in again.",
-        },
+      ok: false,
+      error: {
+        code: "CLI.CREDENTIALS_REQUIRED",
+        summary: "Your session has expired — sign in again.",
       },
     });
     expect(calls.map((call) => call.url)).toEqual([WORKSPACES_ENDPOINT]);
@@ -460,14 +454,12 @@ describe("the stored-session refresh path", () => {
       selectedWorkspaceId: "workspace-1",
       managementApiClientConfig: CLIENT_CONFIG,
     });
-    const { exitCode, json } = await cli.run(["toy", "--json"]);
+    const { exitCode, envelope } = await cli.run(["toy", "--json"]);
     expect(exitCode).toBe(2);
-    const result = json.find((frame) => frame.kind === "result");
+    const result = envelope;
     expect(result).toMatchObject({
-      envelope: {
-        ok: false,
-        error: { code: "CLI.AUTH_SERVICE_ERROR" },
-      },
+      ok: false,
+      error: { code: "CLI.AUTH_SERVICE_ERROR" },
     });
     expect(cli.credentialManager.state().sessions).toHaveLength(1);
   });
@@ -567,11 +559,12 @@ describe("a refresh that fails without an AuthError", () => {
       selectedWorkspaceId: "workspace-1",
       managementApiClientConfig: CLIENT_CONFIG,
     });
-    const { exitCode, json } = await cli.run(["toy", "--json"]);
+    const { exitCode, envelope } = await cli.run(["toy", "--json"]);
     expect(exitCode).toBe(2);
-    const result = json.find((frame) => frame.kind === "result");
+    const result = envelope;
     expect(result).toMatchObject({
-      envelope: { ok: false, error: { code: "CLI.AUTH_SERVICE_ERROR" } },
+      ok: false,
+      error: { code: "CLI.AUTH_SERVICE_ERROR" },
     });
     expect(cli.credentialManager.state().sessions).toHaveLength(1);
   });
@@ -746,17 +739,15 @@ describe("the environment credential", () => {
       },
       managementApiClientConfig: CLIENT_CONFIG,
     });
-    const { exitCode, json } = await cli.run(["toy", "--json"]);
+    const { exitCode, envelope } = await cli.run(["toy", "--json"]);
     expect(exitCode).toBe(2);
-    const result = json.find((frame) => frame.kind === "result");
+    const result = envelope;
     expect(result).toMatchObject({
-      envelope: {
-        ok: false,
-        error: {
-          code: "AUTH.SERVICE_TOKEN_REJECTED",
-          summary:
-            "The management API rejected the service token from PRISMA_SERVICE_TOKEN.",
-        },
+      ok: false,
+      error: {
+        code: "AUTH.SERVICE_TOKEN_REJECTED",
+        summary:
+          "The management API rejected the service token from PRISMA_SERVICE_TOKEN.",
       },
     });
     expect(calls.map((call) => call.url)).toEqual([WORKSPACES_ENDPOINT]);
@@ -783,13 +774,11 @@ describe("the environment credential", () => {
       },
       managementApiClientConfig: CLIENT_CONFIG,
     });
-    const { exitCode, json } = await cli.run(["toy", "--json"]);
+    const { exitCode, envelope } = await cli.run(["toy", "--json"]);
     expect(exitCode).toBe(2);
-    expect(json.find((frame) => frame.kind === "result")).toMatchObject({
-      envelope: {
-        ok: false,
-        error: { code: "AUTH.SERVICE_TOKEN_REJECTED" },
-      },
+    expect(envelope).toMatchObject({
+      ok: false,
+      error: { code: "AUTH.SERVICE_TOKEN_REJECTED" },
     });
   });
 
@@ -808,13 +797,11 @@ describe("the environment credential", () => {
       },
       managementApiClientConfig: CLIENT_CONFIG,
     });
-    const { exitCode, json } = await cli.run(["toy", "--json"]);
+    const { exitCode, envelope } = await cli.run(["toy", "--json"]);
     expect(exitCode).toBe(2);
-    expect(json.find((frame) => frame.kind === "result")).toMatchObject({
-      envelope: {
-        ok: false,
-        error: { code: "CLI.AUTH_SERVICE_ERROR" },
-      },
+    expect(envelope).toMatchObject({
+      ok: false,
+      error: { code: "CLI.AUTH_SERVICE_ERROR" },
     });
   });
 

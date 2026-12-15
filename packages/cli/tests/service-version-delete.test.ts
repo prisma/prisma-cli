@@ -91,12 +91,12 @@ describe("prisma service version delete", () => {
 
     expect(result.exitCode).toBe(0);
     expect(removal.deleted).toEqual(["dep_1"]);
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || !frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || !frame.ok) {
       throw new Error("expected a completed envelope");
     }
-    expect(frame.envelope.commandId).toBe("service.version.delete");
-    expect(frame.envelope.result).toMatchObject({ deleted: true });
+    expect(frame.commandId).toBe("service.version.delete");
+    expect(frame.result).toMatchObject({ deleted: true });
   });
 
   it("refuses a --confirm value that is not the deployment id", async () => {
@@ -110,12 +110,12 @@ describe("prisma service version delete", () => {
 
     expect(result.exitCode).toBe(2);
     expect(removal.deleted).toEqual([]);
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.envelope.error.code).toBe("CLI.CONSENT_REQUIRED");
-    expect(frame.envelope.error.meta).toMatchObject({
+    expect(frame.error.code).toBe("CLI.CONSENT_REQUIRED");
+    expect(frame.error.meta).toMatchObject({
       consentToken: "dep_1",
     });
   });
@@ -150,11 +150,11 @@ describe("prisma service version delete", () => {
 
     expect(result.exitCode).toBe(2);
     expect(removal.deleted).toEqual([]);
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.envelope.error.code).toBe("CLI.CONSENT_REQUIRED");
+    expect(frame.error.code).toBe("CLI.CONSENT_REQUIRED");
   });
 
   /**
@@ -200,15 +200,15 @@ describe("prisma service version delete", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.envelope.error.code).toBe("SERVICE.DEPLOY_FAILED");
-    expect(frame.envelope.error.summary).toBe("Failed to delete version");
+    expect(frame.error.code).toBe("SERVICE.DEPLOY_FAILED");
+    expect(frame.error.summary).toBe("Failed to delete version");
     // The CLI does not stop the deployment first or invent the
     // precondition; the API states it and the user reads what it said.
-    expect(frame.envelope.error.why).toContain(
+    expect(frame.error.why).toContain(
       "The deployment must be stopped before it can be deleted.",
     );
   });
@@ -232,11 +232,11 @@ describe("prisma service version delete", () => {
 
     expect(result.exitCode).toBe(2);
     expect(removal.deleted).toEqual([]);
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.envelope.error.code).toBe("SERVICE.VERSION_NOT_FOUND");
+    expect(frame.error.code).toBe("SERVICE.VERSION_NOT_FOUND");
   });
 
   it("fails early with the engine sign-in error when unauthenticated", async () => {

@@ -13,6 +13,7 @@ export {
   type CommandArgs,
   type FlagSpec,
   flag,
+  type Maturity,
   type PositionalSpec,
   positional,
 } from "../args";
@@ -26,6 +27,14 @@ export {
   type MountedTree,
   type RedirectSpec,
 } from "../command-family";
+export type {
+  CommandList,
+  CommandListEntry,
+  CommandListExitCode,
+  CommandListFlag,
+  CommandListGroup,
+  CommandListPositional,
+} from "../command-list";
 export {
   type AnyCommand,
   type CommandDefinition,
@@ -36,10 +45,14 @@ export {
   defineCommand,
   defineServerCommand,
   defineSessionCommand,
+  type Envelope,
   type ErroredEnvelope,
+  type EventKind,
+  FORMAT_VERSION,
   type Handler,
   type HelpSpec,
   type NeedsSpec,
+  type OutputDeclarations,
   type ServerCommandDefinition,
   type SessionCommandDefinition,
   type SpawnDeclarations,
@@ -104,6 +117,7 @@ export {
 export { EnvironmentCredentialManager } from "../environment-credential-manager";
 export type {
   EngineEvent,
+  JsonOutput,
   Severity,
   StreamEvent,
   StreamMeta,
@@ -124,6 +138,8 @@ export type {
 } from "../package-manager";
 export {
   type Block,
+  type DataField,
+  type DataLine,
   type Format,
   noDataLines,
   type Outcome,

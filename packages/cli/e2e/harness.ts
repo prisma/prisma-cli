@@ -63,7 +63,7 @@ export interface CliRun {
   readonly exitCode: number;
   readonly stdout: string;
   readonly stderr: string;
-  /** The terminal `result` frame of the `--json` stream. */
+  /** The run's `--json` envelope, bare or in a stream's `result` event. */
   readonly envelope: ResultEnvelope;
 }
 
@@ -127,10 +127,12 @@ function childEnvironment(
   );
 }
 
-/** The `--json` stream is one JSON object per line; the run's verdict is
- *  the terminal `result` frame. */
-function parseResultFrame(stdout: string): ResultEnvelope {
-  const frames = stdout
+/** Under `--json` a result command prints one envelope, and a command
+ *  that streams prints events ending in a `result` event that holds
+ *  it. A line with a `kind` is an event; any other is the envelope.
+ *  Undefined when the output holds neither. */
+export function envelopeIn(stdout: string): unknown {
+  const last = stdout
     .split("\n")
     .map((line) => line.trim())
     .filter((line) => line.startsWith("{"))
@@ -140,14 +142,20 @@ function parseResultFrame(stdout: string): ResultEnvelope {
       } catch {
         return [];
       }
-    });
-  const result = frames.reverse().find((frame) => frame.kind === "result");
-  if (result?.envelope === undefined) {
-    throw new Error(
-      `no terminal result frame in CLI output:\n${stdout.slice(0, 2000)}`,
-    );
+    })
+    .at(-1);
+  if (last?.kind === undefined) {
+    return last;
   }
-  return result.envelope as ResultEnvelope;
+  return last.kind === "result" ? last.envelope : undefined;
+}
+
+function parseEnvelope(stdout: string): ResultEnvelope {
+  const envelope = envelopeIn(stdout);
+  if (envelope === undefined) {
+    throw new Error(`no envelope in CLI output:\n${stdout.slice(0, 2000)}`);
+  }
+  return envelope as ResultEnvelope;
 }
 
 export class E2eSession {
@@ -203,7 +211,7 @@ export class E2eSession {
       timeoutMs: options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
     });
 
-    const envelope = parseResultFrame(stdout);
+    const envelope = parseEnvelope(stdout);
     if (options.expectOk !== false && !envelope.ok) {
       const why =
         envelope.error?.why === undefined

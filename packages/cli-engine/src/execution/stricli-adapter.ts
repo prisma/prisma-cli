@@ -60,7 +60,12 @@ function identity(input: string): string {
 function stricliFlagParameter(spec: FlagRuntimeSpec): Record<string, unknown> {
   switch (spec.type) {
     case "boolean":
-      return { kind: "boolean", brief: spec.brief, default: false };
+      return {
+        kind: "boolean",
+        brief: spec.brief,
+        default: false,
+        withNegated: false,
+      };
     case "optionalBoolean":
       return {
         kind: "boolean",

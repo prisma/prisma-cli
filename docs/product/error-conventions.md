@@ -74,7 +74,7 @@ Examples:
 - unexpected `undefined`
 - internal serialization or state invariant broken
 
-Bugs should fail fast and preserve stack traces. Catch them only at the outermost boundary for crash formatting. At that boundary, `--json` runs still emit the standard error envelope with code `UNEXPECTED_ERROR`, and both output modes point at `prisma feedback` pre-filled with the failing command and error line (`--quiet` suppresses the human hint; expected failures never carry the feedback suggestion).
+Bugs should fail fast and preserve stack traces. Catch them only at the outermost boundary for crash formatting. At that boundary, `--json` runs still emit the standard error envelope with code `CLI.INTERNAL_ERROR` and exit code 1, and both output modes point at `prisma feedback` pre-filled with the failing command and error line (`--quiet` suppresses the human hint; expected failures never carry the feedback suggestion).
 
 ## Boundary Handling
 
@@ -129,28 +129,40 @@ https://cv-...
 
 ## JSON Error Shape
 
-Commands run with `--json` emit this envelope on failure:
+Under `--json`, a failure is the same envelope a success uses (see [output conventions](output-conventions.md#non-streaming-json-shape)), with `ok: false` and the error nested under `error`. A result command prints it as the one line on stdout; a command that streams prints it as the `envelope` of its closing `result` event. For example, `prisma project show billing-ap --json`:
 
 ```json
 {
+  "formatVersion": 1,
   "ok": false,
+  "commandId": "project.show",
+  "exitCode": 2,
   "error": {
-    "code": "SERVICE.DEPLOY_FAILED",
+    "code": "PROJECT.NOT_FOUND",
     "severity": "error",
-    "summary": "Failed to list services",
-    "why": "The Management API returned status 500.",
-    "meta": { "status": 500 },
+    "summary": "Project not found",
+    "why": "The project \"billing-ap\" does not exist in workspace \"Acme Inc\" or is not accessible.",
     "nextActions": [
-      { "kind": "user-choice", "label": "Re-run with --log-level verbose for the underlying API response details." },
-      { "kind": "run-command", "label": "prisma project show", "command": "prisma project show" }
-    ]
-  }
+      { "kind": "user-choice", "label": "Pass a project id or name from prisma project list." },
+      { "kind": "run-command", "label": "prisma project list", "command": "prisma project list" }
+    ],
+    "docsUrl": "https://www.prisma.io/docs/cli/error-reference/PROJECT.NOT_FOUND"
+  },
+  "diagnostics": [],
+  "nextActions": [
+    { "kind": "user-choice", "label": "Pass a project id or name from prisma project list." },
+    { "kind": "run-command", "label": "prisma project list", "command": "prisma project list" }
+  ]
 }
 ```
 
 Rules:
 
-- `ok` is always `false`
+- `ok` is always `false`, and `result` is absent
+- `formatVersion`, `commandId` and `exitCode` are as on every envelope; `exitCode` is the process's exit code
+- `error` is one diagnostic: the failure that stopped the command
+- `diagnostics` holds any further findings reported with the failure, in the same shape; always present, even if empty
+- `nextActions` repeats `error.nextActions`, so a reader finds next actions in the same place on success and failure
 - `error.code` is a stable dotted `NAMESPACE.SUBCODE` string, listed in the error reference
 - `error.severity` and `error.summary` are always present; `summary` is the short human-readable headline
 - `error.why` explains the immediate cause when known
@@ -159,7 +171,9 @@ Rules:
 - `error.meta` is structured, not free-form prose — it is where a server's own error code and HTTP status belong
 - `error.docsUrl` may be absent when no per-code doc exists yet
 - absent optional fields are omitted rather than sent as `null`
-- agents and CI should branch on `error.code`, never on prose strings
+- `summary`, `why` and each next action's `label` are text for people and are not promised; agents and CI should branch on `error.code` and the exit code, never on prose strings
+
+A file a command writes for a program to read reports a failure in the same diagnostic shape. ADR 0008 records this for the deploy report's `failure`, which moves to it before 8.0.
 
 ## Error Codes
 
@@ -192,20 +206,27 @@ A command gives a failure handling of its own only when the API models it. It do
 
 For `service domain`, the modelled cases are the ones the API reports on the hostname: ownership not verified, DNS not pointing at Prisma, no live version, the service deleted, the hostname held elsewhere, and a limit reached on `retry`. A failed certificate is a modelled state that carries relayed detail: "Provisioning failed. The platform reported: …", and the platform's reason for refusing the hostname's DNS when it gave one. A failed certificate with no reason and a 5xx answer to one of these commands are internal. So is a failed platform update, where the command says only that the last update failed and is being retried. A resource the platform is still bringing up to date has not failed: the command says it is in progress, and a `wait` that times out in that state reports the state and adds that the user can contact support if it stays there.
 
-The `service domain` commands are the first to follow this section. Commands written before it still print a 5xx answer's message, as the example under [JSON Error Shape](#json-error-shape) shows; bring them in line when you next change them.
+The `service domain` commands are the first to follow this section. Commands written before it still print a 5xx answer's message; bring them in line when you next change them.
 
 ## Exit Codes
 
-The MVP should use these process exit codes:
+Every command uses these process exit codes. They are part of what a script may rely on, as [ADR 0008](../architecture/adrs/0008-what-scripts-may-depend-on.md) records:
 
-- `0`: success
-- `1`: runtime or command failure
-- `2`: usage or configuration error
-- `130`: command cancellation
+| Code | Meaning |
+| --- | --- |
+| 0 | The command did its job, with or without warnings |
+| 1 | An internal error: a bug in Prisma (`CLI.INTERNAL_ERROR`) |
+| 2 | The command could not do its job: bad usage, bad config, a refusal, an error from a database or service |
+| 3 | A prompt was cancelled (`CLI.PROMPT_CANCELLED`) |
+| 4 to 99 | An outcome the command declares in its definition's `exitCodes`. It may be a finding (`ok: true`, such as `db verify` finding drift) or a failure of its own (`ok: false`, such as `orm init` failing to install packages) |
+| 130, 143 | Stopped by SIGINT (130) or SIGTERM (143). For a command that runs until stopped, such as `studio`, this is its normal end and the envelope says `ok: true`; if it fails while shutting down, the envelope says `ok: false` with its own error, and the code is still 130 or 143. Any other command stopped this way reports `ok: false` with `CLI.ABORTED`, whatever its handler did afterwards: a failure it reported after the signal is kept in `diagnostics`, and a plain exception thrown after it is kept there as `CLI.INTERNAL_ERROR` |
+| the child's code | A command that starts a child process, when the child fails: `CLI.CHILD_PROCESS_FAILED`, with the child's `exitCode` and `signal` in `error.meta`. The child's code can be any number, so a reader branches on the error code, not the number |
 
-Stable structured error codes, not exit code granularity, are the main branching surface for agents and CI.
+A failure gets a code of its own from 4 to 99 only when a script would act on it differently from other failures, for example by retrying an install; any other failure exits 2. A diagnostic of severity `error` always comes with a non-zero exit code. The command list (`prisma --help --json`) shows each command's declared codes.
 
-Cancellation intentionally uses `130` instead of the generic runtime failure code because it has established shell semantics for interrupted commands and is useful to operators and process supervisors. Agents and CI should still branch on the structured code (`CLI.PROMPT_CANCELLED`, `CLI.ABORTED`) rather than the numeric exit code.
+A cancelled prompt exits 3, not 130: the user declined to answer, and the run did not receive a signal. A SIGTERM that arrives while a prompt waits for input still ends the run as a signal, with exit code 143 and `CLI.PROMPT_CANCELLED`. Agents and CI branch on the structured code (`CLI.PROMPT_CANCELLED`, `CLI.ABORTED`) as well as the exit code.
+
+The envelope's `exitCode` is always the process's exit code. A second signal while a child process owns the terminal makes the process exit once the run has settled, with the code the run settled. A second SIGINT or SIGTERM with no child running ends the run at once, with exit code 130 or 143 and no envelope.
 
 ## Production Safety
 

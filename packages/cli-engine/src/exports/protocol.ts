@@ -3,7 +3,6 @@
  * boundaries. Importing it drags no engine code.
  */
 export {
-  type CliErrorEnvelope,
   CliStructuredError,
   type Diagnostic,
   type NextAction,

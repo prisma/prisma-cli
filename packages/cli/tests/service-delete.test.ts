@@ -99,12 +99,12 @@ describe("prisma service delete", () => {
     );
 
     expect(result.exitCode).toBe(0);
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || !frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || !frame.ok) {
       throw new Error("expected a completed envelope");
     }
-    expect(frame.envelope.commandId).toBe("service.delete");
-    expect(frame.envelope.result).toMatchObject({ deleted: true });
+    expect(frame.commandId).toBe("service.delete");
+    expect(frame.result).toMatchObject({ deleted: true });
   });
 
   it("settles a mistyped consent token as the engine mismatch error", async () => {
@@ -133,11 +133,11 @@ describe("prisma service delete", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.envelope.error.code).toBe("CLI.CONSENT_REQUIRED");
+    expect(frame.error.code).toBe("CLI.CONSENT_REQUIRED");
   });
 
   it("grants non-interactively when --confirm carries the service name", async () => {
@@ -178,12 +178,12 @@ describe("prisma service delete", () => {
     );
 
     expect(result.exitCode).toBe(0);
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || !frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || !frame.ok) {
       throw new Error("expected a completed envelope");
     }
-    expect(frame.envelope.commandId).toBe("service.delete");
-    expect(frame.envelope.result).toMatchObject({ deleted: true });
+    expect(frame.commandId).toBe("service.delete");
+    expect(frame.result).toMatchObject({ deleted: true });
   });
 
   it("refuses a --confirm value that is not the service name", async () => {
@@ -204,15 +204,15 @@ describe("prisma service delete", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.envelope.error.code).toBe("CLI.CONSENT_REQUIRED");
-    expect(frame.envelope.error.why).toBe(
+    expect(frame.error.code).toBe("CLI.CONSENT_REQUIRED");
+    expect(frame.error.why).toBe(
       'Delete Service "hello-world" (svc_1) in production (branch main) and every version it owns?',
     );
-    expect(frame.envelope.error.meta).toMatchObject({
+    expect(frame.error.meta).toMatchObject({
       consentToken: "hello-world",
     });
   });
@@ -234,11 +234,11 @@ describe("prisma service delete", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.envelope.error.code).toBe("CLI.CONSENT_REQUIRED");
+    expect(frame.error.code).toBe("CLI.CONSENT_REQUIRED");
   });
 
   it("rejects an empty --branch instead of falling back to the inferred branch", async () => {
@@ -259,11 +259,11 @@ describe("prisma service delete", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.envelope.error.code).toBe("SERVICE.BRANCH_INVALID");
+    expect(frame.error.code).toBe("SERVICE.BRANCH_INVALID");
   });
 
   it("settles a failing teardown as SERVICE.DELETE_FAILED after a failed step", async () => {
@@ -292,11 +292,11 @@ describe("prisma service delete", () => {
       step: "delete",
       outcome: "failed",
     });
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.envelope.error.code).toBe("SERVICE.DELETE_FAILED");
+    expect(frame.error.code).toBe("SERVICE.DELETE_FAILED");
   });
 
   it("requires a service argument, interactive terminals included", async () => {
@@ -310,15 +310,15 @@ describe("prisma service delete", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.envelope.error.code).toBe("SERVICE.TARGET_REQUIRED");
-    expect(frame.envelope.error.summary).toBe(
+    expect(frame.error.code).toBe("SERVICE.TARGET_REQUIRED");
+    expect(frame.error.summary).toBe(
       'Command "service delete" requires a service',
     );
-    expect(frame.envelope.nextActions).toEqual([
+    expect(frame.nextActions).toEqual([
       {
         kind: "user-choice",
         label: "Pass the service id or name as the first argument.",
@@ -344,11 +344,11 @@ describe("prisma service delete", () => {
       cwd: harness.cwd,
       env: harness.env,
     });
-    const frame = refused.json.at(-1);
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = refused.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.envelope.error.why).toBe(
+    expect(frame.error.why).toBe(
       'Delete Service "hello-world" (svc_1) in production (branch trunk) and every version it owns?',
     );
 
@@ -383,11 +383,11 @@ describe("prisma service delete", () => {
       { cwd: harness.cwd, env: harness.env },
     );
 
-    const frame = result.json.at(-1);
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.envelope.error.why).toBe(
+    expect(frame.error.why).toBe(
       'Delete Service "hello-world" (svc_1) in production (branch trunk) and every version it owns?',
     );
   });
@@ -424,11 +424,11 @@ describe("prisma service delete", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    const frame = result.json.at(-1);
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.envelope.error.code).toBe("BRANCH.API_ERROR");
+    expect(frame.error.code).toBe("BRANCH.API_ERROR");
     expect(deletes).toEqual([]);
   });
 
@@ -465,11 +465,11 @@ describe("prisma service delete", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    const frame = result.json.at(-1);
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.envelope.error).toMatchObject({
+    expect(frame.error).toMatchObject({
       code: "SERVICE.BRANCH_NOT_FOUND",
       summary: 'Project "acme-app" has no branch named "prodution"',
       meta: { projectId: "proj_1", branchName: "prodution" },
@@ -497,11 +497,11 @@ describe("prisma service delete", () => {
       { cwd: harness.cwd, env: harness.env },
     );
 
-    const frame = result.json.at(-1);
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.envelope.error.why).toBe(
+    expect(frame.error.why).toBe(
       'Delete Service "hello-world" (svc_1) on branch main and every version it owns?',
     );
   });

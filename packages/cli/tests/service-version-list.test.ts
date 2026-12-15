@@ -90,12 +90,12 @@ describe("prisma service version list", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.envelope.error.code).toBe("SERVICE.TARGET_REQUIRED");
-    expect(frame.envelope.error.summary).toContain("requires a service");
+    expect(frame.error.code).toBe("SERVICE.TARGET_REQUIRED");
+    expect(frame.error.summary).toContain("requires a service");
   });
 
   it("emits the completed json envelope with commandId service.version.list", async () => {
@@ -115,12 +115,12 @@ describe("prisma service version list", () => {
     );
 
     expect(result.exitCode).toBe(0);
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || !frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || !frame.ok) {
       throw new Error("expected a completed envelope");
     }
-    expect(frame.envelope.commandId).toBe("service.version.list");
-    expect(frame.envelope.result).toMatchObject({
+    expect(frame.commandId).toBe("service.version.list");
+    expect(frame.result).toMatchObject({
       projectId: "proj_1",
       service: { id: "svc_1", name: "hello-world" },
     });
@@ -150,15 +150,13 @@ describe("prisma service version list", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.envelope.error.code).toBe("SERVICE.DEPLOY_FAILED");
-    expect(frame.envelope.error.summary).toBe(
-      "Failed to list service versions",
-    );
-    expect(frame.envelope.nextActions).toEqual([]);
+    expect(frame.error.code).toBe("SERVICE.DEPLOY_FAILED");
+    expect(frame.error.summary).toBe("Failed to list service versions");
+    expect(frame.nextActions).toEqual([]);
   });
 
   it("fails early with the engine sign-in error when unauthenticated", async () => {

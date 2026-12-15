@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import type { ManagementApiClient, StreamEvent } from "@prisma/cli-engine";
+import type { Envelope, ManagementApiClient } from "@prisma/cli-engine";
 import { createTestCli, mintTestJwt } from "@prisma/cli-engine/testing";
 import { describe, expect, it } from "vitest";
 
@@ -126,12 +126,11 @@ async function linkedCwd() {
   return cwd;
 }
 
-function envelope(frames: ReadonlyArray<{ kind: string }>) {
-  const frame = frames.at(-1);
-  if (frame === undefined || frame.kind !== "result") {
-    throw new Error("expected a terminal result frame");
+function envelope(run: { readonly envelope: Envelope | undefined }): Envelope {
+  if (run.envelope === undefined) {
+    throw new Error("expected an envelope");
   }
-  return (frame as Extract<StreamEvent, { kind: "result" }>).envelope;
+  return run.envelope;
 }
 
 describe("prisma build list", () => {
@@ -172,7 +171,7 @@ describe("prisma build logs", () => {
     ).run(["build", "logs", "bld_nope", "--json"]);
 
     expect(result.exitCode).toBe(2);
-    expect(envelope(result.json)).toMatchObject({
+    expect(envelope(result)).toMatchObject({
       ok: false,
       error: {
         code: "BUILD.API_ERROR",
@@ -222,7 +221,7 @@ describe("prisma build logs", () => {
       }),
     ).run(["build", "logs", "--json"], { cwd: await linkedCwd() });
 
-    expect(envelope(result.json)).toMatchObject({
+    expect(envelope(result)).toMatchObject({
       ok: false,
       error: {
         code: "BUILD.NONE",
@@ -264,7 +263,7 @@ describe("prisma build logs", () => {
       "--json",
     ]);
 
-    expect(envelope(result.json)).toMatchObject({
+    expect(envelope(result)).toMatchObject({
       ok: false,
       error: { code: "BUILD.USAGE_ERROR" },
     });
@@ -287,7 +286,7 @@ describe("prisma build logs", () => {
       }),
     ).run(["build", "logs", "bld_2", "--json"]);
 
-    expect(envelope(result.json)).toMatchObject({
+    expect(envelope(result)).toMatchObject({
       ok: false,
       error: {
         code: "BUILD.API_ERROR",

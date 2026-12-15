@@ -21,7 +21,7 @@ import { promisify } from "node:util";
 import { loadConfig } from "@prisma/cli-engine";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { CLI_BINARY } from "./harness";
+import { CLI_BINARY, envelopeIn } from "./harness";
 
 const execFileAsync = promisify(execFile);
 
@@ -72,15 +72,11 @@ async function runInit(
       timeout: 60_000,
     },
   );
-  const frames = stdout
-    .split("\n")
-    .filter((line) => line.trim().startsWith("{"))
-    .map((line) => JSON.parse(line) as { kind?: string; envelope?: unknown });
-  const result = frames.reverse().find((frame) => frame.kind === "result");
-  if (result?.envelope === undefined) {
-    throw new Error(`no terminal result frame in:\n${stdout.slice(0, 2000)}`);
+  const envelope = envelopeIn(stdout);
+  if (envelope === undefined) {
+    throw new Error(`no envelope in:\n${stdout.slice(0, 2000)}`);
   }
-  return result.envelope as InitEnvelope;
+  return envelope as InitEnvelope;
 }
 
 describe("prisma init", () => {

@@ -57,9 +57,11 @@ describe("structured output for commands that may spawn", () => {
 
     expect(result.exitCode).toBe(0);
     expect(result.json).toHaveLength(1);
-    expect(result.json[0]).toMatchObject({
-      kind: "result",
-      envelope: { ok: true, commandId: "converge", result: null, exitCode: 0 },
+    expect(result.envelope).toMatchObject({
+      ok: true,
+      commandId: "converge",
+      result: {},
+      exitCode: 0,
     });
     expect(result.spawns[0]?.output).toBe("diagnostic");
   });
@@ -118,14 +120,11 @@ describe("structured output for commands that may spawn", () => {
     const result = await cli.run(["deploy", "--json"]);
 
     expect(result.exitCode).toBe(0);
-    expect(result.json.at(-1)).toMatchObject({
-      kind: "result",
-      envelope: {
-        ok: true,
-        result: {
-          summary: {
-            nodes: [{ address: "https://my-app.prisma.build" }],
-          },
+    expect(result.envelope).toMatchObject({
+      ok: true,
+      result: {
+        summary: {
+          nodes: [{ address: "https://my-app.prisma.build" }],
         },
       },
     });
@@ -179,14 +178,11 @@ describe("the child's status", () => {
     const result = await cli.run(["converge", "--json"]);
 
     expect(result.exitCode).toBe(130);
-    expect(result.json.at(-1)).toMatchObject({
-      kind: "result",
-      envelope: {
-        ok: false,
-        error: {
-          code: "CLI.CHILD_PROCESS_FAILED",
-          meta: { exitCode: null, signal: "SIGINT" },
-        },
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      error: {
+        code: "CLI.CHILD_PROCESS_FAILED",
+        meta: { exitCode: null, signal: "SIGINT" },
       },
     });
   });
@@ -224,13 +220,11 @@ describe("the child's status", () => {
     const result = await cli.run(["dev", "--json"]);
 
     expect(result.exitCode).toBe(5);
-    expect(result.json.at(-1)).toMatchObject({
-      envelope: {
-        ok: false,
-        error: {
-          code: "CLI.CHILD_PROCESS_FAILED",
-          meta: { exitCode: 5, signal: null },
-        },
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      error: {
+        code: "CLI.CHILD_PROCESS_FAILED",
+        meta: { exitCode: 5, signal: null },
       },
     });
   });
@@ -751,7 +745,7 @@ describe("signals", () => {
     expect(result.exitCode).toBe(143);
   });
 
-  test("two signals during the window abort, then force-exit after the handler resolves", async () => {
+  test("two signals during the window abort, then force-exit with the settled code after the handler resolves", async () => {
     const { runtime, exited, deliver } = controllableRuntime();
     const cli = createCli({
       name: "t",
@@ -773,8 +767,51 @@ describe("signals", () => {
       }),
     });
 
-    await expect(running).rejects.toThrow("runtime.exit(130)");
-    expect(exited).toEqual([130]);
+    await expect(running).rejects.toThrow("runtime.exit(0)");
+    expect(exited).toEqual([0]);
+  });
+
+  test("the force exit's code is the envelope's exitCode", async () => {
+    const { runtime, exited, deliver } = controllableRuntime();
+    let stdout = "";
+    const watch = defineSessionCommand({
+      help: { summary: "A session stopped twice" },
+      handler: async (_args, ctx) => {
+        await ctx.spawn({ command: "alchemy" });
+        return ok(undefined);
+      },
+      maySpawn: true,
+    });
+    const cli = createCli({
+      name: "t",
+      version: "0.0.0",
+      commandFamilies: [],
+      groups: {},
+      commands: { watch },
+    });
+
+    const running = cli.run(["watch", "--json"], {
+      ...runtime,
+      stdout: {
+        write: (text) => {
+          stdout += text;
+        },
+      },
+      spawn: () => ({
+        ended: (async () => {
+          deliver("SIGINT");
+          deliver("SIGTERM");
+          return { exitCode: 0, signal: null };
+        })(),
+        kill: () => {},
+      }),
+    });
+
+    await expect(running).rejects.toThrow("runtime.exit(");
+    const last = JSON.parse(stdout.trim().split("\n").at(-1) ?? "{}") as {
+      readonly envelope?: { readonly exitCode?: number };
+    };
+    expect(exited).toEqual([last.envelope?.exitCode]);
   });
 
   test("an already-aborted signal runs the termination ladder", async () => {
@@ -1298,9 +1335,10 @@ describe("the settlement bypass is fenced to declaring commands", () => {
     const result = await cli.run(["undeclared", "--json"]);
 
     expect(result.exitCode).toBe(1);
-    const resultFrames = result.json.filter((frame) => frame.kind === "result");
-    expect(resultFrames).toHaveLength(1);
-    expect(JSON.stringify(resultFrames[0])).toContain("CLI.INTERNAL_ERROR");
+    expect(result.json).toHaveLength(1);
+    expect(result.envelope).toMatchObject({
+      error: { code: "CLI.INTERNAL_ERROR" },
+    });
   });
 
   test("a session command without maySpawn is fenced the same way", async () => {
@@ -1408,17 +1446,15 @@ describe("next actions on a child-status settlement", () => {
     const result = await cli.run(["hinting", "--json"]);
 
     expect(result.exitCode).toBe(3);
-    expect(result.json.at(-1)).toMatchObject({
-      envelope: {
-        ok: false,
-        error: { code: "CLI.CHILD_PROCESS_FAILED" },
-        nextActions: [
-          {
-            kind: "run-command",
-            command: "alchemy deploy ./entry.ts",
-          },
-        ],
-      },
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      error: { code: "CLI.CHILD_PROCESS_FAILED" },
+      nextActions: [
+        {
+          kind: "run-command",
+          command: "alchemy deploy ./entry.ts",
+        },
+      ],
     });
   });
 });
@@ -1434,13 +1470,11 @@ describe("unknown terminations are never success", () => {
     const result = await cli.run(["converge", "--json"]);
 
     expect(result.exitCode).toBe(1);
-    expect(result.json.at(-1)).toMatchObject({
-      envelope: {
-        ok: false,
-        error: {
-          code: "CLI.CHILD_PROCESS_FAILED",
-          summary: "The delegated process exited with code unknown.",
-        },
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      error: {
+        code: "CLI.CHILD_PROCESS_FAILED",
+        summary: "The delegated process exited with code unknown.",
       },
     });
   });
@@ -1545,7 +1579,7 @@ describe("a handler that abandons the spawn promise", () => {
   });
 });
 
-describe("signal replay routes every force exit after settlement", () => {
+describe("signal replay routes every force exit after settlement, with the settled code", () => {
   test("a signal recorded after a pre-spawn abort force-exits only after telemetry", async () => {
     const { runtime, exited, deliver } = controllableRuntime();
     const summaries: number[] = [];
@@ -1582,8 +1616,8 @@ describe("signal replay routes every force exit after settlement", () => {
       { onSettled: (summary) => summaries.push(summary.exitCode) },
     );
 
-    await expect(running).rejects.toThrow("runtime.exit(130)");
-    expect(exited).toEqual([130]);
+    await expect(running).rejects.toThrow("runtime.exit(0)");
+    expect(exited).toEqual([0]);
     expect(summaries).toEqual([0]);
   });
 
@@ -1612,9 +1646,9 @@ describe("signal replay routes every force exit after settlement", () => {
       }),
     });
 
-    await expect(running).rejects.toThrow("runtime.exit(130)");
+    await expect(running).rejects.toThrow("runtime.exit(143)");
     expect(kills).toEqual(["SIGTERM"]);
-    expect(exited).toEqual([130]);
+    expect(exited).toEqual([143]);
   });
 });
 
