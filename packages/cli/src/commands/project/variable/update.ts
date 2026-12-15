@@ -14,6 +14,7 @@ import {
 import {
   parseAssignment,
   readDotenvFile,
+  targetFlags,
 } from "../../../lib/variable/assignment";
 import { resolveActiveWorkspace } from "../../resources-shared/workspace";
 import { resolvePinnedProject } from "../context";
@@ -142,10 +143,18 @@ export const projectVariableUpdateCommand = defineCommand({
     }
 
     const groupName = requireGroupName(args.flags.group, "update");
+    const target = { group: groupName, project: args.flags.project };
     const assignments =
       args.flags.file === undefined
-        ? [parseAssignment(args.positionals.assignment, "update", ctx.env)]
-        : await readDotenvFile(ctx.cwd, args.flags.file, "update");
+        ? [
+            parseAssignment(
+              args.positionals.assignment,
+              "update",
+              ctx.env,
+              target,
+            ),
+          ]
+        : await readDotenvFile(ctx.cwd, args.flags.file, "update", target);
 
     const workspace = await resolveActiveWorkspace(ctx);
     const resolved = await resolvePinnedProject(
@@ -188,8 +197,8 @@ export const projectVariableUpdateCommand = defineCommand({
               kind: "user-choice",
               label:
                 args.flags.file === undefined
-                  ? `Use \`prisma project variable add ${missing[0]}=<value> --group ${groupName}\` to create it.`
-                  : "Move the missing keys into a separate file and import it with prisma project variable add.",
+                  ? `Use \`prisma project variable add ${missing[0]}=<value> ${targetFlags(target)}\` to create it.`
+                  : `Move the missing keys into a separate file and import it with \`prisma project variable add --file <path> ${targetFlags(target)}\`.`,
             },
           ],
         },

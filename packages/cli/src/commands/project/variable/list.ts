@@ -20,6 +20,7 @@ import {
   type VariableGroup,
   variableErrorToStructured,
 } from "../../../lib/variable/api";
+import { targetFlags } from "../../../lib/variable/assignment";
 import { resolveActiveWorkspace } from "../../resources-shared/workspace";
 import { resolvePinnedProject } from "../context";
 import { projectFlag, requireGroup, serviceFlag } from "./shared";
@@ -112,6 +113,7 @@ function groupsPresentations(
   projectId: string,
   groups: GroupWithVariables[],
   singleGroup: boolean,
+  projectFlagValue: string | undefined,
 ): Presentations {
   const humanBlocks: Block[] = [
     {
@@ -163,9 +165,8 @@ function groupsPresentations(
       only !== undefined && only.variables.length === 0
         ? [
             {
-              kind: "run-command",
-              label: `prisma project variable add KEY=value --group ${only.group.name}`,
-              command: `prisma project variable add KEY=value --group ${only.group.name}`,
+              kind: "user-choice",
+              label: `Add a variable with \`prisma project variable add KEY=<value> ${targetFlags({ group: only.group.name, project: projectFlagValue })}\`.`,
             },
           ]
         : [],
@@ -444,7 +445,12 @@ export const projectVariableListCommand = defineCommand({
     return ok(
       ctx.present(
         { data: { projectId, groups } },
-        groupsPresentations(projectId, groups, groupName !== undefined),
+        groupsPresentations(
+          projectId,
+          groups,
+          groupName !== undefined,
+          args.flags.project,
+        ),
       ),
     );
   },

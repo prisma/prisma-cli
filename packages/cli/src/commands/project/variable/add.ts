@@ -13,6 +13,7 @@ import {
 import {
   parseAssignment,
   readDotenvFile,
+  targetFlags,
 } from "../../../lib/variable/assignment";
 import { resolveActiveWorkspace } from "../../resources-shared/workspace";
 import { resolvePinnedProject } from "../context";
@@ -139,10 +140,11 @@ export const projectVariableAddCommand = defineCommand({
     }
 
     const groupName = requireGroupName(args.flags.group, "add");
+    const target = { group: groupName, project: args.flags.project };
     const assignments =
       args.flags.file === undefined
-        ? [parseAssignment(args.positionals.assignment, "add", ctx.env)]
-        : await readDotenvFile(ctx.cwd, args.flags.file, "add");
+        ? [parseAssignment(args.positionals.assignment, "add", ctx.env, target)]
+        : await readDotenvFile(ctx.cwd, args.flags.file, "add", target);
 
     const workspace = await resolveActiveWorkspace(ctx);
     const resolved = await resolvePinnedProject(
@@ -176,18 +178,9 @@ export const projectVariableAddCommand = defineCommand({
               kind: "user-choice",
               label:
                 args.flags.file === undefined
-                  ? "Use prisma project variable update to change the value."
-                  : "Move the existing keys into a separate file and import it with prisma project variable update.",
+                  ? `Change the value with \`prisma project variable update ${conflicts[0]}=<value> ${targetFlags(target)}\`.`
+                  : `Move the existing keys into a separate file and import it with \`prisma project variable update --file <path> ${targetFlags(target)}\`.`,
             },
-            ...(args.flags.file === undefined
-              ? [
-                  {
-                    kind: "run-command" as const,
-                    label: `prisma project variable update ${conflicts[0]}=<value> --group ${groupName}`,
-                    command: `prisma project variable update ${conflicts[0]}=<value> --group ${groupName}`,
-                  },
-                ]
-              : []),
           ],
         },
       );

@@ -2489,3 +2489,99 @@ describe("--file imports that stop part way", () => {
     });
   });
 });
+
+// ---------------------------------------------------------------------------
+// Suggested commands repeat the user's own --group and --project
+// ---------------------------------------------------------------------------
+
+describe("suggested commands", () => {
+  it.each([
+    {
+      name: "update KEY with KEY unset in the shell",
+      args: ["update", "MY_KEY"],
+      expected:
+        "prisma project variable update MY_KEY=<value> --group staging --project Billing",
+    },
+    {
+      name: "add with an invalid key",
+      args: ["add", "bad-key=1"],
+      expected:
+        "prisma project variable add STRIPE_KEY=<value> --group staging --project Billing",
+    },
+    {
+      name: "add with no assignment",
+      args: ["add"],
+      expected:
+        "prisma project variable add KEY=<value> --group staging --project Billing",
+    },
+    {
+      name: "add --file with a file that cannot be read",
+      args: ["add", "--file", "missing.env"],
+      expected:
+        "prisma project variable add --file <path> --group staging --project Billing",
+    },
+  ])("$name: names the user's group and project, and runs nothing", async ({
+    args,
+    expected,
+  }) => {
+    const calls: Call[] = [];
+    const result = await makeCli(
+      variableClient({ calls, groups: ALL_GROUPS }),
+    ).run(
+      [
+        "project",
+        "variable",
+        ...args,
+        "--group",
+        "staging",
+        "--project",
+        "Billing",
+        "--json",
+      ],
+      { cwd: await pinnedCwd(), env: {} },
+    );
+
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      error: { code: "VARIABLE.USAGE_ERROR" },
+    });
+    const actions = result.envelope?.nextActions ?? [];
+    expect(actions.map((action) => action.kind)).toEqual(["user-choice"]);
+    expect(actions[0]?.label).toContain(expected);
+    expect(JSON.stringify(result.envelope)).not.toContain("--group production");
+    expect(calls.filter((c) => c.method !== "GET")).toEqual([]);
+  });
+
+  it("delete with an invalid key: lists the user's group in the user's project", async () => {
+    const result = await makeCli(variableClient({ groups: ALL_GROUPS })).run(
+      [
+        "project",
+        "variable",
+        "delete",
+        "bad-key",
+        "--group",
+        "staging",
+        "--project",
+        "My App",
+        "--json",
+      ],
+      { cwd: await pinnedCwd() },
+    );
+
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      error: {
+        code: "VARIABLE.USAGE_ERROR",
+        nextActions: [
+          { kind: "user-choice" },
+          {
+            kind: "run-command",
+            command:
+              "prisma project variable list --group staging --project 'My App'",
+          },
+        ],
+      },
+    });
+    expect(JSON.stringify(result.envelope)).not.toContain("--group production");
+  });
+});

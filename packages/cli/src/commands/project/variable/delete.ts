@@ -11,7 +11,7 @@ import {
   deleteGroupVariable,
   variableErrorToStructured,
 } from "../../../lib/variable/api";
-import { validateKey } from "../../../lib/variable/assignment";
+import { targetFlags, validateKey } from "../../../lib/variable/assignment";
 import { resolveActiveWorkspace } from "../../resources-shared/workspace";
 import { resolvePinnedProject } from "../context";
 import {
@@ -74,8 +74,9 @@ export const projectVariableDeleteCommand = defineCommand({
   needs: { credentials: true },
   handler: async (args, ctx) => {
     const groupName = requireGroupName(args.flags.group, "delete");
+    const target = { group: groupName, project: args.flags.project };
     const key = args.positionals.key;
-    validateKey(key, "delete");
+    validateKey(key, "delete", target);
 
     const workspace = await resolveActiveWorkspace(ctx);
     const resolved = await resolvePinnedProject(
@@ -111,7 +112,7 @@ export const projectVariableDeleteCommand = defineCommand({
           nextActions: [
             {
               kind: "user-choice",
-              label: `Run \`prisma project variable list --group ${groupName}\` to see the available variables.`,
+              label: `Run \`prisma project variable list ${targetFlags(target)}\` to see the available variables.`,
             },
           ],
         },
