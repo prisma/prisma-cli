@@ -118,15 +118,15 @@ describe("--help --json", () => {
   test("lists every command, sorted by path, and no retired path", async () => {
     const result = list(await cli().run(["--help", "--json"]));
 
-    expect(result.commands.map((command) => command.path)).toEqual([
+    expect(result.commands.map((command) => command.commandPath)).toEqual([
       "contract print",
       "dev",
       "lsp",
       "migration status",
     ]);
     expect(result.groups).toEqual([
-      { path: "contract", brief: "Contracts" },
-      { path: "migration", brief: "Migrations" },
+      { groupPath: "contract", brief: "Contracts" },
+      { groupPath: "migration", brief: "Migrations" },
     ]);
   });
 
@@ -134,10 +134,12 @@ describe("--help --json", () => {
     const result = list(await cli().run(["--help", "--json"]));
 
     expect(
-      result.commands.find((command) => command.id === "migration.status"),
+      result.commands.find(
+        (command) => command.commandId === "migration.status",
+      ),
     ).toEqual({
-      path: "migration status",
-      id: "migration.status",
+      commandPath: "migration status",
+      commandId: "migration.status",
       kind: "result",
       summary: "Show migration status",
       maturity: "ga",
@@ -231,7 +233,7 @@ describe("--help --json", () => {
   test("states what each kind of command declares", async () => {
     const result = list(await cli().run(["--help", "--json"]));
     const byId = (id: string) =>
-      result.commands.find((command) => command.id === id);
+      result.commands.find((command) => command.commandId === id);
 
     expect(byId("contract.print")).toMatchObject({
       kind: "result",
@@ -290,10 +292,12 @@ describe("--help --json", () => {
   test("on a group lists only that part", async () => {
     const result = list(await cli().run(["migration", "--help", "--json"]));
 
-    expect(result.commands.map((command) => command.path)).toEqual([
+    expect(result.commands.map((command) => command.commandPath)).toEqual([
       "migration status",
     ]);
-    expect(result.groups).toEqual([{ path: "migration", brief: "Migrations" }]);
+    expect(result.groups).toEqual([
+      { groupPath: "migration", brief: "Migrations" },
+    ]);
     expect(result.sharedFlags.length).toBeGreaterThan(0);
   });
 
@@ -302,7 +306,7 @@ describe("--help --json", () => {
       await cli().run(["migration", "status", "--help", "--json"]),
     );
 
-    expect(result.commands.map((command) => command.id)).toEqual([
+    expect(result.commands.map((command) => command.commandId)).toEqual([
       "migration.status",
     ]);
   });
@@ -311,7 +315,7 @@ describe("--help --json", () => {
     const result = await cli().run(["migration", "--json"]);
 
     expect(result.exitCode).toBe(0);
-    expect(list(result).commands.map((command) => command.id)).toEqual([
+    expect(list(result).commands.map((command) => command.commandId)).toEqual([
       "migration.status",
     ]);
   });
@@ -321,7 +325,7 @@ describe("--help --json", () => {
       await cli().run(["migration", "frobnicate", "--help", "--json"]),
     );
 
-    expect(result.commands.map((command) => command.id)).toEqual([
+    expect(result.commands.map((command) => command.commandId)).toEqual([
       "migration.status",
     ]);
   });
@@ -333,5 +337,44 @@ describe("--help --json", () => {
     expect(human.json).toEqual([]);
     expect(human.stdout).toContain("migration");
     expect(markdown.stdout).toContain("# prisma-test");
+  });
+});
+
+describe("negatable flags", () => {
+  test("the parser accepts --no- exactly for the flags listed as negatable", async () => {
+    const listed = list(await cli().run(["--help", "--json"]));
+    const status = listed.commands.find(
+      (command) => command.commandId === "migration.status",
+    );
+    const booleans = [
+      ...(status?.flags ?? []),
+      ...listed.sharedFlags.filter(
+        (shared) => shared.name !== "--help" && shared.name !== "--version",
+      ),
+    ].filter((declared) => declared.type === "boolean");
+
+    const outcomes = await Promise.all(
+      booleans.map(async (declared) => {
+        const result = await cli().run([
+          "migration",
+          "status",
+          "--schema",
+          "s",
+          `--no-${declared.name.slice(2)}`,
+          "--format",
+          "json",
+        ]);
+        return { flag: declared.name, accepted: result.exitCode === 0 };
+      }),
+    );
+    expect(outcomes).toEqual(
+      booleans.map((declared) => ({
+        flag: declared.name,
+        accepted: declared.negatable,
+      })),
+    );
+    expect(booleans.map((declared) => declared.name)).toEqual(
+      expect.arrayContaining(["--dry-run", "--prompt", "--json", "--color"]),
+    );
   });
 });

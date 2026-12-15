@@ -111,10 +111,17 @@ export class CliStructuredError extends Error {
     this.docsUrl = options?.docsUrl;
   }
 
+  /** The error as a diagnostic. */
+  toDiagnostic(): Diagnostic {
+    const { ok: _ok, ...diagnostic } = this.toEnvelope();
+    return diagnostic;
+  }
+
   /**
-   * The error as data: its diagnostic, with `ok: false`. This is how the
-   * engine reads an error built by another copy of this package, whose
-   * class it cannot see, so every copy keeps this method and its shape.
+   * @deprecated Use `toDiagnostic()`. The error's diagnostic with
+   * `ok: false`. It stays because it is how the engine reads an error
+   * built by an older copy of this package, which has no
+   * `toDiagnostic()`.
    */
   toEnvelope(): { readonly ok: false } & Diagnostic {
     return {

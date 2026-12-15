@@ -41,6 +41,7 @@ export const SHARED_FLAG_PARAMETERS = {
   json: {
     kind: "boolean",
     default: false,
+    withNegated: false,
     brief: "Shorthand for --format json",
   },
   logLevel: {
@@ -52,16 +53,19 @@ export const SHARED_FLAG_PARAMETERS = {
   verbose: {
     kind: "boolean",
     default: false,
+    withNegated: false,
     brief: "Shorthand for --log-level verbose",
   },
   quiet: {
     kind: "boolean",
     default: false,
+    withNegated: false,
     brief: "Shorthand for --log-level error",
   },
   yes: {
     kind: "boolean",
     default: false,
+    withNegated: false,
     brief: "Accept prompt defaults without asking",
   },
   confirm: {

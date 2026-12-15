@@ -232,8 +232,9 @@ export interface RunState {
    *  terminated settles 128 + that signal's number whatever its handler
    *  concluded, and no handler can author those codes. */
   deliveredSignal: "SIGINT" | "SIGTERM" | undefined;
-  /** A signal past the first delivery recorded during a live child,
-   *  replayed as the force exit once the run has settled. */
+  /** A signal past the first delivery recorded during a live child.
+   *  Once the run has settled, the engine force-exits with the code it
+   *  settled. */
   pendingForceExit: "SIGINT" | "SIGTERM" | undefined;
   /** The credential the needs check resolved for a
    *  `credentials: "child"` command, carried to the spawn path so it
@@ -542,8 +543,10 @@ export class EngineImpl implements Engine {
         ? state.settledExitCode
         : this.settleRouting(invocation, stricliProcess.exitCode);
     this.fireOnSettled(invocation, exitCode, startedAtMs);
+    // Settlement chose the code and printed it in the envelope; the
+    // force exit only stops handles a signal left open.
     if (state.pendingForceExit !== undefined) {
-      runtime.exit(state.pendingForceExit === "SIGTERM" ? 143 : 130);
+      runtime.exit(exitCode);
     }
     return exitCode;
   }

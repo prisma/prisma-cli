@@ -161,8 +161,8 @@ export interface OutputDeclarations {
    */
   readonly printsDocument?: true;
   /**
-   * The module specifier of the command's result schema, such as
-   * `@prisma/orm-toolchain/cli/init-output`.
+   * The JSON Schema file of the command's result, as the owning package
+   * exports it, such as `@prisma/orm-toolchain/cli/init-output.schema.json`.
    */
   readonly outputSchema?: string;
 }

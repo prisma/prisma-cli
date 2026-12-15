@@ -566,3 +566,264 @@ describe("the test harness", () => {
     });
   });
 });
+
+describe("a failure after a signal", () => {
+  function stoppedThen(
+    fail: (signal: AbortSignal) => never | Promise<never>,
+    declaration: "result" | "runsUntilStopped" | "session",
+  ) {
+    const handler = async (
+      _args: unknown,
+      ctx: {
+        readonly signal: AbortSignal;
+        report: (event: {
+          kind: "status";
+          subject: string;
+          status: string;
+        }) => void;
+      },
+    ) => {
+      ctx.report({ kind: "status", subject: "x", status: "waiting" });
+      await signalDone(ctx.signal);
+      return fail(ctx.signal);
+    };
+    const failing =
+      declaration === "session"
+        ? defineSessionCommand({ help: { summary: "s" }, handler })
+        : defineCommand({
+            help: { summary: "r" },
+            ...(declaration === "runsUntilStopped"
+              ? { runsUntilStopped: true as const }
+              : {}),
+            handler,
+          });
+    return createTestCli({ commands: { failing }, now: EPOCH });
+  }
+
+  async function stop(
+    cli: ReturnType<typeof stoppedThen>,
+    signal: "SIGINT" | "SIGTERM",
+  ) {
+    const controller = new AbortController();
+    return cli.run(["failing", "--json"], {
+      abort: controller.signal,
+      onEvent: (event) => {
+        if (event.kind === "status") {
+          controller.abort(signal);
+        }
+      },
+    });
+  }
+
+  const structured = () => {
+    throw new CliStructuredError("DEMO.SHUTDOWN", "Shutdown failed");
+  };
+  const plain = () => {
+    throw new Error("socket closed");
+  };
+
+  test("a result command's structured error: CLI.ABORTED, 130, the error in diagnostics", async () => {
+    const result = await stop(stoppedThen(structured, "result"), "SIGINT");
+
+    expect(result.exitCode).toBe(130);
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      exitCode: 130,
+      error: { code: "CLI.ABORTED" },
+      diagnostics: [{ code: "DEMO.SHUTDOWN" }],
+    });
+  });
+
+  test("a result command's plain throw: CLI.ABORTED, 143, an internal error in diagnostics", async () => {
+    const result = await stop(stoppedThen(plain, "result"), "SIGTERM");
+
+    expect(result.exitCode).toBe(143);
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      exitCode: 143,
+      error: { code: "CLI.ABORTED" },
+      diagnostics: [{ code: "CLI.INTERNAL_ERROR", summary: "socket closed" }],
+    });
+  });
+
+  test("a result command's notOk: CLI.ABORTED, 130, the error in diagnostics", async () => {
+    const returning = defineCommand({
+      help: { summary: "Returns a failure after the signal" },
+      handler: async (_args, ctx) => {
+        ctx.report({ kind: "status", subject: "x", status: "waiting" });
+        await signalDone(ctx.signal);
+        return notOk(new CliStructuredError("DEMO.LATE", "Late failure"));
+      },
+    });
+    const controller = new AbortController();
+    const result = await createTestCli({
+      commands: { failing: returning },
+    }).run(["failing", "--json"], {
+      abort: controller.signal,
+      onEvent: () => controller.abort("SIGINT"),
+    });
+
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      exitCode: 130,
+      error: { code: "CLI.ABORTED" },
+      diagnostics: [{ code: "DEMO.LATE" }],
+    });
+  });
+
+  test.each([
+    ["runsUntilStopped", "SIGTERM", 143],
+    ["session", "SIGINT", 130],
+  ] as const)("a %s command whose shutdown fails: its error, ok false, exit %s's code", async (declaration, signal, exitCode) => {
+    const result = await stop(stoppedThen(structured, declaration), signal);
+
+    expect(result.exitCode).toBe(exitCode);
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      exitCode,
+      error: { code: "DEMO.SHUTDOWN" },
+    });
+  });
+
+  test("a session whose shutdown throws a plain error: an internal error, exit 130", async () => {
+    const result = await stop(stoppedThen(plain, "session"), "SIGINT");
+
+    expect(result.exitCode).toBe(130);
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      exitCode: 130,
+      error: { code: "CLI.INTERNAL_ERROR" },
+    });
+  });
+});
+
+describe("the envelope's exitCode is the process's", () => {
+  test("for a child that fails", async () => {
+    const result = await createTestCli({
+      commands: { converge },
+      spawnScript: () => ({ exitCode: 7, signal: null }),
+    }).run(["converge", "--json"]);
+
+    expect(result.exitCode).toBe(7);
+    expect(result.envelope?.exitCode).toBe(7);
+  });
+
+  test("for a cancelled prompt", async () => {
+    const asking = defineCommand({
+      help: { summary: "Asks" },
+      handler: async (_args, ctx) => {
+        await ctx.prompt.confirm("Proceed?");
+        return ok(ctx.present({ data: {} }, presenting({})));
+      },
+    });
+    const result = await createTestCli({ commands: { asking } }).run(
+      ["asking", "--json"],
+      { isTty: { stdin: true, stdout: true }, stdin: "" },
+    );
+
+    expect(result.exitCode).toBe(3);
+    expect(result.envelope?.exitCode).toBe(3);
+  });
+
+  test("for an internal error", async () => {
+    const throwing = defineCommand({
+      help: { summary: "Throws" },
+      handler: async () => {
+        throw new Error("kaboom");
+      },
+    });
+    const result = await createTestCli({ commands: { throwing } }).run([
+      "throwing",
+      "--json",
+    ]);
+
+    expect(result.exitCode).toBe(1);
+    expect(result.envelope?.exitCode).toBe(1);
+  });
+
+  test("for a declared code", async () => {
+    const check = defineCommand({
+      help: { summary: "Finds drift" },
+      exitCodes: { 4: "drift" },
+      handler: async (_args, ctx) =>
+        ok(ctx.present({ data: {}, exitCode: 4 }, presenting({}))),
+    });
+    const result = await createTestCli({ commands: { check } }).run([
+      "check",
+      "--json",
+    ]);
+
+    expect(result.exitCode).toBe(4);
+    expect(result.envelope?.exitCode).toBe(4);
+  });
+});
+
+describe("reading a structured error", () => {
+  test("CliStructuredError.toDiagnostic returns its diagnostic", () => {
+    const error = new CliStructuredError("DEMO.BROKEN", "It broke", {
+      why: "Always",
+    });
+
+    expect(error.toDiagnostic()).toEqual({
+      code: "DEMO.BROKEN",
+      severity: "error",
+      summary: "It broke",
+      why: "Always",
+      nextActions: [],
+    });
+  });
+
+  function foreign(fields: Record<string, unknown>) {
+    return Object.assign(new Error("x"), {
+      name: "CliStructuredError",
+      code: "OTHER.COPY",
+      severity: "error",
+      nextActions: [],
+      toEnvelope: () => ({
+        ok: false,
+        code: "OTHER.COPY",
+        severity: "error",
+        summary: "from toEnvelope",
+        nextActions: [],
+      }),
+      ...fields,
+    });
+  }
+
+  async function settle(error: unknown) {
+    const thrower = defineCommand({
+      help: { summary: "Throws another copy's error" },
+      handler: async () => {
+        throw error;
+      },
+    });
+    return createTestCli({ commands: { thrower } }).run(["thrower", "--json"]);
+  }
+
+  test("settlement reads toDiagnostic when the error has it", async () => {
+    const result = await settle(
+      foreign({
+        toDiagnostic: () => ({
+          code: "OTHER.COPY",
+          severity: "error",
+          summary: "from toDiagnostic",
+          nextActions: [],
+        }),
+      }),
+    );
+
+    expect(result.envelope).toMatchObject({
+      error: { summary: "from toDiagnostic" },
+    });
+    expect(result.envelope).not.toHaveProperty("error.ok");
+  });
+
+  test("and falls back to toEnvelope for an older copy's error", async () => {
+    const result = await settle(foreign({}));
+
+    expect(result.envelope).toMatchObject({
+      error: { summary: "from toEnvelope" },
+    });
+    expect(result.envelope).not.toHaveProperty("error.ok");
+  });
+});

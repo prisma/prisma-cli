@@ -220,7 +220,7 @@ describe("maturity", () => {
     const result = await cli().run(["tool", "new", "--help"]);
 
     expect(result.stdout).toContain(
-      "Preview: this command may change in a minor release.",
+      "Preview: this command may change or be removed in any release.",
     );
   });
 
@@ -253,7 +253,7 @@ describe("maturity", () => {
     const listing = await cli().run(["tool", "--help", "--format", "markdown"]);
 
     expect(card.stdout).toContain(
-      "Preview: this command may change in a minor release.",
+      "Preview: this command may change or be removed in any release.",
     );
     expect(card.stdout).toContain("(Early Access)");
     expect(listing.stdout).toContain("(Preview)");

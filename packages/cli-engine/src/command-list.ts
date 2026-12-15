@@ -12,15 +12,16 @@ export interface CommandList {
 }
 
 export interface CommandListGroup {
-  readonly path: string;
+  /** As typed: `migration`. */
+  readonly groupPath: string;
   readonly brief: string;
 }
 
 export interface CommandListEntry {
   /** As typed: `migration status`. */
-  readonly path: string;
+  readonly commandPath: string;
   /** The envelope's `commandId`: `migration.status`. */
-  readonly id: string;
+  readonly commandId: string;
   readonly kind: "result" | "session" | "server";
   readonly summary: string;
   readonly maturity: Maturity;
@@ -30,7 +31,8 @@ export interface CommandListEntry {
   readonly printsDocument: boolean;
   /** False for a server command, which takes none of `sharedFlags`. */
   readonly takesSharedFlags: boolean;
-  /** The module specifier of the result's schema, when declared. */
+  /** The JSON Schema file of the result, as its package exports it,
+   *  when declared. */
   readonly outputSchema?: string;
   readonly flags: readonly CommandListFlag[];
   readonly positionals: readonly CommandListPositional[];

@@ -29,7 +29,7 @@ export function buildCommandList(
     groups: Object.entries(spec.groups)
       .filter(([groupPath]) => within(groupPath))
       .sort(([a], [b]) => compare(a, b))
-      .map(([groupPath, group]) => ({ path: groupPath, brief: group.brief })),
+      .map(([groupPath, group]) => ({ groupPath, brief: group.brief })),
     commands: Object.entries(spec.commands)
       .filter(([commandPath]) => within(commandPath))
       .sort(([a], [b]) => compare(a, b))
@@ -59,8 +59,8 @@ const KINDS = {
 function commandEntry(path: string, def: AnyCommand): CommandListEntry {
   const result = def.kind === "result-command" ? def : undefined;
   return {
-    path,
-    id: path.replaceAll(" ", "."),
+    commandPath: path,
+    commandId: path.replaceAll(" ", "."),
     kind: KINDS[def.kind],
     summary: def.help.summary,
     maturity: def.maturity ?? "ga",

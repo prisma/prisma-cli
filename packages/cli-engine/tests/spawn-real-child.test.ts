@@ -336,7 +336,7 @@ describe.skipIf(process.platform === "win32")(
       expect(run.exitCode).toBe(130);
     });
 
-    test("two signals during the window: abort, then force exit after the handler's turn", async () => {
+    test("two signals during the window: abort, then force exit with the settled code after the handler's turn", async () => {
       const dir = scratch();
 
       const host = startHost("double-sigint", dir);
@@ -360,7 +360,9 @@ describe.skipIf(process.platform === "win32")(
       ) as { exitCode: number | null; signal: string | null; aborted: boolean };
       expect(result.aborted).toBe(true);
       expect(result.signal).toBe("SIGTERM");
-      expect(run.exitCode).toBe(130);
+      // The run settled with the child's status, 128 + SIGTERM, and the
+      // force exit uses the code the run settled.
+      expect(run.exitCode).toBe(143);
     });
 
     test("a child the handler abandoned is ended before the engine exits", async () => {

@@ -17,6 +17,10 @@
       "types": "./dist/schemas.d.ts",
       "import": "./dist/schemas.js"
     },
+    "./schemas/envelope.schema.json": "./dist/schemas/envelope.schema.json",
+    "./schemas/stream-event.schema.json": "./dist/schemas/stream-event.schema.json",
+    "./schemas/diagnostic.schema.json": "./dist/schemas/diagnostic.schema.json",
+    "./schemas/command-list.schema.json": "./dist/schemas/command-list.schema.json",
     "./testing": {
       "types": "./dist/testing.d.ts",
       "import": "./dist/testing.js"
@@ -44,7 +48,7 @@
   },
   "license": "Apache-2.0",
   "scripts": {
-    "build": "tsdown",
+    "build": "tsdown && node scripts/write-schema-files.mjs",
     "prepack": "pnpm run build",
     "typecheck": "tsc --noEmit",
     "test": "pnpm run build && pnpm run typecheck && vitest run"
@@ -66,6 +70,7 @@
     "@repo/cli-conformance": "workspace:8.0.0-rc.43",
     "@repo/tsconfig": "workspace:8.0.0-rc.43",
     "@types/node": "^22.19.19",
+    "ajv": "8.20.0",
     "ci-info": "^4.3.1",
     "tsdown": "^0.21.10",
     "typescript": "^6.0.3",

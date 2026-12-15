@@ -1,16 +1,9 @@
 /**
  * The ./schemas subpath: JSON Schemas (draft 2020-12) for what a script
- * reads from `--json`, and the arktype types they are generated from.
- * Importing it loads arktype and no engine code.
+ * reads from `--json`. The same documents ship as files:
+ * `@prisma/cli-engine/schemas/<name>.schema.json`.
  */
 import {
-  commandListType,
-  diagnosticType,
-  envelopeType,
-  streamEventType,
-} from "../schemas";
-
-export {
   commandListType,
   diagnosticType,
   envelopeType,

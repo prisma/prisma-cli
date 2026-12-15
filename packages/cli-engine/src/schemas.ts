@@ -190,12 +190,12 @@ export const commandListFlagType = type({
 export const commandListType = type({
   sharedFlags: commandListFlagType.array(),
   groups: type({
-    path: "string",
+    groupPath: "string",
     brief: type("string").describe(NOT_PROMISED),
   }).array(),
   commands: type({
-    path: "string",
-    id: "string",
+    commandPath: "string",
+    commandId: "string",
     kind: "'result' | 'session' | 'server'",
     summary: type("string").describe(NOT_PROMISED),
     maturity,

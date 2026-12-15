@@ -147,7 +147,11 @@ function stoppedEarly(state: Invocation["state"]): boolean {
   return state.deliveredSignal !== undefined && !state.runsUntilStopped;
 }
 
+/** An error built by an older copy of the engine has no toDiagnostic. */
 function diagnosticOf(error: CliStructuredError): Diagnostic {
+  if (typeof error.toDiagnostic === "function") {
+    return error.toDiagnostic();
+  }
   const { ok: _ok, ...diagnostic } = error.toEnvelope();
   return diagnostic;
 }
@@ -195,7 +199,7 @@ export function settleErrored(
         invocation.cliName,
       ),
     },
-    cancelled ? cancelledExitCode(state) : 2,
+    cancelled ? cancelledExitCode(state) : (stoppedExitCode(state) ?? 2),
   );
 }
 
@@ -435,23 +439,35 @@ export function settleSessionCompleted(invocation: Invocation): void {
 }
 
 export function settleBug(invocation: Invocation, cause: unknown): void {
+  const state = invocation.state;
+  const error: Diagnostic = {
+    code: "CLI.INTERNAL_ERROR",
+    severity: "error",
+    summary: firstLine(cause instanceof Error ? cause.message : String(cause)),
+    nextActions: [],
+  };
+  if (stoppedEarly(state)) {
+    settleAborted(invocation, [error]);
+    return;
+  }
   emitErrored(
     invocation,
     {
-      commandId: invocation.state.commandId,
-      error: {
-        code: "CLI.INTERNAL_ERROR",
-        severity: "error",
-        summary: firstLine(
-          cause instanceof Error ? cause.message : String(cause),
-        ),
-        nextActions: [],
-      },
+      commandId: state.commandId,
+      error,
       diagnostics: [],
       nextActions: [],
     },
-    1,
+    stoppedExitCode(state) ?? 1,
   );
+}
+
+/** A command that runs until stopped and fails while shutting down
+ *  reports the failure, but the run still ended by the signal. */
+function stoppedExitCode(state: Invocation["state"]): number | undefined {
+  return state.runsUntilStopped && state.deliveredSignal !== undefined
+    ? signalExitCode(state.deliveredSignal)
+    : undefined;
 }
 
 /** Settles the run with the given exit code and renders the error in

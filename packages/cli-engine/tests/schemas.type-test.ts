@@ -18,11 +18,9 @@ import type {
   commandListType,
   diagnosticType,
   envelopeType,
-  streamEventType,
-} from "@prisma/cli-engine/schemas";
-import type {
   knownStreamEventType,
   nextActionType,
+  streamEventType,
   unknownStreamEventType,
 } from "../src/schemas";
 

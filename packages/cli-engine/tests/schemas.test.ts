@@ -1,26 +1,23 @@
 /**
- * The published JSON Schemas: what real runs print validates against
- * them, sets a reader must expect to grow are open, and the emitted
- * schemas are pinned in files beside this test.
+ * The published JSON Schemas: the files the package exports are the
+ * documents the ./schemas subpath exports, what real runs print
+ * validates against them under a draft 2020-12 validator, sets a reader
+ * must expect to grow are open, and the documents are pinned in files
+ * beside this test.
  */
-import {
-  defineCommand,
-  defineSessionCommand,
-  type JsonOutput,
-} from "@prisma/cli-engine";
+import { readFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { defineCommand, defineSessionCommand } from "@prisma/cli-engine";
 import { CliStructuredError, notOk, ok } from "@prisma/cli-engine/protocol";
+import * as schemas from "@prisma/cli-engine/schemas";
 import {
   commandListSchema,
-  commandListType,
   diagnosticSchema,
-  diagnosticType,
   envelopeSchema,
-  envelopeType,
   streamEventSchema,
-  streamEventType,
 } from "@prisma/cli-engine/schemas";
 import { createTestCli } from "@prisma/cli-engine/testing";
-import { type } from "arktype";
+import Ajv2020 from "ajv/dist/2020";
 import { describe, expect, test } from "vitest";
 
 const present = {
@@ -94,10 +91,38 @@ function cli() {
   });
 }
 
-function assertValid(validator: type.Any, value: unknown): void {
-  const out = validator(value);
-  if (out instanceof type.errors) {
-    throw new Error(`${out.summary}\n${JSON.stringify(value, null, 2)}`);
+const SCHEMA_FILES = {
+  envelope: "envelope.schema.json",
+  streamEvent: "stream-event.schema.json",
+  diagnostic: "diagnostic.schema.json",
+  commandList: "command-list.schema.json",
+} as const;
+
+async function schemaFile(name: keyof typeof SCHEMA_FILES): Promise<object> {
+  const file = createRequire(import.meta.url).resolve(
+    `@prisma/cli-engine/schemas/${SCHEMA_FILES[name]}`,
+  );
+  return JSON.parse(await readFile(file, "utf8")) as object;
+}
+
+const ajv = new Ajv2020({ strict: false, allErrors: true });
+const validators = {
+  envelope: ajv.compile(await schemaFile("envelope")),
+  streamEvent: ajv.compile(await schemaFile("streamEvent")),
+  diagnostic: ajv.compile(await schemaFile("diagnostic")),
+  commandList: ajv.compile(await schemaFile("commandList")),
+};
+
+function valid(name: keyof typeof validators, value: unknown): boolean {
+  return validators[name](value);
+}
+
+function assertValid(name: keyof typeof validators, value: unknown): void {
+  const validate = validators[name];
+  if (!validate(value)) {
+    throw new Error(
+      `${ajv.errorsText(validate.errors)}\n${JSON.stringify(value, null, 2)}`,
+    );
   }
 }
 
@@ -105,17 +130,17 @@ describe("real output validates", () => {
   test("a completed envelope", async () => {
     const result = await cli().run(["done", "--json"]);
 
-    assertValid(envelopeType, result.envelope);
+    assertValid("envelope", result.envelope);
   });
 
   test("an errored envelope, and its diagnostic", async () => {
     const result = await cli().run(["fails", "--json"]);
 
-    assertValid(envelopeType, result.envelope);
+    assertValid("envelope", result.envelope);
     if (result.envelope?.ok !== false) {
       throw new Error("expected an errored envelope");
     }
-    assertValid(diagnosticType, result.envelope.error);
+    assertValid("diagnostic", result.envelope.error);
   });
 
   test("every line of a stream", async () => {
@@ -123,25 +148,25 @@ describe("real output validates", () => {
 
     expect(result.json.length).toBeGreaterThan(9);
     for (const line of result.json) {
-      assertValid(streamEventType, line);
+      assertValid("streamEvent", line);
     }
   });
 
   test("the command list", async () => {
     const result = await cli().run(["--help", "--json"]);
 
-    assertValid(envelopeType, result.envelope);
+    assertValid("envelope", result.envelope);
     if (result.envelope?.ok !== true) {
       throw new Error("expected a completed envelope");
     }
-    assertValid(commandListType, result.envelope.result);
+    assertValid("commandList", result.envelope.result);
   });
 });
 
 describe("the schemas reject what is wrong", () => {
   test("an envelope without formatVersion", () => {
     expect(
-      envelopeType({
+      valid("envelope", {
         ok: true,
         commandId: "x",
         exitCode: 0,
@@ -149,12 +174,12 @@ describe("the schemas reject what is wrong", () => {
         diagnostics: [],
         nextActions: [],
       }),
-    ).toBeInstanceOf(type.errors);
+    ).toBe(false);
   });
 
   test("a result that is not an object", () => {
     expect(
-      envelopeType({
+      valid("envelope", {
         formatVersion: 1,
         ok: true,
         commandId: "x",
@@ -163,24 +188,24 @@ describe("the schemas reject what is wrong", () => {
         diagnostics: [],
         nextActions: [],
       }),
-    ).toBeInstanceOf(type.errors);
+    ).toBe(false);
   });
 
   test("a diagnostic code with no dot", () => {
     expect(
-      diagnosticType({
+      valid("diagnostic", {
         code: "BROKEN",
         severity: "error",
         summary: "x",
         nextActions: [],
       }),
-    ).toBeInstanceOf(type.errors);
+    ).toBe(false);
   });
 
   test("a known event missing its own fields", () => {
     expect(
-      streamEventType({ kind: "message", commandId: "x", timestamp: "t" }),
-    ).toBeInstanceOf(type.errors);
+      valid("streamEvent", { kind: "message", commandId: "x", timestamp: "t" }),
+    ).toBe(false);
   });
 });
 
@@ -192,11 +217,11 @@ describe("open sets", () => {
       timestamp: "t",
       anything: 1,
     };
-    assertValid(streamEventType, line as JsonOutput);
+    assertValid("streamEvent", line);
   });
 
   test("a next action of a kind this version does not know", () => {
-    assertValid(diagnosticType, {
+    assertValid("diagnostic", {
       code: "A.B",
       severity: "warn",
       summary: "x",
@@ -205,7 +230,7 @@ describe("open sets", () => {
   });
 
   test("a field this version does not know", () => {
-    assertValid(envelopeType, {
+    assertValid("envelope", {
       formatVersion: 1,
       ok: true,
       commandId: "x",
@@ -215,6 +240,26 @@ describe("open sets", () => {
       nextActions: [],
       addedLater: true,
     });
+  });
+});
+
+describe("the published schemas", () => {
+  test("the subpath exports the four documents and nothing else", () => {
+    expect(Object.keys(schemas).sort()).toEqual([
+      "commandListSchema",
+      "diagnosticSchema",
+      "envelopeSchema",
+      "streamEventSchema",
+    ]);
+  });
+
+  test.each([
+    ["envelope", envelopeSchema],
+    ["streamEvent", streamEventSchema],
+    ["diagnostic", diagnosticSchema],
+    ["commandList", commandListSchema],
+  ] as const)("the %s file is the exported document", async (name, schema) => {
+    expect(await schemaFile(name)).toEqual(schema);
   });
 });
 

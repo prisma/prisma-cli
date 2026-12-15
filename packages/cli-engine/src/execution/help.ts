@@ -613,7 +613,7 @@ function maturityNotice(maturity: Maturity | undefined): string | undefined {
   const label = maturityLabel(maturity);
   return label === undefined
     ? undefined
-    : `${label}: this command may change in a minor release.`;
+    : `${label}: this command may change or be removed in any release.`;
 }
 
 function flagSuffix(runtime: FlagRuntimeSpec): string | undefined {

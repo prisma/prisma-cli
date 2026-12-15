@@ -745,7 +745,7 @@ describe("signals", () => {
     expect(result.exitCode).toBe(143);
   });
 
-  test("two signals during the window abort, then force-exit after the handler resolves", async () => {
+  test("two signals during the window abort, then force-exit with the settled code after the handler resolves", async () => {
     const { runtime, exited, deliver } = controllableRuntime();
     const cli = createCli({
       name: "t",
@@ -767,8 +767,51 @@ describe("signals", () => {
       }),
     });
 
-    await expect(running).rejects.toThrow("runtime.exit(130)");
-    expect(exited).toEqual([130]);
+    await expect(running).rejects.toThrow("runtime.exit(0)");
+    expect(exited).toEqual([0]);
+  });
+
+  test("the force exit's code is the envelope's exitCode", async () => {
+    const { runtime, exited, deliver } = controllableRuntime();
+    let stdout = "";
+    const watch = defineSessionCommand({
+      help: { summary: "A session stopped twice" },
+      handler: async (_args, ctx) => {
+        await ctx.spawn({ command: "alchemy" });
+        return ok(undefined);
+      },
+      maySpawn: true,
+    });
+    const cli = createCli({
+      name: "t",
+      version: "0.0.0",
+      commandFamilies: [],
+      groups: {},
+      commands: { watch },
+    });
+
+    const running = cli.run(["watch", "--json"], {
+      ...runtime,
+      stdout: {
+        write: (text) => {
+          stdout += text;
+        },
+      },
+      spawn: () => ({
+        ended: (async () => {
+          deliver("SIGINT");
+          deliver("SIGTERM");
+          return { exitCode: 0, signal: null };
+        })(),
+        kill: () => {},
+      }),
+    });
+
+    await expect(running).rejects.toThrow("runtime.exit(");
+    const last = JSON.parse(stdout.trim().split("\n").at(-1) ?? "{}") as {
+      readonly envelope?: { readonly exitCode?: number };
+    };
+    expect(exited).toEqual([last.envelope?.exitCode]);
   });
 
   test("an already-aborted signal runs the termination ladder", async () => {
@@ -1536,7 +1579,7 @@ describe("a handler that abandons the spawn promise", () => {
   });
 });
 
-describe("signal replay routes every force exit after settlement", () => {
+describe("signal replay routes every force exit after settlement, with the settled code", () => {
   test("a signal recorded after a pre-spawn abort force-exits only after telemetry", async () => {
     const { runtime, exited, deliver } = controllableRuntime();
     const summaries: number[] = [];
@@ -1573,8 +1616,8 @@ describe("signal replay routes every force exit after settlement", () => {
       { onSettled: (summary) => summaries.push(summary.exitCode) },
     );
 
-    await expect(running).rejects.toThrow("runtime.exit(130)");
-    expect(exited).toEqual([130]);
+    await expect(running).rejects.toThrow("runtime.exit(0)");
+    expect(exited).toEqual([0]);
     expect(summaries).toEqual([0]);
   });
 
@@ -1603,9 +1646,9 @@ describe("signal replay routes every force exit after settlement", () => {
       }),
     });
 
-    await expect(running).rejects.toThrow("runtime.exit(130)");
+    await expect(running).rejects.toThrow("runtime.exit(143)");
     expect(kills).toEqual(["SIGTERM"]);
-    expect(exited).toEqual([130]);
+    expect(exited).toEqual([143]);
   });
 });
 

@@ -7,6 +7,12 @@
       "items": {
         "type": "object",
         "properties": {
+          "commandId": {
+            "type": "string"
+          },
+          "commandPath": {
+            "type": "string"
+          },
           "exitCodes": {
             "type": "array",
             "items": {
@@ -100,9 +106,6 @@
               ]
             }
           },
-          "id": {
-            "type": "string"
-          },
           "kind": {
             "enum": [
               "result",
@@ -120,9 +123,6 @@
           },
           "maySpawn": {
             "type": "boolean"
-          },
-          "path": {
-            "type": "string"
           },
           "positionals": {
             "type": "array",
@@ -171,13 +171,13 @@
           }
         },
         "required": [
+          "commandId",
+          "commandPath",
           "exitCodes",
           "flags",
-          "id",
           "kind",
           "maturity",
           "maySpawn",
-          "path",
           "positionals",
           "printsDocument",
           "runsUntilStopped",
@@ -196,13 +196,13 @@
             "type": "string",
             "description": "Help text, written for people. Not promised: it may change in any release."
           },
-          "path": {
+          "groupPath": {
             "type": "string"
           }
         },
         "required": [
           "brief",
-          "path"
+          "groupPath"
         ]
       }
     },
