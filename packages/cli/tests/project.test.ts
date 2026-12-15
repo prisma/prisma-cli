@@ -367,7 +367,7 @@ describe("prisma project show", () => {
     // fact per line, under the labels this command already uses when
     // the directory is not linked.
     expect(result.presented?.presentation.stdout).toEqual([
-      `local repo\t${cwd}`,
+      `local repo\t${cwd.replaceAll("\\", "\\\\")}`,
       "workspace\tAcme Inc",
       "project\tBilling",
       "region\tus-east-1",
@@ -433,7 +433,7 @@ describe("prisma project show", () => {
     });
     // "Not linked" is prose for a reader; stdout leaves the absent field out.
     expect(result.presented?.presentation.stdout).toEqual([
-      `local repo\t${cwd}`,
+      `local repo\t${cwd.replaceAll("\\", "\\\\")}`,
       "workspace\tAcme Inc",
     ]);
   });

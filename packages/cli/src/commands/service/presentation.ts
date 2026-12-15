@@ -109,7 +109,7 @@ function domainGuidance(
 ) {
   return domainStateGuidance(
     domain,
-    `${CLI_NAME} ${domainRecoveryCommand("retry", domain.hostname, target)}`,
+    `${CLI_NAME} ${domainRecoveryCommand("wait", domain.hostname, target)}`,
   );
 }
 
