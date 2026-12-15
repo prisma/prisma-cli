@@ -4,11 +4,15 @@
  *
  * The schemas are deliberately wider in two places, and the comparison
  * says so: an open set is any string (a diagnostic's code, a next
- * action's kind), and a result is any object. An event of an unknown
+ * action's kind, the command list's command kind, flag type and
+ * positional type), and a result is any object. An event of an unknown
  * kind is a separate branch, compared on its own.
  */
 import type {
   CommandList,
+  CommandListEntry,
+  CommandListFlag,
+  CommandListPositional,
   CompletedEnvelope,
   ErroredEnvelope,
   StreamEvent,
@@ -92,9 +96,24 @@ export const streamEventMatches: Equal<
   WireStreamEvent | typeof unknownStreamEventType.infer
 > = true;
 
+type WireCommandList = Omit<CommandList, "sharedFlags" | "commands"> & {
+  readonly sharedFlags: readonly WireFlag[];
+  readonly commands: readonly (Omit<
+    CommandListEntry,
+    "kind" | "flags" | "positionals"
+  > & {
+    readonly kind: string;
+    readonly flags: readonly WireFlag[];
+    readonly positionals: readonly (Omit<CommandListPositional, "type"> & {
+      readonly type: string;
+    })[];
+  })[];
+};
+type WireFlag = Omit<CommandListFlag, "type"> & { readonly type: string };
+
 export const commandListMatches: Equal<
   typeof commandListType.infer,
-  CommandList
+  WireCommandList
 > = true;
 
 // The comparison is not vacuous: a field missing on either side fails.

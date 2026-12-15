@@ -61,13 +61,8 @@
                   "type": "boolean"
                 },
                 "type": {
-                  "enum": [
-                    "boolean",
-                    "enum",
-                    "number",
-                    "statement",
-                    "string"
-                  ]
+                  "type": "string",
+                  "description": "Known values: string, number, boolean, enum, statement. An open set: a reader must expect new types."
                 },
                 "alias": {
                   "type": "string"
@@ -107,11 +102,8 @@
             }
           },
           "kind": {
-            "enum": [
-              "result",
-              "server",
-              "session"
-            ]
+            "type": "string",
+            "description": "Known values: result, session, server. An open set: a reader must expect new kinds."
           },
           "maturity": {
             "enum": [
@@ -136,7 +128,8 @@
                   "type": "boolean"
                 },
                 "type": {
-                  "const": "string"
+                  "type": "string",
+                  "description": "Known values: string. An open set: a reader must expect new types."
                 },
                 "variadic": {
                   "type": "boolean"
@@ -236,13 +229,8 @@
             "type": "boolean"
           },
           "type": {
-            "enum": [
-              "boolean",
-              "enum",
-              "number",
-              "statement",
-              "string"
-            ]
+            "type": "string",
+            "description": "Known values: string, number, boolean, enum, statement. An open set: a reader must expect new types."
           },
           "alias": {
             "type": "string"

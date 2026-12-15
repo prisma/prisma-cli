@@ -175,7 +175,9 @@ const maturity = "'ga' | 'rc' | 'preview' | 'ea'";
 
 export const commandListFlagType = type({
   name: "string",
-  type: "'string' | 'number' | 'boolean' | 'enum' | 'statement'",
+  type: type("string").describe(
+    "Known values: string, number, boolean, enum, statement. An open set: a reader must expect new types.",
+  ),
   brief: type("string").describe(NOT_PROMISED),
   "alias?": "string",
   "values?": "string[]",
@@ -196,7 +198,9 @@ export const commandListType = type({
   commands: type({
     commandPath: "string",
     commandId: "string",
-    kind: "'result' | 'session' | 'server'",
+    kind: type("string").describe(
+      "Known values: result, session, server. An open set: a reader must expect new kinds.",
+    ),
     summary: type("string").describe(NOT_PROMISED),
     maturity,
     streams: "boolean",
@@ -208,7 +212,9 @@ export const commandListType = type({
     flags: commandListFlagType.array(),
     positionals: type({
       name: "string",
-      type: "'string'",
+      type: type("string").describe(
+        "Known values: string. An open set: a reader must expect new types.",
+      ),
       optional: "boolean",
       variadic: "boolean",
     }).array(),

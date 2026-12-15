@@ -229,6 +229,47 @@ describe("open sets", () => {
     });
   });
 
+  test("a command kind, flag type or positional type this version does not know", () => {
+    assertValid("commandList", {
+      sharedFlags: [],
+      groups: [],
+      commands: [
+        {
+          commandPath: "x",
+          commandId: "x",
+          kind: "a-later-kind",
+          summary: "x",
+          maturity: "ga",
+          streams: false,
+          runsUntilStopped: false,
+          maySpawn: false,
+          printsDocument: false,
+          takesSharedFlags: true,
+          flags: [
+            {
+              name: "--x",
+              type: "a-later-type",
+              brief: "x",
+              optional: true,
+              repeated: false,
+              negatable: false,
+              maturity: "ga",
+            },
+          ],
+          positionals: [
+            {
+              name: "x",
+              type: "a-later-type",
+              optional: false,
+              variadic: false,
+            },
+          ],
+          exitCodes: [],
+        },
+      ],
+    });
+  });
+
   test("a field this version does not know", () => {
     assertValid("envelope", {
       formatVersion: 1,
