@@ -28,20 +28,20 @@ Definitions of each surface: a group's *brief* is the one-line text on its paren
 
 ## Maturity
 
-A command or a flag below general availability (GA) declares its level with `maturity`: `"ea"`, `"preview"` or `"rc"`. Without it, the level is GA. The levels are the ORM's maturity scale (prisma/orm's ADR 330 and its versioning policy, which say what each level promises), and a command's or flag's level can be no higher than its package's. Help states every level below GA, in the same words everywhere, and says nothing for GA:
+A command or a flag below general availability (GA) declares its level with `maturity`: `"ea"`, `"preview"` or `"rc"`. Without it, the level is GA. The levels are the ones the Prisma versioning and support policy (`https://www.prisma.io/docs/versioning-and-support`) defines, and a command's or flag's level can be no higher than its package's. Help states every level below GA, in the same words everywhere, and says nothing for GA. The line on a command's card says what the level promises, in the policy's terms:
 
-| Level | Help says |
-| --- | --- |
-| `ea` | Early Access |
-| `preview` | Preview |
-| `rc` | Release Candidate |
+| Level | Help says | Line on the command's card |
+| --- | --- | --- |
+| `ea` | Early Access | `Early Access: this command may change or be removed in any release.` |
+| `preview` | Preview | `Preview: this command may change or be removed in any release.` |
+| `rc` | Release Candidate | `Release Candidate: no breaking change is expected, but one is still possible before this command is GA.` |
 
 - On a group's listing, the command's row ends with the level in parentheses, dimmed: `new    Create a thing (Preview)`.
-- On the command's own card, after the usage line, one line says: `Preview: this command may change or be removed in any release.`
+- On the command's own card, after the usage line, the level's line from the table above.
 - A flag's level comes first in its suffix, before its values and default: `--mode    How to build (Early Access; fast|safe; default: safe)`.
 - Markdown help says the same: the level in parentheses after the row's or the flag's description, and the line on the command's card as its own paragraph.
 
-The level is stated in help and in the command list (`prisma --help --json`), never in a command's or flag's name, so a script does not break when the command or flag reaches GA. Do not repeat the level in a summary, description or brief.
+The level is stated in help and in the command list (`prisma --help --json`), never in a command's or flag's name: a command has no name prefix to carry it, and one form for commands and flags is simpler to learn and check. Do not repeat the level in a summary, description or brief.
 
 ## What This Buys
 

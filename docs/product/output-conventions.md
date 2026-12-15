@@ -682,7 +682,7 @@ Required conventions:
 - every event has `kind`, `commandId` and `timestamp` (ISO 8601 UTC)
 - the first event is `start` and the last is `result`
 - `kind` is an open set: a reader ignores a kind it does not know
-- promised: those fields, the `result` event, the shape of each kind of event, and the event a command streams for, such as the `endpoint` event of `auth login`; not promised: which other events appear, how many, or in what order, because that follows how the command is built inside
+- promised: those fields, the `result` event, the shape of each kind of event, and the event kinds a command lists in its `promisedEvents` declaration, which it prints before it ends (`auth login` and `git connect` declare `["endpoint"]`); removing a kind from it is a breaking change; not promised: which other events appear, how many, or in what order, because that follows how the command is built inside
 - a second SIGINT or SIGTERM with no child process running ends the run at once: no `result` event (and, for a command that does not stream, no envelope) is printed, and the exit code is 130 or 143
 - changing whether a command streams is a breaking change
 - a command that does not declare that it streams prints a single envelope, not a stream
@@ -699,7 +699,7 @@ In human mode, `app logs` is a special case: raw app log lines are the primary s
 
 - `sharedFlags`: the flags every command except a server command takes, such as `--json`, `--format`, `--quiet` and `--help`, listed once rather than on every command
 - `groups`: each group's `groupPath` and `brief`
-- `commands`: for each command, its `commandPath`, its `commandId` (as on the envelope), its `kind` (`result`, `session` or `server`), its `maturity`, whether it streams, runs until stopped, may start a child process, prints a document, and takes the shared flags, its result schema file (`outputSchema`) when it declares one, its flags, its positional arguments, and the exit codes from 4 to 99 it declares
+- `commands`: for each command, its `commandPath`, its `commandId` (as on the envelope), its `kind` (`result`, `session` or `server`), its `maturity`, whether it streams, the event kinds it promises (`promisedEvents`), whether it runs until stopped, may start a child process, prints a document, and takes the shared flags, its result schema file (`outputSchema`) when it declares one, its flags, its positional arguments, and the exit codes from 4 to 99 it declares
 
 Each field is listed in [output names](../reference/output-names.md#command-list). Summaries and briefs are help text, written for people, and are not promised. A command's `kind`, and a flag's and a positional's `type`, are open sets: a reader treats an unknown flag type as a string. A plain boolean flag takes no `--no-` form; a flag that does is listed with `negatable: true`.
 
