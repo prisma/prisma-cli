@@ -4,10 +4,17 @@ Branch `pippi-32/compat-check`, range `origin/main...HEAD`. There is no pull req
 
 - Round 1 reviewed `adb8d8f7` and `4301e288`.
 - Round 2 reviewed the fixes in `4acaaf6f`, `041bb5bf` (spec) and `e1a1f6d3`, read as `git diff 4301e288..HEAD`.
+- Round 3 reviewed `1781fc02`, `5e75bdad` (spec) and `39f73cc4`, read as `git diff e1a1f6d3..HEAD`.
 
 ## Summary
 
-Round 2 fixes all thirteen round-1 findings. I confirmed each against the code, and re-ran my round-1 probe cases. One new false pass remains, and it sits in the engine's own stream-event schema. When a new event kind is split out of the "any other kind" event, the new variant is never compared with the variant that used to accept it. So it can drop `commandId` or `timestamp`, or change their types, and still pass as compatible. There are also two small items: a stale sentence in the spec, and one exit code.
+Round 3 fixes the three findings left after round 2. A split-out event kind is now compared with the open event it came from. The spec describes the schema rules as built. An unknown option exits 2. No findings remain.
+
+Round 3 checks, all run through the lock:
+- My probe file (`wip/code-review-probe/probe2.test.ts`, not committed): a split-out `kind: "foo"` variant now reports `commandId` removed, `timestamp` made optional and `timestamp`'s type changed. The round-1 probe cases still report their breaks.
+- `tests/cli-compat.test.ts`: 83 tests pass.
+- `packages/cli/tests/compat-check.test.ts`: 27 tests pass.
+- `pnpm check:compat -- --bogus` exits 2.
 
 ## What looks solid
 
@@ -27,24 +34,7 @@ Round 2 fixes all thirteen round-1 findings. I confirmed each against the code, 
 
 ## Findings
 
-### F14: an event kind split out of the open event is not compared with the open event
-
-- **Location:** `packages/cli-conformance/src/checks/schema-compat.ts` lines 370–407.
-- **Issue:** `compareUnions` reports a new variant as `schema-variant-split-out` (compatible) when an old variant already accepted its discriminating constants. In the engine's `stream-event.schema.json`, the old variant that accepts them is the "any other kind" event. That variant requires `commandId`, `kind` and `timestamp`. A reader written against the last release handles an unknown kind through that shape. But only the constants are checked. The rest of the new variant is never compared with the old variant that accepted it.
-- **Evidence:** I tested this with a throwaway file, `wip/code-review-probe/probe2.test.ts`, which is not committed. A new `kind: "foo"` variant that drops `commandId`, makes `timestamp` optional and changes its type to `number` produced only `schema-variant-split-out`, with no break. Any of those changes breaks a reader that relied on the open event's shape.
-- **Suggestion:** compare the new variant with the old variant that accepted it, apart from the discriminating properties. That means: every property the old variant required is still required; each shared property passes `compareNode`; and the discriminating property is checked only by `accepts`, as it is today. One way to do this is to call `compareNode` on both variants with the discriminating properties removed. Add a test where the split-out variant drops a field the open event required, and one where it changes that field's type.
-
-### F15: spec item 4 still describes the open-set marker
-
-- **Location:** `.drive/projects/project-toolchain/slices/2-compat-check/spec.md` line 16.
-- **Issue:** the spec still says a closed set is "an `enum` without the open-set marker the engine's schemas use". The code now treats every `enum` and `const` as closed, and an open set as a string with no `enum`. The tests say the same ("an enum is closed even when its description calls it open"). The spec's list of what the comparison handles also leaves out two things the code now does: comparing `pattern`, and treating narrower exclusion patterns and split-out event kinds as compatible.
-- **Suggestion:** rewrite design item 4 to match: every `enum`/`const` is closed; a pattern that only excludes more known values is compatible; a new event kind the open event already allowed is compatible.
-
-### F16: an unknown command-line option exits 1
-
-- **Location:** `packages/cli/scripts/compat-check.ts` lines 53–62.
-- **Issue:** `parseArgs` runs at module level, outside `runCompatCheck`. An unknown or misspelled option (for example `--basline`) therefore throws, and the script exits 1, the code for an unrecorded break. I confirmed this with `--bogus`. CI passes no options, so only local use is affected, but the header promises that 1 means a break.
-- **Suggestion:** parse the options inside a `try` that prints the message and exits 2, or pass `strict: false` and reject unknown options as `CheckCannotRun`.
+None. The three round-2 findings are fixed; see "Already addressed".
 
 ## Deferred (out of scope)
 
@@ -68,6 +58,9 @@ Round 2 fixes all thirteen round-1 findings. I confirmed each against the code, 
 | F11 | Engine schemas missing from the release were skipped silently | `4acaaf6f` | `readEngineSchemas` throws on both sides. Test "an engine schema the last release cannot read". |
 | F12 | The script's logic had no tests | `4acaaf6f` | 24 tests in `packages/cli/tests/compat-check.test.ts`, including comparing the current build with itself. |
 | F13 | An unknown maturity level counted as below GA | `4acaaf6f` | `levelOf` defaults to GA. Test "a missing or unknown level counts as GA". |
+| F14 | A split-out event kind was not compared with the open event it came from | `39f73cc4` | `compareSplitOut` compares the new variant with the old variant that accepted it, leaving out the discriminating properties. Tests "dropping a field the open event required breaks" and "changing a field's type breaks". My probe now reports all three breaks. |
+| F15 | Spec item 4 still described the open-set marker | `1781fc02`, `5e75bdad` | Item 4 now says every `enum`/`const` is closed and an open set is a string with no `enum`. It also names the compatible cases: a split-out variant and a narrower exclusion pattern. |
+| F16 | An unknown option exited 1 | `39f73cc4` | Options are parsed inside `runCompatCheck` and map to exit 2. Tests under "command-line options" cover an unknown option and an option with no value. `--bogus` exited 2 when I ran it. |
 
 ## Acceptance-criteria verification
 
@@ -76,12 +69,12 @@ Round 2 fixes all thirteen round-1 findings. I confirmed each against the code, 
 | Design 1: the command list, the four engine schemas and each `outputSchema` are compared with the last release | **PASS** | `gatherSide` reads all three, validates the list with ajv, and stops on any engine schema it cannot read. Test "the current build compared with itself lists commands, and finds no change" runs over the real build. |
 | Design 2: the last release is the newest published non-dev release at or below the built version; a release with no command list passes with a message | **PASS** | `lastReleaseOf` is tested for the newest at or below the ceiling, the release before on a release pull request, skipping dev and integration builds, and a release above its candidates. The "nothing to compare" path is decided by the engine version and tested. My run against npm passed with the engine 0.10.4 message. |
 | Design 3: breaking changes in the command list | **PASS** | Every listed rule has a test asserting `breaking`, with the allowed opposite asserting `compatible`. A positional that stops being variadic is now covered too. |
-| Design 4: breaking changes in a schema; anything not comparable is reported, never passed silently | **WEAK** | The round-1 silent passes are fixed and tested. The split-out rule still passes a new event shape without comparing it with the open event it replaces (F14). The spec text is stale (F15). |
+| Design 4: breaking changes in a schema; anything not comparable is reported, never passed silently | **PASS** | Removed property, type change, required changes, closed sets, patterns, items, variants, split-out variants held to the open event, `$ref`s, keywords beside `anyOf`, and unknown keywords are each tested. My probe cases all report their breaks. The spec text matches the code. |
 | Design 5: below GA may change in any way, reported without failing | **PASS** | Tests cover a command below GA, a flag below GA, the last release's level counting, a new flag on a command below GA, and unknown levels counting as GA. |
 | Design 6: the record; a recorded break passes; an unmatched entry is removable; the record needs no change at release | **PASS** | Tests: a recorded break passes; an entry for another flag does not excuse a break; an entry matches only its old and new values; an unmatched entry is removable; a record written against an earlier release no longer applies. |
 | Design 7: a required job in `pr-quality.yml` after building; logic in `@repo/cli-conformance` with tests; script in `packages/cli/scripts/` | **PASS** | The job is unchanged since round 1 and its actions are pinned by SHA. Making it required in the ruleset happens after merge. |
 | Design 8: output gives command, change, old and new values, status, and a summary with counts | **PASS** | The `renderCompat` test asserts these lines. On failure the check also prints the record entries to add (test "an unrecorded break exits 1 and shows the entry that would record it"). |
-| Done 1: unit tests cover each rule, written before the code | **WEAK** | Every rule now has tests, except the split-out case in F14. The test-first order cannot be checked from the commits. |
+| Done 1: unit tests cover each rule, written before the code | **PASS** | Every rule in the spec has a test that asserts it. The commits cannot show whether the tests came before the code, so that part is not verified. |
 | Done 2: the script reports "nothing to compare" against npm today, and expected findings against a fixture baseline | **PASS** | I ran it against npm: the message, exit 0. Test "a saved baseline is compared without installing anything" and the exit-code tests cover baseline findings repeatably. |
 | Done 3: CI job in `pr-quality.yml`; `release-automation.md` says how the record is kept across a release and who records the ORM's and Composer's breaks | **PASS** | The "Releasing", "Breaks in the ORM and Composer" and "When `main` fails the check after a release" sections say both. |
 | Done 4: ADR 0008's "The check" says how it works | **PASS** | It describes the last release, the levels, the record with `lastRelease` and values, manual checks, and engine 0.11.0. |
@@ -91,7 +84,7 @@ Round 2 fixes all thirteen round-1 findings. I confirmed each against the code, 
 
 | Result | Count | ACs |
 | --- | --- | --- |
-| PASS | 11 | Design 1, 2, 3, 5, 6, 7, 8; Done 2, 3, 4, 5 |
+| PASS | 13 | Design 1 to 8; Done 1 to 5 |
 | FAIL | 0 | |
 | NOT VERIFIED | 0 | |
-| WEAK | 2 | Design 4, Done 1 |
+| WEAK | 0 | |
