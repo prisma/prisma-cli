@@ -1,10 +1,29 @@
 # Slice 3c: system design review
 
-Architect pass of `/drive-code-review`, § 3 only.
+Architect pass of `/drive-code-review`, § 3 only. Round 2 is first, then round 1.
 
 - Branch: `pippi-32/result-schemas`, range `bot/pippi-32/results-follow-adr-0008...HEAD` (`0aeebcc8` to `b26d252d`), stacked on 3b, no pull request yet.
 - Expectations: the 3c part of `../spec.md` (decision 1) and decision 5, and ADR 0008's "Schemas" paragraph and rule 6.
 - Also read: `packages/cli-conformance/src/checks/schema-compat.ts` (slice 2's comparison), `docs/product/output-conventions.md` and `docs/reference/output-names.md` as changed here, and `deferred.md`.
+
+## Round 2 (`2fb346a5`)
+
+I read `git diff c470913e..HEAD` again.
+
+### Resolved
+
+- C1: `printedResult` now validates against a closed copy of each schema. The copy is generated from the current types (not read from `dist`), and every object with `properties` gets `additionalProperties: false`. A field the code prints but the type does not declare now fails the command's own test, while the published schema stays open. I accept leaving out the type-checked map from command to type. With closed validation, a wrong entry in `RESULT_TYPES` fails any test that prints that command's result, so a second hand-kept map would add little (but see R1 below).
+- C2: `result-schemas.test.ts` validates each schema against the 2020-12 meta-schema, and the build refuses an array-valued `items`.
+- C3: `COMPARED_KEYWORDS` is exported from `schema-compat.ts` and imported. There is one list.
+- C4: `listedResultNames` reads only the first column of the "Command results" tables, plus fields spelled out in braces. `output-conventions.md` now says what the test cannot check (a listed name used for another concept).
+- C5: both packages keep their copy, and the spec gives the reason: a user who installed `@prisma/cli` and its `prisma-cli` binary has no `prisma` package. That gives the copy a real reader. Accepted.
+- C6: renamed.
+- The inlining comment now gives the real reason, and `deferred.md` says that session-command schemas must accept `{}`.
+
+### Still open
+
+- **R1 (small). The closed check covers only commands whose tests call `printedResult`, and nothing checks that every command has one.** Most command test files use it now (28 files). But no test asserts that each of the 61 entries in `RESULT_TYPES` was checked against its closed schema at least once. A command with no such test can still print an undeclared field, unseen. Suggestion: in `result-schemas.test.ts`, assert that each command path appears in a test that goes through `printedResult`. A simple search of the test files for the command's path, near a `printedResult` call, is enough. Or list the commands that have none, with reasons, as `e2e-coverage.test.ts` does with its exclusions.
+- **R2 (small). `deferred.md` now has two entries about session commands and `outputSchema`.** One is the older entry, and the other is the new one with the `{}` requirement. Merge them.
 
 ## What the branch does
 

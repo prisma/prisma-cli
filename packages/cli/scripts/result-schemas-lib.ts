@@ -5,13 +5,13 @@
  * aliases, and carries each field's doc comment into its description.
  *
  * Its options keep the output to the keywords the compatibility check
- * compares (@repo/cli-conformance/cli-compat): every type is inlined
+ * compares (@repo/cli-conformance/cli-compat). Every type is inlined
  * (`expose: "none"`, no `$ref`), because the generator points references
- * at draft-07's `definitions`, which draft 2020-12 calls `$defs`, objects accept fields a later release
- * adds (no `additionalProperties: false`), and each doc comment becomes
- * a description. The generator labels its output draft-07; the keywords it uses
- * here mean the same in draft 2020-12, which ADR 0008 names, so the label
- * is replaced.
+ * at draft-07's `definitions`, which draft 2020-12 calls `$defs`. Objects
+ * accept fields a later release adds (no `additionalProperties: false`).
+ * Each doc comment becomes a description. The generator labels its output
+ * draft-07; the keywords it uses here mean the same in draft 2020-12,
+ * which ADR 0008 names, so the label is replaced.
  */
 import { fileURLToPath } from "node:url";
 import { COMPARED_KEYWORDS } from "@repo/cli-conformance/cli-compat";
