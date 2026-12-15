@@ -1,6 +1,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { printedResult } from "./helpers/printed-result";
 
 import {
   makeServiceCli,
@@ -21,7 +22,7 @@ describe("prisma service version list", () => {
 
     expect(result.exitCode).toBe(0);
     expect(result.presented?.data).toEqual({
-      projectId: "proj_1",
+      project: { id: "proj_1", name: "acme-app" },
       service: { id: "svc_1", name: "hello-world" },
       versions: [
         {
@@ -115,14 +116,22 @@ describe("prisma service version list", () => {
     );
 
     expect(result.exitCode).toBe(0);
+    printedResult(result.stdout);
     const frame = result.envelope;
     if (frame === undefined || !frame.ok) {
       throw new Error("expected a completed envelope");
     }
     expect(frame.commandId).toBe("service.version.list");
     expect(frame.result).toMatchObject({
-      projectId: "proj_1",
-      service: { id: "svc_1", name: "hello-world" },
+      context: {
+        project: { id: "proj_1", name: "acme-app" },
+        service: { id: "svc_1", name: "hello-world" },
+      },
+      items: [
+        { id: "dep_2", live: true },
+        { id: "dep_1", live: false },
+      ],
+      count: 2,
     });
   });
 

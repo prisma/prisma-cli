@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { printedResult } from "./helpers/printed-result";
 
 import {
   DEPLOYMENTS,
@@ -60,7 +61,7 @@ describe("prisma service version rollback", () => {
 
     expect(result.exitCode).toBe(0);
     expect(result.presented?.data).toMatchObject({
-      branch: "main",
+      branch: expect.objectContaining({ name: "main", role: "production" }),
       service: { id: "svc_1", name: "hello-world" },
       version: { id: "dep_1", status: "running", live: true },
       previousLiveVersionId: "dep_2",
@@ -70,6 +71,37 @@ describe("prisma service version rollback", () => {
       status: "ok",
       text: "Rolled hello-world back to dep_1.",
     });
+  });
+
+  it("reports in --json that nothing changed, and the live url, when the target is already live", async () => {
+    const harness = await makeServiceCli({ routes: releaseRoutes() });
+
+    const result = await harness.cli.run(
+      [
+        "service",
+        "version",
+        "rollback",
+        "--to",
+        "dep_2",
+        "--project",
+        "acme-app",
+        "hello-world",
+        "--confirm",
+        "dep_2",
+        "--json",
+      ],
+      { cwd: harness.cwd, env: harness.env },
+    );
+
+    expect(result.exitCode).toBe(0);
+    expect(printedResult(result.stdout)).toMatchObject({
+      version: { id: "dep_2", live: true },
+      liveUrl: "https://hello.prisma.app",
+      changed: false,
+    });
+    expect(JSON.parse(result.stdout).diagnostics).toMatchObject([
+      { code: "SERVICE.VERSION_ALREADY_LIVE" },
+    ]);
   });
 
   it("warns instead of rolling back when the target is already live", async () => {
@@ -190,6 +222,7 @@ describe("prisma service version rollback", () => {
     );
 
     expect(result.exitCode).toBe(0);
+    printedResult(result.stdout);
     const frame = result.envelope;
     if (frame === undefined || !frame.ok) {
       throw new Error("expected a completed envelope");
@@ -197,7 +230,8 @@ describe("prisma service version rollback", () => {
     expect(frame.commandId).toBe("service.version.rollback");
     expect(frame.result).toMatchObject({
       version: { id: "dep_1" },
-      previousLiveVersionId: "dep_2",
+      previousLiveVersion: { id: "dep_2" },
+      liveUrl: "https://hello.prisma.app",
     });
   });
 
@@ -608,7 +642,9 @@ describe("prisma service version rollback", () => {
       env: harness.env,
     });
     expect(rolledBack.exitCode).toBe(0);
-    expect(rolledBack.presented?.data).toMatchObject({ branch: "trunk" });
+    expect(rolledBack.presented?.data).toMatchObject({
+      branch: { name: "trunk" },
+    });
     expect(askedBranches).toEqual(["trunk", "trunk"]);
   });
 });

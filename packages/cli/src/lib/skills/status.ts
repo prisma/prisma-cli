@@ -43,6 +43,7 @@ export interface SkillTarget {
   readonly dir: string;
   /** Where the copy is on disk, the directory sync writes. */
   readonly copyDir: string;
+  /** Left out of `--json` when the directory holds no synced copy. */
   readonly syncedVersion: string | null;
   readonly state: SkillTargetState;
 }
@@ -61,6 +62,7 @@ export interface SkillStatus {
  *  it sits in the directory of an agent the config no longer names. */
 export interface OrphanedSkill {
   readonly skill: string;
+  /** Left out of `--json` when the copy's stamp names no package. */
   readonly library: string | null;
   readonly dirs: readonly string[];
 }

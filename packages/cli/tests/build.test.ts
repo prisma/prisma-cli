@@ -4,9 +4,9 @@ import path from "node:path";
 import type { Envelope, ManagementApiClient } from "@prisma/cli-engine";
 import { createTestCli, mintTestJwt } from "@prisma/cli-engine/testing";
 import { describe, expect, it } from "vitest";
-
 import { buildListCommand } from "../src/commands/build/list";
 import { buildLogsCommand } from "../src/commands/build/logs";
+import { printedResult } from "./helpers/printed-result";
 
 const SESSION = {
   workspaceId: "ws_1",
@@ -150,6 +150,54 @@ describe("prisma build list", () => {
     expect(result.presented?.presentation.stdout).toEqual([
       "bld_2\tfailed\tfeature-x\t9f8e7d6c5b4a39281706f5e4d3c2b1a098765432\t2026-12-03T09:11:42.000Z\tci",
     ]);
+  });
+});
+
+describe("build's --json results", () => {
+  it("lists builds in the shape every list has", async () => {
+    const result = await makeCli(buildClient()).run(
+      ["build", "list", "--json"],
+      {
+        cwd: await linkedCwd(),
+      },
+    );
+
+    expect(printedResult(result.stdout)).toEqual({
+      context: { project: { id: "proj_1", name: "Billing" } },
+      items: [
+        {
+          id: "bld_2",
+          state: "failed",
+          trigger: "ci",
+          branch: { name: "feature-x" },
+          commitSha: "9f8e7d6c5b4a39281706f5e4d3c2b1a098765432",
+          createdAt: "2026-12-03T09:11:42.000Z",
+          failingStep: "build",
+          errorMessage: "build failed: exit code 1",
+        },
+      ],
+      count: 1,
+      hasMore: false,
+    });
+  });
+
+  it("names the build as an object in a log", async () => {
+    const result = await makeCli(buildClient()).run([
+      "build",
+      "logs",
+      "bld_2",
+      "--json",
+    ]);
+
+    const printed = printedResult(result.stdout);
+    expect(printed).toMatchObject({
+      build: { id: "bld_2" },
+      job: { name: "deploy", conclusion: "failure" },
+      truncated: false,
+      errorLines: LOG.errors,
+    });
+    expect(printed).not.toHaveProperty("buildId");
+    expect(printed).not.toHaveProperty("errors");
   });
 });
 

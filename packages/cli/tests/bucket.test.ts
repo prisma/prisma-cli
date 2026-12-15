@@ -6,7 +6,6 @@ import type { ManagementApiClient } from "@prisma/cli-engine";
 import { createTestCli, mintTestJwt } from "@prisma/cli-engine/testing";
 import { parse as parseDotenv } from "dotenv";
 import { describe, expect, it } from "vitest";
-
 import { bucketCreateCommand } from "../src/commands/bucket/create";
 import { bucketDeleteCommand } from "../src/commands/bucket/delete";
 import { bucketKeyCreateCommand } from "../src/commands/bucket/key-create";
@@ -17,6 +16,7 @@ import {
   type AddressFixture,
   addressListing,
 } from "./helpers/fake-address-api";
+import { printedResult } from "./helpers/printed-result";
 
 const ACME_SESSION = {
   workspaceId: "ws_1",
@@ -273,18 +273,23 @@ describe("prisma bucket list", () => {
 
     expect(result.exitCode).toBe(0);
 
+    printedResult(result.stdout);
+
     expect(result.envelope).toMatchObject({
       ok: true,
       commandId: "bucket.list",
       result: {
-        context: { project: "Billing" },
+        context: { project: { id: "proj_1", name: "Billing" } },
         items: [
-          { name: "assets", id: "bkt_1", status: "ready" },
+          {
+            name: "assets",
+            id: "bkt_1",
+            status: "ready",
+            branch: { id: "main" },
+          },
           { name: "uploads", id: "bkt_2", status: "creating" },
         ],
         count: 2,
-        projectId: "proj_1",
-        branchName: null,
       },
     });
   });
@@ -404,12 +409,13 @@ describe("prisma bucket create", () => {
 
     expect(result.exitCode).toBe(0);
 
+    printedResult(result.stdout);
+
     expect(result.envelope).toMatchObject({
       ok: true,
       commandId: "bucket.create",
       result: {
-        projectId: "proj_1",
-        projectName: "Billing",
+        project: { id: "proj_1", name: "Billing" },
         bucket: { id: "bkt_1", name: "assets" },
       },
     });
@@ -568,6 +574,8 @@ describe("prisma bucket delete", () => {
 
     expect(result.exitCode).toBe(0);
 
+    printedResult(result.stdout);
+
     expect(result.envelope).toMatchObject({
       ok: true,
       commandId: "bucket.delete",
@@ -671,14 +679,15 @@ describe("prisma bucket key list", () => {
 
     expect(result.exitCode).toBe(0);
 
+    printedResult(result.stdout);
+
     expect(result.envelope).toMatchObject({
       ok: true,
       commandId: "bucket.key.list",
       result: {
-        context: { bucket: "bkt_1" },
-        items: [{ name: "ci-key", id: "bkey_1", status: null }],
+        context: { bucket: { id: "bkt_1" } },
+        items: [{ name: "ci-key", id: "bkey_1", role: "read_write" }],
         count: 1,
-        bucketId: "bkt_1",
       },
     });
   });
@@ -838,16 +847,17 @@ describe("prisma bucket key create", () => {
 
     expect(result.exitCode).toBe(0);
 
+    printedResult(result.stdout);
+
     expect(result.envelope).toMatchObject({
       ok: true,
       commandId: "bucket.key.create",
       result: {
-        bucketId: "bkt_1",
+        bucket: { id: "bkt_1", name: "assets" },
         key: { id: "bkey_1", name: "ci-key" },
         secretAccessKey: "s3cr3t",
         accessKeyId: "AKIAEXAMPLE",
         endpoint: "https://s3.prisma.io",
-        bucketName: "assets",
       },
     });
   });
@@ -949,10 +959,12 @@ describe("prisma bucket key delete", () => {
 
     expect(result.exitCode).toBe(0);
 
+    printedResult(result.stdout);
+
     expect(result.envelope).toMatchObject({
       ok: true,
       commandId: "bucket.key.delete",
-      result: { key: { id: "bkey_1" } },
+      result: { key: { id: "bkey_1" }, bucket: { id: "bkt_1" } },
     });
   });
 

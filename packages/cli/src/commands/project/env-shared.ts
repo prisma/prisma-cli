@@ -6,10 +6,12 @@ import { resolveScopeToApi } from "../../controllers/app-env";
 import type { ResolvedEnvFileScope } from "../../controllers/app-env-file";
 import { type EnvScope, resolveEnvScope } from "../../lib/app/env-config";
 import { envUsageError } from "../../lib/app/env-errors";
-import { scopeLabel } from "../../presenters/app-env";
+import { scopeLabel, serializeEnvWrite } from "../../presenters/app-env";
 import type {
+  EnvAddResult,
   EnvResolvedContext,
   EnvScopeDescriptor,
+  EnvUpdateResult,
   EnvVariableMetadata,
 } from "../../types/app-env";
 import { resolveActiveWorkspace } from "../resources-shared/workspace";
@@ -149,12 +151,12 @@ export function fileWritePresentations(
     readonly filePath: string;
     readonly variables: readonly EnvVariableMetadata[];
   },
-  result: unknown,
+  result: EnvAddResult | EnvUpdateResult,
 ): Presentations {
   const rows = variableRows(input.variables);
   return {
     stdout: () => variableStdoutRows(input.variables),
-    json: () => result,
+    json: () => serializeEnvWrite(result),
     next: () => [],
     human: (): Block[] => [
       { kind: "summary", status: "info", text: input.title },

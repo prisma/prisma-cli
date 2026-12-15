@@ -94,7 +94,7 @@ describe("prisma service — the workspace comes from the engine session", () =>
     );
 
     expect(result.exitCode).toBe(0);
-    expect(result.presented?.data).toMatchObject({ projectId: "proj_1" });
+    expect(result.presented?.data).toMatchObject({ project: { id: "proj_1" } });
   });
 
   /**
@@ -114,7 +114,7 @@ describe("prisma service — the workspace comes from the engine session", () =>
     );
 
     expect(result.exitCode).toBe(0);
-    expect(result.presented?.data).toMatchObject({ projectId: "proj_1" });
+    expect(result.presented?.data).toMatchObject({ project: { id: "proj_1" } });
   });
 
   /**

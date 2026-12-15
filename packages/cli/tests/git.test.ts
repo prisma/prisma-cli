@@ -4,10 +4,10 @@ import path from "node:path";
 import type { Envelope, ManagementApiClient } from "@prisma/cli-engine";
 import { createTestCli, mintTestJwt } from "@prisma/cli-engine/testing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 import { readGitOriginRemote } from "../src/adapters/git";
 import { gitConnectCommand } from "../src/commands/git/connect";
 import { gitDisconnectCommand } from "../src/commands/git/disconnect";
+import { printedResult } from "./helpers/printed-result";
 
 vi.mock("../src/adapters/git", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/adapters/git")>()),
@@ -720,6 +720,8 @@ describe("prisma git connect", () => {
 
     expect(result.exitCode).toBe(0);
 
+    printedResult(result.stdout);
+
     expect(result.envelope).toMatchObject({
       ok: true,
       commandId: "git.connect",
@@ -967,6 +969,8 @@ describe("prisma git disconnect", () => {
     ).run(["git", "disconnect", "--json"], { cwd: await pinnedCwd() });
 
     expect(result.exitCode).toBe(0);
+
+    printedResult(result.stdout);
 
     expect(result.envelope).toMatchObject({
       ok: true,

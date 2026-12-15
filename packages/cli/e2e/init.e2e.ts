@@ -36,17 +36,17 @@ interface InitEnvelope {
     readonly postinstall: {
       readonly outcome: string;
       readonly reason?: string;
-      readonly script: string | null;
+      readonly script?: string;
       readonly dependency: string;
     };
     readonly config: {
       readonly outcome: string;
-      readonly agents: readonly string[] | null;
+      readonly agents?: readonly string[];
     };
-    readonly skills: {
+    readonly skillsSync: {
       readonly outcome: string;
       readonly reason?: string;
-      readonly sync: { readonly packages: readonly unknown[] } | null;
+      readonly sync?: { readonly packages: readonly unknown[] };
     };
   };
 }
@@ -136,8 +136,8 @@ describe("prisma init", () => {
     ]);
     // The fixture installs prisma itself, which ships the platform
     // skill, so init's sync delivers it into the agent directories.
-    expect(envelope.result.skills.outcome).toBe("synced");
-    expect(envelope.result.skills.sync?.packages).toMatchObject([
+    expect(envelope.result.skillsSync.outcome).toBe("synced");
+    expect(envelope.result.skillsSync.sync?.packages).toMatchObject([
       { package: "prisma" },
     ]);
     expect(
@@ -180,7 +180,7 @@ describe("prisma init", () => {
 
     expect(envelope.ok).toBe(true);
     expect(envelope.result.config.outcome).toBe("created");
-    expect(envelope.result.skills.outcome).toBe("skipped");
+    expect(envelope.result.skillsSync.outcome).toBe("skipped");
     expect(envelope.diagnostics).toEqual([]);
     const scaffold = await readFile(
       path.join(noneDir, "prisma.config.ts"),
@@ -219,7 +219,7 @@ describe("prisma init", () => {
     expect(envelope.result.config.outcome).toBe("exists");
     // The first run already synced the skill and its stamp still
     // matches the installed package, so the rerun writes nothing.
-    expect(envelope.result.skills.outcome).toBe("up-to-date");
+    expect(envelope.result.skillsSync.outcome).toBe("up-to-date");
     expect(envelope.diagnostics).toEqual([]);
   });
 
@@ -245,11 +245,10 @@ describe("prisma init", () => {
     expect(envelope.result.postinstall).toEqual({
       outcome: "skipped",
       reason: "governing-config",
-      script: null,
       dependency: "skipped",
     });
-    expect(envelope.result.skills.outcome).toBe("skipped");
-    expect(envelope.result.skills.reason).toBe("governing-config");
+    expect(envelope.result.skillsSync.outcome).toBe("skipped");
+    expect(envelope.result.skillsSync.reason).toBe("governing-config");
     expect(envelope.result.config.outcome).toBe("created");
     expect(envelope.diagnostics).toEqual([]);
     const manifest = JSON.parse(

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { printedResult } from "./helpers/printed-result";
 import {
   makeServiceCli,
   page,
@@ -45,9 +46,8 @@ describe("prisma service list", () => {
     // A listing reports: it runs no steps and streams nothing.
     expect(result.events).toEqual([]);
     expect(result.presented?.data).toEqual({
-      projectId: "proj_1",
-      projectName: "acme-app",
-      branch: "main",
+      project: { id: "proj_1", name: "acme-app" },
+      branch: expect.objectContaining({ name: "main", role: "production" }),
       services: [
         {
           id: "svc_1",
@@ -113,9 +113,8 @@ describe("prisma service list", () => {
 
     expect(result.exitCode).toBe(0);
     expect(result.presented?.data).toEqual({
-      projectId: "proj_1",
-      projectName: "acme-app",
-      branch: "main",
+      project: { id: "proj_1", name: "acme-app" },
+      branch: expect.objectContaining({ name: "main", role: "production" }),
       services: [],
     });
     expect(blocks(result.presented)).toContainEqual({
@@ -152,7 +151,9 @@ describe("prisma service list", () => {
 
     expect(result.exitCode).toBe(0);
     expect(branches).toEqual(["staging"]);
-    expect(result.presented?.data).toMatchObject({ branch: "staging" });
+    expect(result.presented?.data).toMatchObject({
+      branch: { name: "staging" },
+    });
   });
 
   it("with --branch naming a branch the project lacks, fails with SERVICE.BRANCH_NOT_FOUND", async () => {
@@ -205,13 +206,24 @@ describe("prisma service list", () => {
     );
 
     expect(result.exitCode).toBe(0);
+    printedResult(result.stdout);
     const frame = result.envelope;
     if (frame === undefined || !frame.ok) {
       throw new Error("expected a completed envelope");
     }
     expect(frame.commandId).toBe("service.list");
     expect(frame.result).toMatchObject({
-      services: [{ id: "svc_1" }, { id: "svc_2" }],
+      context: {
+        project: { id: "proj_1", name: "acme-app" },
+        branch: { name: "main" },
+      },
+      items: [{ id: "svc_1", liveVersion: { id: "dep_2" } }, { id: "svc_2" }],
+      count: 2,
+    });
+    expect(printedResult(result.stdout).items[1]).toEqual({
+      id: "svc_2",
+      name: "worker",
+      region: "us-east-1",
     });
   });
 

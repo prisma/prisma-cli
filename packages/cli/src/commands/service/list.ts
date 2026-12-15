@@ -1,10 +1,12 @@
 import { defineCommand, flag } from "@prisma/cli-engine";
 import { ok } from "@prisma/cli-engine/protocol";
+import { projectRef } from "../../types/project";
 import { listPresentations } from "./presentation";
 import type { ServiceListResult } from "./results";
 import {
   listServices,
   resolveServiceProjectContext,
+  serviceBranch,
   serviceProvider,
   toServiceListEntry,
 } from "./target";
@@ -45,9 +47,8 @@ export const serviceListCommand = defineCommand({
     );
 
     const result: ServiceListResult = {
-      projectId: target.project.id,
-      projectName: target.project.name,
-      branch: target.branch.name,
+      project: projectRef(target.project),
+      branch: serviceBranch(target.branch),
       services: services.map(toServiceListEntry),
     };
     return ok(ctx.present({ data: result }, listPresentations(result)));

@@ -1,8 +1,10 @@
 /** The `postgres create` command. */
+
 import { defineCommand, flag, positional } from "@prisma/cli-engine";
 import { CliStructuredError, ok } from "@prisma/cli-engine/protocol";
 import { CLI_NAME } from "../../cli-name";
 import { ensureProjectId } from "../../controllers/database";
+import { serializeDatabaseCreate } from "../../presenters/database";
 import type { DatabaseCreateResult } from "../../types/database";
 import { branchFlag, projectFlag, resolvePostgresContext } from "./context";
 import { postgresTargetLabel, secretBlocks } from "./presentation";
@@ -83,7 +85,7 @@ export const postgresCreateCommand = defineCommand({
               result.connectionString,
             ),
           stdout: () => [[result.connectionString]],
-          json: () => result,
+          json: () => serializeDatabaseCreate(result),
           next: () => [],
         },
       ),

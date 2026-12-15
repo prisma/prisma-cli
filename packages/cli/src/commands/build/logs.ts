@@ -28,7 +28,19 @@ export interface BuildLogsResult {
 
 function logsPresentations(result: BuildLogsResult): Presentations {
   return {
-    json: () => result,
+    json: () => ({
+      build: { id: result.buildId },
+      job: {
+        name: result.job.name,
+        url: result.job.url,
+        conclusion: result.job.conclusion ?? undefined,
+      },
+      lines: result.lines,
+      truncated: result.truncated,
+      // The log lines the CI job marked as errors: the log's content,
+      // not findings of this command, so not diagnostics.
+      errorLines: result.errors,
+    }),
     next: () => [],
     human: (): Block[] => [
       {

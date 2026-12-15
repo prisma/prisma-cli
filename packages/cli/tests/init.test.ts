@@ -4,11 +4,11 @@
  * writes into package.json, the in-process skills sync it runs, and the
  * diagnostics it answers with when either step has nothing safe to do.
  */
+
 import { chmod, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createTestCli } from "@prisma/cli-engine/testing";
 import { describe, expect, it } from "vitest";
-
 import {
   type InitResult,
   initCommand,
@@ -16,6 +16,7 @@ import {
 } from "../src/commands/init";
 import { agentSkillDirs, DEFAULT_AGENTS } from "../src/lib/skills/allowlist";
 import { getCliVersion } from "../src/lib/version";
+import { printedResult } from "./helpers/printed-result";
 import {
   installPackage,
   isolateModuleResolution,
@@ -282,6 +283,28 @@ describe("init", () => {
       ]);
     },
   );
+
+  it("leaves an absent value out of the JSON, where the result reports null", async () => {
+    const root = await makeProjectRoot("init-");
+    await writeFile(
+      path.join(root, "package.json"),
+      `{\n  "name": "fixture-project",\n  "scripts": "oops"\n}\n`,
+      "utf8",
+    );
+
+    const run = await makeCli().run(["init", "--json"], { cwd: root });
+
+    expect(run.exitCode).toBe(0);
+    const printed = printedResult(run.stdout);
+    // The skills step is `skillsSync`: `skills` is a skills report's list.
+    expect(printed).toHaveProperty("skillsSync");
+    expect(printed).not.toHaveProperty("skills");
+    expect(printed.postinstall).toEqual({
+      outcome: "kept",
+      dependency: "skipped",
+    });
+    expect(run.stdout).not.toContain(":null");
+  });
 
   it("leaves a non-object scripts value untouched", async () => {
     const root = await makeProjectRoot("init-");

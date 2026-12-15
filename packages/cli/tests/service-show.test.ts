@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { printedResult } from "./helpers/printed-result";
 
 import {
   makeServiceCli,
@@ -21,7 +22,7 @@ describe("prisma service show", () => {
 
     expect(result.exitCode).toBe(0);
     expect(result.presented?.data).toEqual({
-      projectId: "proj_1",
+      project: { id: "proj_1", name: "acme-app" },
       service: { id: "svc_1", name: "hello-world" },
       liveVersion: {
         id: "dep_2",
@@ -160,9 +161,31 @@ describe("prisma service show", () => {
       throw new Error("expected a completed envelope");
     }
     expect(frame.result).toMatchObject({
-      projectId: "proj_1",
+      project: { id: "proj_1", name: "acme-app" },
       service: { id: "svc_1", name: "hello-world" },
+      liveVersion: { id: "dep_2", live: true },
     });
+  });
+
+  it("prints no null in --json for a service with no live version", async () => {
+    const harness = await makeServiceCli({
+      routes: readFlowRoutes({
+        "GET /v1/apps/{appId}": () => ({
+          data: { data: { ...SERVICE_DETAIL, latestDeploymentId: null } },
+        }),
+      }),
+    });
+
+    const result = await harness.cli.run(
+      ["service", "show", "--project", "acme-app", "hello-world", "--json"],
+      { cwd: harness.cwd, env: harness.env },
+    );
+
+    expect(result.exitCode).toBe(0);
+    const printed = printedResult(result.stdout);
+    expect(printed).not.toHaveProperty("liveVersion");
+    expect(printed).not.toHaveProperty("liveUrl");
+    expect(printed.recentVersions).toHaveLength(2);
   });
 
   it("settles a deployments failure as SERVICE.DEPLOY_FAILED with exit 2", async () => {

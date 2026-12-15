@@ -81,13 +81,13 @@ describeCommand("auth workspace list", () => {
     const cli = await session();
     const run = await cli.run(["auth", "workspace", "list"]);
     const listed = run.envelope.result as {
-      readonly context: { readonly environmentCredentialInForce: boolean };
+      readonly environmentCredentialInForce: boolean;
       readonly items: readonly unknown[];
       readonly count: number;
     };
 
     expect(run.exitCode).toBe(0);
-    expect(listed.context.environmentCredentialInForce).toBe(true);
+    expect(listed.environmentCredentialInForce).toBe(true);
     expect(listed.count).toBe(listed.items.length);
   });
 });
@@ -99,15 +99,13 @@ describeCommand("auth logout", () => {
 
     const run = await cli.run(["auth", "logout"], { cwd });
     const result = run.envelope.result as {
-      readonly endedCount: number;
-      readonly workspaceIds: readonly string[];
+      readonly workspaces: readonly { readonly id: string }[];
     };
 
     // A service-token host holds no stored sessions, so there is nothing
     // to end. Checking the count rather than just `ok` is what shows
     // logout left the environment credential alone.
-    expect(result.endedCount).toBe(0);
-    expect(result.workspaceIds).toEqual([]);
+    expect(result.workspaces).toEqual([]);
 
     const after = await cli.run(["project", "list"], { cwd });
     expect(after.envelope.ok).toBe(true);

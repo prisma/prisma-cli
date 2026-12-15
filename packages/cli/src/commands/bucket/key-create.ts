@@ -1,4 +1,5 @@
 /** The `bucket key create` command. */
+
 import {
   type Block,
   defineCommand,
@@ -6,6 +7,7 @@ import {
   type Presentations,
 } from "@prisma/cli-engine";
 import { CliStructuredError, ok } from "@prisma/cli-engine/protocol";
+import { serializeBucketKeyCreate } from "../../presenters/bucket";
 import type { BucketKeyCreateResult } from "../../types/bucket";
 import {
   bucketPositional,
@@ -41,7 +43,7 @@ function dotenvLine(name: string, value: string): string {
 
 function createPresentations(result: BucketKeyCreateResult): Presentations {
   return {
-    json: () => result,
+    json: () => serializeBucketKeyCreate(result),
     next: () => [],
     human: (): Block[] => [
       {

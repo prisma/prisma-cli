@@ -9,7 +9,14 @@ import { sessionsForDisplay } from "../../auth/credential-manager";
 import { environmentCredentialInForce } from "../../auth/service-token";
 import { CLI_NAME } from "../../cli-name";
 import { ENVIRONMENT_CREDENTIAL_NOTICE } from "./credential-card";
-import { sessionLabel, sessionUser, sessionUserLabel } from "./session-ref";
+import {
+  type SessionUser,
+  type SessionWorkspace,
+  sessionLabel,
+  sessionUser,
+  sessionUserLabel,
+  sessionWorkspace,
+} from "./session-ref";
 
 const LOGIN_NEXT_ACTION: NextAction = {
   kind: "run-command",
@@ -23,20 +30,33 @@ export interface WorkspaceListResult {
   readonly environmentCredentialInForce: boolean;
 }
 
+export interface WorkspaceListItem {
+  readonly workspace: SessionWorkspace;
+  readonly user?: SessionUser;
+  readonly current: boolean;
+  /** When the session's credential expires, if it says. */
+  readonly expiresAt?: string;
+}
+
 export function serializeWorkspaceList(result: WorkspaceListResult) {
+  const current = result.sessions.find(
+    (session) => session.workspaceId === result.selectedWorkspaceId,
+  );
   return {
-    context: {
-      scope: "local-sessions" as const,
-      environmentCredentialInForce: result.environmentCredentialInForce,
-      currentWorkspaceId: result.selectedWorkspaceId ?? null,
-    },
-    items: result.sessions.map((session) => ({
-      workspaceId: session.workspaceId,
-      workspaceName: session.workspaceName ?? null,
-      user: sessionUser(session),
-      current: session.workspaceId === result.selectedWorkspaceId,
-      expiresAt: session.expiresAt?.toISOString() ?? null,
-    })),
+    context: {},
+    /** Whether a PRISMA_SERVICE_TOKEN credential overrides the sessions. */
+    environmentCredentialInForce: result.environmentCredentialInForce,
+    /** The workspace commands use now; left out when none is selected. */
+    currentWorkspace:
+      current === undefined ? undefined : sessionWorkspace(current),
+    items: result.sessions.map(
+      (session): WorkspaceListItem => ({
+        workspace: sessionWorkspace(session),
+        user: sessionUser(session),
+        current: session.workspaceId === result.selectedWorkspaceId,
+        expiresAt: session.expiresAt?.toISOString(),
+      }),
+    ),
     count: result.sessions.length,
   };
 }

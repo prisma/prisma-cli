@@ -123,7 +123,7 @@ The `result` of `prisma --help --json`.
 | `maySpawn` | May start a child process | Command |
 | `printsDocument` | Prints a document raw on stdout rather than data lines | Command |
 | `takesSharedFlags` | Takes the `sharedFlags`. `false` for a server command | Command |
-| `outputSchema` | The JSON Schema file of the command's result, as the owning package exports it, such as `@prisma/orm-toolchain/cli/init-output.schema.json` | Command, when declared |
+| `outputSchema` | The JSON Schema file of the command's result, as the owning package exports it, such as `@prisma/orm-toolchain/cli/orm-init-output.schema.json`. The file is named after the command's whole path, joined by hyphens, so `orm init` and `db init` cannot clash | Command, when declared |
 | `flags` | The command's own flags | Command |
 | `positionals` | The command's positional arguments, in order | Command |
 | `exitCodes` | The codes from 4 to 99 the command declares: `code` and `meaning` | Command |
@@ -138,6 +138,122 @@ The `result` of `prisma --help --json`.
 | `negatable` | Whether a flag also takes a `--no-` form. A plain boolean flag does not | Flag |
 | `variadic` | Whether a positional takes any number of values | Positional |
 | `code`, `meaning` | A declared exit code and what it means | Exit code |
+
+## Command results
+
+The `result` a command prints. A concept with a name here keeps that name in every command; a new concept is added here in the change that first reports it. Every name a result of this repository's commands uses is listed below.
+
+### How a result is shaped
+
+- **A list of resources** is `{ context, items, count }`. `items` holds the listed resources, each with all its fields: `id`, `name` where it has one, and the rest. `count` is the number of items. Fields about the list as a whole, such as `hasMore` or `retentionDays`, sit beside them. This shape is for results that list resources of one kind. A result that reports on a set of things of several kinds, such as `skills list` (the project's agents, packages and skills, and the state of each skill in each agent's directory), is a report, not a list, and has its own fields. Composer's `nodes` and `emulators` are Composer's own (see below).
+- **`context` is what a list is of**: the parents that hold the listed resources and the filters that chose them, each as an object (`context.project{id, name}`, `context.database{id, name}`, `context.service{id, name}`, `context.bucket{id}`, `context.branch`, `context.scope`). A list with neither has `context: {}`. Anything else about the list sits beside `items`.
+- **A result about one resource names its parents** at the top level beside it, the same objects as a list's `context`: the parents the command resolved to find the resource, each as `{id, name}`: the project, the branch where it resolved one, and the workspace where it resolved that too (the `project` commands and the `service domain` commands do). A command addressed by the resource's own id (`service version promote dep_1`, `postgres connection rotate con_1`) resolves no project, and names only the parents it found on the way, such as the version's service.
+- **A reference to another resource** is its object with at least `id`, such as `liveVersion{id}`; where the command has more of the resource, the object carries more of its fields.
+- **A branch** is `branch{id, name}`, with `role` where the command knows it. `id` is left out when the branch does not exist yet, and `name` when the Management API reported only the id.
+- **A delete names what it deleted** as an object (`database{id, name}`, `domain{hostname}`) beside its parents, and nothing more. Its exit code is its result, so it has no `deleted` field.
+- **A result holds data.** Text the platform wrote for people, such as a build's `errorMessage` or a domain's `failureReason`, is passed on as it came, and its schema marks it as not promised (ADR 0008, rule 2).
+- **A value that is absent is left out.** No field is ever `null`. A field that may be absent is optional in the command's schema. Three exceptions, until create-prisma reads an absent field: `auth whoami` and `project show` write `null` for what is absent, and so does `auth workspace use` for an unknown `workspace.name`.
+- **A set of values the Management API owns** (a database's, bucket's, backup's or version's `status`, a build's or domain's `state`, a key's `role`) is a string. Its schema lists the known values in its description, and a reader must expect new ones. A set this CLI owns is closed.
+
+### Names
+
+| Name | Meaning | Where |
+| --- | --- | --- |
+| `context` | What a list is of: its parents and filters | Every list of resources |
+| `items` | The listed resources | Every list of resources |
+| `count` | The number of items | Every list of resources |
+| `hasMore` | More items exist than were listed | `build list`, `postgres backup list` |
+| `workspace` | A workspace: `id`, `name` | Every command that names one; `auth workspace list` items |
+| `currentWorkspace` | The workspace commands use now | `auth workspace list` |
+| `previousWorkspace` | The workspace that was current before | `auth workspace use` |
+| `current` | Whether a workspace session is the current one | `auth workspace list` items |
+| `wasCurrent` | Whether the workspace ended was the current one | `auth workspace logout` |
+| `environmentCredentialInForce` | Whether a `PRISMA_SERVICE_TOKEN` credential overrides the stored sessions | `auth login`, `auth workspace list` |
+| `user` | The signed-in user: `id`, `email`, `name`, each when known | `auth` commands |
+| `authenticated`, `verified` | Whether a credential is in force, and whether the API accepted it this run | `auth whoami` |
+| `expiresAt` | When a credential expires | `auth whoami`, `auth workspace list` items |
+| `workspaces` | The workspaces whose sessions `auth logout` ended, each `{id}`; the list's length is how many | `auth logout` |
+| `project` | A project: `id`, `name`, and `defaultRegion` and `url` where shown | Every command that names one |
+| `defaultRegion` | Where a project creates resources unless told otherwise: the Management API's name | Projects |
+| `region` | Where a resource runs, such as `eu-central-1` | Databases, services |
+| `url` | Where the thing itself answers: a version's or project's own address, a job's page. In Composer's results, where a node answers, whatever its kind (see Composer's rows) | Versions, projects, `build logs` `job`; Composer's entities and `dev url` |
+| `link` | This directory's link to a project: `path` (the file that holds it), `status` (`linked`, `not-linked` or `invalid`) and `changed` (whether this command wrote or removed it) | `project list`, `create`, `link`, `delete`, `transfer` |
+| `directory` | The directory a setup command linked | `project create`, `project link` |
+| `action` | What a setup command did: `created` or `linked` | `project create`, `project link` |
+| `resolution` | How the command chose the project: `projectSource` (one of `explicit`, `local-pin`, `platform-mapping`, `created`, `prompt`, `unbound`), and `targetName` and `targetNameSource` when it matched a name | `project show`, `git connect`, `git disconnect` |
+| `setup` | What `project create` or `project link` would use when the directory is not linked: `suggestedProjectName`, `suggestedProjectNameSource` (`package-name` or `directory-name`), `candidates` (projects) | `project show` |
+| `recipient` | Who receives a transferred project: `workspace` when known, and `source` | `project transfer` |
+| `previousName` | A project's name before a rename | `project rename` |
+| `repositoryConnection` | A project's connected Git repository: `id`, `provider`, `repoId`, `repository{owner, name, fullName, url}`, `defaultBranch`, `isPrivate`, `status`, `builder`, `installation{id, status}`, `automation{branches, pullRequests, comments}`, `connectedAt`, `updatedAt` | `git connect`, `git disconnect` |
+| `branch` | A branch: `id`, `name`, and `role` where known | Every command that names one |
+| `role` | A branch's role: `production` or `preview`. A bucket key's role: `read` or `read_write` | Branches; bucket keys |
+| `scope` | Which variables an env command acted on: `{kind: "role", role}`, `{kind: "branch", branch}` or `{kind: "overview"}` (every role's) | `project env` commands; each variable |
+| `variable`, `variables` | An environment variable: `id`, `key`, `scope`, `source`, `isManagedBySystem`, `updatedAt` | `project env` commands |
+| `file` | The dotenv file the variables came from: `path`, `count` | `project env add`, `update` with `--file` |
+| `service` | A service: `id`, `name` | Every `service` command |
+| `version` | A version of a service (the Management API calls it a deployment): `id`, `status`, `url`, `createdAt`, `live` | `service version` commands |
+| `live` | Whether a version is the live one | Versions |
+| `liveVersion` | The version a service serves | `service list`, `service show` |
+| `previousLiveVersion` | The version a rollback replaced | `service version rollback` |
+| `recentVersions` | A service's newest versions | `service show` |
+| `liveUrl` | The address a service serves on | `service list`, `show`, `open`, `create`, `version promote`, `version rollback`, `domain wait` |
+| `opened` | Whether the command opened the address in a browser | `service open` |
+| `versionsDeleted` | How many versions a service deletion removed with it | `service delete` |
+| `domain` | A custom hostname of a service: `id`, `hostname`, `service`, `status` (`pending` or `active`), `state` (what the hostname is doing now), `conditions` (each `met`, `unmet` or `unknown`), `firstUnmetCondition`, `failureReason`, `dnsDetail`, `certExpiresAt`, `ownershipExpiresAt`, `heldBy`, `setupUrl`, `createdAt`, `updatedAt`, `dnsRecords` | `service domain` commands |
+| `dnsRecords` | DNS records still to publish: `condition`, `type`, `name`, `value`, `ttl` | Domains |
+| `heldBy` | Who holds a hostname another service has: `workspace`, `project`, `service`, and the platform's `message` | Domains |
+| `waitedMs` | How long the command waited, in milliseconds | `service domain wait` |
+| `database` | A Postgres database: `id`, `name`, `branch`, `region`, `status`, `isDefault`, `createdAt` | `postgres` commands |
+| `isDefault` | Whether a database is its project's default | Databases |
+| `connection`, `connections` | A database connection: `id`, `name`, `createdAt` | `postgres` commands |
+| `connectionString` | A Prisma Postgres database's credentials, as the URL a client connects with. Shown once | `postgres create`, `connection create`, `connection rotate` |
+| `restoredFrom` | The database and backup a restore read | `postgres backup restore` |
+| `backupType`, `size` | A backup's kind (the Management API's set) and its size in bytes | `postgres backup list` items |
+| `retentionDays` | How many days backups are kept | `postgres backup list` |
+| `period`, `metrics`, `generatedAt` | A usage report's window (`start`, `end`), its measurements (`operations` and `storage`, each `used` and `unit`) and when it was made | `postgres usage` |
+| `bucket` | A bucket: `id`, `name`, `status`, `branch`, `createdAt` | `bucket` commands |
+| `key` | A bucket access key: `id`, `name`, `role`, `valueHint`, `createdAt` | `bucket key` commands |
+| `accessKeyId`, `secretAccessKey`, `endpoint` | A new key's credentials: the S3 access key id, its secret (shown once), and the S3 API endpoint they sign against. Flat, beside `key`, under the S3 names a user sets as environment variables | `bucket key create` |
+| `build` | A build: `id`, `state`, `trigger`, `branch`, `commitSha`, `createdAt`, `failingStep`, `errorMessage` | `build` commands |
+| `state` | A build's state, or a domain's: the Management API's name and set. A skill directory's state: `synced`, `stale`, `absent` or `unmanaged` | Builds, domains, `skills list` targets |
+| `trigger` | What started a build: the Management API's `source` | Builds |
+| `commitSha`, `failingStep` | The commit a build built, and the step it failed at | Builds |
+| `errorMessage` | The platform's explanation of a build's failure, for people. Not promised | Builds |
+| `job` | The CI job a build log came from: `name`, `url`, `conclusion` | `build logs` |
+| `lines`, `errorLines`, `truncated` | A build log's lines, the lines the job marked as errors, and whether earlier lines are left out | `build logs` |
+| `changed` | `false` when the command found the state it was asked for already in place, and changed nothing: a service or hostname that existed, a version already running, stopped or live; on `link`, whether the command wrote or removed it | `service create`, `domain add`, `version start`, `stop`, `promote`, `rollback`; `link` |
+| `outcome` | How something ended, or what a check found, as a named value. Each command's schema lists its values: `init`'s steps (such as `added`, `exists`, `skipped`), the run report (`succeeded` or `failed`), and a check's finding (ADR 0008) | `init`; Composer's deploy report |
+| `reason` | Why a step was skipped: `governing-config` or `workspace-member` | `init` steps |
+| `source` | Where something came from. Its values depend on where it appears, and each schema lists them: a credential's (`stored` or `environment`, in `auth whoami`), a variable's class (the Management API's), a transfer recipient's (`workspace-session` or `recipient-token`). The compounds `projectSource`, `targetNameSource` and `suggestedProjectNameSource` say where `project show` found a project or a name | `auth whoami`, variables, `project transfer`, `project show` |
+| `status` | A resource's state: a string the Management API owns, unless the command's schema closes it | Resources |
+| `client` | The client the feedback was sent from: `cliVersion`, `runtime{name, version}`, `platform`, `arch` | `feedback` |
+| `id`, `email` | The feedback's id, and the email given with it | `feedback` |
+| `postinstall`, `config`, `skillsSync` | `init`'s steps: the postinstall hook (`outcome`, `reason`, `script`, `dependency`), the config scaffold (`outcome`, `agents`), the skills sync (`outcome`, `reason`, `sync`). Not `skills`, which is a skills report's list | `init` |
+| `projectRoot`, `agents`, `packages`, `skills`, `checkDisabled`, `upToDate` | A skills report: the project root, the agents covered, the installed packages (`package`, `version`, `conflictingVersions`), the skills, whether the install-time check is off, and whether every copy is current | `skills sync`, `skills list` |
+| `synced`, `pruned`, `refused`, `orphaned` | Skills a sync wrote, removed, left alone (unmanaged), or that nothing wants any more: each `skill`, `library`, `version` where known, `dirs` | `skills sync`, `skills list` |
+| `targets` | A skill's copy in each agent's directory: `dir`, `syncedVersion`, `state` | `skills list` |
+| `createdAt`, `updatedAt` | ISO 8601 times | Resources |
+
+### Composer's results
+
+Names in the results of Composer's commands (`deploy`, `deploy list`, `dev url`, `dev stop`, `emulator list`) and its run report, the file `deploy --report` writes for a program to read (schema `@prisma/composer-cli/cli/run-report.schema.json`). Composer calls what `deploy` prints the deploy report.
+
+| Name | Meaning | Where |
+| --- | --- | --- |
+| `app` | The app: `name`, its root module's name or `--name` | `deploy`, `dev stop`, the run report |
+| `environment` | A place the app runs, such as `production`, `pr-42`, or `dev` on a developer's machine; the one the command acted on, after the default. Distinct from `branch`: on Prisma Cloud a deploy resolves an environment to a branch, and under `prisma dev` there is no branch | `deploy`, `dev stop`, the run report |
+| `nodes` | The app's nodes | `deploy`, `deploy list`, the run report |
+| `address` | A node's address: its path from the app name, joined by dots, such as `shop.catalog.database` | Every Composer command |
+| `kind` | On a node: what it is, such as `project`, `service`, `database`, `bucket` or `module`. On an entity: what it became, such as `compute-service`, `postgres-database`, `public-url` or `bucket`. Open sets the target names | Nodes, entities |
+| `entities` | What a node became on the platform: `kind`, `id`, and `url` and `details` (a map of strings) when there are any. `[]` for a node with nothing on the platform | `deploy`, `deploy list`, the run report |
+| `url` | Where a node answers, whatever its kind. For a database, its `postgres://…` address: a local database's (from `prisma dev`) may hold credentials, and it is still this `url`, not `connectionString`, which is a Prisma Postgres database's credentials on the platform. For a bucket, one value: the bucket's address, made of the S3 endpoint followed by `/<bucket>`; it is not `bucket key create`'s `endpoint`, which is the S3 API endpoint alone | Entities, `dev url` |
+| `status` | A node's or instance's running state, as the emulator reports it | `dev url`, `emulator list` instances |
+| `runs` | What a service runs under `dev`: `artifact` or `dev-server` | `dev url` |
+| `stopped` | The nodes the command stopped | `dev stop` |
+| `emulators`, `running`, `instances`, `labels`, `id` | The local emulators, whether each runs, the instances it holds, their labels, and an emulator's or instance's id | `emulator list` |
+| `durationMs` | How long the command took, in milliseconds | `deploy` |
+| `version` | The run report's format version, the field readers dispatch on. Distinct from a service's `version{id}` in this repository's results. The report keeps `version`, not the engine's `formatVersion`, because readers of formats 1 and 2 already dispatch on it, so it cannot be renamed | The run report |
+| `outcome`, `failure` | `succeeded` or `failed`; the diagnostic that failed it, in the engine's shape | The run report |
 
 ## Data lines
 

@@ -216,10 +216,9 @@ export const serviceDomainWaitCommand = defineCommand({
       if (current.state === "active") {
         const result: ServiceDomainWaitResult = {
           ...target.resultTarget,
-          hostname,
-          status: current.status,
-          state: current.state,
+          domain: { id: current.id, hostname, status: current.status },
           liveUrl: `https://${hostname}`,
+          waitedMs: Date.now() - start,
         };
         return ok(
           ctx.present({ data: result }, domainWaitPresentations(result)),

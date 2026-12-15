@@ -137,7 +137,7 @@ describe("service commands given an address", () => {
 
     expect(result.exitCode).toBe(0);
     expect(result.presented?.data).toMatchObject({
-      projectId: "proj_1",
+      project: { id: "proj_1", name: "acme-app" },
       service: { id: "svc_1" },
     });
     expect(recorded.appListings).toEqual(["main"]);
@@ -180,7 +180,7 @@ describe("service commands given an address", () => {
     );
     expect(byAddress.exitCode).toBe(0);
     expect(byAddress.presented?.data).toMatchObject({
-      branch: "pr-42",
+      branch: { name: "pr-42" },
       deleted: true,
     });
     expect(recorded.deletes).toEqual(["svc_api_pr42"]);
@@ -224,7 +224,9 @@ describe("service commands given an address", () => {
       env: harness.env,
     });
     expect(rolledBack.exitCode).toBe(0);
-    expect(rolledBack.presented?.data).toMatchObject({ branch: "pr-42" });
+    expect(rolledBack.presented?.data).toMatchObject({
+      branch: { name: "pr-42" },
+    });
   });
 
   it("lists the branches once, when resolving the address", async () => {

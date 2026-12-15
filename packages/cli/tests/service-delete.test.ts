@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { printedResult } from "./helpers/printed-result";
 import {
   makeServiceCli,
   page,
@@ -26,10 +27,11 @@ describe("prisma service delete", () => {
 
     expect(result.exitCode).toBe(0);
     expect(result.presented?.data).toEqual({
-      projectId: "proj_1",
-      branch: "main",
+      project: { id: "proj_1", name: "acme-app" },
+      branch: expect.objectContaining({ name: "main", role: "production" }),
       service: { id: "svc_1", name: "hello-world" },
       deleted: true,
+      versionsDeleted: 2,
     });
     expect(presentedSummary(result.presented)).toEqual({
       kind: "summary",
@@ -99,12 +101,17 @@ describe("prisma service delete", () => {
     );
 
     expect(result.exitCode).toBe(0);
+    printedResult(result.stdout);
     const frame = result.envelope;
     if (frame === undefined || !frame.ok) {
       throw new Error("expected a completed envelope");
     }
     expect(frame.commandId).toBe("service.delete");
-    expect(frame.result).toMatchObject({ deleted: true });
+    expect(frame.result).toMatchObject({
+      service: { id: "svc_1", name: "hello-world" },
+      versionsDeleted: 2,
+    });
+    expect(frame.result).not.toHaveProperty("deleted");
   });
 
   it("settles a mistyped consent token as the engine mismatch error", async () => {
@@ -178,12 +185,16 @@ describe("prisma service delete", () => {
     );
 
     expect(result.exitCode).toBe(0);
+    printedResult(result.stdout);
     const frame = result.envelope;
     if (frame === undefined || !frame.ok) {
       throw new Error("expected a completed envelope");
     }
     expect(frame.commandId).toBe("service.delete");
-    expect(frame.result).toMatchObject({ deleted: true });
+    expect(frame.result).toMatchObject({
+      service: { id: "svc_1", name: "hello-world" },
+    });
+    expect(frame.result).not.toHaveProperty("deleted");
   });
 
   it("refuses a --confirm value that is not the service name", async () => {
@@ -360,7 +371,9 @@ describe("prisma service delete", () => {
       },
     );
     expect(deleted.exitCode).toBe(0);
-    expect(deleted.presented?.data).toMatchObject({ branch: "trunk" });
+    expect(deleted.presented?.data).toMatchObject({
+      branch: { name: "trunk" },
+    });
     expect(askedBranches).toEqual(["trunk", "trunk"]);
   });
 

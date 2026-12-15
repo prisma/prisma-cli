@@ -15,18 +15,19 @@ const SIGN_IN: NextAction = {
 };
 
 export interface LogoutResult {
-  readonly endedCount: number;
-  readonly workspaceIds: readonly string[];
+  /** The workspaces whose sessions this run ended. */
+  readonly workspaces: readonly { readonly id: string }[];
 }
 
 function presentationsFor(
   result: LogoutResult,
   environmentInForce: boolean,
 ): Presentations {
+  const ended = result.workspaces.length;
   const summary =
-    result.endedCount === 0
+    ended === 0
       ? "No workspace sessions to end."
-      : `Ended ${result.endedCount} workspace ${result.endedCount === 1 ? "session" : "sessions"}.`;
+      : `Ended ${ended} workspace ${ended === 1 ? "session" : "sessions"}.`;
   return {
     json: () => result,
     human: () => [
@@ -60,8 +61,9 @@ export const authLogoutCommand = defineCommand({
     const stored = await ctx.credentialManager.sessions();
     await ctx.credentialManager.endAllSessions();
     const result: LogoutResult = {
-      endedCount: stored.sessions.length,
-      workspaceIds: stored.sessions.map((session) => session.workspaceId),
+      workspaces: stored.sessions.map((session) => ({
+        id: session.workspaceId,
+      })),
     };
     return ok(
       ctx.present(

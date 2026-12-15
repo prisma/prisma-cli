@@ -1,6 +1,8 @@
 /** The `bucket create` command. */
+
 import { defineCommand, flag } from "@prisma/cli-engine";
 import { ok } from "@prisma/cli-engine/protocol";
+import { serializeBucketCreate } from "../../presenters/bucket";
 import type { BucketCreateResult } from "../../types/bucket";
 import { branchFlag, projectFlag, resolveBucketContext } from "./context";
 import { bucketTargetLabel } from "./presentation";
@@ -53,7 +55,7 @@ export const bucketCreateCommand = defineCommand({
             },
           ],
           stdout: () => [[bucket.id]],
-          json: () => result,
+          json: () => serializeBucketCreate(result),
           next: () => [],
         },
       ),
