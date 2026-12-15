@@ -5,6 +5,8 @@
  *
  * Exit codes: 0 passes, 1 an unrecorded break, 2 the check could not run.
  */
+
+import { parseArgs } from "node:util";
 import {
   type BreakRecord,
   type CommandList,
@@ -54,23 +56,35 @@ export interface SavedSide extends CompatSide {
   readonly version: string;
 }
 
+/** The options as given on the command line. */
+export interface CompatOptions {
+  /** A saved side to compare with, in place of the last release. */
+  readonly baseline?: string;
+  /** Where to save the current side, to use as a baseline later. */
+  readonly writeCurrent?: string;
+  /** A record to read in place of the repository's. */
+  readonly record?: string;
+}
+
 export interface CompatIo {
-  readRecord(): unknown;
+  readRecord(path: string | undefined): unknown;
   /** The version in the root package.json: the version being built. */
   rootVersion(): string;
   current(): PackageSource;
-  /** A saved side to compare with, in place of the last release. */
-  baseline(): SavedSide | undefined;
+  baseline(path: string | undefined): SavedSide | undefined;
   publishedVersions(): Promise<readonly string[]>;
   installRelease(version: string): Promise<PackageSource>;
-  writeCurrent(side: SavedSide): void;
+  writeCurrent(side: SavedSide, path: string | undefined): void;
   out(text: string): void;
   err(text: string): void;
 }
 
-export async function runCompatCheck(io: CompatIo): Promise<number> {
+export async function runCompatCheck(
+  io: CompatIo,
+  argv: readonly string[] = [],
+): Promise<number> {
   try {
-    return await compare(io);
+    return await compare(io, parseOptions(argv));
   } catch (error) {
     if (error instanceof CheckCannotRun) {
       io.err(`compat: the check could not run: ${error.message}\n`);
@@ -83,8 +97,31 @@ export async function runCompatCheck(io: CompatIo): Promise<number> {
   }
 }
 
-async function compare(io: CompatIo): Promise<number> {
-  const parsed = parseBreakRecord(io.readRecord());
+function parseOptions(argv: readonly string[]): CompatOptions {
+  try {
+    const { values } = parseArgs({
+      // `pnpm check:compat -- --baseline x` passes the `--` on.
+      args: argv[0] === "--" ? argv.slice(1) : [...argv],
+      options: {
+        baseline: { type: "string" },
+        "write-current": { type: "string" },
+        record: { type: "string" },
+      },
+    });
+    return {
+      baseline: values.baseline,
+      writeCurrent: values["write-current"],
+      record: values.record,
+    };
+  } catch (error) {
+    throw new CheckCannotRun(
+      `${error instanceof Error ? error.message : String(error)}\nOptions: --baseline <file>, --write-current <file>, --record <file>`,
+    );
+  }
+}
+
+async function compare(io: CompatIo, options: CompatOptions): Promise<number> {
+  const parsed = parseBreakRecord(io.readRecord(options.record));
   if ("error" in parsed) {
     throw new CheckCannotRun(`${RECORD_FILE} is not valid: ${parsed.error}`);
   }
@@ -93,9 +130,12 @@ async function compare(io: CompatIo): Promise<number> {
   const current = await gatherSide(io.current(), "the current build", {
     outputSchemasMustRead: true,
   });
-  io.writeCurrent({ version: io.rootVersion(), ...current });
+  io.writeCurrent(
+    { version: io.rootVersion(), ...current },
+    options.writeCurrent,
+  );
 
-  const last = await lastSide(io);
+  const last = await lastSide(io, options.baseline);
   if (last === "nothing to compare") return 0;
 
   const report = compareCli({
@@ -111,8 +151,9 @@ async function compare(io: CompatIo): Promise<number> {
 
 async function lastSide(
   io: CompatIo,
+  baselinePath: string | undefined,
 ): Promise<{ version: string; side: CompatSide } | "nothing to compare"> {
-  const saved = io.baseline();
+  const saved = io.baseline(baselinePath);
   if (saved !== undefined) return { version: saved.version, side: saved };
 
   const ceiling = io.rootVersion();

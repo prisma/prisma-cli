@@ -908,7 +908,58 @@ describe("review round 1", () => {
           ],
         },
       ),
-    ).toEqual(['compatible schema-variant-split-out $(kind="progress")']);
+    ).toEqual([
+      'compatible schema-variant-split-out $(kind="progress")',
+      'compatible schema-property-added $(kind="progress").data',
+    ]);
+  });
+
+  describe("a split-out event is held to the open event it came from", () => {
+    const open = (kinds: string) =>
+      obj({
+        commandId: { type: "string" },
+        kind: { type: "string", pattern: `^(?!(?:${kinds})$)` },
+        timestamp: { type: "string" },
+      });
+    const event = (properties: Record<string, JsonSchema>) =>
+      obj({ kind: { const: "foo" }, ...properties });
+
+    test("dropping a field the open event required breaks", () => {
+      expect(
+        schemas(
+          { anyOf: [open("start")] },
+          {
+            anyOf: [
+              open("start|foo"),
+              event({ timestamp: { type: "string" } }),
+            ],
+          },
+        ),
+      ).toEqual([
+        'compatible schema-variant-split-out $(kind="foo")',
+        'breaking schema-property-removed $(kind="foo").commandId',
+      ]);
+    });
+
+    test("changing a field's type breaks", () => {
+      expect(
+        schemas(
+          { anyOf: [open("start")] },
+          {
+            anyOf: [
+              open("start|foo"),
+              event({
+                commandId: { type: "string" },
+                timestamp: { type: "number" },
+              }),
+            ],
+          },
+        ),
+      ).toEqual([
+        'compatible schema-variant-split-out $(kind="foo")',
+        'breaking schema-type-changed $(kind="foo").timestamp',
+      ]);
+    });
   });
 
   test("a new variant no old variant allowed still breaks", () => {

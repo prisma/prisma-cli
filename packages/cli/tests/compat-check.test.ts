@@ -230,6 +230,21 @@ describe("exit codes", () => {
   });
 });
 
+describe("command-line options", () => {
+  test.each([
+    ["an unknown option", ["--basline", "x"]],
+    ["an option with no value", ["--baseline"]],
+  ])("%s exits 2", async (_name, argv) => {
+    const fake = io();
+    expect(await runCompatCheck(fake, argv)).toBe(2);
+    expect(fake.stderr.join("")).toContain("could not run");
+  });
+
+  test("a leading -- is passed over", async () => {
+    expect(await runCompatCheck(io(), ["--"])).toBe(0);
+  });
+});
+
 describe("nothing to compare", () => {
   test("a release with an engine older than 0.11.0 passes", async () => {
     const fake = io({

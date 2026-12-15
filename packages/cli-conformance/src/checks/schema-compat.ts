@@ -370,21 +370,59 @@ function compareUnions(
   for (const newVariant of newVariants) {
     if (oldVariants.some((v) => v.key === newVariant.key)) continue;
     const path = `${at}(${newVariant.key})`;
-    context.changes.push(
-      oldVariants.some((old) => allowsConstants(old, newVariant, context))
-        ? {
-            kind: "schema-variant-split-out",
-            at: path,
-            summary:
-              "a shape was added for values another shape already allowed",
-          }
-        : {
-            kind: "schema-variant-added",
-            at: path,
-            summary: "the value can take a shape it could not before",
-          },
+    const origin = oldVariants.find((old) =>
+      allowsConstants(old, newVariant, context),
     );
+    if (origin === undefined) {
+      context.changes.push({
+        kind: "schema-variant-added",
+        at: path,
+        summary: "the value can take a shape it could not before",
+      });
+      continue;
+    }
+    context.changes.push({
+      kind: "schema-variant-split-out",
+      at: path,
+      summary: "a shape was added for values another shape already allowed",
+    });
+    compareSplitOut(origin, newVariant, path, context);
   }
+}
+
+/**
+ * A reader of the last release read the split-out values through the old
+ * shape that allowed them, so apart from the properties that tell the
+ * new shape apart, the new shape must still be compatible with it.
+ */
+function compareSplitOut(
+  origin: Variant,
+  newVariant: Variant,
+  at: string,
+  context: Context,
+): void {
+  const oldNode = resolve(origin.schema, context.oldRoot);
+  const newNode = resolve(newVariant.schema, context.newRoot);
+  if (!isNode(oldNode) || !isNode(newNode)) return;
+  const names = new Set(newVariant.constants.map(([name]) => name));
+  compareNode(
+    withoutProperties(oldNode, names),
+    withoutProperties(newNode, names),
+    at,
+    context,
+  );
+}
+
+function withoutProperties(node: Node, names: ReadonlySet<string>): Node {
+  return {
+    ...node,
+    properties: Object.fromEntries(
+      Object.entries(recordOf(node.properties)).filter(
+        ([name]) => !names.has(name),
+      ),
+    ),
+    required: stringsOf(node.required).filter((name) => !names.has(name)),
+  };
 }
 
 /**

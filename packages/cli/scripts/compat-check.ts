@@ -21,7 +21,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseArgs, promisify } from "node:util";
+import { promisify } from "node:util";
 import type { JsonSchema } from "@repo/cli-conformance/cli-compat";
 import {
   CheckCannotRun,
@@ -50,30 +50,17 @@ function fromCaller(path: string | undefined): string | undefined {
     : resolve(process.env.INIT_CWD ?? process.cwd(), path);
 }
 
-const argv = process.argv.slice(2);
-const { values: args } = parseArgs({
-  // `pnpm check:compat -- --baseline x` passes the `--` on.
-  args: argv[0] === "--" ? argv.slice(1) : argv,
-  options: {
-    baseline: { type: "string" },
-    "write-current": { type: "string" },
-    record: { type: "string" },
-  },
-});
-const baselinePath = fromCaller(args.baseline);
-const writeCurrentPath = fromCaller(args["write-current"]);
-const recordPath = fromCaller(args.record) ?? join(REPO_DIR, RECORD_FILE);
-
 const io: CompatIo = {
-  readRecord: () => readJson(recordPath),
+  readRecord: (path) =>
+    readJson(fromCaller(path) ?? join(REPO_DIR, RECORD_FILE)),
   rootVersion: () =>
     (readJson(join(REPO_DIR, "package.json")) as { version: string }).version,
   current: () =>
     installedSource(PRISMA_DIR, join(PRISMA_DIR, "dist", "prisma.js")),
-  baseline: () =>
-    baselinePath === undefined
+  baseline: (path) =>
+    path === undefined
       ? undefined
-      : (readJson(baselinePath) as SavedSide),
+      : (readJson(fromCaller(path) as string) as SavedSide),
   publishedVersions: async () => {
     const { stdout } = await npm(["view", "prisma", "versions", "--json"], {
       cwd: scratch(),
@@ -103,18 +90,17 @@ const io: CompatIo = {
     }
     return installedSource(packageDir, join(packageDir, bin));
   },
-  writeCurrent: (side) => {
-    if (writeCurrentPath === undefined) return;
-    writeFileSync(writeCurrentPath, `${JSON.stringify(side, null, 2)}\n`);
-    process.stdout.write(
-      `compat: saved the current side to ${writeCurrentPath}\n`,
-    );
+  writeCurrent: (side, path) => {
+    const target = fromCaller(path);
+    if (target === undefined) return;
+    writeFileSync(target, `${JSON.stringify(side, null, 2)}\n`);
+    process.stdout.write(`compat: saved the current side to ${target}\n`);
   },
   out: (text) => process.stdout.write(text),
   err: (text) => process.stderr.write(text),
 };
 
-process.exitCode = await runCompatCheck(io);
+process.exitCode = await runCompatCheck(io, process.argv.slice(2));
 
 function scratch(): string {
   mkdirSync(SCRATCH_DIR, { recursive: true });
