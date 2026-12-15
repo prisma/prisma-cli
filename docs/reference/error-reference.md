@@ -869,7 +869,11 @@ A Management API call returned HTTP 401. The request was rejected as unauthorize
 
 ### VARIABLE.FILE_APPLY_FAILED
 
-`prisma project variable add --file` or `update --file` failed while writing one key, after zero or more earlier keys from the file were written. Keys are written one at a time in file order, and the import stops at the first failure. The `why` names the keys already written and the cause. The fix is to remove the written keys from the file, fix the cause, and run the command again. Meta: `file`, `failedKey`, `writtenKeys`.
+A write in `prisma project variable add --file` or `update --file` failed with an error that has no code of its own, such as a network failure. Keys are written one at a time in file order, and the import stops at the first failure. The `why` is the cause, and a `VARIABLE.FILE_IMPORT_STOPPED` warning beside the error names the keys already written. A write that fails with a code of its own, such as `VARIABLE.API_ERROR` or `CLI.CREDENTIALS_REQUIRED`, keeps that code and its next actions, and carries the same warning. Meta: `file`, `failedKey`.
+
+### VARIABLE.FILE_IMPORT_STOPPED
+
+Not an error: a warn diagnostic on a `prisma project variable add --file` or `update --file` that stopped before it wrote every key, because a write failed or the command was cancelled. It is reported beside the failure's own error, or beside `CLI.ABORTED` after a cancellation, so it is in the `--json` envelope too. The summary names the keys already written. After a cancellation it also names the key that was being written, which may have been written too. The fix is to remove the keys the group now has from the file and run the command again. Meta: `file`, `writtenKeys`, and `failedKey` (the key whose write failed) or `unconfirmedKey` (the key that was being written when the command was cancelled).
 
 ### VARIABLE.FORBIDDEN
 

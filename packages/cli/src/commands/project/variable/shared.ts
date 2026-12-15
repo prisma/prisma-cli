@@ -159,68 +159,140 @@ export async function findExistingKeys(
   return new Set(result.value.map((variable) => variable.key));
 }
 
-/** Writes a dotenv file's assignments one at a time, in file order. When a
- *  write fails or is cancelled, the user is told which keys were already
- *  written, so they know what to remove from the file before running the
- *  command again. */
-// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: the for/try/catch with contextual error construction is the whole point of this function; splitting it would scatter that context.
+/** Writes a dotenv file's assignments one at a time, in file order, and
+ *  stops at the first failure or cancellation. The error it stops with
+ *  carries a VARIABLE.FILE_IMPORT_STOPPED warning that names the keys
+ *  already written, so the user knows what to remove from the file before
+ *  running the command again. A failed write keeps its own error. */
 export async function writeFileAssignments<T>(
   filePath: string,
   command: "add" | "update",
   assignments: readonly VariableAssignment[],
   write: (assignment: VariableAssignment) => Promise<T>,
-  ctx: Pick<ProjectCommandContext, "signal" | "report">,
+  ctx: Pick<ProjectCommandContext, "signal">,
 ): Promise<T[]> {
   const written: T[] = [];
   const writtenKeys: string[] = [];
   for (const assignment of assignments) {
+    if (ctx.signal.aborted) {
+      break;
+    }
     try {
       // biome-ignore lint/performance/noAwaitInLoops: the import stops at the first failed key, so writes run in order.
       written.push(await write(assignment));
       writtenKeys.push(assignment.key);
     } catch (error) {
       if (ctx.signal.aborted) {
-        if (writtenKeys.length > 0) {
-          ctx.report({
-            kind: "message",
-            severity: "warn",
-            text: `Cancelled. These keys from "${filePath}" were written before the cancellation: ${writtenKeys.join(", ")}.`,
-          });
-        }
-        throw error;
+        throw fileImportStopped(filePath, writtenKeys, {
+          unconfirmedKey: assignment.key,
+        });
       }
-      const structured = error instanceof CliStructuredError ? error : null;
-      const cause =
-        structured?.why ??
-        (error instanceof Error ? error.message : "The API call failed.");
-      throw new CliStructuredError(
-        "VARIABLE.FILE_APPLY_FAILED",
-        `Failed to ${command} "${assignment.key}" from "${filePath}"`,
-        {
-          why:
-            writtenKeys.length === 0
-              ? `No keys were written. ${cause}`
-              : `These keys were written before the failure: ${writtenKeys.join(", ")}. ${cause}`,
-          meta: {
-            file: filePath,
-            failedKey: assignment.key,
-            writtenKeys,
-            ...(structured?.meta as object | undefined),
-          },
-          nextActions: [
-            {
-              kind: "user-choice",
-              label:
-                writtenKeys.length === 0
-                  ? "Fix the cause and run the command again."
-                  : "Remove the written keys from the file, fix the cause, and run the command again.",
-            },
-          ],
-        },
+      throw withFileImportStopped(
+        error,
+        command,
+        filePath,
+        writtenKeys,
+        assignment.key,
       );
     }
   }
+  // A write can finish after the cancellation; the engine then reports
+  // only the cancellation, so the written keys must travel with it.
+  if (ctx.signal.aborted) {
+    throw fileImportStopped(filePath, writtenKeys, {});
+  }
   return written;
+}
+
+/** The warning that names what a stopped `--file` import wrote. A
+ *  cancellation throws it, and the engine reports it beside CLI.ABORTED;
+ *  a failure carries it beside the failure's own error. */
+function fileImportStopped(
+  file: string,
+  writtenKeys: readonly string[],
+  stop: { readonly failedKey?: string; readonly unconfirmedKey?: string },
+): CliStructuredError {
+  const cause = stop.failedKey === undefined ? "cancellation" : "failure";
+  const written =
+    writtenKeys.length === 0
+      ? `No keys from "${file}" were written before the ${cause}.`
+      : `These keys from "${file}" were written before the ${cause}: ${writtenKeys.join(", ")}.`;
+  const unconfirmed =
+    stop.unconfirmedKey === undefined
+      ? ""
+      : ` ${stop.unconfirmedKey} may have been written.`;
+  const somethingWritten =
+    writtenKeys.length > 0 || stop.unconfirmedKey !== undefined;
+  let nextStep: string;
+  if (cause === "failure") {
+    nextStep = somethingWritten
+      ? "Remove the written keys from the file, fix the cause, and run the command again."
+      : "Fix the cause and run the command again.";
+  } else {
+    nextStep = somethingWritten
+      ? "Remove the keys the group now has from the file, and run the command again."
+      : "Run the command again.";
+  }
+
+  return new CliStructuredError(
+    "VARIABLE.FILE_IMPORT_STOPPED",
+    `${cause === "cancellation" ? "Cancelled. " : ""}${written}${unconfirmed}`,
+    {
+      severity: "warn",
+      ...(stop.unconfirmedKey === undefined
+        ? {}
+        : {
+            why: `${stop.unconfirmedKey} was being written when the command was cancelled, so the CLI cannot tell whether that write finished.`,
+          }),
+      meta: { file, writtenKeys: [...writtenKeys], ...stop },
+      nextActions: [{ kind: "user-choice", label: nextStep }],
+    },
+  );
+}
+
+/** The error a failed write stopped the import with, plus the warning
+ *  that names the keys written before it. A structured error keeps its
+ *  code and next actions, such as CLI.CREDENTIALS_REQUIRED and its
+ *  `prisma auth login`. Any other error has no code of its own, so it
+ *  becomes VARIABLE.FILE_APPLY_FAILED. */
+function withFileImportStopped(
+  error: unknown,
+  command: "add" | "update",
+  file: string,
+  writtenKeys: readonly string[],
+  failedKey: string,
+): CliStructuredError {
+  const stopped = fileImportStopped(file, writtenKeys, {
+    failedKey,
+  }).toDiagnostic();
+  if (CliStructuredError.is(error)) {
+    return new CliStructuredError(error.code, error.message, {
+      severity: error.severity,
+      why: error.why,
+      nextActions: error.nextActions,
+      diagnostics: [...error.diagnostics, stopped],
+      where: error.where,
+      meta: error.meta,
+      docsUrl: error.docsUrl,
+      cause: error,
+    });
+  }
+  return new CliStructuredError(
+    "VARIABLE.FILE_APPLY_FAILED",
+    `Failed to ${command} "${failedKey}" from "${file}"`,
+    {
+      why: error instanceof Error ? error.message : "The API call failed.",
+      meta: { file, failedKey },
+      nextActions: [
+        {
+          kind: "user-choice",
+          label: "Fix the cause and run the command again.",
+        },
+      ],
+      diagnostics: [stopped],
+      cause: error,
+    },
+  );
 }
 
 export function variableFieldRows(

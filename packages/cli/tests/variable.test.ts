@@ -1483,47 +1483,6 @@ describe("project variable writes check the group first", () => {
     expect(calls.some((c) => c.method === "PUT")).toBe(false);
   });
 
-  it("add --file reports the keys written before a failed write", async () => {
-    const cwd = await pinnedCwd();
-    await writeFile(path.join(cwd, ".env"), "A=1\nB=2\nC=3\n", "utf8");
-    const result = await makeCli(
-      variableClient({
-        routes: {
-          [`PUT ${KEY_ROUTE}`]: (call) => {
-            const key = call.init.params?.path?.key ?? "";
-            if (key === "B") {
-              return {
-                error: { error: { message: "boom" } },
-                response: new Response(null, { status: 500 }),
-              };
-            }
-            return { data: { data: branchVariable("production", key) } };
-          },
-        },
-      }),
-    ).run(
-      [
-        "project",
-        "variable",
-        "add",
-        "--file",
-        ".env",
-        "--group",
-        "production",
-        "--json",
-      ],
-      { cwd },
-    );
-
-    expect(result.envelope).toMatchObject({
-      ok: false,
-      error: {
-        code: "VARIABLE.FILE_APPLY_FAILED",
-        meta: { file: ".env", failedKey: "B", writtenKeys: ["A"] },
-      },
-    });
-  });
-
   it("add --file prints each written key on stdout", async () => {
     const cwd = await pinnedCwd();
     await writeFile(path.join(cwd, ".env"), "A=1\nB=2\n", "utf8");
@@ -2191,48 +2150,6 @@ describe("errors the API client raises", () => {
     expect(JSON.stringify(result.json)).toContain("CLI.ABORTED");
   });
 
-  it("names the keys a cancelled --file import already wrote", async () => {
-    const controller = new AbortController();
-    const cwd = await pinnedCwd();
-    await writeFile(path.join(cwd, ".env"), "A=1\nB=2\nC=3\n", "utf8");
-    const result = await makeCli(
-      variableClient({
-        routes: {
-          [`PUT ${KEY_ROUTE}`]: (call) => {
-            const key = call.init.params?.path?.key ?? "";
-            if (key === "B") {
-              controller.abort();
-              throw new DOMException(
-                "The operation was aborted.",
-                "AbortError",
-              );
-            }
-            return { data: { data: branchVariable("production", key) } };
-          },
-        },
-      }),
-    ).run(
-      [
-        "project",
-        "variable",
-        "add",
-        "--file",
-        ".env",
-        "--group",
-        "production",
-        "--json",
-      ],
-      { cwd, abort: controller.signal },
-    );
-
-    expect(result.exitCode).toBe(130);
-    expect(result.events).toContainEqual({
-      kind: "message",
-      severity: "warn",
-      text: 'Cancelled. These keys from ".env" were written before the cancellation: A.',
-    });
-  });
-
   it("fails a group delete that the API answers with an empty error", async () => {
     const result = await makeCli(
       variableClient({
@@ -2327,5 +2244,248 @@ describe("dotenv files the key scan cannot fully read", () => {
       `${missing} could not be matched`,
     );
     expect(calls.some((c) => c.method === "PUT")).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// --file imports that stop part way
+// ---------------------------------------------------------------------------
+
+/** A PUT route that writes every key, except that it runs `onKey` for
+ *  the key named `key`, and answers with what it returns. */
+function putRoute(key: string, onKey: () => unknown): Responder {
+  return (call) => {
+    const written = call.init.params?.path?.key ?? "";
+    if (written === key) {
+      return onKey();
+    }
+    return { data: { data: branchVariable("production", written) } };
+  };
+}
+
+async function importFile(
+  client: ManagementApiClient,
+  options: { json?: boolean; abort?: AbortSignal } = {},
+) {
+  const cwd = await pinnedCwd();
+  await writeFile(path.join(cwd, ".env"), "A=1\nB=2\nC=3\n", "utf8");
+  return makeCli(client).run(
+    [
+      "project",
+      "variable",
+      "add",
+      "--file",
+      ".env",
+      "--group",
+      "production",
+      ...(options.json === false ? [] : ["--json"]),
+    ],
+    { cwd, ...(options.abort ? { abort: options.abort } : {}) },
+  );
+}
+
+describe("--file imports that stop part way", () => {
+  it("keeps a cancelled import's report in the --json envelope, and names the key in flight", async () => {
+    const controller = new AbortController();
+    const result = await importFile(
+      variableClient({
+        routes: {
+          [`PUT ${KEY_ROUTE}`]: putRoute("B", () => {
+            controller.abort();
+            throw new DOMException("The operation was aborted.", "AbortError");
+          }),
+        },
+      }),
+      { abort: controller.signal },
+    );
+
+    expect(result.exitCode).toBe(130);
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      error: { code: "CLI.ABORTED" },
+      diagnostics: [
+        {
+          code: "VARIABLE.FILE_IMPORT_STOPPED",
+          severity: "warn",
+          meta: { file: ".env", writtenKeys: ["A"], unconfirmedKey: "B" },
+        },
+      ],
+    });
+  });
+
+  it("names the written keys, and the key in flight as maybe written, in human output", async () => {
+    const controller = new AbortController();
+    const result = await importFile(
+      variableClient({
+        routes: {
+          [`PUT ${KEY_ROUTE}`]: putRoute("B", () => {
+            controller.abort();
+            throw new DOMException("The operation was aborted.", "AbortError");
+          }),
+        },
+      }),
+      { json: false, abort: controller.signal },
+    );
+
+    expect(result.exitCode).toBe(130);
+    expect(result.stderr).toContain(
+      'Cancelled. These keys from ".env" were written before the cancellation: A. B may have been written.',
+    );
+  });
+
+  it("reports a key whose write finished after the cancellation as written", async () => {
+    const controller = new AbortController();
+    const result = await importFile(
+      variableClient({
+        routes: {
+          [`PUT ${KEY_ROUTE}`]: putRoute("B", () => {
+            controller.abort();
+            return { data: { data: branchVariable("production", "B") } };
+          }),
+        },
+      }),
+      { abort: controller.signal },
+    );
+
+    expect(result.exitCode).toBe(130);
+    expect(result.envelope).toMatchObject({
+      error: { code: "CLI.ABORTED" },
+      diagnostics: [
+        {
+          code: "VARIABLE.FILE_IMPORT_STOPPED",
+          meta: { file: ".env", writtenKeys: ["A", "B"] },
+        },
+      ],
+    });
+    expect(result.envelope?.diagnostics[0]?.meta).not.toHaveProperty(
+      "unconfirmedKey",
+    );
+  });
+
+  it("keeps the API client's structured error when a write fails, and reports the keys written before it", async () => {
+    const result = await importFile(
+      variableClient({
+        routes: {
+          [`PUT ${KEY_ROUTE}`]: putRoute("B", () => {
+            throw new CliStructuredError(
+              "CLI.CREDENTIALS_REQUIRED",
+              "Sign in to continue",
+              {
+                nextActions: [
+                  {
+                    kind: "run-command",
+                    label: "prisma auth login",
+                    command: "prisma auth login",
+                  },
+                ],
+              },
+            );
+          }),
+        },
+      }),
+    );
+
+    expect(result.exitCode).toBe(2);
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      error: {
+        code: "CLI.CREDENTIALS_REQUIRED",
+        nextActions: [{ kind: "run-command", command: "prisma auth login" }],
+      },
+      diagnostics: [
+        {
+          code: "VARIABLE.FILE_IMPORT_STOPPED",
+          severity: "warn",
+          meta: { file: ".env", writtenKeys: ["A"], failedKey: "B" },
+        },
+      ],
+    });
+  });
+
+  it("keeps a failed write's API error code, and reports the keys written before it", async () => {
+    const result = await importFile(
+      variableClient({
+        routes: {
+          [`PUT ${KEY_ROUTE}`]: putRoute("B", () => ({
+            error: { error: { message: "boom" } },
+            response: new Response(null, { status: 500 }),
+          })),
+        },
+      }),
+    );
+
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      error: {
+        code: "VARIABLE.API_ERROR",
+        summary: "Failed to add B",
+        meta: { status: 500 },
+      },
+      diagnostics: [
+        {
+          code: "VARIABLE.FILE_IMPORT_STOPPED",
+          meta: { file: ".env", writtenKeys: ["A"], failedKey: "B" },
+        },
+      ],
+    });
+  });
+
+  it("reports a write failure with no code of its own as VARIABLE.FILE_APPLY_FAILED", async () => {
+    const result = await importFile(
+      variableClient({
+        routes: {
+          [`PUT ${KEY_ROUTE}`]: putRoute("B", () => {
+            throw new TypeError("fetch failed");
+          }),
+        },
+      }),
+    );
+
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      error: {
+        code: "VARIABLE.FILE_APPLY_FAILED",
+        summary: 'Failed to add "B" from ".env"',
+        why: "fetch failed",
+        meta: { file: ".env", failedKey: "B" },
+      },
+      diagnostics: [
+        {
+          code: "VARIABLE.FILE_IMPORT_STOPPED",
+          meta: { file: ".env", writtenKeys: ["A"], failedKey: "B" },
+        },
+      ],
+    });
+  });
+
+  it("passes a structured error from the API client through a single write unchanged", async () => {
+    const result = await makeCli(
+      variableClient({
+        routes: {
+          [`PUT ${KEY_ROUTE}`]: () => {
+            throw new CliStructuredError(
+              "CLI.CREDENTIALS_REQUIRED",
+              "Sign in to continue",
+            );
+          },
+        },
+      }),
+    ).run(
+      [
+        "project",
+        "variable",
+        "add",
+        "KEY=val",
+        "--group",
+        "production",
+        "--json",
+      ],
+      { cwd: await pinnedCwd() },
+    );
+
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      error: { code: "CLI.CREDENTIALS_REQUIRED" },
+    });
   });
 });
