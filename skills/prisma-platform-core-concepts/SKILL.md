@@ -401,8 +401,8 @@ Rules that bite:
    "Managed by Prisma". They are not overrides; do not move or delete them.
 8. Branch overrides (layer 2 above) are per-branch values set with
    `project env add --branch <name>`. List a branch's overrides with
-   `project env list --branch <name>` and delete one with
-   `project env delete KEY --branch <name>`. Overrides and the `project env`
+   `project variable list --branch <name>`, which marks them `Override`, and
+   delete one with `project env delete KEY --branch <name>`. Overrides and the `project env`
    commands will soon be deprecated, and every `project env` command warns
    about it. Do not add new overrides: put the value in a branch variable in
    a custom group, or in a service variable when only one service reads it.
