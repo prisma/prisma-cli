@@ -522,9 +522,9 @@ describe("deploy: the deploy section a Service is deployed as", () => {
     expect(result.exitCode).toBe(0);
     expect(sdk.buildService).not.toHaveBeenCalled();
     expect(h.composerCalls.deploy[0]).toMatchObject({
-      cwd: h.cwd,
+      cwd: h.deployDir,
       environment: "pr-12",
-      config: { file: path.join(h.cwd, "prisma.config.ts") },
+      config: { file: path.join(h.deployDir, "prisma.config.ts") },
     });
     expect(nodesOf(deployedApp(h))).toEqual([
       {
@@ -533,7 +533,7 @@ describe("deploy: the deploy section a Service is deployed as", () => {
         build: {
           extension: "@prisma/composer-prisma-cloud",
           type: "commands",
-          dir: ".",
+          dir: "../..",
           install: "npm ci",
           build: "npm run build",
           start: "npm run start",
@@ -542,7 +542,7 @@ describe("deploy: the deploy section a Service is deployed as", () => {
       { address: "web.webUrl", kind: "resource" },
       { address: "web", kind: "module" },
     ]);
-    expect(existsSync(h.deployDir)).toBe(false);
+    expect(existsSync(path.join(h.deployDir, "prisma.config.ts"))).toBe(true);
   });
 
   it("prints the commands it worked out", async () => {
@@ -612,7 +612,6 @@ describe("deploy: the deploy section a Service is deployed as", () => {
     );
     // The build output of this build is not uploaded, so it does not stay in the Service folder.
     expect(existsSync(output.dir)).toBe(false);
-    expect(existsSync(h.deployDir)).toBe(false);
   });
 
   it("gives the Service the port from the Service config", async () => {
@@ -646,7 +645,8 @@ describe("deploy: the deploy section a Service is deployed as", () => {
 
     await h.run(["deploy"]);
 
-    expect(existsSync(h.deployDir)).toBe(false);
+    expect(existsSync(path.join(h.deployDir, "module.ts"))).toBe(false);
+    expect(existsSync(path.join(h.deployDir, "artifact"))).toBe(false);
   });
 
   it.each<
@@ -712,7 +712,6 @@ describe("deploy: the deploy section a Service is deployed as", () => {
     expect(build).toMatchObject({ type: "commands", ...commands });
     expect(build).not.toHaveProperty("static" in commands ? "start" : "static");
     expect(result.stderr.split("\n")).toContain(line);
-    expect(existsSync(h.deployDir)).toBe(false);
   });
 
   it("builds a Service here first when its build writes a static site, then states that folder", async () => {
