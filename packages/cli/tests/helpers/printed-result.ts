@@ -12,7 +12,7 @@
  * absent field; their tests name the paths in `allowNull`.
  */
 import Ajv2020, { type ValidateFunction } from "ajv/dist/2020";
-import { expect } from "vitest";
+import { expect, TestRunner } from "vitest";
 import {
   closedSchema,
   generateResultSchemas,
@@ -22,6 +22,7 @@ import {
   type ResultCommandPath,
   schemaFileFor,
 } from "../../src/result-schemas";
+import type { CheckedResultsMeta } from "./printed-result-coverage";
 
 const ajv = new Ajv2020({ strict: false, allErrors: true });
 let validators: Map<ResultCommandPath, ValidateFunction> | undefined;
@@ -51,7 +52,18 @@ function schemaErrors(
 ): readonly unknown[] {
   if (command === undefined || !(command in RESULT_TYPES)) return [];
   const validate = validatorFor(command as ResultCommandPath);
-  return validate(result) ? [] : (validate.errors ?? []);
+  if (!validate(result)) return validate.errors ?? [];
+  recordChecked(command);
+  return [];
+}
+
+/** Records on the running test that this command's printed result was
+ *  validated; printed-result-coverage.ts reads it after the run. */
+function recordChecked(command: string): void {
+  const test = TestRunner.getCurrentTest();
+  if (test === undefined) return;
+  const meta = test.meta as CheckedResultsMeta;
+  meta.checkedResults = [...(meta.checkedResults ?? []), command];
 }
 
 /** Parsed JSON, read field by field in assertions. */

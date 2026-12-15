@@ -5,8 +5,8 @@
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import Ajv2020 from "ajv/dist/2020";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -25,6 +25,7 @@ import {
   type ResultCommandPath,
   schemaFileFor,
 } from "../src/result-schemas";
+import { coverageProblems } from "./helpers/printed-result-coverage";
 
 type Schema = Record<string, unknown>;
 
@@ -53,42 +54,6 @@ function commandListOf(
   });
   const lines = stdout.trim().split("\n");
   return JSON.parse(lines.at(-1) ?? "").result.commands;
-}
-const STRING_ARRAY = /\[\s*((?:"[^"]*"\s*,\s*)*"[^"]*")/g;
-const STRING_LITERAL = /"([^"]*)"/g;
-const COMMAND_WORD = /^[a-z][a-z-]*$/;
-
-/**
- * Result commands whose printed result no unit test checks with
- * printedResult, and why. Empty today: every result command is checked.
- */
-const NOT_CHECKED: Readonly<Partial<Record<ResultCommandPath, string>>> = {};
-
-/**
- * The result commands a test file runs and checks with printedResult: the
- * leading words of each list of string literals, such as
- * `run(["project", "list", "--json"])`, matched to the longest command path.
- * Only files that call printedResult count.
- */
-function commandsCheckedIn(source: string): Set<ResultCommandPath> {
-  const checked = new Set<ResultCommandPath>();
-  if (!source.includes("printedResult(")) return checked;
-  for (const list of source.matchAll(STRING_ARRAY)) {
-    const words: string[] = [];
-    for (const literal of (list[1] ?? "").matchAll(STRING_LITERAL)) {
-      const word = literal[1] ?? "";
-      if (!COMMAND_WORD.test(word)) break;
-      words.push(word);
-    }
-    for (let length = words.length; length > 0; length--) {
-      const candidate = words.slice(0, length).join(" ");
-      if (candidate in RESULT_TYPES) {
-        checked.add(candidate as ResultCommandPath);
-        break;
-      }
-    }
-  }
-  return checked;
 }
 
 let schemas: Map<ResultCommandPath, Schema>;
@@ -252,33 +217,14 @@ describe("the generated result schemas", () => {
 });
 
 describe("printedResult coverage", () => {
-  it("finds the command a test runs, by the longest command path", () => {
-    expect([
-      ...commandsCheckedIn(
-        'printedResult(await cli.run(["service", "domain", "show", "dom_1", "--json"]))',
-      ),
-    ]).toEqual(["service domain show"]);
-    expect(
-      commandsCheckedIn('cli.run(["project", "list", "--json"])').size,
-    ).toBe(0);
-  });
-
-  it("checks every result command's printed result against its closed schema in some unit test", async () => {
-    const testsDir = import.meta.dirname;
-    const checked = new Set<string>();
-    for (const file of await readdir(testsDir)) {
-      if (!file.endsWith(".test.ts")) continue;
-      const source = readFileSync(path.join(testsDir, file), "utf8");
-      for (const command of commandsCheckedIn(source)) checked.add(command);
-    }
-    const unchecked = Object.keys(RESULT_TYPES).filter(
-      (command) => !checked.has(command) && !(command in NOT_CHECKED),
+  it("names each result command no test validated", () => {
+    const checked = new Set(
+      Object.keys(RESULT_TYPES).filter((command) => command !== "feedback"),
     );
-    expect(unchecked).toEqual([]);
-    const staleExclusions = Object.keys(NOT_CHECKED).filter((command) =>
-      checked.has(command),
-    );
-    expect(staleExclusions).toEqual([]);
+    expect(coverageProblems(checked)).toEqual([
+      'no test validates the printed result of "feedback"',
+    ]);
+    expect(coverageProblems(new Set(Object.keys(RESULT_TYPES)))).toEqual([]);
   });
 });
 
