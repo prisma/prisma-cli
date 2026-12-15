@@ -13,4 +13,4 @@ Since engine 0.11.0 a result command prints no event lines under `--json`. These
 
 ## Found while building slice 3
 
-- **`telemetry status` data lines are not escaped by the engine.** The engine's own `telemetry` commands still return strings, not fields. Moving them to fields is an engine change, so it waits for the next engine release instead of forcing one on the ORM and Composer; their values practically never contain a tab or newline.
+- **`telemetry status` data lines are not escaped by the engine.** The engine's own `telemetry` commands still return strings, not fields. Moving them to fields is an engine change, so it waits for the next engine release instead of forcing one on the ORM and Composer; their values practically never contain a tab or newline. When it moves, the tests that put the config path in its data line (`packages/cli/tests/telemetry.test.ts` and `packages/cli-engine/tests/telemetry-commands.test.ts`) must expect the path escaped, or they fail on Windows as two `project show` tests did after prisma/prisma-cli#452.
