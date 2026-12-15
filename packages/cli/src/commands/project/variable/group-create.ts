@@ -11,38 +11,28 @@ import {
   createVariableGroup,
   formatGroupRule,
   groupType,
+  type VariableGroup,
   type VariableGroupRule,
   variableErrorToStructured,
 } from "../../../lib/variable/api";
+import { type ProjectRef, projectRef } from "../../../types/project";
 import { resolveActiveWorkspace } from "../../resources-shared/workspace";
 import { resolvePinnedProject } from "../context";
 import {
   projectFlag,
   requireValidGroupName,
   requireValidRuleValue,
+  type VariableGroupOutput,
+  variableGroupOutput,
 } from "./shared";
 
-function createPresentations(result: {
-  projectId: string;
-  group: {
-    id: string;
-    name: string;
-    builtIn: boolean;
-    rule: VariableGroupRule | null;
-    displayRule: string;
-  };
-}): Presentations {
+function createPresentations(
+  result: { project: ProjectRef; variableGroup: VariableGroupOutput },
+  group: VariableGroup,
+): Presentations {
   return {
-    stdout: () => [[result.group.id]],
-    json: () => ({
-      projectId: result.projectId,
-      group: {
-        id: result.group.id,
-        name: result.group.name,
-        builtIn: result.group.builtIn,
-        rule: result.group.rule,
-      },
-    }),
+    stdout: () => [[group.id]],
+    json: () => result,
     next: () => [],
     human: (): Block[] => [
       {
@@ -53,11 +43,11 @@ function createPresentations(result: {
       {
         kind: "fields",
         rows: [
-          { label: "project", value: result.projectId },
-          { label: "name", value: result.group.name },
-          { label: "type", value: groupType(result.group) },
-          { label: "rule", value: result.group.displayRule },
-          { label: "id", value: result.group.id },
+          { label: "project", value: result.project.id },
+          { label: "name", value: group.name },
+          { label: "type", value: groupType(group) },
+          { label: "rule", value: formatGroupRule(group) },
+          { label: "id", value: group.id },
         ],
       },
     ],
@@ -168,16 +158,10 @@ export const projectVariableGroupCreateCommand = defineCommand({
     const group = groupResult.value;
 
     const data = {
-      projectId,
-      group: {
-        id: group.id,
-        name: group.name,
-        builtIn: group.builtIn,
-        rule: group.rule,
-        displayRule: formatGroupRule(group),
-      },
+      project: projectRef(resolved.project),
+      variableGroup: variableGroupOutput(group),
     };
 
-    return ok(ctx.present({ data }, createPresentations(data)));
+    return ok(ctx.present({ data }, createPresentations(data, group)));
   },
 });

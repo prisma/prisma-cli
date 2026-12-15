@@ -12,6 +12,7 @@ import {
   variableErrorToStructured,
 } from "../../../lib/variable/api";
 import { targetFlags, validateKey } from "../../../lib/variable/assignment";
+import { type ProjectRef, projectRef } from "../../../types/project";
 import { resolveActiveWorkspace } from "../../resources-shared/workspace";
 import { resolvePinnedProject } from "../context";
 import {
@@ -22,9 +23,9 @@ import {
 } from "./shared";
 
 function deletePresentations(result: {
-  projectId: string;
-  groupName: string;
-  key: string;
+  project: ProjectRef;
+  variableGroup: { name: string };
+  variable: { key: string };
 }): Presentations {
   return {
     stdout: noDataLines("A delete has no data; its exit code is the result."),
@@ -39,9 +40,9 @@ function deletePresentations(result: {
       {
         kind: "fields",
         rows: [
-          { label: "project", value: result.projectId },
-          { label: "group", value: result.groupName },
-          { label: "key", value: result.key },
+          { label: "project", value: result.project.id },
+          { label: "group", value: result.variableGroup.name },
+          { label: "key", value: result.variable.key },
         ],
       },
     ],
@@ -119,7 +120,11 @@ export const projectVariableDeleteCommand = defineCommand({
       );
     }
 
-    const result = { projectId, groupName, key };
+    const result = {
+      project: projectRef(resolved.project),
+      variableGroup: { name: groupName },
+      variable: { key },
+    };
     return ok(ctx.present({ data: result }, deletePresentations(result)));
   },
 });

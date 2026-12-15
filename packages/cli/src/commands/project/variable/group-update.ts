@@ -11,9 +11,11 @@ import {
   formatGroupRule,
   groupType,
   updateVariableGroup,
+  type VariableGroup,
   type VariableGroupRule,
   variableErrorToStructured,
 } from "../../../lib/variable/api";
+import { type ProjectRef, projectRef } from "../../../types/project";
 import { resolveActiveWorkspace } from "../../resources-shared/workspace";
 import { resolvePinnedProject } from "../context";
 import {
@@ -21,29 +23,17 @@ import {
   projectFlag,
   requireValidGroupName,
   requireValidRuleValue,
+  type VariableGroupOutput,
+  variableGroupOutput,
 } from "./shared";
 
-function updatePresentations(result: {
-  projectId: string;
-  group: {
-    id: string;
-    name: string;
-    builtIn: boolean;
-    rule: VariableGroupRule | null;
-    displayRule: string;
-  };
-}): Presentations {
+function updatePresentations(
+  result: { project: ProjectRef; variableGroup: VariableGroupOutput },
+  group: VariableGroup,
+): Presentations {
   return {
-    stdout: () => [[result.group.id]],
-    json: () => ({
-      projectId: result.projectId,
-      group: {
-        id: result.group.id,
-        name: result.group.name,
-        builtIn: result.group.builtIn,
-        rule: result.group.rule,
-      },
-    }),
+    stdout: () => [[group.id]],
+    json: () => result,
     next: () => [],
     human: (): Block[] => [
       {
@@ -54,11 +44,11 @@ function updatePresentations(result: {
       {
         kind: "fields",
         rows: [
-          { label: "project", value: result.projectId },
-          { label: "name", value: result.group.name },
-          { label: "type", value: groupType(result.group) },
-          { label: "rule", value: result.group.displayRule },
-          { label: "id", value: result.group.id },
+          { label: "project", value: result.project.id },
+          { label: "name", value: group.name },
+          { label: "type", value: groupType(group) },
+          { label: "rule", value: formatGroupRule(group) },
+          { label: "id", value: group.id },
         ],
       },
     ],
@@ -205,16 +195,10 @@ export const projectVariableGroupUpdateCommand = defineCommand({
     const updated = updateResult.value;
 
     const data = {
-      projectId,
-      group: {
-        id: updated.id,
-        name: updated.name,
-        builtIn: updated.builtIn,
-        rule: updated.rule,
-        displayRule: formatGroupRule(updated),
-      },
+      project: projectRef(resolved.project),
+      variableGroup: variableGroupOutput(updated),
     };
 
-    return ok(ctx.present({ data }, updatePresentations(data)));
+    return ok(ctx.present({ data }, updatePresentations(data, updated)));
   },
 });

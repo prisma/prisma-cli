@@ -16,6 +16,7 @@ import {
   readDotenvFile,
   targetFlags,
 } from "../../../lib/variable/assignment";
+import { projectRef } from "../../../types/project";
 import { resolveActiveWorkspace } from "../../resources-shared/workspace";
 import { resolvePinnedProject } from "../context";
 import {
@@ -25,17 +26,16 @@ import {
   projectFlag,
   requireGroup,
   requireGroupName,
+  type VariableOutput,
+  type VariableWriteResult,
   variableFieldRows,
+  variableOutput,
   writeFileAssignments,
 } from "./shared";
 
-interface WrittenVariable {
-  key: string;
-  updatedAt: string;
-}
-
 function updatePresentations(
-  result: { projectId: string; groupName: string } & WrittenVariable,
+  result: VariableWriteResult,
+  variable: VariableOutput,
 ): Presentations {
   return {
     stdout: noDataLines(
@@ -52,22 +52,20 @@ function updatePresentations(
       {
         kind: "fields",
         rows: variableFieldRows(
-          result.projectId,
-          result.groupName,
-          result.key,
-          result.updatedAt,
+          result.project.id,
+          result.variableGroup.name,
+          variable.key,
+          variable.updatedAt,
         ),
       },
     ],
   };
 }
 
-function updateFilePresentations(result: {
-  projectId: string;
-  groupName: string;
-  file: { path: string; count: number };
-  variables: WrittenVariable[];
-}): Presentations {
+function updateFilePresentations(
+  result: VariableWriteResult,
+  filePath: string,
+): Presentations {
   return {
     stdout: () => result.variables.map((v) => [v.key]),
     json: () => result,
@@ -81,9 +79,9 @@ function updateFilePresentations(result: {
       {
         kind: "fields",
         rows: [
-          { label: "project", value: result.projectId },
-          { label: "group", value: result.groupName },
-          { label: "file", value: result.file.path },
+          { label: "project", value: result.project.id },
+          { label: "group", value: result.variableGroup.name },
+          { label: "file", value: filePath },
         ],
       },
       {
@@ -211,7 +209,7 @@ export const projectVariableUpdateCommand = defineCommand({
     }: {
       key: string;
       value: string;
-    }): Promise<WrittenVariable> => {
+    }): Promise<VariableOutput> => {
       const result = await setGroupVariable(
         ctx.api,
         projectId,
@@ -226,9 +224,10 @@ export const projectVariableUpdateCommand = defineCommand({
           result.error,
         );
       }
-      return { key: result.value.key, updatedAt: result.value.updatedAt };
+      return variableOutput(result.value);
     };
 
+    const project = projectRef(resolved.project);
     if (args.flags.file !== undefined) {
       const variables = await writeFileAssignments(
         args.flags.file,
@@ -237,20 +236,28 @@ export const projectVariableUpdateCommand = defineCommand({
         replace,
         ctx,
       );
-      const result = {
-        projectId,
-        groupName,
-        file: { path: args.flags.file, count: variables.length },
+      const result: VariableWriteResult = {
+        project,
+        variableGroup: { name: groupName },
         variables,
+        file: { path: args.flags.file, count: variables.length },
       };
-      return ok(ctx.present({ data: result }, updateFilePresentations(result)));
+      return ok(
+        ctx.present(
+          { data: result },
+          updateFilePresentations(result, args.flags.file),
+        ),
+      );
     }
 
-    const result = {
-      projectId,
-      groupName,
-      ...(await replace(assignments[0])),
+    const variable = await replace(assignments[0]);
+    const result: VariableWriteResult = {
+      project,
+      variableGroup: { name: groupName },
+      variables: [variable],
     };
-    return ok(ctx.present({ data: result }, updatePresentations(result)));
+    return ok(
+      ctx.present({ data: result }, updatePresentations(result, variable)),
+    );
   },
 });

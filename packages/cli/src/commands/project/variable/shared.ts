@@ -2,13 +2,16 @@
 import { flag } from "@prisma/cli-engine";
 import { CliStructuredError } from "@prisma/cli-engine/protocol";
 import {
+  type BranchVariable,
   getGroupVariable,
   getVariableGroup,
   listGroupVariables,
   type VariableGroup,
+  type VariableGroupRule,
   variableErrorToStructured,
 } from "../../../lib/variable/api";
 import type { VariableAssignment } from "../../../lib/variable/assignment";
+import type { ProjectRef } from "../../../types/project";
 import type { ProjectCommandContext } from "../context";
 
 export const projectFlag = flag.string({
@@ -322,6 +325,58 @@ function withFileImportStopped(
       cause: error,
     },
   );
+}
+
+/** A variable group in a `--json` result. An absent value is left out. */
+export interface VariableGroupOutput {
+  readonly id: string;
+  readonly name: string;
+  readonly builtIn: boolean;
+  /** A custom group's rule. A built-in group has none. */
+  readonly rule?: VariableGroupRule;
+  /** The branches that receive the group's variables now. */
+  readonly branches: ReadonlyArray<{ readonly id: string }>;
+  /** A custom group's times. A built-in group has none. */
+  readonly createdAt?: string;
+  readonly updatedAt?: string;
+}
+
+export function variableGroupOutput(group: VariableGroup): VariableGroupOutput {
+  return {
+    id: group.id,
+    name: group.name,
+    builtIn: group.builtIn,
+    ...(group.rule === null ? {} : { rule: group.rule }),
+    branches: group.matchedBranchIds.map((id) => ({ id })),
+    ...(group.createdAt === null ? {} : { createdAt: group.createdAt }),
+    ...(group.updatedAt === null ? {} : { updatedAt: group.updatedAt }),
+  };
+}
+
+/** A branch variable in a `--json` result. Its value is never shown. */
+export interface VariableOutput {
+  readonly key: string;
+  readonly isManagedBySystem: boolean;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+export function variableOutput(variable: BranchVariable): VariableOutput {
+  return {
+    key: variable.key,
+    isManagedBySystem: variable.isManagedBySystem,
+    createdAt: variable.createdAt,
+    updatedAt: variable.updatedAt,
+  };
+}
+
+/** The result of `add` and `update`: one shape with or without
+ *  `--file`, which adds `file`. */
+export interface VariableWriteResult {
+  readonly project: ProjectRef;
+  readonly variableGroup: { readonly name: string };
+  readonly variables: readonly VariableOutput[];
+  readonly file?: { readonly path: string; readonly count: number };
 }
 
 export function variableFieldRows(

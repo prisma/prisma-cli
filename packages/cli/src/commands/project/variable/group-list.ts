@@ -9,44 +9,37 @@ import {
   formatGroupRule,
   groupType,
   listVariableGroups,
-  type VariableGroupRule,
+  type VariableGroup,
   variableErrorToStructured,
 } from "../../../lib/variable/api";
+import { type ProjectRef, projectRef } from "../../../types/project";
 import { resolveActiveWorkspace } from "../../resources-shared/workspace";
 import { resolvePinnedProject } from "../context";
-import { projectFlag } from "./shared";
+import {
+  projectFlag,
+  type VariableGroupOutput,
+  variableGroupOutput,
+} from "./shared";
 
-interface GroupListRow {
-  id: string;
-  name: string;
-  builtIn: boolean;
-  rule: VariableGroupRule | null;
-  displayRule: string;
-  matchedBranchIds: string[];
+interface GroupListResult {
+  readonly context: { readonly project: ProjectRef };
+  readonly items: readonly VariableGroupOutput[];
+  readonly count: number;
 }
 
-function listPresentations(result: {
-  projectId: string;
-  groups: GroupListRow[];
-}): Presentations {
-  const tableRows = result.groups.map((g) => [
+function listPresentations(
+  result: GroupListResult,
+  groups: readonly VariableGroup[],
+): Presentations {
+  const tableRows = groups.map((g) => [
     g.name,
     groupType(g),
-    g.displayRule,
+    formatGroupRule(g),
     String(g.matchedBranchIds.length),
   ]);
 
   return {
-    json: () => ({
-      projectId: result.projectId,
-      groups: result.groups.map((g) => ({
-        id: g.id,
-        name: g.name,
-        builtIn: g.builtIn,
-        rule: g.rule,
-        matchedBranchIds: g.matchedBranchIds,
-      })),
-    }),
+    json: () => result,
     next: () => [],
     stdout: () => tableRows,
     human: (): Block[] => [
@@ -57,7 +50,7 @@ function listPresentations(result: {
       },
       {
         kind: "fields",
-        rows: [{ label: "project", value: result.projectId }],
+        rows: [{ label: "project", value: result.context.project.id }],
       },
       tableRows.length === 0
         ? { kind: "summary", status: "info", text: "No variable groups found." }
@@ -109,18 +102,12 @@ export const projectVariableGroupListCommand = defineCommand({
     }
     const groups = groupsResult.value;
 
-    const data = {
-      projectId,
-      groups: groups.map((g) => ({
-        id: g.id,
-        name: g.name,
-        builtIn: g.builtIn,
-        rule: g.rule,
-        displayRule: formatGroupRule(g),
-        matchedBranchIds: g.matchedBranchIds,
-      })),
+    const data: GroupListResult = {
+      context: { project: projectRef(resolved.project) },
+      items: groups.map(variableGroupOutput),
+      count: groups.length,
     };
 
-    return ok(ctx.present({ data }, listPresentations(data)));
+    return ok(ctx.present({ data }, listPresentations(data, groups)));
   },
 });

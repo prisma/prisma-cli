@@ -11,13 +11,14 @@ import {
   deleteVariableGroup,
   variableErrorToStructured,
 } from "../../../lib/variable/api";
+import { type ProjectRef, projectRef } from "../../../types/project";
 import { resolveActiveWorkspace } from "../../resources-shared/workspace";
 import { resolvePinnedProject } from "../context";
 import { BUILT_IN_GROUP_NAMES, projectFlag, requireGroup } from "./shared";
 
 function deletePresentations(result: {
-  projectId: string;
-  groupName: string;
+  project: ProjectRef;
+  variableGroup: { id: string; name: string };
 }): Presentations {
   return {
     stdout: noDataLines("A delete has no data; its exit code is the result."),
@@ -27,13 +28,13 @@ function deletePresentations(result: {
       {
         kind: "summary",
         status: "info",
-        text: `Variable group "${result.groupName}" and all its branch variables deleted.`,
+        text: `Variable group "${result.variableGroup.name}" and all its branch variables deleted.`,
       },
       {
         kind: "fields",
         rows: [
-          { label: "project", value: result.projectId },
-          { label: "name", value: result.groupName },
+          { label: "project", value: result.project.id },
+          { label: "name", value: result.variableGroup.name },
         ],
       },
     ],
@@ -127,7 +128,10 @@ export const projectVariableGroupDeleteCommand = defineCommand({
       );
     }
 
-    const result = { projectId, groupName: group.name };
+    const result = {
+      project: projectRef(resolved.project),
+      variableGroup: { id: group.id, name: group.name },
+    };
     return ok(ctx.present({ data: result }, deletePresentations(result)));
   },
 });

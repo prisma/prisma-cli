@@ -12,6 +12,7 @@ import {
   apiErrorDetail,
 } from "../../../lib/management-api-error";
 import {
+  type BranchVariable,
   groupType,
   listGroupVariables,
   listReceivedVariables,
@@ -21,6 +22,8 @@ import {
   variableErrorToStructured,
 } from "../../../lib/variable/api";
 import { targetFlags } from "../../../lib/variable/assignment";
+import type { BranchRole } from "../../../types/branch";
+import { type ProjectRef, projectRef } from "../../../types/project";
 import { resolveActiveWorkspace } from "../../resources-shared/workspace";
 import { resolvePinnedProject } from "../context";
 import { projectFlag, requireGroup, serviceFlag } from "./shared";
@@ -57,15 +60,9 @@ function toBranchKey(item: ReceivedVariable): BranchKey {
   return { key: item.key, source: `service:${item.source.serviceId}`, note };
 }
 
-interface GroupVariable {
-  key: string;
-  updatedAt: string;
-  isManagedBySystem: boolean;
-}
-
 interface GroupWithVariables {
   group: VariableGroup;
-  variables: GroupVariable[];
+  variables: BranchVariable[];
 }
 
 interface BranchResolved {
@@ -74,8 +71,54 @@ interface BranchResolved {
   keys: BranchKey[];
 }
 
+/** One key in `list --json`: where its value comes from, and the group or
+ *  service that holds it. */
+interface ListedVariable {
+  readonly key: string;
+  readonly source: "group" | "override" | "service";
+  readonly variableGroup?: { readonly id?: string; readonly name: string };
+  readonly service?: { readonly id: string };
+  readonly isManagedBySystem: boolean;
+  readonly createdAt?: string;
+  readonly updatedAt: string;
+}
+
+/** `list --json`: the keys, with what they are a list of. `--group`
+ *  narrows it to one group, and `--branch` to what one branch, or with
+ *  `--service` one service, receives. */
+interface VariableListResult {
+  readonly context: {
+    readonly project: ProjectRef;
+    readonly variableGroup?: { readonly id: string; readonly name: string };
+    readonly branch?: {
+      readonly id: string;
+      readonly name: string;
+      readonly role: BranchRole;
+      readonly variableGroup?: { readonly id: string; readonly name: string };
+    };
+    readonly service?: { readonly id: string; readonly name: string };
+  };
+  readonly items: readonly ListedVariable[];
+  readonly count: number;
+}
+
+function receivedOutput(item: ReceivedVariable): ListedVariable {
+  return {
+    key: item.key,
+    source: item.source.type,
+    ...(item.source.type === "group"
+      ? { variableGroup: { name: item.source.group } }
+      : {}),
+    ...(item.source.type === "service"
+      ? { service: { id: item.source.serviceId } }
+      : {}),
+    isManagedBySystem: item.isManagedBySystem,
+    updatedAt: item.updatedAt,
+  };
+}
+
 function branchPresentations(
-  projectId: string,
+  result: VariableListResult,
   branch: BranchResolved,
 ): Presentations {
   const rows = branch.keys.map((item) => [
@@ -84,7 +127,7 @@ function branchPresentations(
     item.note ?? "",
   ]);
   return {
-    json: () => ({ projectId, branchResolved: branch }),
+    json: () => result,
     next: () => [],
     stdout: () => rows.map((row) => row.slice(0, 2)),
     human: (): Block[] => [
@@ -96,7 +139,7 @@ function branchPresentations(
       {
         kind: "fields",
         rows: [
-          { label: "project", value: projectId },
+          { label: "project", value: result.context.project.id },
           { label: "branch", value: branch.branchName },
           { label: "project variable group", value: branch.groupName },
         ],
@@ -113,7 +156,7 @@ function branchPresentations(
 }
 
 function groupsPresentations(
-  projectId: string,
+  result: VariableListResult,
   groups: GroupWithVariables[],
   singleGroup: boolean,
   projectFlagValue: string | undefined,
@@ -126,7 +169,7 @@ function groupsPresentations(
     },
     {
       kind: "fields",
-      rows: [{ label: "project", value: projectId }],
+      rows: [{ label: "project", value: result.context.project.id }],
     },
   ];
 
@@ -163,7 +206,7 @@ function groupsPresentations(
 
   const only = singleGroup ? groups[0] : undefined;
   return {
-    json: () => ({ projectId, groups }),
+    json: () => result,
     next: () =>
       only !== undefined && only.variables.length === 0
         ? [
@@ -254,6 +297,7 @@ export const projectVariableListCommand = defineCommand({
       "project variable list",
     );
     const projectId = resolved.project.id;
+    const project = projectRef(resolved.project);
 
     if (args.flags.branch !== undefined) {
       const branchName = args.flags.branch;
@@ -277,6 +321,7 @@ export const projectVariableListCommand = defineCommand({
       }
 
       let serviceId = args.flags.service;
+      let service: { id: string; name: string } | undefined;
       if (serviceId !== undefined) {
         const serviceName = serviceId;
         const allServices: { id: string; name: string }[] = [];
@@ -332,6 +377,7 @@ export const projectVariableListCommand = defineCommand({
 
         if (byId !== undefined) {
           serviceId = byId.id;
+          service = byId;
         } else if (byName.length > 1) {
           throw new CliStructuredError(
             "VARIABLE.USAGE_ERROR",
@@ -349,7 +395,8 @@ export const projectVariableListCommand = defineCommand({
           );
         } else if (byName.length === 1) {
           // biome-ignore lint/style/noNonNullAssertion: byName.length === 1 guarantees the element exists.
-          serviceId = byName[0]!.id;
+          service = byName[0]!;
+          serviceId = service.id;
         } else {
           throw new CliStructuredError(
             "VARIABLE.SERVICE_NOT_FOUND",
@@ -384,10 +431,34 @@ export const projectVariableListCommand = defineCommand({
         groupName: branch.variableGroup?.name ?? branch.role,
         keys: receivedResult.value.map(toBranchKey),
       };
+      const items = receivedResult.value.map(receivedOutput);
+      const result: VariableListResult = {
+        context: {
+          project,
+          branch: {
+            id: branch.id,
+            name: branch.gitName,
+            role: branch.role,
+            ...(branch.variableGroup
+              ? {
+                  variableGroup: {
+                    id: branch.variableGroup.id,
+                    name: branch.variableGroup.name,
+                  },
+                }
+              : {}),
+          },
+          ...(service === undefined
+            ? {}
+            : { service: { id: service.id, name: service.name } }),
+        },
+        items,
+        count: items.length,
+      };
       return ok(
         ctx.present(
-          { data: { projectId, branchResolved } },
-          branchPresentations(projectId, branchResolved),
+          { data: result },
+          branchPresentations(result, branchResolved),
         ),
       );
     }
@@ -435,21 +506,40 @@ export const projectVariableListCommand = defineCommand({
       }
       groups.push({
         group,
-        variables: rowsResult.value
-          .map((row) => ({
-            key: row.key,
-            updatedAt: row.updatedAt,
-            isManagedBySystem: row.isManagedBySystem,
-          }))
-          .sort((a, b) => a.key.localeCompare(b.key)),
+        variables: [...rowsResult.value].sort((a, b) =>
+          a.key.localeCompare(b.key),
+        ),
       });
     }
 
+    const items = groups.flatMap(({ group, variables }) =>
+      variables.map(
+        (variable): ListedVariable => ({
+          key: variable.key,
+          source: "group",
+          variableGroup: { id: group.id, name: group.name },
+          isManagedBySystem: variable.isManagedBySystem,
+          createdAt: variable.createdAt,
+          updatedAt: variable.updatedAt,
+        }),
+      ),
+    );
+    const only = groupName === undefined ? undefined : targetGroups[0];
+    const result: VariableListResult = {
+      context: {
+        project,
+        ...(only === undefined
+          ? {}
+          : { variableGroup: { id: only.id, name: only.name } }),
+      },
+      items,
+      count: items.length,
+    };
     return ok(
       ctx.present(
-        { data: { projectId, groups } },
+        { data: result },
         groupsPresentations(
-          projectId,
+          result,
           groups,
           groupName !== undefined,
           args.flags.project,

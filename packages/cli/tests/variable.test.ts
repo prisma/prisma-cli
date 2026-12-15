@@ -14,6 +14,7 @@ import { projectVariableGroupListCommand } from "../src/commands/project/variabl
 import { projectVariableGroupUpdateCommand } from "../src/commands/project/variable/group-update";
 import { projectVariableListCommand } from "../src/commands/project/variable/list";
 import { projectVariableUpdateCommand } from "../src/commands/project/variable/update";
+import { printedResult } from "./helpers/printed-result";
 
 const ACME_SESSION = {
   workspaceId: "ws_1",
@@ -419,17 +420,18 @@ describe("project variable add", () => {
       key: "STRIPE_KEY",
     });
     expect(put?.init.body).toEqual({ value: "sk_test_xxx" });
-    expect(result.envelope).toEqual(
-      expect.objectContaining({
-        ok: true,
-        result: {
-          projectId: "proj_1",
-          groupName: "production",
+    expect(printedResult(result.stdout)).toEqual({
+      project: { id: "proj_1", name: "Billing" },
+      variableGroup: { name: "production" },
+      variables: [
+        {
           key: "STRIPE_KEY",
+          isManagedBySystem: false,
+          createdAt: "2024-01-01T00:00:00Z",
           updatedAt: "2024-06-01T00:00:00Z",
         },
-      }),
-    );
+      ],
+    });
   });
 
   it("addresses a custom group by its name, without listing the groups", async () => {
@@ -543,6 +545,17 @@ describe("project variable add", () => {
       { value: "1" },
       { value: "2" },
     ]);
+    expect(printedResult(result.stdout)).toEqual({
+      project: { id: "proj_1", name: "Billing" },
+      variableGroup: { name: "production" },
+      variables: ["A", "B"].map((key) => ({
+        key,
+        isManagedBySystem: false,
+        createdAt: "2024-01-01T00:00:00Z",
+        updatedAt: "2024-06-01T00:00:00Z",
+      })),
+      file: { path: ".env", count: 2 },
+    });
   });
 });
 
@@ -580,17 +593,18 @@ describe("project variable update", () => {
       key: "API_KEY",
     });
     expect(put?.init.body).toEqual({ value: "new_value" });
-    expect(result.envelope).toEqual(
-      expect.objectContaining({
-        ok: true,
-        result: {
-          projectId: "proj_1",
-          groupName: "production",
+    expect(printedResult(result.stdout)).toEqual({
+      project: { id: "proj_1", name: "Billing" },
+      variableGroup: { name: "production" },
+      variables: [
+        {
           key: "API_KEY",
+          isManagedBySystem: false,
+          createdAt: "2024-01-01T00:00:00Z",
           updatedAt: "2024-06-01T00:00:00Z",
         },
-      }),
-    );
+      ],
+    });
   });
 
   it("fails with VARIABLE.NOT_FOUND and writes nothing when the key is missing", async () => {
@@ -718,6 +732,11 @@ describe("project variable delete", () => {
       groupName: "production",
       key: "OLD_KEY",
     });
+    expect(printedResult(result.stdout)).toEqual({
+      project: { id: "proj_1", name: "Billing" },
+      variableGroup: { name: "production" },
+      variable: { key: "OLD_KEY" },
+    });
   });
 
   it("fails with VARIABLE.NOT_FOUND when the key does not exist", async () => {
@@ -802,43 +821,56 @@ describe("project variable delete", () => {
 // ---------------------------------------------------------------------------
 
 describe("project variable list", () => {
-  it("lists each group with its keys, and no ids", async () => {
+  it("lists every group's keys as one list, each with its group", async () => {
     const result = await makeCli(
       variableClient({
         groups: ALL_GROUPS,
-        keys: { production: ["STRIPE_KEY"] },
+        keys: { production: ["STRIPE_KEY"], staging: ["API_URL"] },
       }),
     ).run(["project", "variable", "list", "--json"], {
       cwd: await pinnedCwd(),
     });
 
     expect(result.exitCode).toBe(0);
-    const envelope = result.envelope as {
-      ok: boolean;
-      result: {
-        groups: Array<{ group: { name: string }; variables: unknown[] }>;
-      };
-    };
-    expect(envelope.ok).toBe(true);
-    expect(
-      envelope.result.groups.map(({ group, variables }) => [
-        group.name,
-        variables,
-      ]),
-    ).toEqual([
-      [
-        "production",
-        [
-          {
-            key: "STRIPE_KEY",
-            updatedAt: "2024-01-01T00:00:00Z",
-            isManagedBySystem: false,
-          },
-        ],
+    expect(printedResult(result.stdout)).toEqual({
+      context: { project: { id: "proj_1", name: "Billing" } },
+      items: [
+        {
+          key: "STRIPE_KEY",
+          source: "group",
+          variableGroup: { id: "production", name: "production" },
+          isManagedBySystem: false,
+          createdAt: "2024-01-01T00:00:00Z",
+          updatedAt: "2024-01-01T00:00:00Z",
+        },
+        {
+          key: "API_URL",
+          source: "group",
+          variableGroup: { id: "vgrp_custom", name: "staging" },
+          isManagedBySystem: false,
+          createdAt: "2024-01-01T00:00:00Z",
+          updatedAt: "2024-01-01T00:00:00Z",
+        },
       ],
-      ["preview", []],
-      ["staging", []],
-    ]);
+      count: 2,
+    });
+  });
+
+  it("names the group that --group narrows the list to in its context", async () => {
+    const result = await makeCli(
+      variableClient({ groups: ALL_GROUPS, keys: { staging: ["API_URL"] } }),
+    ).run(["project", "variable", "list", "--group", "staging", "--json"], {
+      cwd: await pinnedCwd(),
+    });
+
+    expect(printedResult(result.stdout)).toMatchObject({
+      context: {
+        project: { id: "proj_1", name: "Billing" },
+        variableGroup: { id: "vgrp_custom", name: "staging" },
+      },
+      items: [{ key: "API_URL" }],
+      count: 1,
+    });
   });
 
   it("names each group's type in the human sections", async () => {
@@ -968,19 +1000,94 @@ describe("project variable list --branch", () => {
     });
 
     expect(result.exitCode).toBe(0);
-    expect(result.envelope).toEqual(
-      expect.objectContaining({
-        ok: true,
-        result: {
-          projectId: "proj_1",
-          branchResolved: {
-            branchName: "staging",
-            groupName: "staging",
-            keys: [{ key: "API_URL", source: "group:staging", note: null }],
-          },
+    expect(printedResult(result.stdout)).toEqual({
+      context: {
+        project: { id: "proj_1", name: "Billing" },
+        branch: {
+          id: "br_staging",
+          name: "staging",
+          role: "preview",
+          variableGroup: { id: "vgrp_custom", name: "staging" },
+        },
+      },
+      items: [
+        {
+          key: "API_URL",
+          source: "group",
+          variableGroup: { name: "staging" },
+          isManagedBySystem: false,
+          updatedAt: "2024-01-01T00:00:00Z",
+        },
+      ],
+      count: 1,
+    });
+  });
+
+  it("names where each key comes from in --json, and the service --service chose", async () => {
+    const result = await makeCli(
+      variableClient({
+        routes: {
+          [`GET ${BRANCHES_ROUTE}`]: branchesRoute(MAIN_BRANCH),
+          "GET /v1/services": () => page([{ id: "cps_api", name: "api" }]),
+          [`GET ${SERVICE_VARIABLES_ROUTE}`]: () =>
+            page([
+              {
+                key: "OLD_FLAG",
+                updatedAt: "2024-01-01T00:00:00Z",
+                isManagedBySystem: false,
+                source: { type: "override" },
+              },
+              {
+                key: "PORT",
+                updatedAt: "2024-01-01T00:00:00Z",
+                isManagedBySystem: false,
+                source: { type: "service", serviceId: "cps_api" },
+              },
+            ]),
         },
       }),
+    ).run(
+      [
+        "project",
+        "variable",
+        "list",
+        "--branch",
+        "main",
+        "--service",
+        "api",
+        "--json",
+      ],
+      { cwd: await pinnedCwd() },
     );
+
+    expect(printedResult(result.stdout)).toEqual({
+      context: {
+        project: { id: "proj_1", name: "Billing" },
+        branch: {
+          id: "br_main",
+          name: "main",
+          role: "production",
+          variableGroup: { id: "production", name: "production" },
+        },
+        service: { id: "cps_api", name: "api" },
+      },
+      items: [
+        {
+          key: "OLD_FLAG",
+          source: "override",
+          isManagedBySystem: false,
+          updatedAt: "2024-01-01T00:00:00Z",
+        },
+        {
+          key: "PORT",
+          source: "service",
+          service: { id: "cps_api" },
+          isManagedBySystem: false,
+          updatedAt: "2024-01-01T00:00:00Z",
+        },
+      ],
+      count: 2,
+    });
   });
 });
 
@@ -1007,44 +1114,40 @@ describe("project variable group list", () => {
     });
   });
 
-  it("returns builtIn and the rule object in JSON output", async () => {
+  it("lists the groups with their project in context, and leaves a built-in group's rule and times out", async () => {
     const result = await makeCli(variableClient({ groups: ALL_GROUPS })).run(
       ["project", "variable", "group", "list", "--json"],
       { cwd: await pinnedCwd() },
     );
 
     expect(result.exitCode).toBe(0);
-    expect(result.envelope).toEqual(
-      expect.objectContaining({
-        ok: true,
-        result: {
-          projectId: "proj_1",
-          groups: [
-            {
-              id: "production",
-              name: "production",
-              builtIn: true,
-              rule: null,
-              matchedBranchIds: ["br_main"],
-            },
-            {
-              id: "preview",
-              name: "preview",
-              builtIn: true,
-              rule: null,
-              matchedBranchIds: ["br_1"],
-            },
-            {
-              id: "vgrp_custom",
-              name: "staging",
-              builtIn: false,
-              rule: { type: "equals", value: "staging" },
-              matchedBranchIds: ["br_staging"],
-            },
-          ],
+    expect(printedResult(result.stdout)).toEqual({
+      context: { project: { id: "proj_1", name: "Billing" } },
+      items: [
+        {
+          id: "production",
+          name: "production",
+          builtIn: true,
+          branches: [{ id: "br_main" }],
         },
-      }),
-    );
+        {
+          id: "preview",
+          name: "preview",
+          builtIn: true,
+          branches: [{ id: "br_1" }],
+        },
+        {
+          id: "vgrp_custom",
+          name: "staging",
+          builtIn: false,
+          rule: { type: "equals", value: "staging" },
+          branches: [{ id: "br_staging" }],
+          createdAt: "2024-01-01T00:00:00Z",
+          updatedAt: "2024-01-01T00:00:00Z",
+        },
+      ],
+      count: 3,
+    });
   });
 
   it("renders an empty-state summary when there are no groups", async () => {
@@ -1097,20 +1200,18 @@ describe("project variable group create", () => {
       name: "staging",
       rule: { type: "equals", value: "staging" },
     });
-    expect(result.envelope).toEqual(
-      expect.objectContaining({
-        ok: true,
-        result: {
-          projectId: "proj_1",
-          group: {
-            id: "vgrp_new",
-            name: "staging",
-            builtIn: false,
-            rule: { type: "equals", value: "staging" },
-          },
-        },
-      }),
-    );
+    expect(printedResult(result.stdout)).toEqual({
+      project: { id: "proj_1", name: "Billing" },
+      variableGroup: {
+        id: "vgrp_new",
+        name: "staging",
+        builtIn: false,
+        rule: { type: "equals", value: "staging" },
+        branches: [],
+        createdAt: "2024-01-01T00:00:00Z",
+        updatedAt: "2024-01-01T00:00:00Z",
+      },
+    });
   });
 
   it("POSTs a startsWith rule when --starts-with is given", async () => {
@@ -1217,20 +1318,18 @@ describe("project variable group update", () => {
     expect(patch?.init.body).toEqual({
       rule: { type: "startsWith", value: "stg/" },
     });
-    expect(result.envelope).toEqual(
-      expect.objectContaining({
-        ok: true,
-        result: {
-          projectId: "proj_1",
-          group: {
-            id: "vgrp_custom",
-            name: "staging",
-            builtIn: false,
-            rule: { type: "startsWith", value: "stg/" },
-          },
-        },
-      }),
-    );
+    expect(printedResult(result.stdout)).toEqual({
+      project: { id: "proj_1", name: "Billing" },
+      variableGroup: {
+        id: "vgrp_custom",
+        name: "staging",
+        builtIn: false,
+        rule: { type: "startsWith", value: "stg/" },
+        branches: [{ id: "br_staging" }],
+        createdAt: "2024-01-01T00:00:00Z",
+        updatedAt: "2024-01-01T00:00:00Z",
+      },
+    });
   });
 
   it.each([
@@ -1400,9 +1499,9 @@ describe("project variable group delete", () => {
     );
 
     expect(result.exitCode).toBe(0);
-    expect(result.envelope).toMatchObject({
-      ok: true,
-      result: { groupName: "staging" },
+    expect(printedResult(result.stdout)).toEqual({
+      project: { id: "proj_1", name: "Billing" },
+      variableGroup: { id: "vgrp_custom", name: "staging" },
     });
     expect(calls.at(-1)?.init.params?.path).toEqual({
       projectId: "proj_1",
@@ -2090,15 +2189,8 @@ describe("paginated variable list", () => {
     });
 
     expect(result.exitCode).toBe(0);
-    const envelope = result.envelope as {
-      ok: boolean;
-      result?: { groups: Array<{ variables: Array<{ key: string }> }> };
-    };
-    if (!envelope.result) {
-      throw new Error("expected ok result with data");
-    }
-    const keys = envelope.result.groups.flatMap((g) =>
-      g.variables.map((v) => v.key),
+    const keys = printedResult(result.stdout).items.map(
+      (item: { key: string }) => item.key,
     );
     expect(keys).toEqual(["FIRST", "SECOND"]);
     expect(cursors).toEqual([undefined, "FIRST"]);
@@ -2752,9 +2844,12 @@ describe("list --json", () => {
     );
 
     expect(json.exitCode).toBe(0);
-    expect(JSON.stringify(json.envelope)).toContain(
-      '"key":"COMPOSER_APP","updatedAt":"2024-01-01T00:00:00Z","isManagedBySystem":false',
-    );
+    expect(printedResult(json.stdout).items).toEqual([
+      expect.objectContaining({
+        key: "COMPOSER_APP",
+        isManagedBySystem: false,
+      }),
+    ]);
     expect(human.stderr).toContain("Managed by Prisma");
   });
 });

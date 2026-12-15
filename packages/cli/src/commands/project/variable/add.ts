@@ -15,6 +15,7 @@ import {
   readDotenvFile,
   targetFlags,
 } from "../../../lib/variable/assignment";
+import { projectRef } from "../../../types/project";
 import { resolveActiveWorkspace } from "../../resources-shared/workspace";
 import { resolvePinnedProject } from "../context";
 import {
@@ -23,20 +24,19 @@ import {
   groupFlag,
   projectFlag,
   requireGroupName,
+  type VariableOutput,
+  type VariableWriteResult,
   variableFieldRows,
+  variableOutput,
   writeFileAssignments,
 } from "./shared";
 
-interface WrittenVariable {
-  key: string;
-  updatedAt: string;
-}
-
 function addPresentations(
-  result: { projectId: string; groupName: string } & WrittenVariable,
+  result: VariableWriteResult,
+  variable: VariableOutput,
 ): Presentations {
   return {
-    stdout: () => [[result.key]],
+    stdout: () => [[variable.key]],
     json: () => result,
     next: () => [],
     human: (): Block[] => [
@@ -48,22 +48,20 @@ function addPresentations(
       {
         kind: "fields",
         rows: variableFieldRows(
-          result.projectId,
-          result.groupName,
-          result.key,
-          result.updatedAt,
+          result.project.id,
+          result.variableGroup.name,
+          variable.key,
+          variable.updatedAt,
         ),
       },
     ],
   };
 }
 
-function addFilePresentations(result: {
-  projectId: string;
-  groupName: string;
-  file: { path: string; count: number };
-  variables: WrittenVariable[];
-}): Presentations {
+function addFilePresentations(
+  result: VariableWriteResult,
+  filePath: string,
+): Presentations {
   return {
     stdout: () => result.variables.map((v) => [v.key]),
     json: () => result,
@@ -77,9 +75,9 @@ function addFilePresentations(result: {
       {
         kind: "fields",
         rows: [
-          { label: "project", value: result.projectId },
-          { label: "group", value: result.groupName },
-          { label: "file", value: result.file.path },
+          { label: "project", value: result.project.id },
+          { label: "group", value: result.variableGroup.name },
+          { label: "file", value: filePath },
         ],
       },
       {
@@ -192,7 +190,7 @@ export const projectVariableAddCommand = defineCommand({
     }: {
       key: string;
       value: string;
-    }): Promise<WrittenVariable> => {
+    }): Promise<VariableOutput> => {
       const result = await setGroupVariable(
         ctx.api,
         projectId,
@@ -204,9 +202,10 @@ export const projectVariableAddCommand = defineCommand({
       if (result.isErr()) {
         throw variableErrorToStructured(`Failed to add ${key}`, result.error);
       }
-      return { key: result.value.key, updatedAt: result.value.updatedAt };
+      return variableOutput(result.value);
     };
 
+    const project = projectRef(resolved.project);
     if (args.flags.file !== undefined) {
       const variables = await writeFileAssignments(
         args.flags.file,
@@ -215,20 +214,28 @@ export const projectVariableAddCommand = defineCommand({
         create,
         ctx,
       );
-      const result = {
-        projectId,
-        groupName,
-        file: { path: args.flags.file, count: variables.length },
+      const result: VariableWriteResult = {
+        project,
+        variableGroup: { name: groupName },
         variables,
+        file: { path: args.flags.file, count: variables.length },
       };
-      return ok(ctx.present({ data: result }, addFilePresentations(result)));
+      return ok(
+        ctx.present(
+          { data: result },
+          addFilePresentations(result, args.flags.file),
+        ),
+      );
     }
 
-    const result = {
-      projectId,
-      groupName,
-      ...(await create(assignments[0])),
+    const variable = await create(assignments[0]);
+    const result: VariableWriteResult = {
+      project,
+      variableGroup: { name: groupName },
+      variables: [variable],
     };
-    return ok(ctx.present({ data: result }, addPresentations(result)));
+    return ok(
+      ctx.present({ data: result }, addPresentations(result, variable)),
+    );
   },
 });
