@@ -106,9 +106,7 @@ describe("resolvePackageManager", () => {
   test("a deno.lock names no manager, since Prisma does not support Deno", async () => {
     await writeFile(join(dir, "deno.lock"), "{}");
 
-    expect(
-      await resolvePackageManager({ cwd: dir, env: invokedBy("pnpm") }),
-    ).toBe("pnpm");
+    expect(await resolvePackageManager({ cwd: dir, env: {} })).toBe("npm");
   });
 
   test("a deno user agent is ignored, since Prisma does not support Deno", async () => {
