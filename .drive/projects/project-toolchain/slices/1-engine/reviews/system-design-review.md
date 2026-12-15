@@ -1,6 +1,9 @@
 # System design review: slice 1, engine and conventions
 
-Branch `lovelace-53/interface-design`, range `origin/main...HEAD` (head `32371d25`), no pull request yet. Architect pass of `/drive-code-review`.
+Branch `lovelace-53/interface-design`, no pull request yet. Architect pass of `/drive-code-review`.
+
+- Round 1: range `origin/main...HEAD` at head `32371d25`.
+- Round 2: `32371d25..3a747411` (commits `95e8bb68`, `0657f80b`, `4965d700`, `3a747411`), read as a fresh change. For round 2 I also read the policy page in prisma/web (`apps/docs/content/docs/(index)/versioning-and-support.mdx`, section "Maturity levels" and "Prisma CLI"), because the fix for S04 defers to it.
 
 Read for this pass: the slice spec (`.drive/projects/project-toolchain/slices/1-engine/spec.md`), the project plan and deferred list, ADR 0008 in full with its amendments since the first draft, ADRs 0003, 0004 and 0007, `docs/product/output-conventions.md` (JSON sections), `docs/product/error-conventions.md` (diff), `docs/reference/output-names.md`, and the engine source the slice changed (`commands.ts`, `args.ts`, `events.ts`, `presentation.ts`, `protocol.ts`, `command-list.ts`, `schemas.ts`, `exports/*`, `execution/engine.ts`, `execution/settlement.ts`, `execution/reporting.ts`, `execution/command-list.ts`, `execution/help.ts`, `execution/command-context.ts`, `testing.ts`). Because the design asks things of the ORM, I also read prisma/orm on `origin/main`: `docs/oss/versioning.md`, ADR 330 (maturity levels), and the `init-output` entrypoint that ADR 0008 cites as the model for result schemas. There is no `.drive/CODE-REVIEW.md` in this repository.
 
@@ -29,6 +32,8 @@ These are the right things to own in the engine. ADR 0008's split is sound: what
 
 ### S01. A command's "result schema" has no defined form, so `outputSchema` names something a reader cannot use
 
+**Round 2:** Addressed in 4965d700 and 95e8bb68: a result schema is a JSON Schema file the owning package exports (`cli/<command>-output.schema.json`), named by `outputSchema`; the engine ships its own four schemas as files the same way. Nothing yet checks that an `outputSchema` resolves; that belongs to slice 2's check.
+
 ADR 0008 says each command "exports its result's schema … under a `cli/<command>-output` entrypoint, as `@prisma/orm-toolchain/cli/init-output` does today", and the command list publishes that module specifier as `outputSchema`. The engine's own shapes are published as JSON Schema. The model the ADR points to is not: the ORM's `init-output` exports an arktype value named `InitOutputSchema` and a TypeScript type. So:
 
 - The record does not say what the entrypoint exports (arktype, JSON Schema, both), under what export name, or whether a non-JavaScript reader can get it.
@@ -40,11 +45,15 @@ This is the largest thing the design asks of the ORM and Composer, and the recor
 
 ### S02. Changing a command's output form is not listed as a breaking change
 
+**Round 2:** Addressed in 4965d700 (ADR 0008's breaking list, output conventions) and 3a747411 (slice 2 in the plan).
+
 The output form of a command is now a declaration (`streams`, `runsUntilStopped`, the command's `kind`), and a reader must parse a bare envelope and a stream differently. ADR 0008's "What is compatible" paragraph lists breaking changes to fields, sets and exit codes, but not a change of form. This slice already changed the form of `auth login` and `git connect` by declaring `streams: true`. Before 8.0 that is allowed; after, a later release doing the same breaks every script that read one envelope.
 
 Recommendation: add to the breaking list in ADR 0008: changing whether a command streams or runs until stopped, changing its kind, and moving it from `printsDocument` to data lines or back. The command list already carries these fields, so slice 2's check can enforce it with no new data.
 
 ### S03. The stream's reason to exist has no promise behind it
+
+**Round 2:** Partly addressed in 4965d700: the ADR states when a command streams and promises the event it streams for. Remaining: see R2.
 
 `auth login` and `git connect` now stream so that "a script without a browser" can read the URL while the command waits (`endpoint` event for `auth login`). ADR 0008 says of streams: promised are the fields, the `result` event, and the shape of each event; "not promised: which events appear, how many, or in what order". So the one thing these commands stream for, that an `endpoint` event with the URL appears before the command finishes, is outside the promise. A later release may drop it without breaking any stated rule.
 
@@ -53,6 +62,8 @@ Separately, the deferred list states a criterion for when a command streams ("co
 Recommendation: in ADR 0008, (a) state when a command streams: when a reader needs something before the command ends; and (b) let a command promise specific events, for example by naming in its result schema module (or its definition) the event kinds it guarantees. A smaller alternative: promise that a command that streams reports every address a person must visit as an `endpoint` event before it waits. Either way the promise should exist where the dependency exists.
 
 ### S04. Maturity is a second scale beside the ORM's, and the record does not reconcile them
+
+**Round 2:** Partly addressed in 4965d700 and 95e8bb68: the ADR cites ADR 330 and the policy, and a command's level can be no higher than its package's. Remaining: see R1.
 
 prisma/orm ADR 330 defines one maturity scale for Prisma 8 (Early Access, Preview, Release Candidate, GA) and says a user reads a level from two places only: a package's version and the start of a function's name (`preview_search`). It also says there are no feature flags. ADR 0008 adds a third place, help text and the command list, and rejects the name prefix for flags. That may well be right for a CLI, but:
 
@@ -64,11 +75,15 @@ Recommendation: ADR 0008 names ADR 330's scale as the one it uses and says why a
 
 ### S05. The default of `"ga"` makes every undeclared command promised
 
+**Round 2:** Addressed in 4965d700 (ADR 0008, output names) and 3a747411 (slice 2 in the plan): the check does not treat the default as a promise until slice 8.
+
 A command or flag that declares no maturity is GA. Slice 2's check will read the command list and fail on breaking changes. Until slice 8 decides which commands are GA, the list therefore says all 91 commands and every flag are GA, and the check will hold them all to the 8.x promise. That is the opposite of what the plan records: "which are frozen as GA at 8.0 is decided later, possibly only the ORM's". The safe failure for a promise is to not make it by omission.
 
 Recommendation: either the check (slice 2) does not enforce until slice 8 has set levels, and ADR 0008 says so; or the default is below GA during 8.0's run-up and becomes GA by an explicit decision. I prefer the first, because it keeps the engine's default simple and puts the temporary rule in the check, where it can be removed. Record it in ADR 0008 either way.
 
 ### S06. The command list uses `id` for the concept every other shape calls `commandId`
+
+**Round 2:** Addressed in 95e8bb68 and 4965d700: `commandId`, `commandPath`, `groupPath`; output names says `path` is a file path only.
 
 ADR 0008 rule 3: one concept has one name in every command that reports it. The envelope and every stream event call the dotted command path `commandId`. The command list calls it `id`, and `output-names.md` has to explain it as "the command's `commandId`". A reader joining the command list to envelopes now needs two names for one concept, in the document that exists to prevent that.
 
@@ -78,17 +93,23 @@ Smaller related points in the same list, each a name used for two concepts (rule
 
 ### S07. The command list's closed sets will make ordinary engine growth a breaking change
 
+**Round 2:** Addressed in 0657f80b and 4965d700: command `kind`, flag `type` and positional `type` are open in the schema and in rule 6; `maturity` stays closed.
+
 Under rule 6, a set of fixed values is closed unless its schema marks it open, and adding a value to a closed set is breaking. In `commandListType`, `kind` (`result | session | server`), flag `type` (`string | number | boolean | enum | statement`), positional `type` (only `string`) and `maturity` are closed. A new flag type in the engine (a path flag, a duration flag) or a new command kind would then be a breaking change to the command list, even though no existing reader's command changed.
 
 Recommendation: decide the openness of each command-list set in ADR 0008. My view: flag `type` and command `kind` should be open, because the engine will grow them and a reader can fall back to treating an unknown flag type as a string; `maturity` can stay closed, since its scale is fixed by policy. Positional `type`, a field with one possible value, could be dropped until there is a second.
 
 ### S08. A command that runs until stopped can report two different results for the same stop
 
+**Round 2:** Addressed in 4965d700: a stopped command's result is `{}` when the abort ends its handler, and its schema must accept `{}`. A handler that returns after the signal still reports its own result, which the schema rule covers.
+
 For a `runsUntilStopped` result command (Composer's `dev`), what the envelope's `result` holds after SIGINT depends on how the handler was written: if the handler throws the abort, the engine settles `{}` (`settleAborted` to `settleStopped`); if it catches the signal and returns, the engine prints the handler's own result. ADR 0008 rule 7 says one command has one result type, and the command's published schema describes it. If that schema has required fields, `{}` fails it.
 
 Recommendation: in ADR 0008, say what a stopped command's result is. Either the engine always settles `{}` for a stop, ignoring a returned result, and the command's schema must accept `{}`; or the command's result schema must make every field optional. The first is simpler and matches session commands. This matters to Composer, which builds `dev` in slice 5.
 
 ### S09. The schemas subpath makes arktype values part of the engine's public surface
+
+**Round 2:** Addressed in 95e8bb68: the arktype values are no longer exported, and the four schemas ship as files under `@prisma/cli-engine/schemas/`.
 
 `@prisma/cli-engine/schemas` exports the JSON Schemas and also `envelopeType`, `streamEventType`, `diagnosticType` and `commandListType`, which are arktype values. Once exported, a reader can depend on them, and an arktype major release, or a change in how these types are composed, becomes a change to the engine's public surface. ADR 0008 only promises JSON Schema. The spec says the schemas are "generated from arktype definitions", which describes how they are built, not what is published.
 
@@ -98,15 +119,52 @@ Related: the schemas exist only as values computed when the module is imported. 
 
 ### S10. `CliStructuredError.toEnvelope()` no longer returns what the record calls an envelope
 
+**Round 2:** Addressed in 95e8bb68: `toDiagnostic()` added and used, with a fallback for an error built by an older engine; `toEnvelope()` marked deprecated.
+
 After this slice "envelope" means the object with `formatVersion`, `ok`, `commandId`, `exitCode`. `toEnvelope()` returns `{ ok: false, ...diagnostic }`, which is neither an envelope nor a diagnostic. The spec keeps the method, correctly, because it is how one engine copy reads an error built by another, so renaming it breaks cross-copy recognition. But the name now says something the system does not mean.
 
 Recommendation: keep `toEnvelope()` as the cross-copy protocol, add `toDiagnostic()` for new callers, and record the rename for the next engine release that may break cross-copy reading (a major, after 8.0) in the deferred list. No change in this slice beyond the note.
 
 ### S11. `commandId` for a run that reaches no command
 
+**Round 2:** Addressed in 4965d700: output names and output conventions say what `commandId` is for a run that reached no command, and name `help` and `version` as the engine's own ids. The engine does not refuse a mounted command named `help` or `version`; that was optional.
+
 For an unknown command, `settleUnhandled` sets `commandId` to the words typed joined by dots, so `prisma foo bar --json` reports `commandId: "foo.bar"`, a command that does not exist. `help` and `version` are also used as command IDs without being reserved against a real command of that name. A reader that dispatches on `commandId` (the ADR calls it "the schema-dispatch key") can receive IDs that name no command.
 
 Recommendation: in `output-names.md`, say that `commandId` on an envelope whose run reached no command is the words given, not a command, and list `help` and `version` as reserved. Optionally, have the engine refuse a mounted command named `help` or `version` at assembly.
+
+## Round 2 findings
+
+### R1. The help sentence and the ADR's reasoning do not match the policy they now defer to
+
+ADR 0008 now says the levels are the ORM's, and that the policy says what each level promises. The policy page in prisma/web says:
+
+- Release Candidate: "we consider it finished and expect no breaking change, but one is still possible before it becomes GA". Preview and Early Access: "any release may break it".
+- A function that moves up a level gets a new name, and the old name keeps working, marked deprecated, until the next major version.
+- The ORM commands "have the level of the package they come from", and "the CLI's own commands do not have maturity levels yet".
+
+Against that:
+
+1. Help prints one sentence for all three levels below GA: "may change or be removed in any release" (`execution/help.ts`, `cli-help-standard.md`). For Release Candidate that promises less than the policy does. A script author reading help on an `rc` command is told something the policy contradicts. Fix: one sentence per level, worded from the policy's table, or print only the level's name and point at the policy.
+2. The rejected alternative in ADR 0008 now says a command "cannot carry a prefix in its path without breaking every script when it reaches GA". Under the policy's own rule it would not: the old name keeps working, deprecated, until the next major version, and a command path can have an alias the same way. The decision may still be right (one form for commands and flags, and paths stay stable), but the stated reason is not accurate. Fix: give the real reason, such as that a deprecated alias for every promoted command or flag is clutter the CLI does not need when the level is already in help and the command list.
+3. ADR 0008 now lets a command or flag sit below its package's level. The policy page says commands have their package's level and the CLI's own commands have none. That is a change to the policy, not only to the engine, and nothing on this branch or in the plan records that the policy page must change. Fix: add the policy page update to slice 8 in the plan (it is where levels are set), so the page and the command list cannot disagree once levels are declared.
+
+### R2. The promised event is promised only in prose
+
+ADR 0008 now promises "the event a command streams for", and says "the command says which in its documentation". Which documentation is not named: help text is not promised, and the only places that name `auth login`'s `endpoint` event are ADR 0008 and output conventions, as examples. The command list does not carry it, so slice 2's check cannot see it: a release could drop the `endpoint` event from `auth login` and pass the check.
+
+This is small today, with two commands, but slices 3 to 5 will decide `streams: true` for more. Fix, either of:
+
+- a declaration on the definition, such as `streamsFor: ["endpoint"]`, reported in the command list, so the check holds it; or
+- name one place where the promise is written (the command's entry in the CLI reference) and add the two existing cases there, and record in the plan that slice 2 checks it some other way or not at all.
+
+I prefer the first: it puts the promise where the other output-form promises already are, and costs one field.
+
+### New in round 2, with no finding
+
+- **A second signal ends the run with no envelope.** ADR 0008 and output conventions now say so. It is an honest exception to "every run prints an envelope" and is stated where a reader looks.
+- **A command that runs until stopped and fails while shutting down exits 130 or 143, even for an internal error.** The exit code then says only that a signal ended the run, and `error.code` says what went wrong. That matches the ADR's table and is consistent.
+- **Plain boolean flags lose their `--no-` form** (`withNegated: false`), reversing the rule in `command-principles.md` that boolean negation uses `--no-<flag>`. It matches what the command list reports as `negatable`, and it is allowed before 8.0. It is a change to every command's flags, so the pull request description should say so, so that Will sees it.
 
 ## ADR 0008's reasoning
 
