@@ -130,20 +130,24 @@ export function realTarballIo(
       }
     },
 
-    readInstalledManifest(sandboxDir, name) {
-      const path = join(
-        sandboxDir,
-        "node_modules",
-        ...name.split("/"),
-        "package.json",
-      );
-      try {
-        return Promise.resolve(
-          JSON.parse(readFileSync(path, "utf8")) as PackedManifest,
-        );
-      } catch {
-        return Promise.resolve(undefined);
+    readInstalledManifest(sandboxDir, name, from) {
+      const modules = join(sandboxDir, "node_modules");
+      const candidates = [
+        join(modules, ...from.split("/"), "node_modules", ...name.split("/")),
+        join(modules, ...name.split("/")),
+      ];
+      for (const dir of candidates) {
+        try {
+          return Promise.resolve(
+            JSON.parse(
+              readFileSync(join(dir, "package.json"), "utf8"),
+            ) as PackedManifest,
+          );
+        } catch {
+          // not placed here; try the next place Node would look
+        }
       }
+      return Promise.resolve(undefined);
     },
 
     listInstalledCopies(sandboxDir, name) {
