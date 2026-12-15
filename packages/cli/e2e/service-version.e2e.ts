@@ -181,7 +181,7 @@ describeCommand("service version stop", () => {
     expect(stopped.version.status).toBe("stopped");
     expect(stopped.changed).toBe(true);
     // Stopping takes it out of service, so it is no longer the live one.
-    expect(stopped.version.live).toBeNull();
+    expect(stopped.version.live).toBeUndefined();
   });
 });
 
