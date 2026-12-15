@@ -16,7 +16,7 @@ export const serviceDomainRetryCommand = defineCommand({
   help: {
     summary: "Check a custom domain's DNS again and retry a failed certificate",
     description:
-      "Run it after publishing or fixing the DNS records that 'service domain show' reports. It looks the records up again, has the platform try a failed update again, and when the TLS certificate failed it orders a new one. When the API answers that a limit is reached, the command fails and says when to run it again.",
+      "Looks the hostname's DNS records up once, has the platform try a failed update again, and when the TLS certificate failed it orders a new one. To look the records up until the hostname is active, run 'service domain wait' instead. When the API answers that a limit is reached, the command fails and says when to run it again.",
     examples: ["service domain retry shop.acme.com --service my-service"],
   },
   args: domainTargetArgs(),

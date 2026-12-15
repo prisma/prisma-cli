@@ -37,9 +37,9 @@ const TARGET_ROWS = [
 const APEX_NOTE =
   "At an apex domain, publish the CNAME as an ALIAS, ANAME or flattened CNAME with the same target.";
 
-const PUBLISH_BOTH_RECORDS = `Publish TXT _prisma-verification.shop.acme.com -> prisma-verification=3f9a and CNAME shop.acme.com -> switchboard.cdg.prisma.build at your DNS provider, then run prisma service domain retry shop.acme.com --service svc_1 --project proj_1 --branch main. ${APEX_NOTE}`;
+const PUBLISH_BOTH_RECORDS = `Publish TXT _prisma-verification.shop.acme.com -> prisma-verification=3f9a and CNAME shop.acme.com -> switchboard.cdg.prisma.build at your DNS provider, then run prisma service domain wait shop.acme.com --service svc_1 --project proj_1 --branch main. ${APEX_NOTE}`;
 
-const PUBLISH_CNAME = `Publish CNAME shop.acme.com -> switchboard.cdg.prisma.build at your DNS provider, then run prisma service domain retry shop.acme.com --service svc_1 --project proj_1 --branch main. ${APEX_NOTE}`;
+const PUBLISH_CNAME = `Publish CNAME shop.acme.com -> switchboard.cdg.prisma.build at your DNS provider, then run prisma service domain wait shop.acme.com --service svc_1 --project proj_1 --branch main. ${APEX_NOTE}`;
 
 /** Every branch these tests name exists, as a preview branch, except
  *  `main`, the default. */
@@ -316,7 +316,7 @@ it("without --branch, add names the default branch in the commands it offers nex
   });
   expect(result.presented?.presentation.next).toContainEqual({
     kind: "user-choice",
-    label: `Publish TXT _prisma-verification.shop.acme.com -> prisma-verification=3f9a and CNAME shop.acme.com -> switchboard.cdg.prisma.build at your DNS provider, then run prisma service domain retry shop.acme.com --service svc_1 --project proj_1 --branch trunk. ${APEX_NOTE}`,
+    label: `Publish TXT _prisma-verification.shop.acme.com -> prisma-verification=3f9a and CNAME shop.acme.com -> switchboard.cdg.prisma.build at your DNS provider, then run prisma service domain wait shop.acme.com --service svc_1 --project proj_1 --branch trunk. ${APEX_NOTE}`,
   });
 });
 
@@ -444,11 +444,11 @@ describe("prisma service domain add", () => {
     const harness = await makeServiceCli({
       routes: addRoutes(
         [],
-        certificateFailedRecord("CAA record forbids the issuer", {
+        certificateFailedRecord("dns: the CNAME points at old.example.net", {
           id: "url_42",
           customDomain: customDomain({
             status: "failed",
-            failureReason: "CAA record forbids the issuer",
+            failureReason: "dns: the CNAME points at old.example.net",
             certExpiresAt: "2026-11-01T00:00:00.000Z",
           }),
           customDomainSyncError: "Foundry answered HTTP 503",
@@ -501,7 +501,7 @@ describe("prisma service domain add", () => {
           certificateActive: "unmet",
         },
         firstUnmetCondition: "certificateActive",
-        failureReason: "CAA record forbids the issuer",
+        failureReason: "dns: the CNAME points at old.example.net",
         dnsDetail: "the CNAME points at switchboard.cdg.prisma.build",
         certExpiresAt: "2026-11-01T00:00:00.000Z",
         ownershipExpiresAt: "2026-09-01T00:00:00.000Z",
@@ -1095,9 +1095,11 @@ describe("prisma service domain show", () => {
     },
     {
       name: "the platform's reason for a failed certificate, exactly as given",
-      domain: certificateFailedRecord("CAA record forbids the issuer"),
+      domain: certificateFailedRecord(
+        "dns: the CNAME points at old.example.net",
+      ),
       failure:
-        "Provisioning failed. The platform reported: CAA record forbids the issuer",
+        "Provisioning failed. The platform reported: dns: the CNAME points at old.example.net",
       next: [
         {
           kind: "run-command",
@@ -1386,7 +1388,7 @@ describe("prisma service domain show", () => {
 
 describe("prisma service domain retry", () => {
   function certificateFailed(): RawDomain {
-    return certificateFailedRecord("CAA record forbids the issuer");
+    return certificateFailedRecord("dns: the CNAME points at old.example.net");
   }
 
   function provisioning(): RawDomain {
