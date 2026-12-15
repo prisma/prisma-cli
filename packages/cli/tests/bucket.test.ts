@@ -1138,10 +1138,27 @@ describe("bucket key create's dotenv lines", () => {
     expect(parseDotenv(text).S3_SECRET_ACCESS_KEY).toBe(AWKWARD);
   });
 
+  /**
+   * No quoting reads back the same in both readers once a value holds a
+   * single quote and also a backslash, `$`, `"` or backquote. The line
+   * is written for a shell; a dotenv parser keeps the escaping
+   * backslashes and reads `\n` as a newline. Pinned here so that any
+   * change to it is a decision.
+   */
+  it.each([
+    ["it's", "it's"],
+    ["a'b\\c$d", "a'b\\\\c\\$d"],
+    ["a'b\\nc", "a'b\\\nc"],
+  ])("a dotenv parser reads %j back as %j", async (secret, read) => {
+    const text = `${(await lines(secret)).join("\n")}\n`;
+    expect(parseDotenv(text).S3_SECRET_ACCESS_KEY).toBe(read);
+  });
+
   it.each([
     AWKWARD,
     "it's",
     "a'b\\c$d",
+    "a'b\\nc",
   ])("round-trips %j through a shell's source", async (secret) => {
     const dir = await mkdtemp(path.join(os.tmpdir(), "bucket-dotenv-"));
     const file = path.join(dir, ".env");

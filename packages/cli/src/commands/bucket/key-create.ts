@@ -27,8 +27,11 @@ const SHELL_SPECIAL = /[\\"$`]/g;
  * A line of the dotenv document this command prints, for a user to
  * append to `.env` or source in a shell. A value either reader would
  * misread goes in single quotes, which both read literally. A value
- * holding a single quote goes in double quotes escaped for a shell; a
- * dotenv parser keeps those backslashes, which no S3 credential needs.
+ * holding a single quote goes in double quotes escaped for a shell. No
+ * quoting reads back the same in both once such a value also holds a
+ * backslash, `"`, `$` or backquote: a dotenv parser keeps the added
+ * backslashes, so `\` reads back as `\\` and `$` as `\$`, and it turns
+ * `\n` into a newline. S3 credentials hold none of these characters.
  */
 function dotenvLine(name: string, value: string): string {
   if (PLAIN.test(value)) return `${name}=${value}`;
