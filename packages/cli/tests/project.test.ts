@@ -169,7 +169,7 @@ describe("prisma project list", () => {
       workspace: { id: WORKSPACE_ID, name: "Acme Inc" },
       localBinding: { status: "linked" },
       projects: [
-        { id: "proj_1", name: "Billing", defaultRegion: "us-east-1" },
+        { id: "proj_1", name: "Billing", region: "us-east-1" },
         { id: "proj_2", name: "Storefront" },
       ],
     });
@@ -310,10 +310,10 @@ describe("prisma project list", () => {
       ok: true,
       commandId: "project.list",
       result: {
-        context: { workspace: "Acme Inc" },
+        context: { workspace: { id: "ws_1", name: "Acme Inc" } },
         items: [
-          { name: "Billing", id: "proj_1", status: null },
-          { name: "Storefront", id: "proj_2", status: null },
+          { name: "Billing", id: "proj_1", region: "us-east-1" },
+          { name: "Storefront", id: "proj_2" },
         ],
         count: 2,
         localBinding: { status: "linked" },
@@ -1231,7 +1231,7 @@ describe("prisma project env add", () => {
       },
     ]);
     expect(result.presented?.data).toMatchObject({
-      projectId: "proj_1",
+      project: { id: "proj_1", name: "Billing" },
       scope: { kind: "role", role: "production" },
       variable: { key: "STRIPE_KEY", source: "production" },
     });
@@ -1649,7 +1649,7 @@ describe("prisma project env add", () => {
       ok: true,
       commandId: "project.env.add",
       result: {
-        projectId: "proj_1",
+        project: { id: "proj_1", name: "Billing" },
         scope: { kind: "role", role: "production" },
         variable: { key: "STRIPE_KEY", isManagedBySystem: false },
       },
@@ -1811,7 +1811,10 @@ describe("prisma project env update", () => {
     expect(result.envelope).toMatchObject({
       ok: true,
       commandId: "project.env.update",
-      result: { projectId: "proj_1", variable: { key: "STRIPE_KEY" } },
+      result: {
+        project: { id: "proj_1", name: "Billing" },
+        variable: { key: "STRIPE_KEY" },
+      },
     });
   });
 
@@ -2193,10 +2196,18 @@ describe("prisma project env list", () => {
       ok: true,
       commandId: "project.env.list",
       result: {
-        projectId: "proj_1",
-        scope: { kind: "role", role: "production" },
-        context: { target: "production" },
-        items: [{ name: "STRIPE_KEY (production)", id: "env_1", status: null }],
+        context: {
+          project: { id: "proj_1", name: "Billing" },
+          scope: { kind: "role", role: "production" },
+        },
+        items: [
+          {
+            key: "STRIPE_KEY",
+            id: "env_1",
+            source: "production",
+            isManagedBySystem: false,
+          },
+        ],
         count: 1,
       },
     });
@@ -2303,7 +2314,7 @@ describe("prisma project env delete", () => {
       ok: true,
       commandId: "project.env.delete",
       result: {
-        projectId: "proj_1",
+        project: { id: "proj_1", name: "Billing" },
         scope: { kind: "role", role: "production" },
         key: "STRIPE_KEY",
       },
@@ -2652,8 +2663,7 @@ describe("prisma project transfer", () => {
     ]);
     expect(result.presented?.data).toMatchObject({
       recipient: {
-        workspaceId: "ws_2",
-        workspaceName: "Prisma Labs",
+        workspace: { id: "ws_2", name: "Prisma Labs" },
         source: "workspace-session",
       },
       localPin: { action: "rewritten" },
@@ -2689,11 +2699,7 @@ describe("prisma project transfer", () => {
 
     expect(result.exitCode).toBe(0);
     expect(result.presented?.data).toMatchObject({
-      recipient: {
-        workspaceId: null,
-        workspaceName: null,
-        source: "recipient-token",
-      },
+      recipient: { source: "recipient-token" },
       localPin: { action: "cleared" },
     });
     expect(existsSync(path.join(cwd, ".prisma", "local.json"))).toBe(false);

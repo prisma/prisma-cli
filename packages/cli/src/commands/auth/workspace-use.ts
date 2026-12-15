@@ -17,16 +17,19 @@ import {
   requireSession,
   resolveSessionRef,
   type SessionUser,
+  type SessionWorkspace,
   sessionChoiceLabel,
   sessionLabel,
   sessionUser,
   sessionUserLabel,
+  sessionWorkspace,
 } from "./session-ref";
 
 export interface WorkspaceUseResult {
-  readonly workspace: { readonly id: string; readonly name: string | null };
-  readonly user: SessionUser | null;
-  readonly previousWorkspaceId: string | null;
+  readonly workspace: SessionWorkspace;
+  readonly user?: SessionUser;
+  /** Left out when no workspace was current before. */
+  readonly previousWorkspace?: SessionWorkspace;
 }
 
 function noWorkspaceSessionsError(): CliStructuredError {
@@ -136,12 +139,10 @@ export const authWorkspaceUseCommand = defineCommand({
       chosen.workspaceId,
     );
     const result: WorkspaceUseResult = {
-      workspace: {
-        id: session.workspaceId,
-        name: session.workspaceName ?? null,
-      },
+      workspace: sessionWorkspace(session),
       user: sessionUser(session),
-      previousWorkspaceId: previous?.workspaceId ?? null,
+      previousWorkspace:
+        previous === undefined ? undefined : sessionWorkspace(previous),
     };
     return ok(
       ctx.present(

@@ -1,4 +1,5 @@
 /** The `project env add` command. */
+
 import {
   type Block,
   defineCommand,
@@ -21,6 +22,7 @@ import { runEnvAddFile } from "../../controllers/app-env-file";
 import { formatScopeLabel } from "../../lib/app/env-config";
 import { runCommand, userChoice } from "../../lib/app/env-errors";
 import type { EnvAddResult, EnvSingleWriteResult } from "../../types/app-env";
+import { projectRef } from "../../types/project";
 import { operationContext } from "./context";
 import {
   branchFlag,
@@ -46,7 +48,7 @@ function singlePresentations(result: EnvSingleWriteResult): Presentations {
       {
         kind: "fields",
         rows: variableFieldRows(
-          result.projectId,
+          result.project.id,
           result.scope,
           result.variable,
         ),
@@ -117,7 +119,7 @@ export const projectEnvAddCommand = defineCommand({
         verboseContext,
       );
       const result: EnvAddResult = {
-        projectId,
+        project: projectRef(verboseContext.project),
         scope: resolved.descriptor,
         // biome-ignore lint/style/noNonNullAssertion: the file branch always carries the variables.
         variables: written.result.variables!,
@@ -206,7 +208,7 @@ export const projectEnvAddCommand = defineCommand({
     }
 
     const result: EnvSingleWriteResult = {
-      projectId,
+      project: projectRef(verboseContext.project),
       scope: resolved.descriptor,
       variable: toMetadata(
         data.data as RawEnvironmentVariable,

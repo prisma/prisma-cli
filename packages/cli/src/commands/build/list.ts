@@ -32,6 +32,42 @@ export interface BuildSummary {
   readonly errorMessage: string | null;
 }
 
+export interface BuildOutput {
+  readonly id: string;
+  /** Known values: pending, running, succeeded, failed, cancelled. The
+   *  Management API owns the set: a reader must expect new values. */
+  readonly state: string;
+  /** What started the build. Known values: webhook, setup, manual, ci
+   *  (a GitHub Actions run, the only source 'build logs' reads), cli.
+   *  The Management API owns the set. */
+  readonly source: string;
+  readonly branch: { readonly name: string };
+  readonly commitSha: string;
+  readonly createdAt: string;
+  readonly failingStep?: string;
+  readonly errorMessage?: string;
+}
+
+function serializeBuildList(result: BuildListResult) {
+  return {
+    context: { project: { id: result.projectId, name: result.projectName } },
+    items: result.builds.map(
+      (build): BuildOutput => ({
+        id: build.id,
+        state: build.state,
+        source: build.source,
+        branch: { name: build.branchName },
+        commitSha: build.commitSha,
+        createdAt: build.createdAt,
+        failingStep: build.failingStep ?? undefined,
+        errorMessage: build.errorMessage ?? undefined,
+      }),
+    ),
+    count: result.builds.length,
+    hasMore: result.hasMore,
+  };
+}
+
 export interface BuildListResult {
   readonly projectId: string;
   readonly projectName: string;
@@ -50,7 +86,7 @@ function listPresentations(result: BuildListResult): Presentations {
   ]);
   const logged = result.builds.find((build) => build.source === "ci");
   return {
-    json: () => result,
+    json: () => serializeBuildList(result),
     next: () =>
       logged === undefined
         ? []

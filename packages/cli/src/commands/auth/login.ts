@@ -18,17 +18,19 @@ import { resolveAgentSetupTipCommand } from "./agent-setup-tip";
 import { ENVIRONMENT_CREDENTIAL_NOTICE } from "./credential-card";
 import {
   type SessionUser,
+  type SessionWorkspace,
   sessionLabel,
   sessionUser,
   sessionUserLabel,
+  sessionWorkspace,
 } from "./session-ref";
 
 const TITLE = "Starting an authenticated CLI session.";
 const LOGIN_STEP = "Sign in via your browser";
 
 export interface LoginResult {
-  readonly workspace: { readonly id: string; readonly name: string | null };
-  readonly user: SessionUser | null;
+  readonly workspace: SessionWorkspace;
+  readonly user?: SessionUser;
   readonly environmentCredentialInForce: boolean;
 }
 
@@ -173,10 +175,7 @@ export const authLoginCommand = defineCommand({
 
     const agentSetupTipCommand = await resolveAgentSetupTipCommand(ctx);
     const result: LoginResult = {
-      workspace: {
-        id: session.workspaceId,
-        name: session.workspaceName ?? null,
-      },
+      workspace: sessionWorkspace(session),
       user: sessionUser(session),
       environmentCredentialInForce: environmentSession,
     };

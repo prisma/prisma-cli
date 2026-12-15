@@ -273,18 +273,13 @@ describe("prisma branch list", () => {
       ok: true,
       commandId: "branch.list",
       result: {
-        projectId: "proj_1",
-        projectName: "Billing",
-        branches: [
-          {
-            id: "br_2",
-            name: "main",
-            role: "production",
-            envMap: "production",
-          },
-          { id: "br_3", name: "alpha", role: "preview", envMap: "preview" },
-          { id: "br_1", name: "zeta", role: "preview", envMap: "preview" },
+        context: { project: { id: "proj_1", name: "Billing" } },
+        items: [
+          { id: "br_2", name: "main", role: "production" },
+          { id: "br_3", name: "alpha", role: "preview" },
+          { id: "br_1", name: "zeta", role: "preview" },
         ],
+        count: 3,
       },
       nextActions: [],
     });

@@ -1,10 +1,24 @@
 import type { AuthWorkspace } from "./auth";
 
+/** A project named in a result beside the resource it holds. */
+export interface ProjectRef {
+  id: string;
+  name: string;
+}
+
+export function projectRef(project: {
+  readonly id: string;
+  readonly name: string;
+}): ProjectRef {
+  return { id: project.id, name: project.name };
+}
+
 export interface ProjectSummary {
   id: string;
   name: string;
   url?: string;
-  defaultRegion?: string | null;
+  /** The project's default region. */
+  region?: string;
 }
 
 export type ProjectSource =
@@ -34,6 +48,16 @@ export interface ProjectLocalBindingState {
 export interface ProjectListResult {
   workspace: AuthWorkspace;
   projects: ProjectSummary[];
+  localBinding?: ProjectLocalBindingState;
+}
+
+/** `project list --json`: a list, in the shape every list has. */
+export interface ProjectListOutput {
+  context: { workspace: AuthWorkspace };
+  items: ProjectSummary[];
+  count: number;
+  /** Whether this directory is linked to a project; left out when it
+   *  was not read. */
   localBinding?: ProjectLocalBindingState;
 }
 
@@ -94,8 +118,9 @@ export interface ProjectTransferResult {
   workspace: AuthWorkspace;
   project: ProjectSummary;
   recipient: {
-    workspaceId: string | null;
-    workspaceName: string | null;
+    /** Left out when the recipient was named by a token, whose
+     *  workspace this CLI cannot read. */
+    workspace?: { id: string; name?: string };
     source: "workspace-session" | "recipient-token";
   };
   localPin: {
@@ -104,21 +129,24 @@ export interface ProjectTransferResult {
 }
 
 export interface GitRepositoryConnection {
-  id: string | null;
+  /** Left out before the Management API has recorded the connection. */
+  id?: string;
   provider: "github";
-  repoId: number | null;
+  repoId?: number;
   repository: {
     owner: string;
     name: string;
     fullName: string;
     url: string;
   };
-  defaultBranch: string | null;
-  isPrivate: boolean | null;
-  status: "pending" | "active" | "archived";
+  defaultBranch?: string;
+  isPrivate?: boolean;
+  /** Known values: pending, active, archived. The Management API owns the
+   *  set: a reader must expect new values. */
+  status: string;
   builder: "prisma" | "github_actions";
   installation: {
-    id: string | null;
+    id?: string;
     status: "pending" | "connected";
   };
   automation: {
@@ -126,8 +154,8 @@ export interface GitRepositoryConnection {
     pullRequests: boolean;
     comments: boolean;
   };
-  connectedAt: string | null;
-  updatedAt: string | null;
+  connectedAt?: string;
+  updatedAt?: string;
 }
 
 export interface ProjectRepositoryConnectionResult

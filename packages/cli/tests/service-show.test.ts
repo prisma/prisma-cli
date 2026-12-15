@@ -21,7 +21,7 @@ describe("prisma service show", () => {
 
     expect(result.exitCode).toBe(0);
     expect(result.presented?.data).toEqual({
-      projectId: "proj_1",
+      project: { id: "proj_1", name: "acme-app" },
       service: { id: "svc_1", name: "hello-world" },
       liveVersion: {
         id: "dep_2",
@@ -160,8 +160,9 @@ describe("prisma service show", () => {
       throw new Error("expected a completed envelope");
     }
     expect(frame.result).toMatchObject({
-      projectId: "proj_1",
+      project: { id: "proj_1", name: "acme-app" },
       service: { id: "svc_1", name: "hello-world" },
+      liveVersion: { id: "dep_2", live: true },
     });
   });
 

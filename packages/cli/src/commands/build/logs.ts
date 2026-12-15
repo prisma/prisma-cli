@@ -28,7 +28,17 @@ export interface BuildLogsResult {
 
 function logsPresentations(result: BuildLogsResult): Presentations {
   return {
-    json: () => result,
+    json: () => ({
+      build: { id: result.buildId },
+      job: {
+        name: result.job.name,
+        url: result.job.url,
+        conclusion: result.job.conclusion ?? undefined,
+      },
+      lines: result.lines,
+      truncated: result.truncated,
+      errors: result.errors,
+    }),
     next: () => [],
     human: (): Block[] => [
       {

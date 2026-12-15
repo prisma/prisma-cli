@@ -13,6 +13,7 @@ import {
   unreadableBodyDetail,
 } from "../lib/feedback";
 import { getCliVersion } from "../lib/version";
+import { withoutNulls } from "../output/without-nulls";
 
 const DEFAULT_FEEDBACK_ENDPOINT =
   "https://hiieirp2pwqnjvq9axzyg6d0.fra.prisma.build/feedback";
@@ -100,7 +101,7 @@ function feedbackPresentations(result: FeedbackResult): Presentations {
     stdout: noDataLines(
       "Sending feedback has no data; its exit code says whether it was sent.",
     ),
-    json: () => result,
+    json: () => withoutNulls(result),
     next: () => [],
     human: () => [
       { kind: "summary", status: "ok", text: "Feedback sent. Thank you!" },

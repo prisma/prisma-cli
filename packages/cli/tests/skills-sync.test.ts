@@ -1047,6 +1047,32 @@ describe("skills list", () => {
     expect(result.checkDisabled).toBe(false);
   });
 
+  it("leaves a target's absent synced version out of the JSON", async () => {
+    const root = await makeProjectRoot();
+    await installPackage(root, {
+      name: "@prisma/orm-postgres",
+      version: "8.2.0",
+      skills: ["prisma-8"],
+    });
+    await seedSyncedSkill(root, ".claude/skills", {
+      skill: "prisma-8",
+      library: "@prisma/orm-postgres",
+      version: "8.0.0",
+    });
+
+    const run = await makeCli().run(["skills", "list", "--json"], {
+      cwd: root,
+    });
+
+    expect(run.stdout).not.toContain(":null");
+    const targets = JSON.parse(run.stdout).result.skills[0]?.targets ?? [];
+    expect(
+      targets.find(
+        (target: { dir: string }) => target.dir === ".agents/skills",
+      ),
+    ).toEqual({ dir: ".agents/skills", state: "absent" });
+  });
+
   it("reports the project as up to date after a sync", async () => {
     const root = await makeProjectRoot();
     await installPackage(root, {

@@ -245,8 +245,9 @@ export async function listRealWorkspaceProjects(
       ...("url" in project && typeof project.url === "string"
         ? { url: project.url }
         : {}),
-      ...("defaultRegion" in project
-        ? { defaultRegion: project.defaultRegion }
+      ...("defaultRegion" in project &&
+      typeof project.defaultRegion === "string"
+        ? { region: project.defaultRegion }
         : {}),
       slug:
         "slug" in project && typeof project.slug === "string"

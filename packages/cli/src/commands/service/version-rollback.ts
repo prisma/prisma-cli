@@ -1,6 +1,7 @@
 import { defineCommand, flag } from "@prisma/cli-engine";
 import type { Diagnostic } from "@prisma/cli-engine/protocol";
 import { ok } from "@prisma/cli-engine/protocol";
+import { projectRef } from "../../types/project";
 import {
   deployFailedError,
   runCommandAction,
@@ -127,7 +128,7 @@ export const serviceVersionRollbackCommand = defineCommand({
     }
 
     const result: ServiceRollbackResult = {
-      projectId: state.projectId,
+      project: projectRef(state.target.project),
       branch: state.target.branch.name,
       service: toServiceSummary(deploymentsResult.app),
       version: { ...targetVersion, status: "running", live: true },

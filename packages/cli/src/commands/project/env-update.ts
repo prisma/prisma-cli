@@ -1,4 +1,5 @@
 /** The `project env update` command. */
+
 import {
   type Block,
   defineCommand,
@@ -22,6 +23,7 @@ import { runEnvUpdateFile } from "../../controllers/app-env-file";
 import { formatScopeLabel } from "../../lib/app/env-config";
 import { runCommand, userChoice } from "../../lib/app/env-errors";
 import type { EnvUpdateResult } from "../../types/app-env";
+import { projectRef } from "../../types/project";
 import { operationContext } from "./context";
 import {
   branchFlag,
@@ -48,7 +50,7 @@ function singlePresentations(result: EnvUpdateResult): Presentations {
       {
         kind: "fields",
         rows: variableFieldRows(
-          result.projectId,
+          result.project.id,
           result.scope,
           // biome-ignore lint/style/noNonNullAssertion: the single-write branch always carries the variable.
           result.variable!,
@@ -117,7 +119,7 @@ export const projectEnvUpdateCommand = defineCommand({
         verboseContext,
       );
       const result: EnvUpdateResult = {
-        projectId,
+        project: projectRef(verboseContext.project),
         scope: resolved.descriptor,
         // biome-ignore lint/style/noNonNullAssertion: the file branch always carries the variables.
         variables: written.result.variables!,
@@ -183,7 +185,7 @@ export const projectEnvUpdateCommand = defineCommand({
     }
 
     const result: EnvUpdateResult = {
-      projectId,
+      project: projectRef(verboseContext.project),
       scope: resolved.descriptor,
       variable: toMetadata(
         data.data as RawEnvironmentVariable,

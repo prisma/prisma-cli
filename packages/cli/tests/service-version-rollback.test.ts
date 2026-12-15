@@ -197,7 +197,7 @@ describe("prisma service version rollback", () => {
     expect(frame.commandId).toBe("service.version.rollback");
     expect(frame.result).toMatchObject({
       version: { id: "dep_1" },
-      previousLiveVersionId: "dep_2",
+      previousLiveVersion: { id: "dep_2" },
     });
   });
 

@@ -1,6 +1,6 @@
 import type { AuthWorkspace } from "../../types/auth";
 import type { BranchKind } from "../../types/branch";
-import type { ProjectSummary } from "../../types/project";
+import type { ProjectRef, ProjectSummary } from "../../types/project";
 
 export interface ServiceSummary {
   id: string;
@@ -27,14 +27,13 @@ export interface ServiceListEntry {
 }
 
 export interface ServiceListResult {
-  projectId: string;
-  projectName: string;
+  project: ProjectRef;
   branch: string;
   services: ServiceListEntry[];
 }
 
 export interface ServiceCreateResult {
-  projectId: string;
+  project: ProjectRef;
   branch: string;
   service: ServiceListEntry;
   /** True when a service of that name already existed on the branch and
@@ -43,7 +42,7 @@ export interface ServiceCreateResult {
 }
 
 export interface ServiceShowResult {
-  projectId: string;
+  project: ProjectRef;
   service: ServiceSummary;
   liveVersion: ServiceVersionSummary | null;
   liveUrl: string | null;
@@ -51,7 +50,7 @@ export interface ServiceShowResult {
 }
 
 export interface ServiceVersionListResult {
-  projectId: string;
+  project: ProjectRef;
   service: ServiceSummary;
   versions: ServiceVersionSummary[];
 }
@@ -62,7 +61,7 @@ export interface ServiceVersionShowResult {
 }
 
 export interface ServiceOpenResult {
-  projectId: string;
+  project: ProjectRef;
   service: ServiceSummary;
   url: string;
   opened: boolean;
@@ -75,7 +74,7 @@ export interface ServicePromoteResult {
 }
 
 export interface ServiceRollbackResult {
-  projectId: string;
+  project: ProjectRef;
   branch: string;
   service: ServiceSummary;
   version: ServiceVersionSummary;
@@ -98,7 +97,7 @@ export interface ServiceVersionDeleteResult {
 }
 
 export interface ServiceDeleteResult {
-  projectId: string;
+  project: ProjectRef;
   branch: string;
   service: ServiceSummary;
   deleted: true;

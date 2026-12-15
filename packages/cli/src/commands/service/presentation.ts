@@ -12,6 +12,23 @@ import {
   domainRecoveryCommand,
   runCommandAction,
 } from "./errors";
+import {
+  serializeDomainAdd,
+  serializeDomainDelete,
+  serializeDomainShow,
+  serializeDomainWait,
+  serializePromote,
+  serializeRollback,
+  serializeRunState,
+  serializeServiceCreate,
+  serializeServiceDelete,
+  serializeServiceList,
+  serializeServiceOpen,
+  serializeServiceShow,
+  serializeVersionDelete,
+  serializeVersionList,
+  serializeVersionShow,
+} from "./output";
 import type {
   ServiceCreateResult,
   ServiceDeleteResult,
@@ -163,11 +180,11 @@ function progressActions(
 
 export function listPresentations(result: ServiceListResult): Presentations {
   return {
-    json: () => result,
+    json: () => serializeServiceList(result),
     human: () => [
       title("Listing services for the selected project."),
       fields([
-        { label: "project", value: result.projectName },
+        { label: "project", value: result.project.name },
         { label: "branch", value: result.branch },
       ]),
       ...(result.services.length === 0
@@ -222,7 +239,7 @@ export function createPresentations(
 ): Presentations {
   return {
     stdout: () => [[result.service.id]],
-    json: () => result,
+    json: () => serializeServiceCreate(result),
     human: () => [
       result.existing
         ? title(
@@ -230,7 +247,7 @@ export function createPresentations(
           )
         : completed(`Created ${result.service.name} on ${result.branch}.`),
       fields([
-        { label: "project", value: result.projectId },
+        { label: "project", value: result.project.id },
         { label: "branch", value: result.branch },
         { label: "service", value: result.service.name },
         { label: "id", value: result.service.id },
@@ -275,16 +292,16 @@ export function showPresentations(result: ServiceShowResult): Presentations {
   return {
     stdout: () =>
       fieldLines([
-        { label: "project", value: result.projectId },
+        { label: "project", value: result.project.id },
         { label: "service", value: result.service.name },
         { label: "live version", value: result.liveVersion?.id ?? "" },
         { label: "live url", value: result.liveUrl ?? "" },
       ]),
-    json: () => result,
+    json: () => serializeServiceShow(result),
     human: () => [
       title(`Showing the state of service ${result.service.name}.`),
       fields([
-        { label: "project", value: result.projectId },
+        { label: "project", value: result.project.id },
         { label: "service", value: result.service.name },
         {
           label: "live version",
@@ -312,11 +329,11 @@ export function versionListPresentations(
         version.createdAt,
         version.live === null ? "" : String(version.live),
       ]),
-    json: () => result,
+    json: () => serializeVersionList(result),
     human: () => [
       title(`Listing versions of service ${result.service.name}.`),
       fields([
-        { label: "project", value: result.projectId },
+        { label: "project", value: result.project.id },
         { label: "service", value: result.service.name },
       ]),
       result.versions.length === 0
@@ -381,7 +398,7 @@ export function versionShowPresentations(
         },
         { label: "created", value: result.version.createdAt },
       ]),
-    json: () => result,
+    json: () => serializeVersionShow(result),
     next: () => [],
     human: () => [title("Showing service version details."), fields(rows)],
   };
@@ -392,13 +409,13 @@ export function openPresentations(
   liveDeploymentId: string,
 ): Presentations {
   return {
-    json: () => result,
+    json: () => serializeServiceOpen(result),
     human: () => [
       result.opened
         ? completed(`Opened the live URL for service ${result.service.name}.`)
         : title(`Resolved the live URL for service ${result.service.name}.`),
       fields([
-        { label: "project", value: result.projectId },
+        { label: "project", value: result.project.id },
         { label: "service", value: result.service.name },
         { label: "url", value: result.url },
         { label: "opened", value: result.opened ? "yes" : "no" },
@@ -439,7 +456,7 @@ export function promotePresentations(
     stdout: noDataLines(
       "A promotion changes which version serves traffic and has no data.",
     ),
-    json: () => result,
+    json: () => serializePromote(result),
     human: () => [
       completed(
         alreadyLive
@@ -467,7 +484,7 @@ export function rollbackPresentations(
     stdout: noDataLines(
       "A rollback changes which version serves traffic and has no data.",
     ),
-    json: () => result,
+    json: () => serializeRollback(result),
     human: () => [
       completed(
         alreadyLive
@@ -475,7 +492,7 @@ export function rollbackPresentations(
           : `Rolled ${result.service.name} back to ${result.version.id}.`,
       ),
       fields([
-        { label: "project", value: result.projectId },
+        { label: "project", value: result.project.id },
         { label: "branch", value: result.branch },
         { label: "service", value: result.service.name },
         { label: "version", value: result.version.id },
@@ -500,7 +517,7 @@ export function versionStartPresentations(
     stdout: noDataLines(
       "Starting a version has no data; its exit code is the result.",
     ),
-    json: () => result,
+    json: () => serializeRunState(result),
     human: () => [
       completed(
         result.alreadyInState
@@ -527,7 +544,7 @@ export function versionStopPresentations(
     stdout: noDataLines(
       "Stopping a version has no data; its exit code is the result.",
     ),
-    json: () => result,
+    json: () => serializeRunState(result),
     human: () => [
       completed(
         result.alreadyInState
@@ -549,7 +566,7 @@ export function versionDeletePresentations(
 ): Presentations {
   return {
     stdout: noDataLines("A delete has no data; its exit code is the result."),
-    json: () => result,
+    json: () => serializeVersionDelete(result),
     human: () => [
       completed(`Deleted ${result.versionId} from ${result.service.name}.`),
       fields([
@@ -572,13 +589,13 @@ export function deletePresentations(
 ): Presentations {
   return {
     stdout: noDataLines("A delete has no data; its exit code is the result."),
-    json: () => result,
+    json: () => serializeServiceDelete(result),
     human: () => [
       completed(
         `Deleted ${result.service.name} and every version it owned from branch ${result.branch}.`,
       ),
       fields([
-        { label: "project", value: result.projectId },
+        { label: "project", value: result.project.id },
         { label: "branch", value: result.branch },
         { label: "service", value: result.service.name },
         { label: "deleted", value: "yes" },
@@ -595,7 +612,7 @@ export function domainAddPresentations(
   return {
     stdout: () =>
       result.domain.dnsRecords.map((record) => dnsRecordFields(record)),
-    json: () => result,
+    json: () => serializeDomainAdd(result),
     human: () => [
       result.existing
         ? title(`Showing the existing custom domain on ${result.service.name}.`)
@@ -640,7 +657,7 @@ export function domainShowPresentations(
         ...dnsRecordFields(record),
       ]),
     ],
-    json: () => result,
+    json: () => serializeDomainShow(result),
     human: () => [
       title("Showing custom domain status."),
       fields([
@@ -678,7 +695,7 @@ export function domainDeletePresentations(
 ): Presentations {
   return {
     stdout: noDataLines("A delete has no data; its exit code is the result."),
-    json: () => result,
+    json: () => serializeDomainDelete(result),
     next: () => [],
     human: () => [
       completed(`Deleted ${result.hostname} from ${result.service.name}.`),
@@ -698,7 +715,7 @@ export function domainRetryPresentations(
     stdout: noDataLines(
       "A retry checks the domain again and has no data; domain wait reports the outcome.",
     ),
-    json: () => result,
+    json: () => serializeDomainShow(result),
     human: () => [
       completed(`Checked ${result.domain.hostname} again.`),
       fields([
@@ -723,7 +740,7 @@ export function domainWaitPresentations(
 ): Presentations {
   return {
     stdout: () => [[result.liveUrl]],
-    json: () => result,
+    json: () => serializeDomainWait(result),
     next: () => [],
     human: () => [
       completed(`${result.hostname} is live at ${result.liveUrl}`),

@@ -213,6 +213,7 @@ describe("prisma service version stop", () => {
     expect(frame.commandId).toBe("service.version.stop");
     expect(frame.result).toMatchObject({
       version: { id: "dep_2", status: "stopped" },
+      changed: true,
     });
   });
 

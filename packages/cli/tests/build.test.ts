@@ -153,6 +153,51 @@ describe("prisma build list", () => {
   });
 });
 
+describe("build's --json results", () => {
+  it("lists builds in the shape every list has", async () => {
+    const result = await makeCli(buildClient()).run(
+      ["build", "list", "--json"],
+      {
+        cwd: await linkedCwd(),
+      },
+    );
+
+    expect(JSON.parse(result.stdout).result).toEqual({
+      context: { project: { id: "proj_1", name: "Billing" } },
+      items: [
+        {
+          id: "bld_2",
+          state: "failed",
+          source: "ci",
+          branch: { name: "feature-x" },
+          commitSha: "9f8e7d6c5b4a39281706f5e4d3c2b1a098765432",
+          createdAt: "2026-12-03T09:11:42.000Z",
+          failingStep: "build",
+          errorMessage: "build failed: exit code 1",
+        },
+      ],
+      count: 1,
+      hasMore: false,
+    });
+  });
+
+  it("names the build as an object in a log", async () => {
+    const result = await makeCli(buildClient()).run([
+      "build",
+      "logs",
+      "bld_2",
+      "--json",
+    ]);
+
+    expect(JSON.parse(result.stdout).result).toMatchObject({
+      build: { id: "bld_2" },
+      job: { name: "deploy", conclusion: "failure" },
+      truncated: false,
+    });
+    expect(JSON.parse(result.stdout).result).not.toHaveProperty("buildId");
+  });
+});
+
 describe("prisma build logs", () => {
   it("points an unknown build id at build list, not at the API's hint", async () => {
     const result = await makeCli(

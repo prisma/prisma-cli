@@ -137,7 +137,7 @@ describe("service commands given an address", () => {
 
     expect(result.exitCode).toBe(0);
     expect(result.presented?.data).toMatchObject({
-      projectId: "proj_1",
+      project: { id: "proj_1", name: "acme-app" },
       service: { id: "svc_1" },
     });
     expect(recorded.appListings).toEqual(["main"]);

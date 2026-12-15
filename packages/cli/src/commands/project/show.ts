@@ -46,8 +46,8 @@ function fieldRows(
     ...(result.project.url
       ? [{ label: "url", value: result.project.url }]
       : []),
-    ...(result.project.defaultRegion
-      ? [{ label: "region", value: result.project.defaultRegion }]
+    ...(result.project.region
+      ? [{ label: "region", value: result.project.region }]
       : []),
   ];
 }
@@ -66,8 +66,8 @@ function stdoutFieldRows(result: ProjectShowResult, cwd: string): FieldRow[] {
     ...(result.project?.url
       ? [{ label: "url", value: result.project.url }]
       : []),
-    ...(result.project?.defaultRegion
-      ? [{ label: "region", value: result.project.defaultRegion }]
+    ...(result.project?.region
+      ? [{ label: "region", value: result.project.region }]
       : []),
   ];
 }

@@ -1,36 +1,70 @@
-import { serializeList } from "../output/patterns";
-import type { BucketKeyListResult, BucketListResult } from "../types/bucket";
+/**
+ * What the `bucket` commands print under `--json`, named as
+ * docs/reference/output-names.md lists them, with an absent value left
+ * out.
+ */
+import type {
+  BucketCreateResult,
+  BucketKeyCreateResult,
+  BucketKeyListResult,
+  BucketListResult,
+  BucketSummary,
+} from "../types/bucket";
+
+export interface BucketOutput {
+  id: string;
+  name: string;
+  /** The Management API's status, such as `ready` or `creating`. The API
+   *  owns the set: a reader must expect new values. */
+  status: string;
+  /** The branch the bucket belongs to. */
+  branch?: { id: string };
+  createdAt: string;
+}
+
+function bucketOutput(bucket: BucketSummary): BucketOutput {
+  return {
+    id: bucket.id,
+    name: bucket.name,
+    status: bucket.status,
+    branch: bucket.branchId === null ? undefined : { id: bucket.branchId },
+    createdAt: bucket.createdAt,
+  };
+}
 
 export function serializeBucketList(result: BucketListResult) {
   return {
     context: {
-      project: result.projectName,
-      ...(result.branchName ? { branch: result.branchName } : {}),
+      project: { id: result.projectId, name: result.projectName },
+      branch:
+        result.branchName === null ? undefined : { name: result.branchName },
     },
-    items: result.buckets.map((bucket) => ({
-      name: bucket.name,
-      id: bucket.id,
-      status: bucket.status,
-    })),
+    items: result.buckets.map(bucketOutput),
     count: result.buckets.length,
-    projectId: result.projectId,
-    branchName: result.branchName,
-    buckets: result.buckets,
+  };
+}
+
+export function serializeBucketCreate(result: BucketCreateResult) {
+  return {
+    project: { id: result.projectId, name: result.projectName },
+    bucket: bucketOutput(result.bucket),
   };
 }
 
 export function serializeBucketKeyList(result: BucketKeyListResult) {
   return {
-    ...serializeList({
-      context: { bucket: result.bucketId },
-      items: result.keys.map((key) => ({
-        noun: "key",
-        label: key.name,
-        id: key.id,
-        status: null,
-      })),
-    }),
-    bucketId: result.bucketId,
-    keys: result.keys,
+    context: { bucket: { id: result.bucketId } },
+    items: result.keys,
+    count: result.keys.length,
+  };
+}
+
+export function serializeBucketKeyCreate(result: BucketKeyCreateResult) {
+  return {
+    bucket: { id: result.bucketId, name: result.bucketName },
+    key: result.key,
+    accessKeyId: result.accessKeyId,
+    secretAccessKey: result.secretAccessKey,
+    endpoint: result.endpoint,
   };
 }

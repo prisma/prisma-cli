@@ -143,8 +143,8 @@ function transferPresentations(
           {
             label: "recipient",
             value:
-              result.recipient.workspaceName ??
-              result.recipient.workspaceId ??
+              result.recipient.workspace?.name ??
+              result.recipient.workspace?.id ??
               "workspace of the provided recipient token",
           },
         ],
@@ -281,8 +281,13 @@ export const projectTransferCommand = defineCommand({
       workspace,
       project,
       recipient: {
-        workspaceId: recipient.workspaceId,
-        workspaceName: recipient.workspaceName,
+        workspace:
+          recipient.workspaceId === null
+            ? undefined
+            : {
+                id: recipient.workspaceId,
+                name: recipient.workspaceName ?? undefined,
+              },
         source: recipient.source,
       },
       localPin: { action },

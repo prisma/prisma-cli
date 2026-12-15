@@ -1,7 +1,9 @@
 /** The `postgres connection create` command. */
+
 import { defineCommand, flag } from "@prisma/cli-engine";
 import { ok } from "@prisma/cli-engine/protocol";
 import { defaultConnectionName } from "../../controllers/database";
+import { serializeDatabaseCreate } from "../../presenters/database";
 import type { DatabaseConnectionCreateResult } from "../../types/database";
 import {
   branchFlag,
@@ -66,7 +68,7 @@ export const postgresConnectionCreateCommand = defineCommand({
               result.connectionString,
             ),
           stdout: () => [[result.connectionString]],
-          json: () => result,
+          json: () => serializeDatabaseCreate(result),
           next: () => [],
         },
       ),

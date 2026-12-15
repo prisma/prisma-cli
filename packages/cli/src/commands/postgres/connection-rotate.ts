@@ -1,7 +1,9 @@
 /** The `postgres connection rotate` command. */
+
 import { defineCommand, positional } from "@prisma/cli-engine";
 import { CliStructuredError, ok } from "@prisma/cli-engine/protocol";
 import { CLI_NAME } from "../../cli-name";
+import { serializeDatabaseConnectionRotate } from "../../presenters/database";
 import type { DatabaseConnectionRotateResult } from "../../types/database";
 import { resolvePostgresProviderOnly } from "./context";
 import { secretBlocks } from "./presentation";
@@ -71,7 +73,7 @@ export const postgresConnectionRotateCommand = defineCommand({
               result.connectionString,
             ),
           stdout: () => [[result.connectionString]],
-          json: () => result,
+          json: () => serializeDatabaseConnectionRotate(result),
           next: () => [],
         },
       ),

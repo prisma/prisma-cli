@@ -348,14 +348,12 @@ describe("prisma postgres list", () => {
       ok: true,
       commandId: "postgres.list",
       result: {
-        context: { project: "Billing" },
+        context: { project: { id: "proj_1", name: "Billing" } },
         items: [
-          { name: "acme-preview", id: "db_2", status: null },
-          { name: "acme-production", id: "db_1", status: "default" },
+          { name: "acme-preview", id: "db_2", isDefault: false },
+          { name: "acme-production", id: "db_1", isDefault: true },
         ],
         count: 2,
-        projectId: "proj_1",
-        branchName: null,
       },
     });
   });
@@ -642,8 +640,7 @@ describe("prisma postgres show", () => {
       ok: true,
       commandId: "postgres.show",
       result: {
-        projectId: "proj_1",
-        projectName: "Billing",
+        project: { id: "proj_1", name: "Billing" },
         database: { id: "db_1" },
         connections: [],
       },
@@ -877,7 +874,7 @@ describe("prisma postgres create", () => {
       ok: true,
       commandId: "postgres.create",
       result: {
-        projectId: "proj_1",
+        project: { id: "proj_1", name: "Billing" },
         database: { id: "db_new", name: "my-db" },
         connection: { id: "conn_new", name: "primary" },
         connectionString: "postgres://user:pass@host/db",
@@ -1079,7 +1076,7 @@ describe("prisma postgres usage", () => {
       ok: true,
       commandId: "postgres.usage",
       result: {
-        projectId: "proj_1",
+        project: { id: "proj_1", name: "Billing" },
         database: { id: "db_1" },
         period: USAGE_BODY.period,
         metrics: USAGE_BODY.metrics,
@@ -1169,17 +1166,17 @@ describe("prisma postgres usage", () => {
     ).run(["postgres", "usage", "db_1", "--json"], { cwd: await pinnedCwd() });
 
     expect(result.exitCode).toBe(0);
-    expect(result.envelope).toMatchObject({
-      ok: true,
-      result: {
-        period: { start: null, end: null },
-        metrics: {
-          operations: { used: null, unit: null },
-          storage: { used: null, unit: null },
-        },
-        generatedAt: null,
-      },
+    // An unreported value is left out of the JSON a script reads, so a
+    // script tells "not reported" from zero by the field's absence.
+    const printed = JSON.parse(result.stdout).result;
+    expect(printed).toMatchObject({
+      period: {},
+      metrics: { operations: {}, storage: {} },
     });
+    expect(printed).not.toHaveProperty("generatedAt");
+    expect(printed.period).toEqual({});
+    expect(printed.metrics.operations).toEqual({});
+    expect(printed.metrics.storage).toEqual({});
   });
 
   it("requires credentials", async () => {
@@ -1523,9 +1520,9 @@ describe("prisma postgres backup restore", () => {
       ok: true,
       commandId: "postgres.backup.restore",
       result: {
-        projectId: "proj_1",
+        project: { id: "proj_1", name: "Billing" },
         database: { id: "db_1", status: "recovering" },
-        source: { databaseId: "db_1", backupId: "bkp_1" },
+        restoredFrom: { database: { id: "db_1" }, backup: { id: "bkp_1" } },
       },
       nextActions: [
         {
@@ -1717,8 +1714,7 @@ describe("prisma postgres delete", () => {
       ok: true,
       commandId: "postgres.delete",
       result: {
-        projectId: "proj_1",
-        projectName: "Billing",
+        project: { id: "proj_1", name: "Billing" },
         database: { id: "db_1" },
       },
       nextActions: [],
@@ -1930,11 +1926,11 @@ describe("prisma postgres backup list", () => {
       ok: true,
       commandId: "postgres.backup.list",
       result: {
-        context: { project: "Billing", database: "acme-production" },
-        items: [
-          { name: "bkp_1", id: "bkp_1", status: null },
-          { name: "bkp_2", id: "bkp_2", status: null },
-        ],
+        context: {
+          project: { id: "proj_1", name: "Billing" },
+          database: { id: "db_1", name: "acme-production" },
+        },
+        items: [{ id: "bkp_1" }, { id: "bkp_2" }],
         count: 2,
         retentionDays: 7,
         hasMore: false,
@@ -2037,10 +2033,12 @@ describe("prisma postgres connection list", () => {
       ok: true,
       commandId: "postgres.connection.list",
       result: {
-        context: { project: "Billing", database: "acme-production" },
-        items: [{ name: "primary", id: "conn_1", status: null }],
+        context: {
+          project: { id: "proj_1", name: "Billing" },
+          database: { id: "db_1", name: "acme-production" },
+        },
+        items: [{ name: "primary", id: "conn_1" }],
         count: 1,
-        projectId: "proj_1",
       },
     });
   });
@@ -2819,7 +2817,10 @@ describe("postgres commands given an address", () => {
     expect(result.exitCode).toBe(0);
     expect(result.envelope).toMatchObject({
       ok: true,
-      result: { projectId: "proj_1", database: { id: "db_catalog_main" } },
+      result: {
+        project: { id: "proj_1" },
+        database: { id: "db_catalog_main" },
+      },
     });
   });
 

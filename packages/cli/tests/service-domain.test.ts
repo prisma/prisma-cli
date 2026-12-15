@@ -27,6 +27,12 @@ const EXPECTED_TARGET = {
   service: { id: "svc_1", name: "hello-world" },
 };
 
+/** The target as `--json` prints it: a branch with its role. */
+const EXPECTED_OUTPUT_TARGET = {
+  ...EXPECTED_TARGET,
+  branch: { name: "main", role: "production" },
+};
+
 const TARGET_ROWS = [
   { label: "workspace", value: "Acme Inc" },
   { label: "project", value: "acme-app" },
@@ -484,12 +490,12 @@ describe("prisma service domain add", () => {
     }
     expect(frame.commandId).toBe("service.domain.add");
     expect(frame.result).toEqual({
-      ...EXPECTED_TARGET,
-      existing: false,
+      ...EXPECTED_OUTPUT_TARGET,
+      changed: true,
       domain: {
         id: "url_42",
         hostname: "shop.acme.com",
-        serviceId: "svc_1",
+        service: { id: "svc_1" },
         status: "pending",
         state: "certificate_failed",
         conditions: {
@@ -505,7 +511,6 @@ describe("prisma service domain add", () => {
         dnsDetail: "the CNAME points at switchboard.cdg.prisma.build",
         certExpiresAt: "2026-11-01T00:00:00.000Z",
         ownershipExpiresAt: "2026-09-01T00:00:00.000Z",
-        heldBy: null,
         setupUrl:
           "https://console.prisma.io/ws_1/proj_1/compute/svc_1/domains?setup=shop.acme.com",
         createdAt: "2026-08-01T00:00:00.000Z",
@@ -551,7 +556,7 @@ describe("prisma service domain add", () => {
       throw new Error("expected a completed envelope");
     }
     expect(frame.result).toMatchObject({
-      existing: true,
+      changed: false,
       domain: { id: "url_2", state: "active" },
     });
   });
@@ -1204,10 +1209,9 @@ describe("prisma service domain show", () => {
       domain: {
         state: "in_use_elsewhere",
         heldBy: {
-          workspaceId: "wksp_ws_1",
-          projectId: "proj_2",
-          serviceId: "svc_2",
-          message: null,
+          workspace: { id: "wksp_ws_1" },
+          project: { id: "proj_2" },
+          service: { id: "svc_2" },
         },
       },
     });
@@ -1230,7 +1234,7 @@ describe("prisma service domain show", () => {
     }
     expect(frame.commandId).toBe("service.domain.show");
     expect(frame.result).toMatchObject({
-      ...EXPECTED_TARGET,
+      ...EXPECTED_OUTPUT_TARGET,
       domain: {
         id: "url_1",
         hostname: "shop.acme.com",
@@ -1471,7 +1475,7 @@ describe("prisma service domain retry", () => {
     }
     expect(frame.commandId).toBe("service.domain.retry");
     expect(frame.result).toMatchObject({
-      ...EXPECTED_TARGET,
+      ...EXPECTED_OUTPUT_TARGET,
       domain: {
         hostname: "shop.acme.com",
         state: "provisioning_certificate",
@@ -1976,7 +1980,7 @@ describe("prisma service domain delete", () => {
     }
     expect(frame.commandId).toBe("service.domain.delete");
     expect(frame.result).toMatchObject({
-      ...EXPECTED_TARGET,
+      ...EXPECTED_OUTPUT_TARGET,
       hostname: "shop.acme.com",
       deleted: true,
     });
@@ -2163,7 +2167,7 @@ it.each([
     throw new Error("expected a completed envelope");
   }
   expect(frame.result).toMatchObject({
-    branch: { name: "staging", kind: "preview" },
+    branch: { name: "staging", role: "preview" },
     service: { id: "svc_staging", name: "hello-world" },
   });
 });

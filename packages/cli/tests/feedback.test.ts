@@ -154,7 +154,8 @@ describe("prisma feedback", () => {
     expect(result.exitCode).toBe(0);
     const envelope = completedFrame(result);
     expect(envelope.commandId).toBe("feedback");
-    expect(envelope.result).toMatchObject({ id: "fb_test", email: null });
+    expect(envelope.result).toMatchObject({ id: "fb_test" });
+    expect(JSON.parse(result.stdout).result).not.toHaveProperty("email");
   });
 
   it("reports a null id when the service response has none", async () => {

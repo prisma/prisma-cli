@@ -1,4 +1,5 @@
 /** The `project env delete` command. */
+
 import {
   type Block,
   defineCommand,
@@ -16,6 +17,7 @@ import { formatScopeLabel } from "../../lib/app/env-config";
 import { runCommand, userChoice } from "../../lib/app/env-errors";
 import { scopeLabel } from "../../presenters/app-env";
 import type { EnvRmResult } from "../../types/app-env";
+import { projectRef } from "../../types/project";
 import {
   branchFlag,
   projectFlag,
@@ -36,7 +38,7 @@ function deletePresentations(result: EnvRmResult): Presentations {
       {
         kind: "fields",
         rows: [
-          { label: "project", value: result.projectId },
+          { label: "project", value: result.project.id },
           { label: "scope", value: scopeLabel(result.scope) },
           { label: "key", value: result.key },
         ],
@@ -74,7 +76,7 @@ export const projectEnvDeleteCommand = defineCommand({
   handler: async (args, ctx) => {
     const key = args.positionals.key;
     const scope = requireEnvScope(args.flags, "delete");
-    const { projectId, resolved } = await resolveEnvTarget(
+    const { projectId, verboseContext, resolved } = await resolveEnvTarget(
       ctx,
       args.flags,
       scope,
@@ -117,7 +119,7 @@ export const projectEnvDeleteCommand = defineCommand({
     }
 
     const result: EnvRmResult = {
-      projectId,
+      project: projectRef(verboseContext.project),
       scope: resolved.descriptor,
       key,
     };

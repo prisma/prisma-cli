@@ -1,5 +1,6 @@
 import { defineCommand, flag, positional } from "@prisma/cli-engine";
 import { ok } from "@prisma/cli-engine/protocol";
+import { projectRef } from "../../types/project";
 import {
   deployFailedError,
   runCommandAction,
@@ -79,7 +80,7 @@ export const serviceCreateCommand = defineCommand({
       });
 
     const result: ServiceCreateResult = {
-      projectId: target.project.id,
+      project: projectRef(target.project),
       branch: target.branch.name,
       service: toServiceListEntry(created.service),
       existing: created.existing,

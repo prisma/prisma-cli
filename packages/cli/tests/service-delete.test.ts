@@ -26,7 +26,7 @@ describe("prisma service delete", () => {
 
     expect(result.exitCode).toBe(0);
     expect(result.presented?.data).toEqual({
-      projectId: "proj_1",
+      project: { id: "proj_1", name: "acme-app" },
       branch: "main",
       service: { id: "svc_1", name: "hello-world" },
       deleted: true,

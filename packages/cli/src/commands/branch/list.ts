@@ -21,10 +21,18 @@ function listPresentations(result: BranchListResult): Presentations {
   const rows = result.branches.map((branch) => [
     branch.name,
     branch.role,
-    branch.envMap,
+    // The env-map column repeats the role: a branch reads the variables
+    // of its role.
+    branch.role,
   ]);
   return {
-    json: () => result,
+    json: () => ({
+      context: {
+        project: { id: result.projectId, name: result.projectName },
+      },
+      items: result.branches,
+      count: result.branches.length,
+    }),
     next: () => [],
     human: (): Block[] => [
       { kind: "summary", status: "info", text: TITLE },

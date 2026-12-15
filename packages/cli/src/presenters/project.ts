@@ -1,24 +1,18 @@
-import { serializeList } from "../output/patterns";
 import type {
   GitRepositoryConnection,
+  ProjectListOutput,
   ProjectListResult,
   ProjectSetupResult,
 } from "../types/project";
 
-export function serializeProjectList(result: ProjectListResult) {
+export function serializeProjectList(
+  result: ProjectListResult,
+): ProjectListOutput {
   return {
-    ...serializeList({
-      context: {
-        workspace: result.workspace.name,
-      },
-      items: result.projects.map((project) => ({
-        noun: "project",
-        label: project.name,
-        id: project.id,
-        status: null,
-      })),
-    }),
-    localBinding: result.localBinding ?? null,
+    context: { workspace: result.workspace },
+    items: result.projects,
+    count: result.projects.length,
+    localBinding: result.localBinding,
   };
 }
 

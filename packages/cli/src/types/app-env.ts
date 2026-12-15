@@ -1,5 +1,5 @@
 import type { AuthWorkspace } from "./auth";
-import type { ProjectResolution, ProjectSummary } from "./project";
+import type { ProjectRef, ProjectResolution, ProjectSummary } from "./project";
 
 export interface EnvResolvedContext {
   workspace: AuthWorkspace;
@@ -36,8 +36,7 @@ export interface EnvFileMetadata {
 }
 
 export interface EnvSingleWriteResult {
-  projectId: string;
-  verboseContext?: EnvResolvedContext;
+  project: ProjectRef;
   scope: EnvScopeDescriptor;
   variable: EnvVariableMetadata;
   variables?: never;
@@ -45,8 +44,7 @@ export interface EnvSingleWriteResult {
 }
 
 export interface EnvFileWriteResult {
-  projectId: string;
-  verboseContext?: EnvResolvedContext;
+  project: ProjectRef;
   scope: EnvScopeDescriptor;
   variable?: never;
   variables: EnvVariableMetadata[];
@@ -58,16 +56,14 @@ export type EnvAddResult = EnvSingleWriteResult | EnvFileWriteResult;
 export type EnvUpdateResult = EnvSingleWriteResult | EnvFileWriteResult;
 
 export interface EnvListResult {
-  projectId: string;
-  verboseContext?: EnvResolvedContext;
+  project: ProjectRef;
   scope: EnvScopeDescriptor;
   target: EnvListTarget;
   variables: EnvVariableMetadata[];
 }
 
 export interface EnvRmResult {
-  projectId: string;
-  verboseContext?: EnvResolvedContext;
+  project: ProjectRef;
   scope: EnvScopeDescriptor;
   key: string;
 }

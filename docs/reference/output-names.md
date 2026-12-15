@@ -139,6 +139,81 @@ The `result` of `prisma --help --json`.
 | `variadic` | Whether a positional takes any number of values | Positional |
 | `code`, `meaning` | A declared exit code and what it means | Exit code |
 
+## Command results
+
+The `result` a command prints. These rules hold for every command, and the names below are the ones every command uses for these concepts. A concept with a name here keeps that name in every command; a new concept is added here in the change that first reports it.
+
+### How a result is shaped
+
+- **A list** is `{ context, items, count }`. `items` holds the listed resources, each with all its fields: `id`, `name` where it has one, and the rest. `count` is the number of items. Fields about the list as a whole, such as `hasMore`, sit beside them.
+- **What a list is of goes in `context`**: the parent resources that scope it, each as an object with `id` and `name` (`context.project`, `context.workspace`, `context.database`, `context.service`, `context.bucket`), and the branch as `context.branch`.
+- **A result about one resource** names its parents at the top level beside it: `project`, `branch`, `service`, `database`. The same objects, in the same shape, as a list's `context`.
+- **A value that is absent is left out.** No field is ever `null`. A field that may be absent is listed as optional in the command's schema. Two exceptions, until create-prisma reads an absent field: `auth whoami` and `project show` still write `null`.
+- **A set of values the Management API owns** (a database's, bucket's, build's or version's `status`, a domain's `state`) is a string. Its schema lists the known values in its description, and a reader must expect new ones. A set this CLI owns is closed.
+
+### Names
+
+| Name | Meaning | Where |
+| --- | --- | --- |
+| `context` | What a list is of: its parent resources | Every list |
+| `items` | The listed resources | Every list |
+| `count` | The number of items | Every list |
+| `hasMore` | More items exist than were listed | Paged lists |
+| `workspace` | A workspace: `id`, `name` | Every command that names one; `auth workspace list` items |
+| `currentWorkspace` | The workspace commands use now | `auth workspace list` context |
+| `previousWorkspace` | The workspace that was current before | `auth workspace use` |
+| `current` | Whether a workspace session is the current one | `auth workspace list` items |
+| `wasCurrent` | Whether the workspace ended was the current one | `auth workspace logout` |
+| `user` | The signed-in user: `id`, `email`, `name`, each when known | `auth` commands |
+| `project` | A project: `id`, `name`, and `region` and `url` where shown | Every command that names one |
+| `region` | A region id, such as `eu-central-1`. A project's is its default region | Projects, databases, services |
+| `branch` | A branch: `name`, and `id` or `role` where known | Every command that names one |
+| `role` | A branch's role: `production` or `preview` | `branch list`; a domain's branch |
+| `service` | A service: `id`, `name` | Every `service` command |
+| `version` | A version of a service (the Management API calls it a deployment): `id`, `status`, `url`, `createdAt`, `live` | `service version` commands |
+| `liveVersion` | The version a service serves | `service list`, `service show` |
+| `previousLiveVersion` | The version a rollback replaced | `service version rollback` |
+| `liveUrl` | The address a service serves on | `service list`, `show`, `open`, `create` |
+| `url` | One resource's own address, such as a version's | Versions, projects, jobs |
+| `live` | Whether a version is the live one | Versions |
+| `database` | A Postgres database: `id`, `name`, and its details | `postgres` commands |
+| `connection` | A database connection: `id`, `name`, `createdAt` | `postgres` commands |
+| `connectionString` | The one-time connection URL | `postgres create`, `connection create`, `connection rotate` |
+| `isDefault` | Whether a database is its project's default | Databases |
+| `restoredFrom` | The database and backup a restore read | `postgres backup restore` |
+| `bucket` | A bucket: `id`, `name` | `bucket` commands |
+| `key` | A bucket access key | `bucket key` commands |
+| `build` | A build: `id`, and its details | `build` commands |
+| `domain` | A custom hostname of a service: `id`, `hostname`, and its state | `service domain` commands |
+| `heldBy` | Who holds a hostname another service has: `workspace`, `project`, `service`, `message` | Domains |
+| `variable` | An environment variable: `id`, `key`, `scope`, `source`, `isManagedBySystem`, `updatedAt` | `project env` commands |
+| `changed` | `false` when the command found the state it was asked for already in place, and changed nothing: a service or hostname that existed, a version already running or stopped | `service create`, `service domain add`, `service version start`, `stop` |
+| `action` | What a setup command did: `created` or `linked` | `project create`, `project link` |
+| `source` | Where something came from. Each command's schema lists its own values | `auth whoami`, variables, builds, `project transfer`'s recipient |
+| `status` | A resource's state. A string the Management API owns, unless the command's schema closes it | Resources |
+| `createdAt`, `updatedAt` | ISO 8601 times | Resources |
+
+### Composer's results
+
+Names in the results of Composer's commands (`deploy`, `deploy list`, `dev url`, `dev stop`, `emulator list`) and its deploy report.
+
+| Name | Meaning | Where |
+| --- | --- | --- |
+| `app` | The app's name: its root module's name, or `--name` | `deploy`, `dev stop`, the deploy report |
+| `environment` | The environment the command acted on, after the default | `deploy`, `dev stop`, the deploy report |
+| `nodes` | The app's nodes | `deploy`, `deploy list`, the deploy report |
+| `address` | A node's address: its path from the app name, joined by dots, such as `shop.catalog.database` | Every Composer command |
+| `kind` | On a node: what it is, such as `project`, `service`, `database`, `bucket` or `module`. On an entity: what it became, such as `compute-service`, `postgres-database`, `public-url` or `bucket`. Open sets the target names | Nodes, entities |
+| `entities` | What a node became on the platform: `kind`, `id`, and `url` and `details` (a map of strings) when there are any | `deploy`, the deploy report |
+| `platformId` | The id of the platform resource a node deployed to | `deploy list` |
+| `url` | An absolute address. For a database, its connection string; for a bucket, its S3 endpoint followed by `/<bucket>` | Entities, `dev url` |
+| `state` | A node's or instance's running state, as the emulator reports it | `dev url`, `emulator list` |
+| `runs` | What a service runs under `dev`: `artifact` or `dev-server` | `dev url` |
+| `stopped` | The nodes the command stopped | `dev stop` |
+| `emulators`, `running`, `instances`, `labels`, `id` | The local emulators, whether each runs, the instances it holds, their labels, and an emulator's or instance's id | `emulator list` |
+| `durationMs` | How long the command took, in milliseconds | `deploy` |
+| `version`, `outcome`, `failure` | The deploy report's format version (3); `succeeded` or `failed`; the diagnostic that failed it, in the engine's shape | The deploy report |
+
 ## Data lines
 
 Data lines are not JSON, but scripts read them, so their conventions are listed here too; the rules are in [output conventions](../product/output-conventions.md#data-lines). Fields are separated by a tab. In each field the engine writes a backslash as `\\`, a tab as `\t`, a newline as `\n` and a carriage return as `\r`, and an absent value as an empty field.

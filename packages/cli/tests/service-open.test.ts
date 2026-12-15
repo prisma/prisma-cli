@@ -20,7 +20,7 @@ describe("prisma service open", () => {
 
     expect(result.exitCode).toBe(0);
     expect(result.presented?.data).toEqual({
-      projectId: "proj_1",
+      project: { id: "proj_1", name: "acme-app" },
       service: { id: "svc_1", name: "hello-world" },
       url: "https://hello.prisma.app",
       opened: false,
@@ -176,7 +176,12 @@ describe("prisma service open", () => {
       throw new Error("expected a completed envelope");
     }
     expect(last.commandId).toBe("service.open");
-    expect(last.result).toMatchObject({ opened: false });
+    expect(last.result).toEqual({
+      project: { id: "proj_1", name: "acme-app" },
+      service: { id: "svc_1", name: "hello-world" },
+      liveUrl: "https://hello.prisma.app",
+      opened: false,
+    });
   });
 
   it("fails early with the engine sign-in error when unauthenticated", async () => {

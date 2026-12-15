@@ -1,6 +1,4 @@
-import { serializeList } from "../output/patterns";
 import type { EnvListResult, EnvScopeDescriptor } from "../types/app-env";
-import { stripVerboseContext } from "./verbose-context";
 
 export function scopeLabel(scope: EnvScopeDescriptor): string {
   if (scope.kind === "role") {
@@ -26,24 +24,15 @@ export function listTargetLabel(result: EnvListResult): string {
   return scopeLabel(result.scope);
 }
 
+/** `project env list --json`: a list, in the shape every list has. */
 export function serializeEnvList(result: EnvListResult) {
-  const serializable = stripVerboseContext(result);
-
   return {
-    projectId: serializable.projectId,
-    scope: serializable.scope,
-    target: serializable.target,
-    ...serializeList({
-      context: {
-        target: listTargetLabel(serializable),
-      },
-      items: serializable.variables.map((variable) => ({
-        noun: "variable",
-        label: `${variable.key} (${variable.source})`,
-        id: variable.id,
-        status: variable.isManagedBySystem ? "default" : null,
-      })),
-    }),
-    variables: serializable.variables,
+    context: {
+      project: result.project,
+      scope: result.scope,
+      target: result.target,
+    },
+    items: result.variables,
+    count: result.variables.length,
   };
 }

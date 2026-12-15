@@ -14,6 +14,7 @@ import type {
   EnvUpdateResult,
   EnvVariableMetadata,
 } from "../types/app-env";
+import { projectRef } from "../types/project";
 import {
   apiCallError,
   findVariableByNaturalKey,
@@ -122,8 +123,7 @@ export async function runEnvAddFile(
   return {
     command: "project.env.add",
     result: {
-      projectId,
-      verboseContext,
+      project: projectRef(verboseContext.project),
       scope: resolved.descriptor,
       variables,
       file: {
@@ -216,8 +216,7 @@ export async function runEnvUpdateFile(
   return {
     command: "project.env.update",
     result: {
-      projectId,
-      verboseContext,
+      project: projectRef(verboseContext.project),
       scope: resolved.descriptor,
       variables,
       file: {

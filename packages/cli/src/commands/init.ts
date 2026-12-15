@@ -25,6 +25,7 @@ import { hasSkillsSyncHook } from "../lib/skills/member-leftovers";
 import { readSkillsStatus } from "../lib/skills/status";
 import { syncSkills } from "../lib/skills/sync";
 import { getCliVersion } from "../lib/version";
+import { withoutNulls } from "../output/without-nulls";
 import {
   type AnchoredSkills,
   anchoredSkills,
@@ -1165,7 +1166,7 @@ function initPresentations(
   skills: Step<InitSkillsReport>,
 ): Presentations {
   return {
-    json: () => result,
+    json: () => withoutNulls(result),
     next: () => postinstall.next ?? [],
     stdout: noDataLines(
       "init writes files into the project; the card names them, and no value is left to pass on.",

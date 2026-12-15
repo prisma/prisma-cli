@@ -45,8 +45,7 @@ describe("prisma service list", () => {
     // A listing reports: it runs no steps and streams nothing.
     expect(result.events).toEqual([]);
     expect(result.presented?.data).toEqual({
-      projectId: "proj_1",
-      projectName: "acme-app",
+      project: { id: "proj_1", name: "acme-app" },
       branch: "main",
       services: [
         {
@@ -113,8 +112,7 @@ describe("prisma service list", () => {
 
     expect(result.exitCode).toBe(0);
     expect(result.presented?.data).toEqual({
-      projectId: "proj_1",
-      projectName: "acme-app",
+      project: { id: "proj_1", name: "acme-app" },
       branch: "main",
       services: [],
     });
@@ -211,7 +209,17 @@ describe("prisma service list", () => {
     }
     expect(frame.commandId).toBe("service.list");
     expect(frame.result).toMatchObject({
-      services: [{ id: "svc_1" }, { id: "svc_2" }],
+      context: {
+        project: { id: "proj_1", name: "acme-app" },
+        branch: { name: "main" },
+      },
+      items: [{ id: "svc_1", liveVersion: { id: "dep_2" } }, { id: "svc_2" }],
+      count: 2,
+    });
+    expect(JSON.parse(result.stdout).result.items[1]).toEqual({
+      id: "svc_2",
+      name: "worker",
+      region: "us-east-1",
     });
   });
 

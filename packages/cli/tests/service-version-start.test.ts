@@ -223,6 +223,7 @@ describe("prisma service version start", () => {
     expect(frame.commandId).toBe("service.version.start");
     expect(frame.result).toMatchObject({
       version: { id: "dep_1", status: "running" },
+      changed: true,
     });
   });
 

@@ -1,12 +1,3 @@
-import type { AuthWorkspace } from "./auth";
-import type { ProjectResolution, ProjectSummary } from "./project";
-
-export interface BucketResolvedContext {
-  workspace: AuthWorkspace;
-  project: ProjectSummary;
-  resolution: ProjectResolution;
-}
-
 export interface BucketSummary {
   id: string;
   name: string;
@@ -27,14 +18,12 @@ export interface BucketListResult {
   projectId: string;
   projectName: string;
   branchName: string | null;
-  verboseContext?: BucketResolvedContext;
   buckets: BucketSummary[];
 }
 
 export interface BucketCreateResult {
   projectId: string;
   projectName: string;
-  verboseContext?: BucketResolvedContext;
   bucket: BucketSummary;
 }
 

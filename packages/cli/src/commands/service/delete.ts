@@ -1,5 +1,6 @@
 import { defineCommand, flag } from "@prisma/cli-engine";
 import { ok } from "@prisma/cli-engine/protocol";
+import { projectRef } from "../../types/project";
 import { deleteFailedError, userCancelledError } from "./errors";
 import { deletePresentations } from "./presentation";
 import { destroyProgressReporter } from "./release";
@@ -82,7 +83,7 @@ export const serviceDeleteCommand = defineCommand({
     ctx.report({ kind: "step-finished", step: "delete", outcome: "ok" });
 
     const result: ServiceDeleteResult = {
-      projectId: state.projectId,
+      project: projectRef(state.target.project),
       branch: state.target.branch.name,
       service: toServiceSummary(deletedService),
       deleted: true,

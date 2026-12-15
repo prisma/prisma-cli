@@ -277,14 +277,17 @@ describe("prisma bucket list", () => {
       ok: true,
       commandId: "bucket.list",
       result: {
-        context: { project: "Billing" },
+        context: { project: { id: "proj_1", name: "Billing" } },
         items: [
-          { name: "assets", id: "bkt_1", status: "ready" },
+          {
+            name: "assets",
+            id: "bkt_1",
+            status: "ready",
+            branch: { id: "main" },
+          },
           { name: "uploads", id: "bkt_2", status: "creating" },
         ],
         count: 2,
-        projectId: "proj_1",
-        branchName: null,
       },
     });
   });
@@ -408,8 +411,7 @@ describe("prisma bucket create", () => {
       ok: true,
       commandId: "bucket.create",
       result: {
-        projectId: "proj_1",
-        projectName: "Billing",
+        project: { id: "proj_1", name: "Billing" },
         bucket: { id: "bkt_1", name: "assets" },
       },
     });
@@ -675,10 +677,9 @@ describe("prisma bucket key list", () => {
       ok: true,
       commandId: "bucket.key.list",
       result: {
-        context: { bucket: "bkt_1" },
-        items: [{ name: "ci-key", id: "bkey_1", status: null }],
+        context: { bucket: { id: "bkt_1" } },
+        items: [{ name: "ci-key", id: "bkey_1", role: "read_write" }],
         count: 1,
-        bucketId: "bkt_1",
       },
     });
   });
@@ -842,12 +843,11 @@ describe("prisma bucket key create", () => {
       ok: true,
       commandId: "bucket.key.create",
       result: {
-        bucketId: "bkt_1",
+        bucket: { id: "bkt_1", name: "assets" },
         key: { id: "bkey_1", name: "ci-key" },
         secretAccessKey: "s3cr3t",
         accessKeyId: "AKIAEXAMPLE",
         endpoint: "https://s3.prisma.io",
-        bucketName: "assets",
       },
     });
   });

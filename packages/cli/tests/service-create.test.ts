@@ -65,7 +65,7 @@ describe("prisma service create", () => {
     // One API call behind no progress reporting: the run streams nothing.
     expect(result.events).toEqual([]);
     expect(result.presented?.data).toEqual({
-      projectId: "proj_1",
+      project: { id: "proj_1", name: "acme-app" },
       branch: "main",
       service: {
         id: "svc_new",
@@ -413,8 +413,17 @@ describe("prisma service create", () => {
     }
     expect(frame.commandId).toBe("service.create");
     expect(frame.result).toMatchObject({
-      service: { id: "svc_new", liveUrl: null },
-      existing: false,
+      project: { id: "proj_1", name: "acme-app" },
+      branch: { name: "main" },
+      service: { id: "svc_new", name: "worker" },
+      changed: true,
+    });
+    // No live url and no live version until the first promote: left out
+    // of the JSON a script reads.
+    expect(JSON.parse(result.stdout).result.service).toEqual({
+      id: "svc_new",
+      name: "worker",
+      region: "eu-central-1",
     });
   });
 

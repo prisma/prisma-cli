@@ -283,6 +283,25 @@ describe("init", () => {
     },
   );
 
+  it("leaves an absent value out of the JSON, where the result reports null", async () => {
+    const root = await makeProjectRoot("init-");
+    await writeFile(
+      path.join(root, "package.json"),
+      `{\n  "name": "fixture-project",\n  "scripts": "oops"\n}\n`,
+      "utf8",
+    );
+
+    const run = await makeCli().run(["init", "--json"], { cwd: root });
+
+    expect(run.exitCode).toBe(0);
+    const printed = JSON.parse(run.stdout).result;
+    expect(printed.postinstall).toEqual({
+      outcome: "kept",
+      dependency: "skipped",
+    });
+    expect(run.stdout).not.toContain(":null");
+  });
+
   it("leaves a non-object scripts value untouched", async () => {
     const root = await makeProjectRoot("init-");
     await writeFile(
