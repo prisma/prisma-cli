@@ -7,22 +7,16 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { schemaFileFor } from "../src/result-schemas";
-import {
-  generateResultSchemas,
-  schemaKeywords,
-  UNDERSTOOD_KEYWORDS,
-} from "./result-schemas-lib";
+import { generateResultSchemas, schemaProblems } from "./result-schemas-lib";
 
 const outDir = path.resolve(process.argv[2] ?? "dist");
 const schemas = generateResultSchemas();
 const writes: Promise<void>[] = [];
 for (const [command, schema] of schemas) {
-  const unknown = [...schemaKeywords(schema)].filter(
-    (keyword) => !UNDERSTOOD_KEYWORDS.has(keyword),
-  );
-  if (unknown.length > 0) {
+  const problems = schemaProblems(schema);
+  if (problems.length > 0) {
     throw new Error(
-      `the schema of "${command}" uses ${unknown.join(", ")}, which the compatibility check does not compare`,
+      `the schema of "${command}" cannot be published: ${problems.join("; ")}`,
     );
   }
   const file = path.join(outDir, schemaFileFor(command));

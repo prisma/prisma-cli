@@ -32,7 +32,7 @@ export type ProjectSource =
 
 export interface ProjectResolution {
   projectSource: ProjectSource;
-  targetName?: string | null;
+  targetName?: string;
   targetNameSource?:
     | "explicit"
     | "local-pin"

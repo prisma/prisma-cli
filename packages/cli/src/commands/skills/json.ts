@@ -7,7 +7,7 @@
  *  as harnesses appear, so a reader must expect new names. */
 type AgentNameJson = string;
 
-export interface SkillsPackageJson {
+export interface SkillsPackageOutput {
   /** An installed package that ships skills. */
   package: string;
   version: string;
@@ -20,7 +20,7 @@ export interface SkillsSyncJson {
   /** The agents whose directories this run covered. Empty when the config
    *  records `agents: []`. */
   agents: AgentNameJson[];
-  packages: SkillsPackageJson[];
+  packages: SkillsPackageOutput[];
   /** Every skill name the installed packages ship. */
   skills: string[];
   /** Skills this run wrote. */
@@ -38,7 +38,7 @@ export interface SkillsSyncJson {
 export interface SkillsListJson {
   projectRoot: string;
   agents: AgentNameJson[];
-  packages: SkillsPackageJson[];
+  packages: SkillsPackageOutput[];
   skills: {
     skill: string;
     library: string;

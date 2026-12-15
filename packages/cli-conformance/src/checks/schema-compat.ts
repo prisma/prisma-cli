@@ -67,6 +67,14 @@ const HANDLED = new Set([
   "pattern",
 ]);
 
+/** Every keyword this comparison compares, or ignores as an annotation.
+ *  A schema meant for this comparison uses no other: a schema generator
+ *  checks its output against this set. */
+export const COMPARED_KEYWORDS: ReadonlySet<string> = new Set([
+  ...HANDLED,
+  ...ANNOTATIONS,
+]);
+
 type Node = { readonly [keyword: string]: unknown };
 
 interface Context {

@@ -3,28 +3,47 @@
  * checked against ADR 0008 rule 5: no field anywhere is `null`. An
  * absent value is left out instead.
  *
- * It is also checked against the command's published JSON Schema, when
- * the command has one: what the code prints is what the schema says.
+ * It is also checked against a closed copy of the command's JSON Schema,
+ * when the command has one: the command prints its named type, and no
+ * field the type does not declare.
  *
  * `auth whoami`, `project show` and `auth workspace use`'s
  * `workspace.name` still write `null` until create-prisma reads an
  * absent field; their tests name the paths in `allowNull`.
  */
-import { existsSync, readFileSync } from "node:fs";
-import path from "node:path";
 import Ajv2020, { type ValidateFunction } from "ajv/dist/2020";
 import { expect } from "vitest";
+import {
+  closedSchema,
+  generateResultSchemas,
+} from "../../scripts/result-schemas-lib";
 import {
   RESULT_TYPES,
   type ResultCommandPath,
   schemaFileFor,
 } from "../../src/result-schemas";
 
-const DIST = path.resolve(import.meta.dirname, "../../dist");
 const ajv = new Ajv2020({ strict: false, allErrors: true });
-const validators = new Map<ResultCommandPath, ValidateFunction>();
+let validators: Map<ResultCommandPath, ValidateFunction> | undefined;
 
-/** Where `result` breaks the command's published schema; none for a
+/** A closed copy of each command's schema, generated from the current
+ *  types once per test worker, so a single test file checks against the
+ *  code as it is, and a field the type does not declare fails. */
+function validatorFor(command: ResultCommandPath): ValidateFunction {
+  validators ??= new Map(
+    [...generateResultSchemas()].map(([path, schema]) => [
+      path,
+      ajv.compile(closedSchema(schema) as Record<string, unknown>),
+    ]),
+  );
+  const validate = validators.get(command);
+  if (validate === undefined) {
+    throw new Error(`no schema was generated for "${command}"`);
+  }
+  return validate;
+}
+
+/** Where `result` breaks the command's closed schema; none for a
  *  command that publishes no schema. */
 function schemaErrors(
   command: string | undefined,
@@ -33,22 +52,6 @@ function schemaErrors(
   if (command === undefined || !(command in RESULT_TYPES)) return [];
   const validate = validatorFor(command as ResultCommandPath);
   return validate(result) ? [] : (validate.errors ?? []);
-}
-
-/** The validator for a command's published schema, built from dist: the
- *  package's test script builds first. */
-function validatorFor(command: ResultCommandPath): ValidateFunction {
-  const cached = validators.get(command);
-  if (cached !== undefined) return cached;
-  const file = path.join(DIST, schemaFileFor(command));
-  if (!existsSync(file)) {
-    throw new Error(
-      `${schemaFileFor(command)} is not built: run \`pnpm --filter @prisma/cli build\` first`,
-    );
-  }
-  const validate = ajv.compile(JSON.parse(readFileSync(file, "utf8")));
-  validators.set(command, validate);
-  return validate;
 }
 
 /** Parsed JSON, read field by field in assertions. */
@@ -73,7 +76,7 @@ export function printedResult(
   const command = envelope.commandId?.replaceAll(".", " ");
   expect(
     schemaErrors(command, result),
-    `the result does not match its published schema, ${command === undefined ? "" : schemaFileFor(command as ResultCommandPath)}`,
+    `the result is not exactly its type, per ${command === undefined ? "" : schemaFileFor(command as ResultCommandPath)}`,
   ).toEqual([]);
   expect(nullPaths(result, "result")).toEqual(
     (options.allowNull ?? []).filter((path) =>

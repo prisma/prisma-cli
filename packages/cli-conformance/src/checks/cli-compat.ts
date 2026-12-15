@@ -21,6 +21,7 @@ import {
 } from "./schema-compat";
 
 export type { JsonSchema } from "./schema-compat";
+export { COMPARED_KEYWORDS } from "./schema-compat";
 
 export type Maturity = "ga" | "rc" | "preview" | "ea";
 
