@@ -714,7 +714,7 @@ The engine ships its JSON Schemas (draft 2020-12) as files, so a reader in any l
 - `@prisma/cli-engine/schemas/diagnostic.schema.json`: one diagnostic
 - `@prisma/cli-engine/schemas/command-list.schema.json`: the `result` of `--help --json`
 
-The same four documents are exported as values from `@prisma/cli-engine/schemas` (`envelopeSchema`, `streamEventSchema`, `diagnosticSchema`, `commandListSchema`). They accept fields they do not declare, because a later 8.x release may add one, and accept any value in the open sets: a diagnostic's `code`, a next action's `kind`, and an event's `kind`. Each command's own result schema is a JSON Schema file that the package owning the command exports, such as `@prisma/orm-toolchain/cli/init-output.schema.json`, and the command list names it in `outputSchema`.
+The same four documents are exported as values from `@prisma/cli-engine/schemas` (`envelopeSchema`, `streamEventSchema`, `diagnosticSchema`, `commandListSchema`). They accept fields they do not declare, because a later 8.x release may add one, and accept any value in the open sets: a diagnostic's `code`, a next action's `kind`, and an event's `kind`. Each command's own result schema is a JSON Schema file that the package owning the command exports, such as `@prisma/orm-toolchain/cli/orm-init-output.schema.json`, and the command list names it in `outputSchema`.
 
 ## Data Conventions
 
