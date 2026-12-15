@@ -55,9 +55,7 @@ export async function listProjectBranches(
         gitName: branch.gitName,
         isDefault: branch.isDefault,
         role: branch.role,
-        variableGroup:
-          (branch as { variableGroup?: BranchVariableGroup | null })
-            .variableGroup ?? null,
+        variableGroup: branch.variableGroup,
       })),
     );
     cursor = data.pagination.hasMore

@@ -1,11 +1,6 @@
 // biome-ignore-all lint/performance/noAwaitInLoops: Variable list pagination requests must run sequentially.
-/** Typed wrappers for the variable group and variable endpoints, which the
- *  published @prisma/management-api-sdk does not have yet.
- *
- *  Rather than cast at every call site, this module holds one typed
- *  boundary: local interfaces match the OpenAPI contract, and `send` casts
- *  once to call the raw client.
- */
+/** Calls to the variable group and variable endpoints, which return
+ *  their expected failures as typed errors. */
 import { CliStructuredError } from "@prisma/cli-engine/protocol";
 import type { ManagementApiClient } from "@prisma/management-api-sdk";
 import {
@@ -70,11 +65,6 @@ export interface ReceivedVariable {
     | { type: "service"; serviceId: string };
 }
 
-interface Page<T> {
-  data: T[];
-  pagination: { nextCursor: string | null; hasMore: boolean };
-}
-
 // ---------------------------------------------------------------------------
 // Tagged error types for expected API failures
 // ---------------------------------------------------------------------------
@@ -118,39 +108,8 @@ export type VariableApiErrors =
   | UnhandledException;
 
 // ---------------------------------------------------------------------------
-// Internal helpers for sending requests and constructing typed errors
+// Internal helpers that construct typed errors
 // ---------------------------------------------------------------------------
-
-interface ApiResponse<T> {
-  data?: T;
-  error?: unknown;
-  response?: Response;
-}
-
-interface RequestOptions {
-  params: {
-    path: Record<string, string>;
-    query?: Record<string, string>;
-  };
-  body?: unknown;
-  signal: AbortSignal;
-}
-
-/** Sends one request through the raw client. A rejection is a cancellation,
- *  a structured error from the client, or a bug, so it is kept unchanged in
- *  an UnhandledException. */
-function send<T>(
-  client: ManagementApiClient,
-  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
-  path: string,
-  options: RequestOptions,
-): Promise<Result<ApiResponse<T>, UnhandledException>> {
-  return Result.tryPromise(
-    () =>
-      // biome-ignore lint/suspicious/noExplicitAny: these API paths and fields are not in the published SDK yet
-      (client as any)[method](path, options) as Promise<ApiResponse<T>>,
-  );
-}
 
 const GROUPS_NOT_ENABLED_MESSAGE =
   "Variable groups are not enabled for this workspace";
@@ -340,11 +299,11 @@ export function listVariableGroups(
 > {
   return Result.gen(async function* () {
     const { data, error, response } = yield* Result.await(
-      send<Page<VariableGroup>>(
-        client,
-        "GET",
-        "/v1/projects/{projectId}/variable-groups",
-        { params: { path: { projectId } }, signal },
+      Result.tryPromise(() =>
+        client.GET("/v1/projects/{projectId}/variable-groups", {
+          params: { path: { projectId } },
+          signal,
+        }),
       ),
     );
     if (error || !data) {
@@ -371,11 +330,11 @@ export function getVariableGroup(
 > {
   return Result.gen(async function* () {
     const { data, error, response } = yield* Result.await(
-      send<{ data: VariableGroup }>(
-        client,
-        "GET",
-        "/v1/projects/{projectId}/variable-groups/{groupName}",
-        { params: { path: { projectId, groupName } }, signal },
+      Result.tryPromise(() =>
+        client.GET("/v1/projects/{projectId}/variable-groups/{groupName}", {
+          params: { path: { projectId, groupName } },
+          signal,
+        }),
       ),
     );
     if (error || !data) {
@@ -406,15 +365,12 @@ export function createVariableGroup(
 > {
   return Result.gen(async function* () {
     const { data, error, response } = yield* Result.await(
-      send<{ data: VariableGroup }>(
-        client,
-        "POST",
-        "/v1/projects/{projectId}/variable-groups",
-        {
+      Result.tryPromise(() =>
+        client.POST("/v1/projects/{projectId}/variable-groups", {
           params: { path: { projectId: input.projectId } },
           body: { name: input.name, rule: input.rule },
           signal,
-        },
+        }),
       ),
     );
     if (error || !data) {
@@ -447,15 +403,12 @@ export function updateVariableGroup(
 > {
   return Result.gen(async function* () {
     const { data, error, response } = yield* Result.await(
-      send<{ data: VariableGroup }>(
-        client,
-        "PATCH",
-        "/v1/projects/{projectId}/variable-groups/{groupName}",
-        {
+      Result.tryPromise(() =>
+        client.PATCH("/v1/projects/{projectId}/variable-groups/{groupName}", {
           params: { path: { projectId, groupName } },
           body: patch,
           signal,
-        },
+        }),
       ),
     );
     if (error || !data) {
@@ -486,11 +439,11 @@ export function deleteVariableGroup(
 > {
   return Result.gen(async function* () {
     const { error, response } = yield* Result.await(
-      send<never>(
-        client,
-        "DELETE",
-        "/v1/projects/{projectId}/variable-groups/{groupName}",
-        { params: { path: { projectId, groupName } }, signal },
+      Result.tryPromise(() =>
+        client.DELETE("/v1/projects/{projectId}/variable-groups/{groupName}", {
+          params: { path: { projectId, groupName } },
+          signal,
+        }),
       ),
     );
     if (error || !response?.ok) {
@@ -548,18 +501,16 @@ export function listGroupVariables(
     const collected: BranchVariable[] = [];
     let cursor: string | undefined;
     do {
+      const query = cursor === undefined ? {} : { cursor };
       const { data, error, response } = yield* Result.await(
-        send<Page<BranchVariable>>(
-          client,
-          "GET",
-          "/v1/projects/{projectId}/variable-groups/{groupName}/variables",
-          {
-            params: {
-              path: { projectId, groupName },
-              query: cursor === undefined ? {} : { cursor },
+        Result.tryPromise(() =>
+          client.GET(
+            "/v1/projects/{projectId}/variable-groups/{groupName}/variables",
+            {
+              params: { path: { projectId, groupName }, query },
+              signal,
             },
-            signal,
-          },
+          ),
         ),
       );
       if (error || !data) {
@@ -590,11 +541,11 @@ export function getGroupVariable(
 > {
   return Result.gen(async function* () {
     const { data, error, response } = yield* Result.await(
-      send<{ data: BranchVariable }>(
-        client,
-        "GET",
-        "/v1/projects/{projectId}/variable-groups/{groupName}/variables/{key}",
-        { params: { path: { projectId, groupName, key } }, signal },
+      Result.tryPromise(() =>
+        client.GET(
+          "/v1/projects/{projectId}/variable-groups/{groupName}/variables/{key}",
+          { params: { path: { projectId, groupName, key } }, signal },
+        ),
       ),
     );
     if (response?.status === 404) {
@@ -627,15 +578,15 @@ export function setGroupVariable(
 > {
   return Result.gen(async function* () {
     const { data, error, response } = yield* Result.await(
-      send<{ data: BranchVariable }>(
-        client,
-        "PUT",
-        "/v1/projects/{projectId}/variable-groups/{groupName}/variables/{key}",
-        {
-          params: { path: { projectId, groupName, key } },
-          body: { value },
-          signal,
-        },
+      Result.tryPromise(() =>
+        client.PUT(
+          "/v1/projects/{projectId}/variable-groups/{groupName}/variables/{key}",
+          {
+            params: { path: { projectId, groupName, key } },
+            body: { value },
+            signal,
+          },
+        ),
       ),
     );
     if (error || !data) {
@@ -661,11 +612,11 @@ export function deleteGroupVariable(
 > {
   return Result.gen(async function* () {
     const { error, response } = yield* Result.await(
-      send<never>(
-        client,
-        "DELETE",
-        "/v1/projects/{projectId}/variable-groups/{groupName}/variables/{key}",
-        { params: { path: { projectId, groupName, key } }, signal },
+      Result.tryPromise(() =>
+        client.DELETE(
+          "/v1/projects/{projectId}/variable-groups/{groupName}/variables/{key}",
+          { params: { path: { projectId, groupName, key } }, signal },
+        ),
       ),
     );
     if (response?.status === 404) {
@@ -698,17 +649,17 @@ export function listReceivedVariables(
   return Result.gen(async function* () {
     const { data, error, response } = yield* Result.await(
       "serviceId" in target
-        ? send<Page<ReceivedVariable>>(
-            client,
-            "GET",
-            "/v1/services/{serviceId}/variables",
-            { params: { path: { serviceId: target.serviceId } }, signal },
+        ? Result.tryPromise(() =>
+            client.GET("/v1/services/{serviceId}/variables", {
+              params: { path: { serviceId: target.serviceId } },
+              signal,
+            }),
           )
-        : send<Page<ReceivedVariable>>(
-            client,
-            "GET",
-            "/v1/branches/{branchId}/variables",
-            { params: { path: { branchId: target.branchId } }, signal },
+        : Result.tryPromise(() =>
+            client.GET("/v1/branches/{branchId}/variables", {
+              params: { path: { branchId: target.branchId } },
+              signal,
+            }),
           ),
     );
     if (error || !data) {
