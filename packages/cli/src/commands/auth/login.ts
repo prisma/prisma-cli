@@ -122,6 +122,9 @@ function presentationsFor(
 
 export const authLoginCommand = defineCommand({
   managesCredentials: true,
+  // The person signs in at a URL while the command waits; a script
+  // without a browser must be able to read it from the stream.
+  streams: true,
   args: {
     flags: {
       uiContext: flag.enum({

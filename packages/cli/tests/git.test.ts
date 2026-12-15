@@ -530,6 +530,44 @@ describe("prisma git connect", () => {
     ).toMatchObject({ providerRepositoryId: 42, installationId: "scm_1" });
   });
 
+  it("under --json, prints the install URL while it waits, then the result", async () => {
+    let repositoryListCalls = 0;
+    const result = await makeCli(
+      gitClient({
+        routes: {
+          ...INSTALL_INTENT_ROUTE,
+          "GET /v1/scm-installations/{installationId}/repositories": () => {
+            repositoryListCalls += 1;
+            return {
+              data: {
+                data: repositoryListCalls > 2 ? [SCM_REPOSITORY] : [],
+                pagination: { hasMore: false, nextCursor: null },
+              },
+            };
+          },
+        },
+      }),
+    ).run(["git", "connect", REPO_URL, "--json"], {
+      cwd: await pinnedCwd(),
+      isTty: INTERACTIVE,
+      env: { PRISMA_CLI_GITHUB_INSTALL_POLL_INTERVAL_MS: "1" },
+    });
+
+    expect(result.exitCode).toBe(0);
+    const lines = result.stdout
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as { kind?: string; url?: string });
+    expect(lines[0]?.kind).toBe("start");
+    expect(lines).toContainEqual(
+      expect.objectContaining({ kind: "endpoint", url: INSTALL_URL }),
+    );
+    expect(lines.at(-1)).toMatchObject({
+      kind: "result",
+      envelope: { ok: true },
+    });
+  });
+
   it("stops polling at the configured timeout", async () => {
     let polls = 0;
     const intervals: number[] = [];

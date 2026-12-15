@@ -189,6 +189,33 @@ describe("auth login", () => {
     expect(JSON.stringify(resultOf(result))).not.toContain("uiContext");
   });
 
+  it("under --json, prints the verification URL while it waits, then the result", async () => {
+    vi.mocked(performLogin).mockImplementation(
+      async (_env, _signal, options) => {
+        options?.onVerificationUrl?.("https://auth.test.invalid/verify");
+        return credentialFor("ws_1");
+      },
+    );
+    const result = await makeCli().run(["auth", "login", "--json"]);
+
+    expect(result.exitCode).toBe(0);
+    const lines = result.stdout
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as { kind?: string; url?: string });
+    expect(lines[0]?.kind).toBe("start");
+    expect(lines).toContainEqual(
+      expect.objectContaining({
+        kind: "endpoint",
+        url: "https://auth.test.invalid/verify",
+      }),
+    );
+    expect(lines.at(-1)).toMatchObject({
+      kind: "result",
+      envelope: { ok: true },
+    });
+  });
+
   it.each([
     ["unknown"],
     [],
