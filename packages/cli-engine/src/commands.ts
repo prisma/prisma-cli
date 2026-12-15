@@ -144,6 +144,18 @@ export interface SpawnDeclarations {
 }
 
 /**
+ * How a result command prints JSON. Without either, `--json` prints one
+ * envelope and nothing else. `streams` prints the command's events, one
+ * per line, between a `start` event and a `result` event holding the
+ * envelope. `runsUntilStopped` streams too, and makes SIGINT or SIGTERM
+ * the command's normal end: it settles `ok: true` with 130 or 143.
+ */
+export interface OutputDeclarations {
+  readonly streams?: true;
+  readonly runsUntilStopped?: true;
+}
+
+/**
  * A statement the command may ask for with ctx.prompt.statement. Its
  * key is the verb, one lowercase word, and the command alone accepts
  * `--<verb>` followed by `arity` values, repeatable, to answer it. The
@@ -209,6 +221,10 @@ export interface CommandDefinition<
 
   /** See SpawnDeclarations. */
   readonly maySpawn: boolean;
+
+  /** See OutputDeclarations. True whenever runsUntilStopped is. */
+  readonly streams: boolean;
+  readonly runsUntilStopped: boolean;
 
   /**
    * A CAPABILITY, not a need: when true, ctx.packages appears on the
@@ -301,7 +317,8 @@ export function defineCommand<
       TManagesCredentials,
       TInstallsPackages
     >;
-  } & SpawnDeclarations,
+  } & SpawnDeclarations &
+    OutputDeclarations,
 ): CommandDefinition<
   TFlags,
   TPositionals,
@@ -319,6 +336,8 @@ export function defineCommand<
     managesCredentials: (def.managesCredentials ??
       false) as TManagesCredentials,
     maySpawn: def.maySpawn ?? false,
+    streams: def.streams === true || def.runsUntilStopped === true,
+    runsUntilStopped: def.runsUntilStopped === true,
     installsPackages: (def.installsPackages ?? false) as TInstallsPackages,
     statements: Object.freeze({ ...def.statements }),
     handler: def.handler,
@@ -356,6 +375,9 @@ export interface SessionCommandDefinition<
   readonly needs: CommandNeeds<TConfig>;
   /** See SpawnDeclarations. */
   readonly maySpawn: boolean;
+  /** A session always streams and runs until stopped. */
+  readonly streams: true;
+  readonly runsUntilStopped: true;
   readonly handler: (
     args: Args<TFlags, TPositionals>,
     ctx: CommandContext<TConfig>,
@@ -395,6 +417,8 @@ export function defineSessionCommand<
     args: normalizeArgs(def.args),
     needs: normalizeNeeds(def.needs),
     maySpawn: def.maySpawn ?? false,
+    streams: true as const,
+    runsUntilStopped: true as const,
     handler: def.handler,
   });
 }
@@ -419,6 +443,9 @@ export interface ServerCommandDefinition<
   /** Always false — a server command owns stdio already. Normalized so
    *  every definition carries the field and callers read it directly. */
   readonly maySpawn: false;
+  /** Always false: a server command prints no JSON of the engine's. */
+  readonly streams: false;
+  readonly runsUntilStopped: false;
   readonly handler: (
     args: Args<TFlags, Record<never, PositionalSpec<unknown>>>,
     io: {
@@ -456,6 +483,8 @@ export function defineServerCommand<
     args: normalizeArgs(def.args),
     needs: normalizeNeeds(def.needs),
     maySpawn: false as const,
+    streams: false as const,
+    runsUntilStopped: false as const,
     handler: def.handler,
   });
 }
@@ -491,7 +520,14 @@ export type AnyCommand =
       "handler"
     > & { readonly handler: unknown });
 
+/** The version of the envelope, event and diagnostic shapes. It
+ *  changes only in a major release of the CLI. */
+export const FORMAT_VERSION = 1;
+
+/** Key order in output: formatVersion, ok, commandId, exitCode, result
+ *  or error, diagnostics, nextActions. */
 export interface CompletedEnvelope<T = unknown> {
+  readonly formatVersion: typeof FORMAT_VERSION;
   /**
    * ok = COMPLETED (the command executed to its end). A completed
    * result may still carry findings and a non-zero exit code — bad
@@ -503,17 +539,22 @@ export interface CompletedEnvelope<T = unknown> {
    * ('project.env.add'). The schema-dispatch key for machine consumers.
    */
   readonly commandId: string;
-  readonly result: T;
+  /** The process's exit code. */
   readonly exitCode: number;
+  /** Always an object: a command with nothing to report has `{}`. */
+  readonly result: T;
   /** The recorded findings, verbatim from the presented outcome. */
   readonly diagnostics: readonly Diagnostic[];
   readonly nextActions: readonly NextAction[];
 }
 
 export interface ErroredEnvelope {
+  readonly formatVersion: typeof FORMAT_VERSION;
   /** ok = false: the command did NOT complete. */
   readonly ok: false;
   readonly commandId: string;
+  /** The process's exit code. */
+  readonly exitCode: number;
   /**
    * The PRIMARY error — what aborted the command. Severity 'error' by
    * definition. A thrown CliStructuredError serializes to exactly this
@@ -528,3 +569,5 @@ export interface ErroredEnvelope {
    */
   readonly nextActions: readonly NextAction[];
 }
+
+export type Envelope = CompletedEnvelope | ErroredEnvelope;

@@ -57,9 +57,11 @@ describe("structured output for commands that may spawn", () => {
 
     expect(result.exitCode).toBe(0);
     expect(result.json).toHaveLength(1);
-    expect(result.json[0]).toMatchObject({
-      kind: "result",
-      envelope: { ok: true, commandId: "converge", result: null, exitCode: 0 },
+    expect(result.envelope).toMatchObject({
+      ok: true,
+      commandId: "converge",
+      result: {},
+      exitCode: 0,
     });
     expect(result.spawns[0]?.output).toBe("diagnostic");
   });
@@ -118,14 +120,11 @@ describe("structured output for commands that may spawn", () => {
     const result = await cli.run(["deploy", "--json"]);
 
     expect(result.exitCode).toBe(0);
-    expect(result.json.at(-1)).toMatchObject({
-      kind: "result",
-      envelope: {
-        ok: true,
-        result: {
-          summary: {
-            nodes: [{ address: "https://my-app.prisma.build" }],
-          },
+    expect(result.envelope).toMatchObject({
+      ok: true,
+      result: {
+        summary: {
+          nodes: [{ address: "https://my-app.prisma.build" }],
         },
       },
     });
@@ -179,14 +178,11 @@ describe("the child's status", () => {
     const result = await cli.run(["converge", "--json"]);
 
     expect(result.exitCode).toBe(130);
-    expect(result.json.at(-1)).toMatchObject({
-      kind: "result",
-      envelope: {
-        ok: false,
-        error: {
-          code: "CLI.CHILD_PROCESS_FAILED",
-          meta: { exitCode: null, signal: "SIGINT" },
-        },
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      error: {
+        code: "CLI.CHILD_PROCESS_FAILED",
+        meta: { exitCode: null, signal: "SIGINT" },
       },
     });
   });
@@ -224,13 +220,11 @@ describe("the child's status", () => {
     const result = await cli.run(["dev", "--json"]);
 
     expect(result.exitCode).toBe(5);
-    expect(result.json.at(-1)).toMatchObject({
-      envelope: {
-        ok: false,
-        error: {
-          code: "CLI.CHILD_PROCESS_FAILED",
-          meta: { exitCode: 5, signal: null },
-        },
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      error: {
+        code: "CLI.CHILD_PROCESS_FAILED",
+        meta: { exitCode: 5, signal: null },
       },
     });
   });
@@ -1298,9 +1292,10 @@ describe("the settlement bypass is fenced to declaring commands", () => {
     const result = await cli.run(["undeclared", "--json"]);
 
     expect(result.exitCode).toBe(1);
-    const resultFrames = result.json.filter((frame) => frame.kind === "result");
-    expect(resultFrames).toHaveLength(1);
-    expect(JSON.stringify(resultFrames[0])).toContain("CLI.INTERNAL_ERROR");
+    expect(result.json).toHaveLength(1);
+    expect(result.envelope).toMatchObject({
+      error: { code: "CLI.INTERNAL_ERROR" },
+    });
   });
 
   test("a session command without maySpawn is fenced the same way", async () => {
@@ -1408,17 +1403,15 @@ describe("next actions on a child-status settlement", () => {
     const result = await cli.run(["hinting", "--json"]);
 
     expect(result.exitCode).toBe(3);
-    expect(result.json.at(-1)).toMatchObject({
-      envelope: {
-        ok: false,
-        error: { code: "CLI.CHILD_PROCESS_FAILED" },
-        nextActions: [
-          {
-            kind: "run-command",
-            command: "alchemy deploy ./entry.ts",
-          },
-        ],
-      },
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      error: { code: "CLI.CHILD_PROCESS_FAILED" },
+      nextActions: [
+        {
+          kind: "run-command",
+          command: "alchemy deploy ./entry.ts",
+        },
+      ],
     });
   });
 });
@@ -1434,13 +1427,11 @@ describe("unknown terminations are never success", () => {
     const result = await cli.run(["converge", "--json"]);
 
     expect(result.exitCode).toBe(1);
-    expect(result.json.at(-1)).toMatchObject({
-      envelope: {
-        ok: false,
-        error: {
-          code: "CLI.CHILD_PROCESS_FAILED",
-          summary: "The delegated process exited with code unknown.",
-        },
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      error: {
+        code: "CLI.CHILD_PROCESS_FAILED",
+        summary: "The delegated process exited with code unknown.",
       },
     });
   });

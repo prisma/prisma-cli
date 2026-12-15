@@ -53,7 +53,6 @@ const FIXTURES = realpathSync(join(TESTS_DIR, "fixtures", "config"));
 // use temp directories outside the repository instead.
 
 const EPOCH = () => new Date(0);
-const T0 = "1970-01-01T00:00:00.000Z";
 
 /** In a temp directory outside the repository: an anchor with no
  *  config anywhere yields an empty chain and no error. */
@@ -591,12 +590,12 @@ describe("top-level keys that are not sections", { timeout: 60_000 }, () => {
     const run = await cli.run(["show", "--json"]);
     expect(run.exitCode).toBe(2);
     expect(ran.value).toBe(false);
-    const frame = run.json[0];
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = run.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error(`expected an errored result frame, got ${run.stderr}`);
     }
     const path = join(FIXTURES, "marked", "prisma.config.ts");
-    expect(frame.envelope.error).toEqual({
+    expect(frame.error).toEqual({
       code: "CLI.CONFIG_UNKNOWN_SECTION",
       severity: "error",
       summary: `${path} has a top-level key 'other', which is not a config section this CLI recognises.`,
@@ -1215,17 +1214,13 @@ describe("needs.config", { timeout: 60_000 }, () => {
     expect(run.exitCode).toBe(0);
     expect(run.json).toEqual([
       {
-        kind: "result",
-        envelope: {
-          ok: true,
-          commandId: "show",
-          result: { greeting: "hi" },
-          exitCode: 0,
-          diagnostics: [],
-          nextActions: [],
-        },
+        formatVersion: 1,
+        ok: true,
         commandId: "show",
-        timestamp: T0,
+        result: { greeting: "hi" },
+        exitCode: 0,
+        diagnostics: [],
+        nextActions: [],
       },
     ]);
   });
@@ -1256,36 +1251,15 @@ describe("needs.config", { timeout: 60_000 }, () => {
     expect(ran.value).toBe(false);
     expect(run.json).toEqual([
       {
-        kind: "result",
-        envelope: {
-          ok: false,
-          commandId: "show",
-          error: {
-            code: "CLI.CONFIG_SECTION_INVALID",
-            severity: "error",
-            // The harness seeds the config in the run's cwd ("/").
-            summary: `The 'toy' section of ${resolve("/", CONFIG_FILE_NAME)} is invalid.`,
-            nextActions: [
-              {
-                kind: "user-choice",
-                label:
-                  "Fix the reported problems in that section, then run the command again.",
-              },
-            ],
-          },
-          diagnostics: [
-            {
-              code: "TOY.GREETING_INVALID",
-              severity: "error",
-              summary: "toy.greeting must be a string.",
-              nextActions: [
-                {
-                  kind: "user-choice",
-                  label: "Set toy.greeting to a string in prisma.config.ts.",
-                },
-              ],
-            },
-          ],
+        formatVersion: 1,
+        exitCode: 2,
+        ok: false,
+        commandId: "show",
+        error: {
+          code: "CLI.CONFIG_SECTION_INVALID",
+          severity: "error",
+          // The harness seeds the config in the run's cwd ("/").
+          summary: `The 'toy' section of ${resolve("/", CONFIG_FILE_NAME)} is invalid.`,
           nextActions: [
             {
               kind: "user-choice",
@@ -1294,8 +1268,26 @@ describe("needs.config", { timeout: 60_000 }, () => {
             },
           ],
         },
-        commandId: "show",
-        timestamp: T0,
+        diagnostics: [
+          {
+            code: "TOY.GREETING_INVALID",
+            severity: "error",
+            summary: "toy.greeting must be a string.",
+            nextActions: [
+              {
+                kind: "user-choice",
+                label: "Set toy.greeting to a string in prisma.config.ts.",
+              },
+            ],
+          },
+        ],
+        nextActions: [
+          {
+            kind: "user-choice",
+            label:
+              "Fix the reported problems in that section, then run the command again.",
+          },
+        ],
       },
     ]);
   });
@@ -1326,12 +1318,12 @@ describe("needs.config", { timeout: 60_000 }, () => {
     });
     const run = await cli.run(["show", "--json"]);
     expect(run.exitCode).toBe(1);
-    const frame = run.json[0];
-    if (frame.kind !== "result" || frame.envelope.ok) {
+    const frame = run.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored result frame");
     }
-    expect(frame.envelope.error.code).toBe("CLI.INTERNAL_ERROR");
-    expect(frame.envelope.error.summary).toContain(
+    expect(frame.error.code).toBe("CLI.INTERNAL_ERROR");
+    expect(frame.error.summary).toContain(
       "'toy' config section validator threw",
     );
   });
@@ -1400,7 +1392,7 @@ describe("needs.config", { timeout: 60_000 }, () => {
     expect(exitCode).toBe(0);
     expect(reads.value).toBe(0);
     const frame = JSON.parse(stdout().trim());
-    expect(frame.envelope.ok).toBe(true);
+    expect(frame.ok).toBe(true);
   });
 
   test("the same unmarked config fails a config-needing command early with exit 2", async () => {
@@ -1419,8 +1411,8 @@ describe("needs.config", { timeout: 60_000 }, () => {
     expect(ran.value).toBe(false);
     expect(reads.value).toBe(1);
     const frame = JSON.parse(stdout().trim());
-    expect(frame.envelope.ok).toBe(false);
-    expect(frame.envelope.error.code).toBe("CLI.CONFIG_MISSING_MARKER");
+    expect(frame.ok).toBe(false);
+    expect(frame.error.code).toBe("CLI.CONFIG_MISSING_MARKER");
   });
 
   test("loadConfig output feeds the engine: disk to ctx.config end to end", async () => {
@@ -1519,11 +1511,11 @@ describe("sections merge per key over the chain", { timeout: 60_000 }, () => {
   }
 
   function erroredEnvelope(run: Awaited<ReturnType<TestCli["run"]>>) {
-    const frame = run.json[run.json.length - 1];
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = run.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error(`expected an errored result frame, got ${run.stderr}`);
     }
-    return frame.envelope;
+    return frame;
   }
 
   test("the nearest file's key shadows the ancestor's; unwritten keys fall through", async () => {
@@ -1959,14 +1951,14 @@ describe("--config on the command line", { timeout: 60_000 }, () => {
     const { cli, asked } = spyingCli();
     const [command, ...rest] = argv;
     const run = await cli.run([command, "--json", ...rest]);
-    const frame = run.json[0];
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = run.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error(`expected an errored result frame, got ${run.stderr}`);
     }
     return {
       exitCode: run.exitCode,
-      code: frame.envelope.error.code,
-      summary: frame.envelope.error.summary,
+      code: frame.error.code,
+      summary: frame.error.summary,
       asked,
     };
   }
@@ -2028,12 +2020,12 @@ describe("--config on the command line", { timeout: 60_000 }, () => {
     const cli = createTestCli({ commands: { echo } });
     const run = await cli.run(["echo", "--json", "--message", "--config="]);
     expect(run.exitCode).toBe(2);
-    const frame = run.json[0];
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = run.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error(`expected an errored result frame, got ${run.stderr}`);
     }
-    expect(frame.envelope.error.code).toBe("CLI.INVALID_ARGUMENTS");
-    expect(frame.envelope.error.summary).toBe(
+    expect(frame.error.code).toBe("CLI.INVALID_ARGUMENTS");
+    expect(frame.error.summary).toBe(
       "--config needs a path, and was given an empty value",
     );
   });
@@ -2153,17 +2145,13 @@ describe("warnings on a successful section validation", {
     );
     expect(run.json).toEqual([
       {
-        kind: "result",
-        envelope: {
-          ok: true,
-          commandId: "show",
-          result: { greeting: "hi" },
-          exitCode: 0,
-          diagnostics: [],
-          nextActions: [],
-        },
+        formatVersion: 1,
+        ok: true,
         commandId: "show",
-        timestamp: T0,
+        result: { greeting: "hi" },
+        exitCode: 0,
+        diagnostics: [],
+        nextActions: [],
       },
     ]);
   });

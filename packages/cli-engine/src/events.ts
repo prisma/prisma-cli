@@ -1,4 +1,4 @@
-import type { CompletedEnvelope, ErroredEnvelope } from "./commands";
+import type { Envelope, FORMAT_VERSION } from "./commands";
 import type { NextAction } from "./protocol";
 
 /**
@@ -86,16 +86,25 @@ export type EngineEvent =
     };
 
 /**
- * json mode emits one StreamEvent per line: the handler's events,
- * flattened with the stream metadata, then exactly one terminal
- * 'result' member carrying the envelope.
+ * A command that streams prints one StreamEvent per line under --json:
+ * a `start` event carrying the format version, the handler's events
+ * flattened with the stream metadata, then exactly one `result` event
+ * carrying the envelope.
  */
 export type StreamEvent =
+  | ({
+      readonly kind: "start";
+      readonly formatVersion: typeof FORMAT_VERSION;
+    } & StreamMeta)
   | (EngineEvent & StreamMeta)
   | ({
       readonly kind: "result";
-      readonly envelope: CompletedEnvelope | ErroredEnvelope;
+      readonly envelope: Envelope;
     } & StreamMeta);
+
+/** Every JSON value the engine writes to stdout: the bare envelope of
+ *  a result command, or one line of a stream. */
+export type JsonOutput = StreamEvent | Envelope;
 
 export interface StreamMeta {
   readonly commandId: string;

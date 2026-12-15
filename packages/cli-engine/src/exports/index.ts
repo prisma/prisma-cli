@@ -36,10 +36,13 @@ export {
   defineCommand,
   defineServerCommand,
   defineSessionCommand,
+  type Envelope,
   type ErroredEnvelope,
+  FORMAT_VERSION,
   type Handler,
   type HelpSpec,
   type NeedsSpec,
+  type OutputDeclarations,
   type ServerCommandDefinition,
   type SessionCommandDefinition,
   type SpawnDeclarations,
@@ -104,6 +107,7 @@ export {
 export { EnvironmentCredentialManager } from "../environment-credential-manager";
 export type {
   EngineEvent,
+  JsonOutput,
   Severity,
   StreamEvent,
   StreamMeta,

@@ -273,15 +273,13 @@ const needsCredentials = defineCommand({
 describe("the manager-backed needs check", () => {
   test("signed out: fails early with CLI.CREDENTIALS_REQUIRED, exit 2", async () => {
     const cli = createTestCli({ commands: { toy: needsCredentials } });
-    const { exitCode, json } = await cli.run(["toy", "--json"]);
+    const { exitCode, envelope } = await cli.run(["toy", "--json"]);
     expect(exitCode).toBe(2);
-    expect(json.find((frame) => frame.kind === "result")).toMatchObject({
-      envelope: {
-        ok: false,
-        error: {
-          code: "CLI.CREDENTIALS_REQUIRED",
-          summary: "You must be signed in to run this command.",
-        },
+    expect(envelope).toMatchObject({
+      ok: false,
+      error: {
+        code: "CLI.CREDENTIALS_REQUIRED",
+        summary: "You must be signed in to run this command.",
       },
     });
   });
@@ -299,11 +297,10 @@ describe("the manager-backed needs check", () => {
         commands: { toy: needsCredentials },
         ...seeds,
       });
-      const { exitCode, json } = await cli.run(["toy", "--json"]);
+      const { exitCode, envelope: result } = await cli.run(["toy", "--json"]);
       expect(exitCode).toBe(2);
-      const result = json.find((frame) => frame.kind === "result");
-      return result?.kind === "result" && result.envelope.ok === false
-        ? result.envelope.error
+      return result !== undefined && result.ok === false
+        ? result.error
         : undefined;
     })();
 
@@ -341,11 +338,10 @@ describe("the manager-backed needs check", () => {
       command: ReturnType<typeof caughtBy>,
     ): Promise<unknown> => {
       const cli = createTestCli({ commands: { toy: command }, ...seeds });
-      const { exitCode, json } = await cli.run(["toy", "--json"]);
+      const { exitCode, envelope: result } = await cli.run(["toy", "--json"]);
       expect(exitCode).toBe(2);
-      const result = json.find((frame) => frame.kind === "result");
-      return result?.kind === "result" && result.envelope.ok === false
-        ? result.envelope.error
+      return result !== undefined && result.ok === false
+        ? result.error
         : undefined;
     };
 

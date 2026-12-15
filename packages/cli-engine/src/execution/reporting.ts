@@ -1,4 +1,5 @@
-import type { EngineEvent, Severity, StreamEvent } from "../events";
+import { type Envelope, FORMAT_VERSION } from "../commands";
+import type { EngineEvent, JsonOutput, Severity, StreamEvent } from "../events";
 import type { Invocation } from "./engine";
 import { renderEventMarkdown } from "./markdown";
 import { renderEventHuman } from "./rendering";
@@ -59,19 +60,23 @@ export function reportEvent(invocation: Invocation, event: EngineEvent): void {
     return;
   }
   invocation.hooks.onEvent?.(event);
+  if (state.format === "json") {
+    // The log level grades commentary for people. A script reading a
+    // stream gets every event; a result command prints none.
+    if (state.streams) {
+      emitStreamFrame(invocation, {
+        ...event,
+        commandId: state.commandId,
+        timestamp: invocation.now().toISOString(),
+      });
+    }
+    return;
+  }
   const severity = eventDisplaySeverity(event);
   if (
     severity !== undefined &&
     SEVERITY_RANK[severity] > SEVERITY_RANK[state.logLevel]
   ) {
-    return;
-  }
-  if (state.format === "json") {
-    emitFrame(invocation, {
-      ...event,
-      commandId: state.commandId,
-      timestamp: invocation.now().toISOString(),
-    });
     return;
   }
   if (state.format === "markdown") {
@@ -97,7 +102,45 @@ export function flushBufferedEvents(
   }
 }
 
-export function emitFrame(invocation: Invocation, frame: StreamEvent): void {
-  invocation.runtime.stdout.write(`${JSON.stringify(frame)}\n`);
-  invocation.hooks.onStreamEvent?.(frame);
+function writeJson(invocation: Invocation, value: JsonOutput): void {
+  invocation.runtime.stdout.write(`${JSON.stringify(value)}\n`);
+  invocation.hooks.onJsonOutput?.(value);
+}
+
+/** A stream's first line is the `start` event. It is written when the
+ *  command begins, or before the first other line when the run fails
+ *  before that, so every stream starts with it. */
+export function startStream(invocation: Invocation, commandId: string): void {
+  const state = invocation.state;
+  if (state.streamStarted) {
+    return;
+  }
+  state.streamStarted = true;
+  writeJson(invocation, {
+    kind: "start",
+    formatVersion: FORMAT_VERSION,
+    commandId,
+    timestamp: invocation.now().toISOString(),
+  });
+}
+
+function emitStreamFrame(invocation: Invocation, frame: StreamEvent): void {
+  startStream(invocation, frame.commandId);
+  writeJson(invocation, frame);
+}
+
+/** Writes the run's envelope under --json: bare for a result command,
+ *  or as a stream's closing `result` event. */
+export function emitEnvelope(invocation: Invocation, envelope: Envelope): void {
+  invocation.hooks.onEnvelope?.(envelope);
+  if (!invocation.state.streams) {
+    writeJson(invocation, envelope);
+    return;
+  }
+  emitStreamFrame(invocation, {
+    kind: "result",
+    envelope,
+    commandId: envelope.commandId,
+    timestamp: invocation.now().toISOString(),
+  });
 }

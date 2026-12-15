@@ -48,14 +48,14 @@ describe("a piped stdout", () => {
     expect(result.stderr).toBe("✔ 2 things\n");
   });
 
-  test("gets one NDJSON result frame with --json", async () => {
+  test("gets one envelope with --json", async () => {
     const result = await cli().run(["list", "--json"], PIPED);
 
     expect(result.exitCode).toBe(0);
     expect(result.json).toHaveLength(1);
     expect(result.json[0]).toMatchObject({
-      kind: "result",
-      envelope: { ok: true, result: { items: ["a", "b"] } },
+      ok: true,
+      result: { items: ["a", "b"] },
     });
   });
 

@@ -1,9 +1,9 @@
 import { resolve } from "node:path";
 import type { CommandFamily, MountedTree } from "./command-family";
-import type { WorkflowStep } from "./commands";
+import type { Envelope, WorkflowStep } from "./commands";
 import { CONFIG_FILE_NAME } from "./config-loader";
 import type { Credential } from "./credential-manager";
-import type { EngineEvent, StreamEvent } from "./events";
+import type { EngineEvent, JsonOutput } from "./events";
 import { buildEngine } from "./execution/engine";
 import {
   InMemoryCredentialManager,
@@ -145,8 +145,12 @@ export interface TestCli {
     readonly exitCode: number;
     readonly stdout: string;
     readonly stderr: string;
-    /** Parsed stream (events + the terminal result) when json mode. */
-    readonly json: readonly StreamEvent[];
+    /** Every JSON value the run wrote to stdout, in order: one bare
+     *  envelope, or the lines of a stream. */
+    readonly json: readonly JsonOutput[];
+    /** The run's envelope, whichever form printed it; undefined when
+     *  the run printed none (any format but json, or a server command). */
+    readonly envelope: Envelope | undefined;
     /** Every EngineEvent the handler emitted, for semantic assertions. */
     readonly events: readonly EngineEvent[];
     /**
@@ -355,7 +359,8 @@ export function createTestCli(spec: {
     async run(argv, opts) {
       let stdoutText = "";
       let stderrText = "";
-      const frames: StreamEvent[] = [];
+      const frames: JsonOutput[] = [];
+      let envelope: Envelope | undefined;
       const events: EngineEvent[] = [];
       let presented: PresentedResult<unknown> | undefined;
       const spawns: MutableSpawnRecord[] = [];
@@ -428,8 +433,11 @@ export function createTestCli(spec: {
         onPresented: (value) => {
           presented = value;
         },
-        onStreamEvent: (frame) => {
-          frames.push(frame);
+        onJsonOutput: (value) => {
+          frames.push(value);
+        },
+        onEnvelope: (value) => {
+          envelope = value;
         },
         onSettled: opts?.onSettled,
         answers: opts?.answers,
@@ -445,6 +453,7 @@ export function createTestCli(spec: {
         stdout: stdoutText,
         stderr: stderrText,
         json: frames,
+        envelope,
         events,
         presented,
         spawns,

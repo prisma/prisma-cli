@@ -200,35 +200,23 @@ describe("completed commands", () => {
     );
   });
 
-  test("json format streams events then exactly one terminal result frame", async () => {
+  test("json format prints exactly one envelope and none of the events", async () => {
     const result = await makeCli().run(["greet", "world", "--json"]);
 
     expect(result.exitCode).toBe(0);
     expect(result.stdout).toBe(
-      `{"kind":"message","severity":"info","text":"greeting world","commandId":"greet","timestamp":"${T0}"}\n` +
-        `{"kind":"result","envelope":{"ok":true,"commandId":"greet","result":{"greeting":"Hello world"},"exitCode":0,"diagnostics":[],"nextActions":[{"kind":"done","label":"Nothing else to do"}]},"commandId":"greet","timestamp":"${T0}"}\n`,
+      `{"formatVersion":1,"ok":true,"commandId":"greet","exitCode":0,"result":{"greeting":"Hello world"},"diagnostics":[],"nextActions":[{"kind":"done","label":"Nothing else to do"}]}\n`,
     );
     expect(result.stderr).toBe("");
     expect(result.json).toEqual([
       {
-        kind: "message",
-        severity: "info",
-        text: "greeting world",
+        formatVersion: 1,
+        ok: true,
         commandId: "greet",
-        timestamp: T0,
-      },
-      {
-        kind: "result",
-        envelope: {
-          ok: true,
-          commandId: "greet",
-          result: { greeting: "Hello world" },
-          exitCode: 0,
-          diagnostics: [],
-          nextActions: [{ kind: "done", label: "Nothing else to do" }],
-        },
-        commandId: "greet",
-        timestamp: T0,
+        result: { greeting: "Hello world" },
+        exitCode: 0,
+        diagnostics: [],
+        nextActions: [{ kind: "done", label: "Nothing else to do" }],
       },
     ]);
   });
@@ -236,20 +224,16 @@ describe("completed commands", () => {
   test("the envelope's result is the json presentation, never the handler's data", async () => {
     const result = await makeCli().run(["divergent", "--json"]);
 
-    const last = result.json[result.json.length - 1];
-    expect(
-      last.kind === "result" && last.envelope.ok && last.envelope.result,
-    ).toEqual({ published: "what the command states" });
+    const last = result.envelope;
+    expect(last?.ok && last.result).toEqual({
+      published: "what the command states",
+    });
   });
 
   test("commandId is the full dotted mount path", async () => {
     const result = await makeCli().run(["tool", "greet", "world", "--json"]);
 
-    const last = result.json[result.json.length - 1];
-    expect(last.commandId).toBe("tool.greet");
-    expect(last.kind === "result" && last.envelope.commandId).toBe(
-      "tool.greet",
-    );
+    expect(result.envelope?.commandId).toBe("tool.greet");
   });
 
   test("a catalogued exit code passes through from the return site", async () => {
@@ -258,24 +242,20 @@ describe("completed commands", () => {
     expect(result.exitCode).toBe(4);
     expect(result.json).toEqual([
       {
-        kind: "result",
-        envelope: {
-          ok: true,
-          commandId: "check",
-          result: { findings: 1 },
-          exitCode: 4,
-          diagnostics: [
-            {
-              code: "CHECK.FINDING",
-              severity: "warn",
-              summary: "One finding",
-              nextActions: [],
-            },
-          ],
-          nextActions: [],
-        },
+        formatVersion: 1,
+        ok: true,
         commandId: "check",
-        timestamp: T0,
+        result: { findings: 1 },
+        exitCode: 4,
+        diagnostics: [
+          {
+            code: "CHECK.FINDING",
+            severity: "warn",
+            summary: "One finding",
+            nextActions: [],
+          },
+        ],
+        nextActions: [],
       },
     ]);
   });
@@ -345,32 +325,19 @@ describe("format selection", () => {
 });
 
 describe("log levels and quiet", () => {
-  test("the default level filters verbose messages out of the stream", async () => {
-    const result = await makeCli().run(["greet", "world", "--json"]);
+  test("the default level filters verbose messages out of human output", async () => {
+    const result = await makeCli().run(["greet", "world"]);
 
-    expect(
-      result.json.filter(
-        (frame) => frame.kind === "message" && frame.severity === "verbose",
-      ),
-    ).toEqual([]);
+    expect(result.stderr).not.toContain("verbose detail");
     expect(
       result.events.filter((event) => event.kind === "message"),
     ).toHaveLength(2);
   });
 
   test("--verbose admits verbose messages", async () => {
-    const result = await makeCli().run([
-      "greet",
-      "world",
-      "--json",
-      "--verbose",
-    ]);
+    const result = await makeCli().run(["greet", "world", "--verbose"]);
 
-    expect(
-      result.json.filter(
-        (frame) => frame.kind === "message" && frame.severity === "verbose",
-      ),
-    ).toHaveLength(1);
+    expect(result.stderr).toContain("verbose detail");
   });
 
   test("--log-level error silences info commentary but never the presentation", async () => {
@@ -447,34 +414,19 @@ describe("errored commands", () => {
     expect(result.exitCode).toBe(2);
     expect(result.json).toEqual([
       {
-        kind: "remediation",
-        action: {
-          kind: "run-command",
-          label: "Try again",
-          command: "demo retry",
-        },
+        formatVersion: 1,
+        exitCode: 2,
+        ok: false,
         commandId: "failing",
-        timestamp: T0,
-      },
-      {
-        kind: "result",
-        envelope: {
-          ok: false,
-          commandId: "failing",
-          error: {
-            code: "DEMO.BROKEN",
-            severity: "error",
-            summary: "It broke",
-            why: "The demo always breaks.",
-            nextActions: [
-              { kind: "user-choice", label: "Do not run the demo." },
-            ],
-          },
-          diagnostics: [],
+        error: {
+          code: "DEMO.BROKEN",
+          severity: "error",
+          summary: "It broke",
+          why: "The demo always breaks.",
           nextActions: [{ kind: "user-choice", label: "Do not run the demo." }],
         },
-        commandId: "failing",
-        timestamp: T0,
+        diagnostics: [],
+        nextActions: [{ kind: "user-choice", label: "Do not run the demo." }],
       },
     ]);
   });
@@ -483,10 +435,8 @@ describe("errored commands", () => {
     const result = await makeCli().run(["throwing", "--json"]);
 
     expect(result.exitCode).toBe(1);
-    const last = result.json[result.json.length - 1];
-    expect(
-      last.kind === "result" && !last.envelope.ok && last.envelope.error,
-    ).toEqual({
+    const last = result.envelope;
+    expect(last !== undefined && !last.ok && last.error).toEqual({
       code: "CLI.INTERNAL_ERROR",
       severity: "error",
       summary: "kaboom",
@@ -502,22 +452,14 @@ describe("needs preconditions", () => {
     expect(result.exitCode).toBe(2);
     expect(result.json).toEqual([
       {
-        kind: "result",
-        envelope: {
-          ok: false,
-          commandId: "auth.whoami",
-          error: {
-            code: "CLI.CREDENTIALS_REQUIRED",
-            severity: "error",
-            summary: "You must be signed in to run this command.",
-            nextActions: [
-              {
-                kind: "user-choice",
-                label: "Sign in, then run the command again.",
-              },
-            ],
-          },
-          diagnostics: [],
+        formatVersion: 1,
+        exitCode: 2,
+        ok: false,
+        commandId: "auth.whoami",
+        error: {
+          code: "CLI.CREDENTIALS_REQUIRED",
+          severity: "error",
+          summary: "You must be signed in to run this command.",
           nextActions: [
             {
               kind: "user-choice",
@@ -525,8 +467,13 @@ describe("needs preconditions", () => {
             },
           ],
         },
-        commandId: "auth.whoami",
-        timestamp: T0,
+        diagnostics: [],
+        nextActions: [
+          {
+            kind: "user-choice",
+            label: "Sign in, then run the command again.",
+          },
+        ],
       },
     ]);
   });
@@ -762,12 +709,12 @@ describe("undocumented completion exit codes", () => {
     const result = await cli.run(["rogue", "--json"]);
 
     expect(result.exitCode).toBe(1);
-    const last = result.json[result.json.length - 1];
-    if (last.kind !== "result" || last.envelope.ok) {
+    const last = result.envelope;
+    if (last === undefined || last.ok) {
       throw new Error("expected an errored result frame");
     }
-    expect(last.envelope.error.code).toBe("CLI.INTERNAL_ERROR");
-    expect(last.envelope.error.summary).toContain("exit code 7");
+    expect(last.error.code).toBe("CLI.INTERNAL_ERROR");
+    expect(last.error.summary).toContain("exit code 7");
   });
 
   test("a completed exit code outside the documented set settles as a bug", async () => {
@@ -791,10 +738,10 @@ describe("undocumented completion exit codes", () => {
     const result = await cli.run(["rogue", "--json"]);
 
     expect(result.exitCode).toBe(1);
-    const last = result.json[result.json.length - 1];
-    expect(
-      last.kind === "result" && !last.envelope.ok && last.envelope.error.code,
-    ).toBe("CLI.INTERNAL_ERROR");
+    const last = result.envelope;
+    expect(last !== undefined && !last.ok && last.error.code).toBe(
+      "CLI.INTERNAL_ERROR",
+    );
   });
 
   test("a documented exit code still passes through", async () => {
@@ -842,10 +789,10 @@ describe("sensitive field rows", () => {
     const cli = createTestCli({ commands: { reveal }, now: EPOCH });
     const result = await cli.run(["reveal", "--json"]);
 
-    const last = result.json[result.json.length - 1];
-    expect(
-      last.kind === "result" && last.envelope.ok && last.envelope.result,
-    ).toEqual({ token: "tok_secret" });
+    const last = result.envelope;
+    expect(last?.ok && last.result).toEqual({
+      token: "tok_secret",
+    });
   });
 });
 
@@ -987,10 +934,10 @@ describe("credentials that cannot be read", () => {
     const exitCode = await cli.run(["locked", "--json"], runtime);
 
     expect(exitCode).toBe(2);
-    const frame = JSON.parse(stdoutText.trim());
-    expect(frame.envelope.ok).toBe(false);
-    expect(frame.envelope.error.code).toBe("CLI.CREDENTIALS_UNREADABLE");
-    expect(frame.envelope.error.why).toBe(
+    const envelope = JSON.parse(stdoutText.trim());
+    expect(envelope.ok).toBe(false);
+    expect(envelope.error.code).toBe("CLI.CREDENTIALS_UNREADABLE");
+    expect(envelope.error.why).toBe(
       "token file corrupt: unexpected end of JSON input",
     );
   });
@@ -1001,10 +948,10 @@ describe("parse and route failures", () => {
     const result = await makeCli().run(["greet", "world", "--nope", "--json"]);
 
     expect(result.exitCode).toBe(2);
-    const last = result.json[result.json.length - 1];
-    expect(
-      last.kind === "result" && !last.envelope.ok && last.envelope.error.code,
-    ).toBe("CLI.INVALID_ARGUMENTS");
+    const last = result.envelope;
+    expect(last !== undefined && !last.ok && last.error.code).toBe(
+      "CLI.INVALID_ARGUMENTS",
+    );
   });
 
   test("a missing required positional is a usage error with exit 2", async () => {
@@ -1017,10 +964,10 @@ describe("parse and route failures", () => {
     const result = await makeCli().run(["nonsense", "--json"]);
 
     expect(result.exitCode).toBe(2);
-    const last = result.json[result.json.length - 1];
-    expect(
-      last.kind === "result" && !last.envelope.ok && last.envelope.error.code,
-    ).toBe("CLI.UNKNOWN_COMMAND");
+    const last = result.envelope;
+    expect(last !== undefined && !last.ok && last.error.code).toBe(
+      "CLI.UNKNOWN_COMMAND",
+    );
   });
 
   test("usage errors render on stderr in human format", async () => {
@@ -1411,25 +1358,22 @@ describe("--version", () => {
     expect(result.stdout).toBe("0.0.0\n");
   });
 
-  test("emits a single result frame in json mode", async () => {
+  test("prints one bare envelope in json mode", async () => {
     const cli = createTestCli({ commands: { greet: greet }, now: EPOCH });
     const result = await cli.run(["--version", "--json"]);
 
     expect(result.exitCode).toBe(0);
-    expect(result.json).toHaveLength(1);
-    expect(result.json[0]).toEqual({
-      kind: "result",
-      envelope: {
+    expect(result.json).toEqual([
+      {
+        formatVersion: 1,
         ok: true,
         commandId: "version",
-        result: { version: "0.0.0" },
         exitCode: 0,
+        result: { version: "0.0.0" },
         diagnostics: [],
         nextActions: [],
       },
-      commandId: "version",
-      timestamp: "1970-01-01T00:00:00.000Z",
-    });
+    ]);
   });
 });
 
@@ -1476,8 +1420,10 @@ describe("a failure carrying several findings", () => {
 
   function erroredEnvelope(commandId: string) {
     return {
+      formatVersion: 1,
       ok: false,
       commandId,
+      exitCode: 2,
       error: {
         code: "COMPOSER.CONFIG_INVALID",
         severity: "error",
@@ -1539,14 +1485,7 @@ describe("a failure carrying several findings", () => {
     const result = await cli().run(["compose", "--json"]);
 
     expect(result.exitCode).toBe(2);
-    expect(result.json).toEqual([
-      {
-        kind: "result",
-        envelope: erroredEnvelope("compose"),
-        commandId: "compose",
-        timestamp: T0,
-      },
-    ]);
+    expect(result.json).toEqual([erroredEnvelope("compose")]);
   });
 
   test("a session command fails through the same door", async () => {
@@ -1554,6 +1493,7 @@ describe("a failure carrying several findings", () => {
 
     expect(asJson.exitCode).toBe(2);
     expect(asJson.json).toEqual([
+      { kind: "start", formatVersion: 1, commandId: "watch", timestamp: T0 },
       {
         kind: "result",
         envelope: erroredEnvelope("watch"),
@@ -1572,14 +1512,7 @@ describe("a failure carrying several findings", () => {
     const asJson = await cli().run(["verify", "--json"]);
 
     expect(asJson.exitCode).toBe(2);
-    expect(asJson.json).toEqual([
-      {
-        kind: "result",
-        envelope: erroredEnvelope("verify"),
-        commandId: "verify",
-        timestamp: T0,
-      },
-    ]);
+    expect(asJson.json).toEqual([erroredEnvelope("verify")]);
 
     const asHuman = await cli().run(["verify", "--format", "human"]);
 
@@ -1601,21 +1534,18 @@ describe("a failure carrying several findings", () => {
     expect(result.exitCode).toBe(2);
     expect(result.json).toEqual([
       {
-        kind: "result",
-        envelope: {
-          ok: false,
-          commandId: "bare",
-          error: {
-            code: "COMPOSER.UNREADABLE",
-            severity: "error",
-            summary: "Cannot read it.",
-            nextActions: [],
-          },
-          diagnostics: [],
+        formatVersion: 1,
+        exitCode: 2,
+        ok: false,
+        commandId: "bare",
+        error: {
+          code: "COMPOSER.UNREADABLE",
+          severity: "error",
+          summary: "Cannot read it.",
           nextActions: [],
         },
-        commandId: "bare",
-        timestamp: T0,
+        diagnostics: [],
+        nextActions: [],
       },
     ]);
   });
@@ -1675,8 +1605,10 @@ describe("a structured error built by another copy of the engine", () => {
 
   function erroredEnvelope(commandId: string) {
     return {
+      formatVersion: 1,
       ok: false,
       commandId,
+      exitCode: 2,
       error: {
         code: "COMPOSER.UNREADABLE",
         severity: "error",
@@ -1731,14 +1663,7 @@ describe("a structured error built by another copy of the engine", () => {
     const result = await cli(NOT_A_LIST).run(["thrown", "--json"]);
 
     expect(result.exitCode).toBe(2);
-    expect(result.json).toEqual([
-      {
-        kind: "result",
-        envelope: erroredEnvelope("thrown"),
-        commandId: "thrown",
-        timestamp: T0,
-      },
-    ]);
+    expect(result.json).toEqual([erroredEnvelope("thrown")]);
   });
 
   test("a returned one takes the same path", async () => {
@@ -1755,14 +1680,7 @@ describe("a structured error built by another copy of the engine", () => {
     const asJson = await cli(NOT_A_LIST).run(["returned", "--json"]);
 
     expect(asJson.exitCode).toBe(2);
-    expect(asJson.json).toEqual([
-      {
-        kind: "result",
-        envelope: erroredEnvelope("returned"),
-        commandId: "returned",
-        timestamp: T0,
-      },
-    ]);
+    expect(asJson.json).toEqual([erroredEnvelope("returned")]);
   });
 
   test("an older copy's error, with no findings field at all, still settles as the error it is", async () => {
@@ -1774,14 +1692,7 @@ describe("a structured error built by another copy of the engine", () => {
     const asJson = await cli({}).run(["thrown", "--json"]);
 
     expect(asJson.exitCode).toBe(2);
-    expect(asJson.json).toEqual([
-      {
-        kind: "result",
-        envelope: erroredEnvelope("thrown"),
-        commandId: "thrown",
-        timestamp: T0,
-      },
-    ]);
+    expect(asJson.json).toEqual([erroredEnvelope("thrown")]);
   });
 
   test("the brand alone settles it, and its findings are normalized the same way", async () => {
@@ -1794,13 +1705,6 @@ describe("a structured error built by another copy of the engine", () => {
     const asJson = await cli(NOT_A_LIST).run(["branded", "--json"]);
 
     expect(asJson.exitCode).toBe(2);
-    expect(asJson.json).toEqual([
-      {
-        kind: "result",
-        envelope: erroredEnvelope("branded"),
-        commandId: "branded",
-        timestamp: T0,
-      },
-    ]);
+    expect(asJson.json).toEqual([erroredEnvelope("branded")]);
   });
 });

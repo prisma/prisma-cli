@@ -179,8 +179,8 @@ function resolveColorEnabled(shared: SharedFlags, runtime: Runtime): boolean {
 /** Interactive iff TTY stdin outside CI; --interactive and
  *  --no-interactive override in either direction. Format never decides
  *  interactivity (operator ruling, 2026-08-09): an interactive json run
- *  may prompt — the prompt UI writes to stderr, so stdout stays a clean
- *  frame stream.
+ *  may prompt — the prompt UI writes to stderr, so stdout stays clean
+ *  JSON.
  *
  *  This asks the engine's CI detection rather than testing `CI` for
  *  being set at all: a Jenkins, TeamCity or Azure Pipelines job sets no

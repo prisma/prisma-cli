@@ -1,9 +1,10 @@
 import { kebabCase } from "../args";
 import type { CommandRedirect } from "../command-family";
-import type {
-  AnyCommand,
-  CompletedEnvelope,
-  ErroredEnvelope,
+import {
+  type AnyCommand,
+  type CompletedEnvelope,
+  type ErroredEnvelope,
+  FORMAT_VERSION,
 } from "../commands";
 import { PRESENTED, type PresentedResult } from "../presentation";
 import {
@@ -32,7 +33,7 @@ import {
   withDocsUrl,
   writeSections,
 } from "./rendering";
-import { emitFrame } from "./reporting";
+import { emitEnvelope } from "./reporting";
 import {
   OWN_COMMAND_ROUTE,
   resolveExample,
@@ -55,6 +56,34 @@ function undocumentedExitCode(
   return new Error(
     `@prisma/cli-engine: the handler completed with exit code ${exitCode}, which is not 0 or one of the command's documented exit codes`,
   );
+}
+
+/** A result is always an object: nothing to report is `{}`. */
+function completedEnvelope(fields: {
+  readonly commandId: string;
+  readonly exitCode: number;
+  readonly result: unknown;
+  readonly diagnostics: readonly Diagnostic[];
+  readonly nextActions: readonly NextAction[];
+}): CompletedEnvelope {
+  return {
+    formatVersion: FORMAT_VERSION,
+    ok: true,
+    commandId: fields.commandId,
+    exitCode: fields.exitCode,
+    result: fields.result ?? {},
+    diagnostics: fields.diagnostics,
+    nextActions: fields.nextActions,
+  };
+}
+
+/** What an errored settlement says; the engine adds the format version
+ *  and the exit code, so the envelope's code is always the run's. */
+interface ErroredParts {
+  readonly commandId: string;
+  readonly error: Diagnostic;
+  readonly diagnostics: readonly Diagnostic[];
+  readonly nextActions: readonly NextAction[];
 }
 
 export function settleCompleted(
@@ -83,25 +112,25 @@ export function settleCompleted(
   const presented = presentedWithBinName(returned, invocation.cliName);
   const state = invocation.state;
   invocation.hooks.onPresented?.(presented);
+  if (stoppedEarly(state)) {
+    settleAborted(invocation);
+    return;
+  }
   const exitCode = runExitCode(invocation, presented.exitCode);
   state.settledExitCode = exitCode;
   if (state.format === "json") {
-    const envelope: CompletedEnvelope = {
-      ok: true,
-      commandId: state.commandId,
-      result: presented.presentation.json,
-      exitCode,
-      diagnostics: presented.diagnostics.map((diagnostic) =>
-        withDocsUrl(state, diagnostic),
-      ),
-      nextActions: presented.presentation.next,
-    };
-    emitFrame(invocation, {
-      kind: "result",
-      envelope,
-      commandId: state.commandId,
-      timestamp: invocation.now().toISOString(),
-    });
+    emitEnvelope(
+      invocation,
+      completedEnvelope({
+        commandId: state.commandId,
+        exitCode,
+        result: presented.presentation.json,
+        diagnostics: presented.diagnostics.map((diagnostic) =>
+          withDocsUrl(state, diagnostic),
+        ),
+        nextActions: presented.presentation.next,
+      }),
+    );
     return;
   }
   if (state.format === "markdown") {
@@ -109,6 +138,12 @@ export function settleCompleted(
     return;
   }
   renderCompletedHuman(invocation, presented);
+}
+
+/** A signal stopped a command that does not run until stopped: it did
+ *  not finish its job, whatever its handler concluded afterwards. */
+function stoppedEarly(state: Invocation["state"]): boolean {
+  return state.deliveredSignal !== undefined && !state.runsUntilStopped;
 }
 
 function diagnosticOf(error: CliStructuredError): Diagnostic {
@@ -134,17 +169,33 @@ export function settleErrored(
   diagnostics: readonly Diagnostic[] = [],
 ): void {
   const state = invocation.state;
-  state.settledExitCode =
-    error.code === "CLI.PROMPT_CANCELLED" ? cancelledExitCode(state) : 2;
-  emitErrored(invocation, {
-    ok: false,
-    commandId: state.commandId,
-    error: diagnosticWithBinName(diagnosticOf(error), invocation.cliName),
-    diagnostics: accompanyingFindings(diagnostics).map((diagnostic) =>
-      diagnosticWithBinName(diagnostic, invocation.cliName),
-    ),
-    nextActions: nextActionsWithBinName(error.nextActions, invocation.cliName),
-  });
+  const findings = accompanyingFindings(diagnostics).map((diagnostic) =>
+    diagnosticWithBinName(diagnostic, invocation.cliName),
+  );
+  const primary = diagnosticWithBinName(
+    diagnosticOf(error),
+    invocation.cliName,
+  );
+  const cancelled = error.code === "CLI.PROMPT_CANCELLED";
+  // A failure the handler reported after a signal stopped it is part of
+  // being stopped: the run reports the abort, and keeps the failure.
+  if (!cancelled && stoppedEarly(state)) {
+    settleAborted(invocation, [primary, ...findings]);
+    return;
+  }
+  emitErrored(
+    invocation,
+    {
+      commandId: state.commandId,
+      error: primary,
+      diagnostics: findings,
+      nextActions: nextActionsWithBinName(
+        error.nextActions,
+        invocation.cliName,
+      ),
+    },
+    cancelled ? cancelledExitCode(state) : 2,
+  );
 }
 
 /** A cancelled prompt exits 3, the user declining, unless a SIGTERM
@@ -199,25 +250,60 @@ export function settleThrown(invocation: Invocation, cause: unknown): void {
   }
 }
 
-function settleAborted(invocation: Invocation): void {
+/**
+ * A signal ended the run. For a command that runs until stopped that is
+ * its normal end: it settles ok, with 130 or 143, even when its handler
+ * threw the abort. Any other command did not finish: CLI.ABORTED.
+ */
+function settleAborted(
+  invocation: Invocation,
+  diagnostics: readonly Diagnostic[] = [],
+): void {
   const state = invocation.state;
   const signal = state.deliveredSignal;
+  if (signal !== undefined && state.runsUntilStopped) {
+    settleStopped(invocation, signalExitCode(signal));
+    return;
+  }
   // The run's signal is aborted from one place, and it records the
   // signal first, so an abort without one would be an engine fault;
   // it settles cancelled rather than claiming a signal that never came.
-  state.settledExitCode = signal === undefined ? 3 : signalExitCode(signal);
-  emitErrored(invocation, {
-    ok: false,
-    commandId: state.commandId,
-    error: {
-      code: "CLI.ABORTED",
-      severity: "error",
-      summary: "The command was aborted before it completed.",
+  emitErrored(
+    invocation,
+    {
+      commandId: state.commandId,
+      error: {
+        code: "CLI.ABORTED",
+        severity: "error",
+        summary: "The command was aborted before it completed.",
+        nextActions: [],
+      },
+      diagnostics,
       nextActions: [],
     },
-    diagnostics: [],
-    nextActions: [],
-  });
+    signal === undefined ? 3 : signalExitCode(signal),
+  );
+}
+
+/** A command that runs until stopped and was stopped, or a session that
+ *  shut down: no presentation, and in json mode one completed envelope
+ *  with an empty result. */
+function settleStopped(invocation: Invocation, exitCode: number): void {
+  const state = invocation.state;
+  state.settledExitCode = exitCode;
+  if (state.format !== "json") {
+    return;
+  }
+  emitEnvelope(
+    invocation,
+    completedEnvelope({
+      commandId: state.commandId,
+      exitCode,
+      result: {},
+      diagnostics: [],
+      nextActions: [],
+    }),
+  );
 }
 
 /**
@@ -304,39 +390,38 @@ function settleStructuredChildStatus(
   settleVerbatimExitCode(invocation, exitCode);
   const nextActions = child.signal === null ? actions : [];
   if (exitCode === 0) {
-    const envelope: CompletedEnvelope = {
-      ok: true,
-      commandId: invocation.state.commandId,
-      result: null,
-      exitCode,
-      diagnostics: [],
-      nextActions,
-    };
-    emitFrame(invocation, {
-      kind: "result",
-      envelope,
-      commandId: invocation.state.commandId,
-      timestamp: invocation.now().toISOString(),
-    });
+    emitEnvelope(
+      invocation,
+      completedEnvelope({
+        commandId: invocation.state.commandId,
+        exitCode,
+        result: {},
+        diagnostics: [],
+        nextActions,
+      }),
+    );
     return;
   }
   const how =
     child.signal === null
       ? `exited with code ${String(child.exitCode ?? "unknown")}`
       : `was terminated by ${child.signal}`;
-  emitErrored(invocation, {
-    ok: false,
-    commandId: invocation.state.commandId,
-    error: {
-      code: "CLI.CHILD_PROCESS_FAILED",
-      severity: "error",
-      summary: `The delegated process ${how}.`,
+  emitErrored(
+    invocation,
+    {
+      commandId: invocation.state.commandId,
+      error: {
+        code: "CLI.CHILD_PROCESS_FAILED",
+        severity: "error",
+        summary: `The delegated process ${how}.`,
+        nextActions,
+        meta: { exitCode: child.exitCode, signal: child.signal },
+      },
+      diagnostics: [],
       nextActions,
-      meta: { exitCode: child.exitCode, signal: child.signal },
     },
-    diagnostics: [],
-    nextActions,
-  });
+    exitCode,
+  );
 }
 
 /** A session command that returned ok shut down cleanly: no
@@ -345,66 +430,51 @@ function settleStructuredChildStatus(
  *  itself succeeded. In json mode the stream still terminates with
  *  exactly one result frame. */
 export function settleSessionCompleted(invocation: Invocation): void {
-  const state = invocation.state;
-  const exitCode = runExitCode(invocation, 0);
-  state.settledExitCode = exitCode;
-  if (state.format !== "json") {
-    return;
-  }
-  const envelope: CompletedEnvelope = {
-    ok: true,
-    commandId: state.commandId,
-    result: null,
-    exitCode,
-    diagnostics: [],
-    nextActions: [],
-  };
-  emitFrame(invocation, {
-    kind: "result",
-    envelope,
-    commandId: state.commandId,
-    timestamp: invocation.now().toISOString(),
-  });
+  settleStopped(invocation, runExitCode(invocation, 0));
 }
 
 export function settleBug(invocation: Invocation, cause: unknown): void {
-  const state = invocation.state;
-  state.settledExitCode = 1;
-  emitErrored(invocation, {
-    ok: false,
-    commandId: state.commandId,
-    error: {
-      code: "CLI.INTERNAL_ERROR",
-      severity: "error",
-      summary: firstLine(
-        cause instanceof Error ? cause.message : String(cause),
-      ),
+  emitErrored(
+    invocation,
+    {
+      commandId: invocation.state.commandId,
+      error: {
+        code: "CLI.INTERNAL_ERROR",
+        severity: "error",
+        summary: firstLine(
+          cause instanceof Error ? cause.message : String(cause),
+        ),
+        nextActions: [],
+      },
+      diagnostics: [],
       nextActions: [],
     },
-    diagnostics: [],
-    nextActions: [],
-  });
+    1,
+  );
 }
 
+/** Settles the run with the given exit code and renders the error in
+ *  the run's format. */
 export function emitErrored(
   invocation: Invocation,
-  raw: ErroredEnvelope,
+  parts: ErroredParts,
+  exitCode: number,
 ): void {
   const state = invocation.state;
+  state.settledExitCode = exitCode;
   const envelope: ErroredEnvelope = {
-    ...raw,
-    error: withDocsUrl(state, raw.error),
-    diagnostics: raw.diagnostics.map((diagnostic) =>
+    formatVersion: FORMAT_VERSION,
+    ok: false,
+    commandId: parts.commandId,
+    exitCode,
+    error: withDocsUrl(state, parts.error),
+    diagnostics: parts.diagnostics.map((diagnostic) =>
       withDocsUrl(state, diagnostic),
     ),
+    nextActions: parts.nextActions,
   };
   if (state.format === "json") {
-    emitFrame(invocation, {
-      kind: "result",
-      envelope,
-      commandId: envelope.commandId,
-      timestamp: invocation.now().toISOString(),
-    });
+    emitEnvelope(invocation, envelope);
     return;
   }
   if (state.format === "markdown") {
@@ -421,7 +491,7 @@ export function emitErrored(
 }
 
 /** `--version` prints createCli's version and exits 0. In json mode the
- *  version travels as the run's single result frame. */
+ *  version travels as one bare envelope. */
 export function settleVersion(
   spec: EngineSpec,
   invocation: Invocation,
@@ -431,19 +501,16 @@ export function settleVersion(
     runtime.stdout.write(`${spec.version}\n`);
     return 0;
   }
-  emitFrame(invocation, {
-    kind: "result",
-    envelope: {
-      ok: true,
+  emitEnvelope(
+    invocation,
+    completedEnvelope({
       commandId: "version",
-      result: { version: spec.version },
       exitCode: 0,
+      result: { version: spec.version },
       diagnostics: [],
       nextActions: [],
-    },
-    commandId: "version",
-    timestamp: invocation.now().toISOString(),
-  });
+    }),
+  );
   return 0;
 }
 
@@ -498,22 +565,25 @@ export function settleCommandMoved(
     invocation.state.format = "human";
   }
   const nextActions = redirectNextActions(redirect, spec.name);
-  emitErrored(invocation, {
-    ok: false,
-    commandId,
-    error: {
-      code: redirect.code ?? "CLI.COMMAND_MOVED",
-      severity: "error",
-      summary:
-        redirect.summary === undefined
-          ? `${retiredInvocation(redirect)} has been replaced`
-          : substituteBinName(redirect.summary, spec.name),
-      ...(redirect.reason === undefined ? {} : { why: redirect.reason }),
+  emitErrored(
+    invocation,
+    {
+      commandId,
+      error: {
+        code: redirect.code ?? "CLI.COMMAND_MOVED",
+        severity: "error",
+        summary:
+          redirect.summary === undefined
+            ? `${retiredInvocation(redirect)} has been replaced`
+            : substituteBinName(redirect.summary, spec.name),
+        ...(redirect.reason === undefined ? {} : { why: redirect.reason }),
+        nextActions,
+      },
+      diagnostics: [],
       nextActions,
     },
-    diagnostics: [],
-    nextActions,
-  });
+    2,
+  );
   return 2;
 }
 
@@ -557,23 +627,26 @@ export function settleUnhandled(
   const code = usageErrorCode(raw) ?? "CLI.INTERNAL_ERROR";
   const nextActions =
     code === "CLI.UNKNOWN_COMMAND" ? unknownCommandActions(spec, state) : [];
-  const envelope: ErroredEnvelope = {
-    ok: false,
-    commandId: segments.join("."),
-    error: {
-      code,
-      severity: "error",
-      summary,
-      ...(usage && full.includes("\n") && remainder.length > 0
-        ? { why: remainder }
-        : {}),
+  const exitCode = usage ? 2 : 1;
+  emitErrored(
+    invocation,
+    {
+      commandId: segments.join("."),
+      error: {
+        code,
+        severity: "error",
+        summary,
+        ...(usage && full.includes("\n") && remainder.length > 0
+          ? { why: remainder }
+          : {}),
+        nextActions,
+      },
+      diagnostics: [],
       nextActions,
     },
-    diagnostics: [],
-    nextActions,
-  };
-  emitErrored(invocation, envelope);
-  return usage ? 2 : 1;
+    exitCode,
+  );
+  return exitCode;
 }
 
 function editDistance(a: string, b: string): number {
