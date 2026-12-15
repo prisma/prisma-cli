@@ -212,17 +212,17 @@ describe("prisma service domain wait", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.envelope.error).toMatchObject({
+    expect(frame.error).toMatchObject({
       code: "SERVICE.DOMAIN_VERIFICATION_FAILED",
       summary: 'Custom domain "shop.acme.com" cannot become active',
       why: "Provisioning failed. The platform reported: CAA record forbids the issuer",
       meta: { state: "certificate_failed" },
     });
-    expect(frame.envelope.error.nextActions).toEqual([
+    expect(frame.error.nextActions).toEqual([
       {
         kind: "run-command",
         label: "Show the domain",
@@ -236,9 +236,7 @@ describe("prisma service domain wait", () => {
           "prisma service domain retry shop.acme.com --service svc_1 --project proj_1 --branch main",
       },
     ]);
-    expect(JSON.stringify(frame.envelope.error)).not.toContain(
-      "prisma-cli app ",
-    );
+    expect(JSON.stringify(frame.error)).not.toContain("prisma-cli app ");
     expect(reads).toEqual(["show"]);
   });
 
@@ -263,16 +261,16 @@ describe("prisma service domain wait", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.envelope.error).toMatchObject({
+    expect(frame.error).toMatchObject({
       code: "SERVICE.DOMAIN_VERIFICATION_FAILED",
       why: "The service this hostname routed to was deleted.",
       meta: { state: "no_service" },
     });
-    expect(frame.envelope.error.nextActions).toEqual([
+    expect(frame.error.nextActions).toEqual([
       {
         kind: "user-choice",
         label:
@@ -320,16 +318,16 @@ describe("prisma service domain wait", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.envelope.error).toMatchObject({
+    expect(frame.error).toMatchObject({
       code: "SERVICE.DOMAIN_VERIFICATION_TIMEOUT",
       why: 'The domain is still "waiting_for_dns". The hostname\'s DNS does not point at Prisma. The platform reported: the CNAME points at old.example.net',
       meta: { state: "waiting_for_dns" },
     });
-    expect(frame.envelope.error.nextActions).toEqual([
+    expect(frame.error.nextActions).toEqual([
       {
         kind: "user-choice",
         label: `Publish CNAME shop.acme.com -> switchboard.cdg.prisma.build at your DNS provider, then run prisma service domain retry shop.acme.com --service svc_1 --project proj_1 --branch main. ${APEX_NOTE}`,
@@ -401,17 +399,17 @@ describe("prisma service domain wait", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.envelope.error).toMatchObject({
+    expect(frame.error).toMatchObject({
       code: "SERVICE.DOMAIN_VERIFICATION_TIMEOUT",
       summary: 'Timed out waiting for "shop.acme.com" to become active',
       why,
       meta: { state },
     });
-    expect(frame.envelope.error.nextActions).toEqual([
+    expect(frame.error.nextActions).toEqual([
       {
         kind: "run-command",
         label: "Show the domain",
@@ -421,9 +419,7 @@ describe("prisma service domain wait", () => {
       ...tryAgain,
       { kind: "user-choice", label: advice },
     ]);
-    expect(JSON.stringify(frame.envelope)).not.toContain(
-      "Foundry answered HTTP 503",
-    );
+    expect(JSON.stringify(frame)).not.toContain("Foundry answered HTTP 503");
   });
 
   it("times out after polling a hostname the platform is still provisioning", async () => {
@@ -447,11 +443,11 @@ describe("prisma service domain wait", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.envelope.error).toMatchObject({
+    expect(frame.error).toMatchObject({
       code: "SERVICE.DOMAIN_VERIFICATION_TIMEOUT",
       why: 'The domain is still "provisioning_certificate". The TLS certificate is being issued.',
     });
@@ -478,11 +474,11 @@ describe("prisma service domain wait", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.envelope.error.code).toBe("SERVICE.TIMEOUT_INVALID");
+    expect(frame.error.code).toBe("SERVICE.TIMEOUT_INVALID");
   });
 
   it("frames status events on the json stream before the terminal result", async () => {
@@ -496,14 +492,14 @@ describe("prisma service domain wait", () => {
     );
 
     expect(result.exitCode).toBe(0);
-    const kinds = result.json.map((frame) => frame.kind);
+    const kinds = result.events.map((event) => event.kind);
     expect(kinds.filter((kind) => kind === "status")).toHaveLength(2);
-    const last = result.json[result.json.length - 1];
-    if (last?.kind !== "result" || !last.envelope.ok) {
+    const last = result.envelope;
+    if (last === undefined || !last.ok) {
       throw new Error("expected a completed envelope");
     }
-    expect(last.envelope.commandId).toBe("service.domain.wait");
-    expect(last.envelope.result).toMatchObject({
+    expect(last.commandId).toBe("service.domain.wait");
+    expect(last.result).toMatchObject({
       hostname: "shop.acme.com",
       status: "active",
       state: "active",
@@ -664,13 +660,13 @@ describe("prisma service domain wait", () => {
       { cwd: harness.cwd, env: waitEnv(harness.env) },
     );
 
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.envelope.error.why).toBe(why);
-    expect(frame.envelope.error.nextActions.slice(0, fix.length)).toEqual(fix);
-    expect(frame.envelope.error.nextActions).toHaveLength(fix.length + 2);
+    expect(frame.error.why).toBe(why);
+    expect(frame.error.nextActions.slice(0, fix.length)).toEqual(fix);
+    expect(frame.error.nextActions).toHaveLength(fix.length + 2);
   });
 
   it("fails early with the engine sign-in error when unauthenticated", async () => {

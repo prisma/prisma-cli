@@ -122,7 +122,28 @@ async function tarball(): Promise<readonly Finding[]> {
       shellPackage: "@prisma/cli",
       enginePackage: "@prisma/cli-engine",
       familyPackages: ["@prisma/composer-cli", "@prisma/orm-toolchain"],
-      exceptions: [],
+      exceptions: [
+        {
+          familyPackage: "@prisma/composer-cli",
+          familyPin: "0.10.4",
+          shellPin: "0.11.0",
+          channel: "dev",
+          reason:
+            "engine 0.11.0 changes the --json output forms (ADR 0008); composer-cli still peers 0.10.4",
+          removeWhen:
+            "composer-cli releases peering 0.11.0 and the follow-up bump PR pins that release",
+        },
+        {
+          familyPackage: "@prisma/orm-toolchain",
+          familyPin: "0.10.4",
+          shellPin: "0.11.0",
+          channel: "dev",
+          reason:
+            "engine 0.11.0 changes the --json output forms (ADR 0008); orm-toolchain still peers 0.10.4",
+          removeWhen:
+            "orm-toolchain releases peering 0.11.0 and the follow-up bump PR pins that release",
+        },
+      ],
       channel: CHANNEL,
       sandboxDir: join(WORK_DIR, "sandbox"),
     },

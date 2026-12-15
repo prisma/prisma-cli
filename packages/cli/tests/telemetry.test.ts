@@ -152,12 +152,12 @@ describe("prisma telemetry status", () => {
 
     expect(result.exitCode).toBe(0);
     expect(result.json).toHaveLength(1);
-    const frame = result.json[0];
-    if (frame?.kind !== "result" || frame.envelope.ok !== true) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok !== true) {
       throw new Error("expected a completed result frame");
     }
-    expect(frame.envelope.commandId).toBe("telemetry.status");
-    expect(frame.envelope.result).toEqual({
+    expect(frame.commandId).toBe("telemetry.status");
+    expect(frame.result).toEqual({
       enabled: true,
       reason: "stored-opt-in",
       configPath,
@@ -202,11 +202,11 @@ describe("prisma telemetry enable", () => {
     });
 
     expect(result.exitCode).toBe(0);
-    const frame = result.json[0];
-    if (frame?.kind !== "result" || frame.envelope.ok !== true) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok !== true) {
       throw new Error("expected a completed result frame");
     }
-    expect(frame.envelope.result).toEqual({
+    expect(frame.result).toEqual({
       enableTelemetry: true,
       configPath,
     });
@@ -247,11 +247,11 @@ describe("prisma telemetry disable", () => {
     });
 
     expect(result.exitCode).toBe(0);
-    const frame = result.json[0];
-    if (frame?.kind !== "result" || frame.envelope.ok !== true) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok !== true) {
       throw new Error("expected a completed result frame");
     }
-    expect(frame.envelope.result).toEqual({
+    expect(frame.result).toEqual({
       enableTelemetry: false,
       configPath,
     });

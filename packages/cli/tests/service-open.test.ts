@@ -118,13 +118,13 @@ describe("prisma service open", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.envelope.error.code).toBe("SERVICE.NO_VERSIONS");
+    expect(frame.error.code).toBe("SERVICE.NO_VERSIONS");
     // No action suggests `service deploy`: the binary does not answer to it.
-    expect(frame.envelope.nextActions).toEqual([
+    expect(frame.nextActions).toEqual([
       {
         kind: "run-command",
         label: "Inspect the service",
@@ -148,11 +148,11 @@ describe("prisma service open", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.envelope.error.code).toBe("SERVICE.FEATURE_UNAVAILABLE");
+    expect(frame.error.code).toBe("SERVICE.FEATURE_UNAVAILABLE");
   });
 
   it("frames the endpoint event and completed envelope on the json stream", async () => {
@@ -164,19 +164,19 @@ describe("prisma service open", () => {
     );
 
     expect(result.exitCode).toBe(0);
-    const endpointFrame = result.json.find(
-      (frame) => frame.kind === "endpoint",
+    const endpointFrame = result.events.find(
+      (event) => event.kind === "endpoint",
     );
     expect(endpointFrame).toMatchObject({
       name: "Live URL",
       url: "https://hello.prisma.app",
     });
-    const last = result.json[result.json.length - 1];
-    if (last?.kind !== "result" || !last.envelope.ok) {
+    const last = result.envelope;
+    if (last === undefined || !last.ok) {
       throw new Error("expected a completed envelope");
     }
-    expect(last.envelope.commandId).toBe("service.open");
-    expect(last.envelope.result).toMatchObject({ opened: false });
+    expect(last.commandId).toBe("service.open");
+    expect(last.result).toMatchObject({ opened: false });
   });
 
   it("fails early with the engine sign-in error when unauthenticated", async () => {

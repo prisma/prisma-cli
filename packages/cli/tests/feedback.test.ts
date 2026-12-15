@@ -1,5 +1,6 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import type { Envelope } from "@prisma/cli-engine";
 import { createTestCli } from "@prisma/cli-engine/testing";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -81,32 +82,18 @@ function run(url: string, argv: readonly string[]) {
   });
 }
 
-function errorFrame(json: readonly unknown[]) {
-  const frame = json[json.length - 1] as
-    | { kind: string; envelope: { ok: boolean } }
-    | undefined;
-  if (frame?.kind !== "result" || frame.envelope.ok) {
+function errorFrame(run: { readonly envelope: Envelope | undefined }) {
+  if (run.envelope === undefined || run.envelope.ok) {
     throw new Error("expected an errored envelope");
   }
-  return frame.envelope as unknown as {
-    ok: false;
-    commandId: string;
-    error: { code: string; summary: string; why?: string };
-  };
+  return run.envelope;
 }
 
-function completedFrame(json: readonly unknown[]) {
-  const frame = json[json.length - 1] as
-    | { kind: string; envelope: { ok: boolean } }
-    | undefined;
-  if (frame?.kind !== "result" || !frame.envelope.ok) {
+function completedFrame(run: { readonly envelope: Envelope | undefined }) {
+  if (run.envelope === undefined || !run.envelope.ok) {
     throw new Error("expected a completed envelope");
   }
-  return frame.envelope as unknown as {
-    ok: true;
-    commandId: string;
-    result: unknown;
-  };
+  return run.envelope;
 }
 
 describe("prisma feedback", () => {
@@ -165,7 +152,7 @@ describe("prisma feedback", () => {
     const result = await run(url, ["loving the deploy flow", "--json"]);
 
     expect(result.exitCode).toBe(0);
-    const envelope = completedFrame(result.json);
+    const envelope = completedFrame(result);
     expect(envelope.commandId).toBe("feedback");
     expect(envelope.result).toMatchObject({ id: "fb_test", email: null });
   });
@@ -185,9 +172,7 @@ describe("prisma feedback", () => {
     const result = await run(url, ["   ", "--json"]);
 
     expect(result.exitCode).toBe(2);
-    expect(errorFrame(result.json).error.code).toBe(
-      "FEEDBACK.MESSAGE_REQUIRED",
-    );
+    expect(errorFrame(result).error.code).toBe("FEEDBACK.MESSAGE_REQUIRED");
     expect(requests).toHaveLength(0);
   });
 
@@ -197,7 +182,7 @@ describe("prisma feedback", () => {
     const result = await run(url, ["x".repeat(4001), "--json"]);
 
     expect(result.exitCode).toBe(2);
-    const envelope = errorFrame(result.json);
+    const envelope = errorFrame(result);
     expect(envelope.error.code).toBe("FEEDBACK.MESSAGE_TOO_LONG");
     expect(envelope.error.why).toContain("4001 characters");
     expect(requests).toHaveLength(0);
@@ -214,7 +199,7 @@ describe("prisma feedback", () => {
     ]);
 
     expect(result.exitCode).toBe(2);
-    expect(errorFrame(result.json).error.code).toBe("FEEDBACK.EMAIL_INVALID");
+    expect(errorFrame(result).error.code).toBe("FEEDBACK.EMAIL_INVALID");
     expect(requests).toHaveLength(0);
   });
 
@@ -229,7 +214,7 @@ describe("prisma feedback", () => {
     ]);
 
     expect(result.exitCode).toBe(2);
-    expect(errorFrame(result.json).error.code).toBe("FEEDBACK.EMAIL_INVALID");
+    expect(errorFrame(result).error.code).toBe("FEEDBACK.EMAIL_INVALID");
     expect(requests).toHaveLength(0);
   });
 
@@ -245,7 +230,7 @@ describe("prisma feedback", () => {
     const result = await run(url, ["hello", "--json"]);
 
     expect(result.exitCode).toBe(2);
-    const envelope = errorFrame(result.json);
+    const envelope = errorFrame(result);
     expect(envelope.commandId).toBe("feedback");
     expect(envelope.error.code).toBe("FEEDBACK.SEND_FAILED");
     expect(envelope.error.summary).toBe("Feedback could not be delivered");
@@ -260,13 +245,13 @@ describe("prisma feedback", () => {
     ]);
 
     expect(result.exitCode).toBe(2);
-    expect(errorFrame(result.json).error.code).toBe("FEEDBACK.SEND_FAILED");
+    expect(errorFrame(result).error.code).toBe("FEEDBACK.SEND_FAILED");
   });
 
   it("rejects a missing message with the engine's own usage error", async () => {
     const result = await makeCli().run(["feedback", "--json"], {});
 
     expect(result.exitCode).toBe(2);
-    expect(errorFrame(result.json).error.code).toBe("CLI.INVALID_ARGUMENTS");
+    expect(errorFrame(result).error.code).toBe("CLI.INVALID_ARGUMENTS");
   });
 });

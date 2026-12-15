@@ -116,12 +116,12 @@ describe("prisma service version promote", () => {
     );
 
     expect(result.exitCode).toBe(0);
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || !frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || !frame.ok) {
       throw new Error("expected a completed envelope");
     }
-    expect(frame.envelope.commandId).toBe("service.version.promote");
-    expect(frame.envelope.result).toMatchObject({
+    expect(frame.commandId).toBe("service.version.promote");
+    expect(frame.result).toMatchObject({
       service: { id: "svc_1", name: "hello-world" },
       version: { id: "dep_1" },
     });
@@ -143,11 +143,11 @@ describe("prisma service version promote", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.envelope.error.code).toBe("SERVICE.VERSION_NOT_FOUND");
+    expect(frame.error.code).toBe("SERVICE.VERSION_NOT_FOUND");
   });
 
   it("settles a failing promote call as SERVICE.DEPLOY_FAILED after a failed step", async () => {
@@ -178,11 +178,11 @@ describe("prisma service version promote", () => {
       step: "promote",
       outcome: "failed",
     });
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.envelope.error.code).toBe("SERVICE.DEPLOY_FAILED");
+    expect(frame.error.code).toBe("SERVICE.DEPLOY_FAILED");
   });
 
   it("settles a deployment with no owning service as SERVICE.VERSION_DETACHED", async () => {
@@ -201,11 +201,11 @@ describe("prisma service version promote", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.envelope.error.code).toBe("SERVICE.VERSION_DETACHED");
+    expect(frame.error.code).toBe("SERVICE.VERSION_DETACHED");
   });
 
   it("fails early with the engine sign-in error when unauthenticated", async () => {
