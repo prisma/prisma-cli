@@ -14,7 +14,8 @@
     "./tarball": "./src/checks/tarball.ts",
     "./release-pins": "./src/checks/release-pins.ts",
     "./tarball-io": "./src/tarball-io.ts",
-    "./cli-compat": "./src/checks/cli-compat.ts"
+    "./cli-compat": "./src/checks/cli-compat.ts",
+    "./schema-compat": "./src/checks/schema-compat.ts"
   },
   "engines": {
     "node": "^22.18.0 || ^24.11.0 || >=26.0.0"

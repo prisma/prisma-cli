@@ -14,7 +14,7 @@
  * which ADR 0008 names, so the label is replaced.
  */
 import { fileURLToPath } from "node:url";
-import { COMPARED_KEYWORDS } from "@repo/cli-conformance/cli-compat";
+import { COMPARED_KEYWORDS } from "@repo/cli-conformance/schema-compat";
 import { createGenerator } from "ts-json-schema-generator";
 
 export { COMPARED_KEYWORDS };
@@ -155,16 +155,16 @@ export function listedResultNames(document: string): Set<string> {
   for (const row of section.split("\n")) {
     if (!row.startsWith("| `")) continue;
     const [first = ""] = row.slice(1).split(" | ");
-    for (const span of first.matchAll(CODE_SPAN)) {
-      for (const word of (span[1] ?? "").matchAll(NAME)) names.add(word[0]);
-    }
+    for (const span of first.matchAll(CODE_SPAN)) addNames(names, span[1]);
     for (const span of row.matchAll(CODE_SPAN)) {
       for (const braces of (span[1] ?? "").matchAll(FIELDS_IN_BRACES)) {
-        for (const word of (braces[1] ?? "").matchAll(NAME)) {
-          names.add(word[0]);
-        }
+        addNames(names, braces[1]);
       }
     }
   }
   return names;
+}
+
+function addNames(names: Set<string>, text = ""): void {
+  for (const word of text.matchAll(NAME)) names.add(word[0]);
 }
