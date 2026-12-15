@@ -1,10 +1,9 @@
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import type { ManagementApiClient, StreamEvent } from "@prisma/cli-engine";
+import type { ManagementApiClient } from "@prisma/cli-engine";
 import { createTestCli, mintTestJwt } from "@prisma/cli-engine/testing";
 import { describe, expect, it } from "vitest";
-
 import { postgresBackupListCommand } from "../src/commands/postgres/backup-list";
 import { postgresBackupRestoreCommand } from "../src/commands/postgres/backup-restore";
 import { postgresConnectionCreateCommand } from "../src/commands/postgres/connection-create";
@@ -20,6 +19,7 @@ import {
   type AddressFixture,
   addressListing,
 } from "./helpers/fake-address-api";
+import { printedResult } from "./helpers/printed-result";
 
 const ACME_SESSION = {
   workspaceId: "ws_1",
@@ -188,14 +188,6 @@ function unpinnedCwd() {
   return mkdtemp(path.join(os.tmpdir(), "postgres-unpinned-"));
 }
 
-function resultFrame(frames: ReadonlyArray<{ kind: string }>) {
-  const frame = frames.at(-1);
-  if (frame === undefined || frame.kind !== "result") {
-    throw new Error("expected a terminal result frame");
-  }
-  return frame as Extract<StreamEvent, { kind: "result" }>;
-}
-
 function blocks(presented: unknown) {
   const value = presented as
     | { presentation: { human: Array<{ kind: string }> } }
@@ -352,18 +344,18 @@ describe("prisma postgres list", () => {
 
     expect(result.exitCode).toBe(0);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    printedResult(result.stdout);
+
+    expect(result.envelope).toMatchObject({
       ok: true,
       commandId: "postgres.list",
       result: {
-        context: { project: "Billing" },
+        context: { project: { id: "proj_1", name: "Billing" } },
         items: [
-          { name: "acme-preview", id: "db_2", status: null },
-          { name: "acme-production", id: "db_1", status: "default" },
+          { name: "acme-preview", id: "db_2", isDefault: false },
+          { name: "acme-production", id: "db_1", isDefault: true },
         ],
         count: 2,
-        projectId: "proj_1",
-        branchName: null,
       },
     });
   });
@@ -377,7 +369,7 @@ describe("prisma postgres list", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "PROJECT.SETUP_REQUIRED",
@@ -399,7 +391,7 @@ describe("prisma postgres list", () => {
     ).run(["postgres", "list", "--json"], { cwd: await pinnedCwd() });
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "POSTGRES.API_ERROR",
@@ -436,7 +428,7 @@ describe("prisma postgres list", () => {
     ).run(["postgres", "list", "--json"], { cwd: await pinnedCwd() });
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "POSTGRES.PLAN_LIMIT_REACHED",
@@ -469,7 +461,7 @@ describe("prisma postgres list", () => {
     ]);
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.CREDENTIALS_REQUIRED" },
     });
@@ -576,7 +568,7 @@ describe("prisma postgres show", () => {
     ).run(["postgres", "show", "db_1", "--json"], { cwd: await pinnedCwd() });
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "POSTGRES.NOT_FOUND",
@@ -593,7 +585,7 @@ describe("prisma postgres show", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "POSTGRES.NOT_FOUND",
@@ -623,7 +615,7 @@ describe("prisma postgres show", () => {
     });
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "POSTGRES.AMBIGUOUS",
@@ -646,12 +638,13 @@ describe("prisma postgres show", () => {
 
     expect(result.exitCode).toBe(0);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    printedResult(result.stdout);
+
+    expect(result.envelope).toMatchObject({
       ok: true,
       commandId: "postgres.show",
       result: {
-        projectId: "proj_1",
-        projectName: "Billing",
+        project: { id: "proj_1", name: "Billing" },
         database: { id: "db_1" },
         connections: [],
       },
@@ -668,7 +661,7 @@ describe("prisma postgres show", () => {
 
     expect(result.exitCode).toBe(2);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.CREDENTIALS_REQUIRED" },
     });
@@ -759,7 +752,7 @@ describe("prisma postgres create", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "POSTGRES.USAGE_ERROR",
@@ -790,7 +783,7 @@ describe("prisma postgres create", () => {
     });
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "POSTGRES.CONNECTION_MISSING",
@@ -830,7 +823,7 @@ describe("prisma postgres create", () => {
     });
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "POSTGRES.CONNECTION_STRING_MISSING",
@@ -852,7 +845,7 @@ describe("prisma postgres create", () => {
     });
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "POSTGRES.PLAN_LIMIT_REACHED",
@@ -881,11 +874,13 @@ describe("prisma postgres create", () => {
 
     expect(result.exitCode).toBe(0);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    printedResult(result.stdout);
+
+    expect(result.envelope).toMatchObject({
       ok: true,
       commandId: "postgres.create",
       result: {
-        projectId: "proj_1",
+        project: { id: "proj_1", name: "Billing" },
         database: { id: "db_new", name: "my-db" },
         connection: { id: "conn_new", name: "primary" },
         connectionString: "postgres://user:pass@host/db",
@@ -903,7 +898,7 @@ describe("prisma postgres create", () => {
 
     expect(result.exitCode).toBe(2);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.CREDENTIALS_REQUIRED" },
     });
@@ -1007,7 +1002,7 @@ describe("prisma postgres usage", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "POSTGRES.USAGE_ERROR",
@@ -1036,7 +1031,7 @@ describe("prisma postgres usage", () => {
 
     expect(result.exitCode).toBe(2);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "POSTGRES.USAGE_ERROR",
@@ -1062,7 +1057,7 @@ describe("prisma postgres usage", () => {
 
     expect(result.exitCode).toBe(2);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "POSTGRES.USAGE_ERROR",
@@ -1083,11 +1078,13 @@ describe("prisma postgres usage", () => {
 
     expect(result.exitCode).toBe(0);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    printedResult(result.stdout);
+
+    expect(result.envelope).toMatchObject({
       ok: true,
       commandId: "postgres.usage",
       result: {
-        projectId: "proj_1",
+        project: { id: "proj_1", name: "Billing" },
         database: { id: "db_1" },
         period: USAGE_BODY.period,
         metrics: USAGE_BODY.metrics,
@@ -1177,17 +1174,17 @@ describe("prisma postgres usage", () => {
     ).run(["postgres", "usage", "db_1", "--json"], { cwd: await pinnedCwd() });
 
     expect(result.exitCode).toBe(0);
-    expect(resultFrame(result.json).envelope).toMatchObject({
-      ok: true,
-      result: {
-        period: { start: null, end: null },
-        metrics: {
-          operations: { used: null, unit: null },
-          storage: { used: null, unit: null },
-        },
-        generatedAt: null,
-      },
+    // An unreported value is left out of the JSON a script reads, so a
+    // script tells "not reported" from zero by the field's absence.
+    const printed = printedResult(result.stdout);
+    expect(printed).toMatchObject({
+      period: {},
+      metrics: { operations: {}, storage: {} },
     });
+    expect(printed).not.toHaveProperty("generatedAt");
+    expect(printed.period).toEqual({});
+    expect(printed.metrics.operations).toEqual({});
+    expect(printed.metrics.storage).toEqual({});
   });
 
   it("requires credentials", async () => {
@@ -1200,7 +1197,7 @@ describe("prisma postgres usage", () => {
 
     expect(result.exitCode).toBe(2);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.CREDENTIALS_REQUIRED" },
     });
@@ -1324,7 +1321,7 @@ describe("prisma postgres backup restore", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "POSTGRES.USAGE_ERROR",
@@ -1352,7 +1349,7 @@ describe("prisma postgres backup restore", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.CONSENT_REQUIRED" },
     });
@@ -1375,7 +1372,7 @@ describe("prisma postgres backup restore", () => {
 
     expect(result.exitCode).toBe(2);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.CONSENT_REQUIRED" },
     });
@@ -1410,7 +1407,7 @@ describe("prisma postgres backup restore", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.PROMPT_INVALID" },
     });
@@ -1440,7 +1437,7 @@ describe("prisma postgres backup restore", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "POSTGRES.RESTORE_CONFLICT",
@@ -1482,7 +1479,7 @@ describe("prisma postgres backup restore", () => {
 
     expect(result.exitCode).toBe(2);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "POSTGRES.BACKUP_NOT_FOUND",
@@ -1527,13 +1524,15 @@ describe("prisma postgres backup restore", () => {
 
     expect(result.exitCode).toBe(0);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    printedResult(result.stdout);
+
+    expect(result.envelope).toMatchObject({
       ok: true,
       commandId: "postgres.backup.restore",
       result: {
-        projectId: "proj_1",
+        project: { id: "proj_1", name: "Billing" },
         database: { id: "db_1", status: "recovering" },
-        source: { databaseId: "db_1", backupId: "bkp_1" },
+        restoredFrom: { database: { id: "db_1" }, backup: { id: "bkp_1" } },
       },
       nextActions: [
         {
@@ -1559,7 +1558,7 @@ describe("prisma postgres backup restore", () => {
 
     expect(result.exitCode).toBe(2);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.CREDENTIALS_REQUIRED" },
     });
@@ -1579,7 +1578,7 @@ describe("prisma postgres delete", () => {
     });
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { summary: "Failed to delete database" },
     });
@@ -1624,7 +1623,7 @@ describe("prisma postgres delete", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.CONSENT_REQUIRED" },
     });
@@ -1638,7 +1637,7 @@ describe("prisma postgres delete", () => {
 
     expect(result.exitCode).toBe(2);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.CONSENT_REQUIRED" },
     });
@@ -1668,7 +1667,7 @@ describe("prisma postgres delete", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.PROMPT_INVALID" },
     });
@@ -1682,7 +1681,7 @@ describe("prisma postgres delete", () => {
 
     expect(result.exitCode).toBe(2);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "POSTGRES.NOT_FOUND" },
     });
@@ -1707,7 +1706,7 @@ describe("prisma postgres delete", () => {
 
     expect(result.exitCode).toBe(2);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "POSTGRES.AMBIGUOUS" },
     });
@@ -1721,15 +1720,21 @@ describe("prisma postgres delete", () => {
 
     expect(result.exitCode).toBe(0);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    printedResult(result.stdout);
+
+    expect(result.envelope).toMatchObject({
       ok: true,
       commandId: "postgres.delete",
       result: {
-        projectId: "proj_1",
-        projectName: "Billing",
+        project: { id: "proj_1", name: "Billing" },
         database: { id: "db_1" },
       },
       nextActions: [],
+    });
+    // A delete names what it deleted, and nothing more.
+    expect(printedResult(result.stdout).database).toEqual({
+      id: "db_1",
+      name: "acme-production",
     });
   });
 
@@ -1745,7 +1750,7 @@ describe("prisma postgres delete", () => {
 
     expect(result.exitCode).toBe(2);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.CREDENTIALS_REQUIRED" },
     });
@@ -1874,7 +1879,7 @@ describe("prisma postgres backup list", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "POSTGRES.USAGE_ERROR",
@@ -1903,7 +1908,7 @@ describe("prisma postgres backup list", () => {
     });
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "POSTGRES.BACKUPS_UNSUPPORTED",
@@ -1934,15 +1939,17 @@ describe("prisma postgres backup list", () => {
 
     expect(result.exitCode).toBe(0);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    printedResult(result.stdout);
+
+    expect(result.envelope).toMatchObject({
       ok: true,
       commandId: "postgres.backup.list",
       result: {
-        context: { project: "Billing", database: "acme-production" },
-        items: [
-          { name: "bkp_1", id: "bkp_1", status: null },
-          { name: "bkp_2", id: "bkp_2", status: null },
-        ],
+        context: {
+          project: { id: "proj_1", name: "Billing" },
+          database: { id: "db_1", name: "acme-production" },
+        },
+        items: [{ id: "bkp_1" }, { id: "bkp_2" }],
         count: 2,
         retentionDays: 7,
         hasMore: false,
@@ -1961,7 +1968,7 @@ describe("prisma postgres backup list", () => {
 
     expect(result.exitCode).toBe(2);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.CREDENTIALS_REQUIRED" },
     });
@@ -2024,7 +2031,7 @@ describe("prisma postgres connection list", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "POSTGRES.NOT_FOUND" },
     });
@@ -2041,14 +2048,18 @@ describe("prisma postgres connection list", () => {
 
     expect(result.exitCode).toBe(0);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    printedResult(result.stdout);
+
+    expect(result.envelope).toMatchObject({
       ok: true,
       commandId: "postgres.connection.list",
       result: {
-        context: { project: "Billing", database: "acme-production" },
-        items: [{ name: "primary", id: "conn_1", status: null }],
+        context: {
+          project: { id: "proj_1", name: "Billing" },
+          database: { id: "db_1", name: "acme-production" },
+        },
+        items: [{ name: "primary", id: "conn_1" }],
         count: 1,
-        projectId: "proj_1",
       },
     });
   });
@@ -2064,7 +2075,7 @@ describe("prisma postgres connection list", () => {
 
     expect(result.exitCode).toBe(2);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.CREDENTIALS_REQUIRED" },
     });
@@ -2157,7 +2168,7 @@ describe("prisma postgres connection create", () => {
     });
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "POSTGRES.CONNECTION_STRING_MISSING",
@@ -2192,7 +2203,9 @@ describe("prisma postgres connection create", () => {
 
     expect(result.exitCode).toBe(0);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    printedResult(result.stdout);
+
+    expect(result.envelope).toMatchObject({
       ok: true,
       commandId: "postgres.connection.create",
       result: {
@@ -2214,7 +2227,7 @@ describe("prisma postgres connection create", () => {
 
     expect(result.exitCode).toBe(2);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.CREDENTIALS_REQUIRED" },
     });
@@ -2294,7 +2307,7 @@ describe("prisma postgres connection rotate", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "POSTGRES.USAGE_ERROR",
@@ -2319,7 +2332,7 @@ describe("prisma postgres connection rotate", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.CONSENT_REQUIRED" },
     });
@@ -2333,7 +2346,7 @@ describe("prisma postgres connection rotate", () => {
 
     expect(result.exitCode).toBe(2);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.CONSENT_REQUIRED" },
     });
@@ -2368,7 +2381,7 @@ describe("prisma postgres connection rotate", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.PROMPT_INVALID" },
     });
@@ -2397,7 +2410,7 @@ describe("prisma postgres connection rotate", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "POSTGRES.CONNECTION_STRING_MISSING",
@@ -2431,7 +2444,7 @@ describe("prisma postgres connection rotate", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "POSTGRES.API_ERROR",
@@ -2466,7 +2479,9 @@ describe("prisma postgres connection rotate", () => {
 
     expect(result.exitCode).toBe(0);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    printedResult(result.stdout);
+
+    expect(result.envelope).toMatchObject({
       ok: true,
       commandId: "postgres.connection.rotate",
       result: {
@@ -2490,7 +2505,7 @@ describe("prisma postgres connection rotate", () => {
 
     expect(result.exitCode).toBe(2);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.CREDENTIALS_REQUIRED" },
     });
@@ -2534,7 +2549,7 @@ describe("prisma postgres connection delete", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "POSTGRES.USAGE_ERROR",
@@ -2559,7 +2574,7 @@ describe("prisma postgres connection delete", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.CONSENT_REQUIRED" },
     });
@@ -2573,7 +2588,7 @@ describe("prisma postgres connection delete", () => {
 
     expect(result.exitCode).toBe(2);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.CONSENT_REQUIRED" },
     });
@@ -2603,7 +2618,7 @@ describe("prisma postgres connection delete", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.PROMPT_INVALID" },
     });
@@ -2625,7 +2640,9 @@ describe("prisma postgres connection delete", () => {
 
     expect(result.exitCode).toBe(0);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    printedResult(result.stdout);
+
+    expect(result.envelope).toMatchObject({
       ok: true,
       commandId: "postgres.connection.delete",
       result: { connection: { id: "conn_1" } },
@@ -2646,7 +2663,7 @@ describe("prisma postgres connection delete", () => {
 
     expect(result.exitCode).toBe(2);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.CREDENTIALS_REQUIRED" },
     });
@@ -2772,7 +2789,7 @@ describe("postgres commands given an address", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "CLI.CONSENT_REQUIRED",
@@ -2792,7 +2809,7 @@ describe("postgres commands given an address", () => {
       { cwd: await unpinnedCwd() },
     );
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "CLI.CONSENT_REQUIRED",
@@ -2825,9 +2842,13 @@ describe("postgres commands given an address", () => {
     );
 
     expect(result.exitCode).toBe(0);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    printedResult(result.stdout);
+    expect(result.envelope).toMatchObject({
       ok: true,
-      result: { projectId: "proj_1", database: { id: "db_catalog_main" } },
+      result: {
+        project: { id: "proj_1" },
+        database: { id: "db_catalog_main" },
+      },
     });
   });
 
@@ -2844,7 +2865,7 @@ describe("postgres commands given an address", () => {
       );
 
       expect(result.exitCode).toBe(2);
-      expect(resultFrame(result.json).envelope).toMatchObject({
+      expect(result.envelope).toMatchObject({
         ok: false,
         error: { code: "ADDRESS.USAGE_ERROR" },
       });
@@ -2859,7 +2880,7 @@ describe("postgres commands given an address", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "ADDRESS.WRONG_KIND",

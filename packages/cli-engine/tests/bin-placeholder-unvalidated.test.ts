@@ -3,7 +3,7 @@
  * copy of the engine, or a handler's notOk failure. Substituting `{bin}`
  * must never be the reason such a run fails.
  */
-import { defineCommand, type StreamEvent } from "@prisma/cli-engine";
+import { defineCommand, type Envelope } from "@prisma/cli-engine";
 import { type CliStructuredError, notOk } from "@prisma/cli-engine/protocol";
 import { createTestCli } from "@prisma/cli-engine/testing";
 import { describe, expect, test } from "vitest";
@@ -157,12 +157,11 @@ function cli(build: () => CliStructuredError) {
   });
 }
 
-function envelopeOf(frames: readonly StreamEvent[]) {
-  const last = frames[frames.length - 1];
-  if (last?.kind !== "result" || last.envelope.ok) {
-    throw new Error("expected an errored result frame");
+function envelopeOf(run: { readonly envelope: Envelope | undefined }) {
+  if (run.envelope === undefined || run.envelope.ok) {
+    throw new Error("expected an errored envelope");
   }
-  return last.envelope;
+  return run.envelope;
 }
 
 describe.each(Object.entries(CASES))("%s", (_name, { build, settled }) => {
@@ -171,7 +170,7 @@ describe.each(Object.entries(CASES))("%s", (_name, { build, settled }) => {
       const result = await cli(build).run([command, "--json"]);
 
       expect(result.exitCode).toBe(2);
-      expect(envelopeOf(result.json).error).toMatchObject({
+      expect(envelopeOf(result).error).toMatchObject({
         code: "FOREIGN.FAILED",
         summary: "Run `prisma-test status`.",
       });
@@ -180,7 +179,7 @@ describe.each(Object.entries(CASES))("%s", (_name, { build, settled }) => {
     test("json passes malformed values through and substitutes beside them", async () => {
       const result = await cli(build).run([command, "--json"]);
 
-      const settledEnvelope = envelopeOf(result.json);
+      const settledEnvelope = envelopeOf(result);
       expect(settledEnvelope.error.nextActions).toStrictEqual(
         settled.errorNextActions,
       );

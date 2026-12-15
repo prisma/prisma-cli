@@ -1,12 +1,12 @@
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import type { ManagementApiClient, StreamEvent } from "@prisma/cli-engine";
+import type { Envelope, ManagementApiClient } from "@prisma/cli-engine";
 import { createTestCli, mintTestJwt } from "@prisma/cli-engine/testing";
 import { describe, expect, it } from "vitest";
-
 import { buildListCommand } from "../src/commands/build/list";
 import { buildLogsCommand } from "../src/commands/build/logs";
+import { printedResult } from "./helpers/printed-result";
 
 const SESSION = {
   workspaceId: "ws_1",
@@ -126,12 +126,11 @@ async function linkedCwd() {
   return cwd;
 }
 
-function envelope(frames: ReadonlyArray<{ kind: string }>) {
-  const frame = frames.at(-1);
-  if (frame === undefined || frame.kind !== "result") {
-    throw new Error("expected a terminal result frame");
+function envelope(run: { readonly envelope: Envelope | undefined }): Envelope {
+  if (run.envelope === undefined) {
+    throw new Error("expected an envelope");
   }
-  return (frame as Extract<StreamEvent, { kind: "result" }>).envelope;
+  return run.envelope;
 }
 
 describe("prisma build list", () => {
@@ -154,6 +153,54 @@ describe("prisma build list", () => {
   });
 });
 
+describe("build's --json results", () => {
+  it("lists builds in the shape every list has", async () => {
+    const result = await makeCli(buildClient()).run(
+      ["build", "list", "--json"],
+      {
+        cwd: await linkedCwd(),
+      },
+    );
+
+    expect(printedResult(result.stdout)).toEqual({
+      context: { project: { id: "proj_1", name: "Billing" } },
+      items: [
+        {
+          id: "bld_2",
+          state: "failed",
+          trigger: "ci",
+          branch: { name: "feature-x" },
+          commitSha: "9f8e7d6c5b4a39281706f5e4d3c2b1a098765432",
+          createdAt: "2026-12-03T09:11:42.000Z",
+          failingStep: "build",
+          errorMessage: "build failed: exit code 1",
+        },
+      ],
+      count: 1,
+      hasMore: false,
+    });
+  });
+
+  it("names the build as an object in a log", async () => {
+    const result = await makeCli(buildClient()).run([
+      "build",
+      "logs",
+      "bld_2",
+      "--json",
+    ]);
+
+    const printed = printedResult(result.stdout);
+    expect(printed).toMatchObject({
+      build: { id: "bld_2" },
+      job: { name: "deploy", conclusion: "failure" },
+      truncated: false,
+      errorLines: LOG.errors,
+    });
+    expect(printed).not.toHaveProperty("buildId");
+    expect(printed).not.toHaveProperty("errors");
+  });
+});
+
 describe("prisma build logs", () => {
   it("points an unknown build id at build list, not at the API's hint", async () => {
     const result = await makeCli(
@@ -172,7 +219,7 @@ describe("prisma build logs", () => {
     ).run(["build", "logs", "bld_nope", "--json"]);
 
     expect(result.exitCode).toBe(2);
-    expect(envelope(result.json)).toMatchObject({
+    expect(envelope(result)).toMatchObject({
       ok: false,
       error: {
         code: "BUILD.API_ERROR",
@@ -222,7 +269,7 @@ describe("prisma build logs", () => {
       }),
     ).run(["build", "logs", "--json"], { cwd: await linkedCwd() });
 
-    expect(envelope(result.json)).toMatchObject({
+    expect(envelope(result)).toMatchObject({
       ok: false,
       error: {
         code: "BUILD.NONE",
@@ -264,7 +311,7 @@ describe("prisma build logs", () => {
       "--json",
     ]);
 
-    expect(envelope(result.json)).toMatchObject({
+    expect(envelope(result)).toMatchObject({
       ok: false,
       error: { code: "BUILD.USAGE_ERROR" },
     });
@@ -287,7 +334,7 @@ describe("prisma build logs", () => {
       }),
     ).run(["build", "logs", "bld_2", "--json"]);
 
-    expect(envelope(result.json)).toMatchObject({
+    expect(envelope(result)).toMatchObject({
       ok: false,
       error: {
         code: "BUILD.API_ERROR",

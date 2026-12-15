@@ -8,6 +8,12 @@ export type Char<S extends string> = S extends `${string}${infer Rest}`
     : never
   : never;
 
+/**
+ * How settled a command or flag is: Early Access, Preview, Release
+ * Candidate, or generally available. Help states every level below GA.
+ */
+export type Maturity = "ga" | "rc" | "preview" | "ea";
+
 export interface FlagSpec<T> {
   /** Phantom type carrier for inference; never present at runtime. */
   readonly __flag?: T;
@@ -27,6 +33,7 @@ export interface FlagRuntimeSpec {
   readonly alias: string | undefined;
   readonly default: unknown;
   readonly values: readonly string[] | undefined;
+  readonly maturity: Maturity;
 }
 
 export function flagRuntime(spec: FlagSpec<unknown>): FlagRuntimeSpec {
@@ -40,6 +47,7 @@ function brandFlag<T>(spec: {
   readonly alias?: string;
   readonly default?: unknown;
   readonly values?: readonly string[];
+  readonly maturity?: Maturity;
 }): FlagSpec<T> {
   const runtime: FlagRuntimeSpec = {
     type: spec.type,
@@ -48,6 +56,7 @@ function brandFlag<T>(spec: {
     alias: spec.alias,
     default: spec.default,
     values: spec.values,
+    maturity: spec.maturity ?? "ga",
   };
   return Object.freeze(runtime) as FlagSpec<T>;
 }
@@ -62,6 +71,7 @@ function brandFlag<T>(spec: {
 export const flag = {
   string<A extends string = never>(spec: {
     brief: string;
+    maturity?: Maturity;
     placeholder?: string;
     alias?: A & Char<A>;
     default?: string;
@@ -70,6 +80,7 @@ export const flag = {
   },
   requiredString<A extends string = never>(spec: {
     brief: string;
+    maturity?: Maturity;
     placeholder?: string;
     alias?: A & Char<A>;
   }): FlagSpec<string> {
@@ -77,6 +88,7 @@ export const flag = {
   },
   number<A extends string = never>(spec: {
     brief: string;
+    maturity?: Maturity;
     placeholder?: string;
     alias?: A & Char<A>;
     default?: number;
@@ -85,6 +97,7 @@ export const flag = {
   },
   boolean<A extends string = never>(spec: {
     brief: string;
+    maturity?: Maturity;
     alias?: A & Char<A>;
   }): FlagSpec<boolean> {
     return brandFlag<boolean>({ type: "boolean", ...spec });
@@ -96,6 +109,7 @@ export const flag = {
    */
   optionalBoolean<A extends string = never>(spec: {
     brief: string;
+    maturity?: Maturity;
     alias?: A & Char<A>;
   }): FlagSpec<boolean | undefined> {
     return brandFlag<boolean | undefined>({
@@ -105,6 +119,7 @@ export const flag = {
   },
   enum<const T extends readonly string[], A extends string = never>(spec: {
     brief: string;
+    maturity?: Maturity;
     values: T;
     alias?: A & Char<A>;
     default?: T[number];
@@ -113,6 +128,7 @@ export const flag = {
   },
   repeated<A extends string = never>(spec: {
     brief: string;
+    maturity?: Maturity;
     placeholder?: string;
     alias?: A & Char<A>;
   }): FlagSpec<readonly string[]> {

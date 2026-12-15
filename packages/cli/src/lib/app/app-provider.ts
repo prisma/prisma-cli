@@ -9,7 +9,7 @@ import {
   streamLogs,
 } from "@prisma/compute-sdk";
 import type { ManagementApiClient, paths } from "@prisma/management-api-sdk";
-import type { BranchKind } from "../../types/branch";
+import type { BranchRole } from "../../types/branch";
 import { type ApiErrorBody, apiErrorDetail } from "../management-api-error";
 import {
   type BranchDatabaseRecord,
@@ -41,7 +41,7 @@ export interface ProjectRecord {
 export interface BranchRecord {
   id: string;
   name: string;
-  role: BranchKind;
+  role: BranchRole;
 }
 
 export type {
@@ -72,6 +72,8 @@ export interface ShownDeploymentRecord {
 export interface RemovedAppRecord {
   id: string;
   name: string;
+  /** How many versions were deleted with the app. */
+  versionsDeleted: number;
 }
 
 export type DomainStatus = "pending" | "active";
@@ -250,7 +252,7 @@ export interface AppProvider {
     deploymentId: string;
     signal?: AbortSignal;
     progress?: unknown;
-  }): Promise<void>;
+  }): Promise<{ liveUrl: string }>;
   startDeployment(options: {
     deploymentId: string;
     signal?: AbortSignal;
@@ -408,6 +410,7 @@ export function createAppProvider(
       return {
         id: appResult.value.id,
         name: appResult.value.name,
+        versionsDeleted: destroyResult.value.deletedDeploymentIds.length,
       };
     },
 
@@ -506,6 +509,7 @@ export function createAppProvider(
       if (promoteResult.isErr()) {
         throw new Error(promoteResult.error.message);
       }
+      return { liveUrl: `https://${promoteResult.value.appEndpointDomain}` };
     },
 
     async startDeployment(options) {
@@ -778,7 +782,7 @@ interface RawBranchRecord {
   id: string;
   gitName: string;
   isDefault: boolean;
-  role: BranchKind;
+  role: BranchRole;
 }
 
 interface RawAppRecord {

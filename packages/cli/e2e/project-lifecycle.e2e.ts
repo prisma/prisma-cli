@@ -78,8 +78,8 @@ describeCommand("branch list", () => {
   it("lists the linked project's branches", async () => {
     const run = await scratch.run(["branch", "list"]);
     const result = run.envelope.result as {
-      readonly projectId: string;
-      readonly branches: ReadonlyArray<{
+      readonly context: { readonly project: { readonly id: string } };
+      readonly items: ReadonlyArray<{
         readonly id: string;
         readonly name: string;
         readonly role: string;
@@ -87,14 +87,12 @@ describeCommand("branch list", () => {
     };
 
     expect(run.exitCode).toBe(0);
-    expect(result.projectId).toBe(scratch.project().id);
+    expect(result.context.project.id).toBe(scratch.project().id);
     // A new project always has its production branch, so an empty list
     // here is the same silently-emptied response this suite exists for.
-    expect(result.branches.length).toBeGreaterThan(0);
-    expect(result.branches.map((branch) => branch.role)).toContain(
-      "production",
-    );
-    for (const branch of result.branches) {
+    expect(result.items.length).toBeGreaterThan(0);
+    expect(result.items.map((branch) => branch.role)).toContain("production");
+    for (const branch of result.items) {
       expect(branch.id).toMatch(BRANCH_ID);
       expect(branch.name).toBeTruthy();
     }
@@ -112,18 +110,17 @@ interface EnvVariable {
   readonly updatedAt: string;
 }
 
+/** `project env add` and `update`: the variables written, one without
+ *  `--file`. */
 interface EnvMutationResult {
-  readonly projectId: string;
+  readonly project: { readonly id: string };
   readonly scope: { readonly kind: string; readonly role?: string };
-  readonly variable: EnvVariable;
+  readonly variables: readonly EnvVariable[];
 }
 
-/** List results carry both a generic `items`/`count` pair for rendering
- *  and the domain array the assertions want. */
 interface EnvListResult {
-  readonly projectId: string;
-  readonly variables: readonly EnvVariable[];
-  readonly items: readonly unknown[];
+  readonly context: { readonly project: { readonly id: string } };
+  readonly items: readonly EnvVariable[];
   readonly count: number;
 }
 
@@ -142,11 +139,12 @@ describeCommand("project env add", () => {
     ]);
     const result = run.envelope.result as EnvMutationResult;
 
-    expect(result.projectId).toBe(scratch.project().id);
-    expect(result.variable.key).toBe(KEY);
-    expect(result.variable.id).toMatch(ENV_VARIABLE_ID);
+    expect(result.project.id).toBe(scratch.project().id);
+    expect(result.variables).toHaveLength(1);
+    expect(result.variables[0]?.key).toBe(KEY);
+    expect(result.variables[0]?.id).toMatch(ENV_VARIABLE_ID);
     expect(result.scope).toMatchObject({ kind: "role", role: "production" });
-    addedAt = result.variable.updatedAt;
+    addedAt = result.variables[0]?.updatedAt;
   });
 });
 
@@ -155,8 +153,8 @@ describeCommand("project env list", () => {
     const run = await scratch.run(["project", "env", "list", ...ROLE]);
     const listed = run.envelope.result as EnvListResult;
 
-    expect(listed.projectId).toBe(scratch.project().id);
-    expect(listed.variables.map((row) => row.key)).toContain(KEY);
+    expect(listed.context.project.id).toBe(scratch.project().id);
+    expect(listed.items.map((row) => row.key)).toContain(KEY);
     expect(listed.count).toBe(listed.items.length);
   });
 });
@@ -171,14 +169,15 @@ describeCommand("project env update", () => {
       ...ROLE,
     ]);
     const result = run.envelope.result as EnvMutationResult;
+    const [variable] = result.variables;
 
-    expect(result.variable.key).toBe(KEY);
+    expect(variable?.key).toBe(KEY);
     // Same variable, not a replacement, and actually touched: the API
     // returns the same id with a later timestamp. Without this the test
     // passed on any successful response at all.
-    expect(result.variable.updatedAt).not.toBe(addedAt);
-    expect(Date.parse(result.variable.updatedAt)).toBeGreaterThanOrEqual(
-      Date.parse(addedAt ?? result.variable.updatedAt),
+    expect(variable?.updatedAt).not.toBe(addedAt);
+    expect(Date.parse(variable?.updatedAt ?? "")).toBeGreaterThanOrEqual(
+      Date.parse(addedAt ?? variable?.updatedAt ?? ""),
     );
   });
 });
@@ -195,16 +194,16 @@ describeCommand("project env delete", () => {
       KEY,
     ]);
     const deleted = run.envelope.result as {
-      readonly projectId: string;
-      readonly key: string;
+      readonly project: { readonly id: string };
+      readonly variable: { readonly key: string };
     };
 
-    expect(deleted.projectId).toBe(scratch.project().id);
-    expect(deleted.key).toBe(KEY);
+    expect(deleted.project.id).toBe(scratch.project().id);
+    expect(deleted.variable.key).toBe(KEY);
 
     const after = await scratch.run(["project", "env", "list", ...ROLE]);
     const listed = after.envelope.result as EnvListResult;
-    expect(listed.variables.map((row) => row.key)).not.toContain(KEY);
+    expect(listed.items.map((row) => row.key)).not.toContain(KEY);
   });
 });
 
@@ -228,12 +227,15 @@ describeCommand("project delete", () => {
       });
       const result = run.envelope.result as {
         readonly project: { readonly id: string };
-        readonly localPin: { readonly cleared: boolean };
+        readonly link: { readonly status?: string; readonly changed?: boolean };
       };
       expect(result.project.id).toBe(id);
       // Deleting the project must also drop this directory's binding,
       // or the next command here resolves a project that is gone.
-      expect(result.localPin.cleared).toBe(true);
+      expect(result.link).toMatchObject({
+        status: "not-linked",
+        changed: true,
+      });
       deleted = true;
 
       const remaining = (await cli.run(["project", "list"], { cwd })).envelope

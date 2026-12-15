@@ -17,16 +17,21 @@ import {
   requireSession,
   resolveSessionRef,
   type SessionUser,
+  type SessionWorkspace,
   sessionChoiceLabel,
   sessionLabel,
   sessionUser,
   sessionUserLabel,
+  sessionWorkspace,
 } from "./session-ref";
 
 export interface WorkspaceUseResult {
+  /** `name` is `null` when unknown: create-prisma reads it as a required
+   *  key until it accepts an absent field. */
   readonly workspace: { readonly id: string; readonly name: string | null };
-  readonly user: SessionUser | null;
-  readonly previousWorkspaceId: string | null;
+  readonly user?: SessionUser;
+  /** Left out when no workspace was current before. */
+  readonly previousWorkspace?: SessionWorkspace;
 }
 
 function noWorkspaceSessionsError(): CliStructuredError {
@@ -85,7 +90,7 @@ function usePresentations(
           ]
         : []),
     ],
-    stdout: () => [spec.session.workspaceId],
+    stdout: () => [[spec.session.workspaceId]],
     next: () => [
       {
         kind: "run-command",
@@ -141,7 +146,8 @@ export const authWorkspaceUseCommand = defineCommand({
         name: session.workspaceName ?? null,
       },
       user: sessionUser(session),
-      previousWorkspaceId: previous?.workspaceId ?? null,
+      previousWorkspace:
+        previous === undefined ? undefined : sessionWorkspace(previous),
     };
     return ok(
       ctx.present(

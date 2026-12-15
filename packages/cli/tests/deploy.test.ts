@@ -237,11 +237,11 @@ type Run = Awaited<ReturnType<Harness["run"]>>;
 
 /** The envelope of a --json run: the terminal result frame. */
 function envelopeOf(run: Run) {
-  const frame = run.json.at(-1);
-  if (frame?.kind !== "result") {
+  const frame = run.envelope;
+  if (frame === undefined) {
     throw new Error("the run wrote no result frame");
   }
-  return frame.envelope;
+  return frame;
 }
 
 async function write(file: string, text = ""): Promise<void> {

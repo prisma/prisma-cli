@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { printedResult } from "./helpers/printed-result";
 
 import {
   makeServiceCli,
@@ -65,8 +66,8 @@ describe("prisma service create", () => {
     // One API call behind no progress reporting: the run streams nothing.
     expect(result.events).toEqual([]);
     expect(result.presented?.data).toEqual({
-      projectId: "proj_1",
-      branch: "main",
+      project: { id: "proj_1", name: "acme-app" },
+      branch: expect.objectContaining({ name: "main", role: "production" }),
       service: {
         id: "svc_new",
         name: "worker",
@@ -187,7 +188,7 @@ describe("prisma service create", () => {
     expect(created.bodies).toEqual([
       expect.objectContaining({ branchId: "br_trunk" }),
     ]);
-    expect(result.presented?.data).toMatchObject({ branch: "trunk" });
+    expect(result.presented?.data).toMatchObject({ branch: { name: "trunk" } });
   });
 
   it("without --branch, on a project with no branches, creates a branch named main", async () => {
@@ -272,7 +273,9 @@ describe("prisma service create", () => {
     expect(created.bodies).toEqual([
       expect.objectContaining({ branchId: "br_feature" }),
     ]);
-    expect(result.presented?.data).toMatchObject({ branch: "feature" });
+    expect(result.presented?.data).toMatchObject({
+      branch: { name: "feature" },
+    });
   });
 
   it("without --branch, on a project whose branches include no default, refuses instead of using main", async () => {
@@ -295,12 +298,12 @@ describe("prisma service create", () => {
       { cwd: harness.cwd, env: harness.env },
     );
 
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
     expect(result.exitCode).toBe(2);
-    expect(frame.envelope.error).toMatchObject({
+    expect(frame.error).toMatchObject({
       code: "SERVICE.DEFAULT_BRANCH_MISSING",
       meta: { projectId: "proj_1" },
       nextActions: [
@@ -366,11 +369,11 @@ describe("prisma service create", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.envelope.error.code).toBe("SERVICE.NAME_REQUIRED");
+    expect(frame.error.code).toBe("SERVICE.NAME_REQUIRED");
     expect(created.bodies).toEqual([]);
   });
 
@@ -389,12 +392,12 @@ describe("prisma service create", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.envelope.error.code).toBe("SERVICE.DEPLOY_FAILED");
-    expect(frame.envelope.error.summary).toBe("Failed to create service");
+    expect(frame.error.code).toBe("SERVICE.DEPLOY_FAILED");
+    expect(frame.error.summary).toBe("Failed to create service");
   });
 
   it("emits the completed json envelope with commandId service.create", async () => {
@@ -407,14 +410,24 @@ describe("prisma service create", () => {
     );
 
     expect(result.exitCode).toBe(0);
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || !frame.envelope.ok) {
+    printedResult(result.stdout);
+    const frame = result.envelope;
+    if (frame === undefined || !frame.ok) {
       throw new Error("expected a completed envelope");
     }
-    expect(frame.envelope.commandId).toBe("service.create");
-    expect(frame.envelope.result).toMatchObject({
-      service: { id: "svc_new", liveUrl: null },
-      existing: false,
+    expect(frame.commandId).toBe("service.create");
+    expect(frame.result).toMatchObject({
+      project: { id: "proj_1", name: "acme-app" },
+      branch: { name: "main" },
+      service: { id: "svc_new", name: "worker" },
+      changed: true,
+    });
+    // No live url and no live version until the first promote: left out
+    // of the JSON a script reads.
+    expect(printedResult(result.stdout).service).toEqual({
+      id: "svc_new",
+      name: "worker",
+      region: "eu-central-1",
     });
   });
 

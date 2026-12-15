@@ -11,11 +11,11 @@ import {
   type Block,
   type CompletedEnvelope,
   defineCommand,
-  type ErroredEnvelope,
+  type EngineEvent,
+  type Envelope,
   type PackageManagerId,
   type PackageManagerRunner,
   type PackageManagerRunResult,
-  type StreamEvent,
 } from "@prisma/cli-engine";
 import {
   type CliStructuredError,
@@ -28,7 +28,6 @@ import { createTestCli } from "@prisma/cli-engine/testing";
 import { describe, expect, test } from "vitest";
 
 const EPOCH = () => new Date(0);
-const T0 = "1970-01-01T00:00:00.000Z";
 
 const RUNTIME_PACKAGES = ["prisma@latest", "@prisma/client@latest"];
 const TOOLING_PACKAGES = ["typescript@latest"];
@@ -224,18 +223,17 @@ function cliWith(spec: {
   });
 }
 
-function envelopeOf(
-  frames: readonly StreamEvent[],
-): CompletedEnvelope | ErroredEnvelope {
-  const last = frames.at(-1);
-  if (last === undefined || last.kind !== "result") {
-    throw new Error("the run's json stream did not end in a result frame");
+function envelopeOf(run: {
+  readonly envelope: Envelope | undefined;
+}): Envelope {
+  if (run.envelope === undefined) {
+    throw new Error("the run printed no envelope");
   }
-  return last.envelope;
+  return run.envelope;
 }
 
-function errorOf(frames: readonly StreamEvent[]): Diagnostic {
-  const envelope = envelopeOf(frames);
+function errorOf(run: { readonly envelope: Envelope | undefined }): Diagnostic {
+  const envelope = envelopeOf(run);
   if (envelope.ok) {
     throw new Error("the run completed instead of failing");
   }
@@ -295,7 +293,7 @@ describe("every operation succeeds", () => {
     );
   });
 
-  test("json mode: the same operations framed, then one terminal envelope", async () => {
+  test("json mode: the same operations reach the event hook, and one envelope is printed", async () => {
     const { runner } = fakeManager();
 
     const result = await cliWith({ runner }).run(JSON_MODE, {
@@ -304,7 +302,7 @@ describe("every operation succeeds", () => {
 
     expect(result.exitCode).toBe(0);
     expect(result.stderr).toBe("");
-    expect(result.json.map((frame) => frame.kind)).toEqual([
+    expect(result.events.map((event) => event.kind)).toEqual([
       "step-started",
       "output",
       "output",
@@ -317,47 +315,34 @@ describe("every operation succeeds", () => {
       "output",
       "output",
       "step-finished",
-      "result",
     ]);
-    expect(result.json.slice(0, 4)).toEqual<StreamEvent[]>([
-      {
-        kind: "step-started",
-        step: PNPM_ADD_RUNTIME,
-        commandId: "init",
-        timestamp: T0,
-      },
+    expect(result.events.slice(0, 4)).toEqual<EngineEvent[]>([
+      { kind: "step-started", step: PNPM_ADD_RUNTIME },
       {
         kind: "output",
         source: "pnpm",
         channel: "diagnostic",
         line: "pnpm: resolving",
-        commandId: "init",
-        timestamp: T0,
       },
       {
         kind: "output",
         source: "pnpm",
         channel: "data",
         line: "+ add prisma@latest @prisma/client@latest",
-        commandId: "init",
-        timestamp: T0,
       },
+      { kind: "step-finished", step: PNPM_ADD_RUNTIME, outcome: "ok" },
+    ]);
+    expect(result.json).toEqual([
       {
-        kind: "step-finished",
-        step: PNPM_ADD_RUNTIME,
-        outcome: "ok",
+        formatVersion: 1,
+        ok: true,
         commandId: "init",
-        timestamp: T0,
+        exitCode: 0,
+        result: { warnings: [] },
+        diagnostics: [],
+        nextActions: [],
       },
     ]);
-    expect(envelopeOf(result.json)).toEqual<CompletedEnvelope>({
-      ok: true,
-      commandId: "init",
-      result: { warnings: [] },
-      exitCode: 0,
-      diagnostics: [],
-      nextActions: [],
-    });
   });
 });
 
@@ -381,7 +366,7 @@ describe("a manager that exited non-zero", () => {
 
     expect(result.exitCode).toBe(2);
     expect(calls).toHaveLength(1);
-    expect(errorOf(result.json)).toEqual<Diagnostic>({
+    expect(errorOf(result)).toEqual<Diagnostic>({
       code: "CLI.PACKAGE_MANAGER_FAILED",
       severity: "error",
       summary: "Installing packages with npm failed.",
@@ -412,14 +397,14 @@ describe("a manager that exited non-zero", () => {
     );
 
     expect(commandLine(calls[0])).toBe(`npm add ${PRIVATE_TARBALL}`);
-    expect(errorOf(result.json).nextActions[0]?.command).toBe(
+    expect(errorOf(result).nextActions[0]?.command).toBe(
       `npm add ${REDACTED_TARBALL}`,
     );
-    expect(errorOf(result.json).nextActions[0]?.command).not.toBe(
+    expect(errorOf(result).nextActions[0]?.command).not.toBe(
       commandLine(calls[0]),
     );
-    expect(errorOf(result.json).meta?.command).toBe(
-      errorOf(result.json).nextActions[0]?.command,
+    expect(errorOf(result).meta?.command).toBe(
+      errorOf(result).nextActions[0]?.command,
     );
   });
 
@@ -514,15 +499,16 @@ describe("the ORM's pnpm-to-npm fallback", () => {
     });
 
     expect(
-      result.json
-        .filter((frame) => frame.kind === "step-finished")
-        .map((frame) => frame.outcome),
+      result.events.flatMap((event) =>
+        event.kind === "step-finished" ? [event.outcome] : [],
+      ),
     ).toEqual(["failed", "ok", "ok", "ok"]);
-    expect(envelopeOf(result.json)).toEqual<CompletedEnvelope>({
+    expect(envelopeOf(result)).toEqual<CompletedEnvelope>({
+      formatVersion: 1,
       ok: true,
       commandId: "init",
-      result: { warnings: [FALLBACK_WARNING] },
       exitCode: 0,
+      result: { warnings: [FALLBACK_WARNING] },
       diagnostics: [],
       nextActions: [],
     });
@@ -543,7 +529,7 @@ describe("the ORM's pnpm-to-npm fallback", () => {
 
     expect(result.exitCode).toBe(2);
     expect(calls).toHaveLength(1);
-    expect(errorOf(result.json).meta?.manager).toBe("pnpm");
+    expect(errorOf(result).meta?.manager).toBe("pnpm");
   });
 });
 
@@ -577,10 +563,10 @@ describe("cancellation", () => {
         "✘ [CLI.ABORTED] The command was aborted before it completed.\n",
     );
     expect(failed.exitCode).toBe(2);
-    expect(errorOf(failed.json).code).toBe("CLI.PACKAGE_MANAGER_FAILED");
+    expect(errorOf(failed).code).toBe("CLI.PACKAGE_MANAGER_FAILED");
   });
 
-  test("json mode: the cancelled operation's step closes before the abort", async () => {
+  test("json mode: the cancelled operation's step closes before the abort settles", async () => {
     const controller = new AbortController();
     const { runner: record } = fakeManager(KILLED_CHILD);
     const aborting: PackageManagerRunner = async (request) => {
@@ -594,18 +580,22 @@ describe("cancellation", () => {
     });
 
     expect(result.exitCode).toBe(130);
-    expect(result.json.map((frame) => frame.kind)).toEqual([
+    expect(result.events.map((event) => event.kind)).toEqual([
       "step-started",
       "output",
       "output",
       "step-finished",
-      "result",
     ]);
     expect(
-      result.json
-        .filter((frame) => frame.kind === "step-finished")
-        .map((frame) => frame.outcome),
+      result.events.flatMap((event) =>
+        event.kind === "step-finished" ? [event.outcome] : [],
+      ),
     ).toEqual(["failed"]);
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      exitCode: 130,
+      error: { code: "CLI.ABORTED" },
+    });
   });
 
   test("an operation begun after the abort announces nothing and runs nothing", async () => {
@@ -632,8 +622,8 @@ describe("a host that wires no runner", () => {
 
     expect(result.exitCode).toBe(2);
     expect(result.events).toEqual([]);
-    expect(result.json.map((frame) => frame.kind)).toEqual(["result"]);
-    expect(errorOf(result.json)).toEqual<Diagnostic>({
+    expect(result.json).toEqual([result.envelope]);
+    expect(errorOf(result)).toEqual<Diagnostic>({
       code: "CLI.PACKAGE_MANAGER_FAILED",
       severity: "error",
       summary: "Installing packages with pnpm failed.",
@@ -684,7 +674,7 @@ describe("two operations at once", () => {
         cwd: "/project",
       },
     ]);
-    expect(errorOf(result.json)).toEqual<Diagnostic>({
+    expect(errorOf(result)).toEqual<Diagnostic>({
       code: "CLI.INTERNAL_ERROR",
       severity: "error",
       summary:

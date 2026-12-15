@@ -1,4 +1,5 @@
 /** The `postgres backup restore` command. */
+
 import {
   type Block,
   defineCommand,
@@ -14,6 +15,7 @@ import {
   type AddressMatch,
   describeEnvironment,
 } from "../../lib/address/address";
+import { serializeDatabaseRestore } from "../../presenters/database";
 import type { DatabaseRestoreResult } from "../../types/database";
 import { branchFlag, projectFlag, resolvePostgresDatabase } from "./context";
 import type { FieldRow } from "./presentation";
@@ -44,7 +46,7 @@ function restorePresentations(
     stdout: noDataLines(
       "A restore overwrites an existing database and creates nothing new to pass on.",
     ),
-    json: () => result,
+    json: () => serializeDatabaseRestore(result),
     human: (): Block[] => [
       {
         kind: "summary",

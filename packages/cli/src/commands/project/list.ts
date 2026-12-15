@@ -74,7 +74,7 @@ function listPresentations(result: ProjectListResult): Presentations {
             } as const,
           ]),
     ],
-    stdout: () => stdoutRows.map((row) => row.join("\t")),
+    stdout: () => stdoutRows,
     json: () => serializeProjectList(result),
     next: () => nextActionsFor(result),
   };

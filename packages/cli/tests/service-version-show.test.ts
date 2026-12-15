@@ -1,6 +1,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { printedResult } from "./helpers/printed-result";
 
 import {
   makeServiceCli,
@@ -134,14 +135,12 @@ describe("prisma service version show", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.envelope.error.code).toBe("SERVICE.VERSION_NOT_FOUND");
-    expect(frame.envelope.error.summary).toBe(
-      'Version "dep_missing" not found',
-    );
+    expect(frame.error.code).toBe("SERVICE.VERSION_NOT_FOUND");
+    expect(frame.error.summary).toBe('Version "dep_missing" not found');
   });
 
   it("surfaces provider failures as SERVICE.DEPLOY_FAILED instead of not-found", async () => {
@@ -160,11 +159,11 @@ describe("prisma service version show", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.envelope.error.code).toBe("SERVICE.DEPLOY_FAILED");
+    expect(frame.error.code).toBe("SERVICE.DEPLOY_FAILED");
   });
 
   it("emits the completed json envelope with commandId service.version.show", async () => {
@@ -176,12 +175,13 @@ describe("prisma service version show", () => {
     );
 
     expect(result.exitCode).toBe(0);
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || !frame.envelope.ok) {
+    printedResult(result.stdout);
+    const frame = result.envelope;
+    if (frame === undefined || !frame.ok) {
       throw new Error("expected a completed envelope");
     }
-    expect(frame.envelope.commandId).toBe("service.version.show");
-    expect(frame.envelope.result).toMatchObject({
+    expect(frame.commandId).toBe("service.version.show");
+    expect(frame.result).toMatchObject({
       version: { id: "dep_1", live: false },
     });
   });

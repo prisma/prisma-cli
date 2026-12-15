@@ -9,13 +9,13 @@ import type {
   CommandRedirect,
   MountedTree,
 } from "../command-family";
-import type { AnyCommand, WorkflowStep } from "../commands";
+import type { AnyCommand, Envelope, WorkflowStep } from "../commands";
 import type { CommandContext } from "../context";
 import type { ActiveCredential } from "../credential-manager";
-import type { EngineEvent, Severity, StreamEvent } from "../events";
+import type { EngineEvent, JsonOutput, Severity } from "../events";
 import type { ManagementApiClient } from "../management-api";
 import type { Format, PresentedResult } from "../presentation";
-import type { CliStructuredError, Result } from "../protocol";
+import { CliStructuredError, type Result } from "../protocol";
 import type { EngineCommandSnapshot, RunSummary } from "../run-summary";
 import type { InputStream, Runtime } from "../runtime";
 import {
@@ -29,6 +29,7 @@ import {
   type TelemetryDeclaration,
 } from "../telemetry/report";
 import { type CommandCapabilities, makeContext } from "./command-context";
+import { buildCommandList } from "./command-list";
 import { buildCommandSnapshot } from "./command-snapshot";
 import {
   buildCommandTree,
@@ -42,16 +43,23 @@ import {
 import {
   bareGroupInvocation,
   helpFlagGiven,
+  helpTargetPath,
   preParseColorEnabled,
   renderHelp,
 } from "./help";
 import { checkNeeds, type NeedsOutcome } from "./needs";
-import { configFlagGivenNoValue, versionFlagGiven } from "./pre-parse-argv";
+import {
+  configFlagGivenNoValue,
+  outputFormatFlagGiven,
+  versionFlagGiven,
+} from "./pre-parse-argv";
 import { unusedConsentError } from "./prompts";
+import { startStream } from "./reporting";
 import {
   commandSegments,
   settleBug,
   settleChildStatus,
+  settleCommandList,
   settleCommandMoved,
   settleCompleted,
   settleErrored,
@@ -122,7 +130,10 @@ export interface EngineSpec {
 export interface RunHooks {
   readonly onEvent?: (event: EngineEvent) => void;
   readonly onPresented?: (presented: PresentedResult<unknown>) => void;
-  readonly onStreamEvent?: (frame: StreamEvent) => void;
+  /** Every JSON value written to stdout, in order. */
+  readonly onJsonOutput?: (value: JsonOutput) => void;
+  /** The run's envelope, once, whichever form printed it. */
+  readonly onEnvelope?: (envelope: Envelope) => void;
   /** Fired exactly once per run, after settlement, for runs that
    *  reached a mounted command. Never fired for --help/--version.
    *  Errors thrown by the hook are swallowed — an observer bug must
@@ -154,6 +165,15 @@ export interface RunState {
    *  token removes the value it matched, so one `--confirm` grants one
    *  consent. */
   confirmValues: string[];
+  /** Whether --json prints a stream rather than one envelope. Decided
+   *  from the command argv routes to, so a reader of a command always
+   *  gets one form; false for argv that routes to no command. */
+  streams: boolean;
+  /** Whether the stream's `start` event has been written. */
+  streamStarted: boolean;
+  /** Set when the handler of a command that runs until stopped starts:
+   *  from then on a signal is the run's normal end. */
+  runsUntilStopped: boolean;
   /** The statements the command argv routes to declares. */
   statements: DeclaredStatements;
   /** Every subject a statement prompt asked about, answered or not. */
@@ -212,8 +232,9 @@ export interface RunState {
    *  terminated settles 128 + that signal's number whatever its handler
    *  concluded, and no handler can author those codes. */
   deliveredSignal: "SIGINT" | "SIGTERM" | undefined;
-  /** A signal past the first delivery recorded during a live child,
-   *  replayed as the force exit once the run has settled. */
+  /** A signal past the first delivery recorded during a live child.
+   *  Once the run has settled, the engine force-exits with the code it
+   *  settled. */
   pendingForceExit: "SIGINT" | "SIGTERM" | undefined;
   /** The credential the needs check resolved for a
    *  `credentials: "child"` command, carried to the spawn path so it
@@ -357,6 +378,9 @@ export class EngineImpl implements Engine {
       docsBaseUrl: undefined,
       prefix: [],
       format,
+      streams: false,
+      streamStarted: false,
+      runsUntilStopped: false,
       logLevel: "info",
       yes: false,
       confirmValues: [],
@@ -437,23 +461,22 @@ export class EngineImpl implements Engine {
     }
     if (helpFlagGiven(argv) || bareGroupInvocation(this.tree, argv)) {
       unsubscribe();
-      /** Help prose follows stricli's channel rule: stdout in human
-       *  mode, stderr in json mode so stdout stays a clean frame
-       *  stream. Never fires telemetry, like --version. */
-      const stream = format === "json" ? runtime.stderr : runtime.stdout;
+      if (format === "json") {
+        return settleCommandList(
+          invocation,
+          buildCommandList(this.spec, helpTargetPath(this.tree, argv)),
+        );
+      }
+      /** Never fires telemetry, like --version. */
       renderHelp(
         this.spec,
         this.tree,
         argv,
         {
           format,
-          colorEnabled: preParseColorEnabled(
-            argv,
-            runtime,
-            format === "json" ? "stderr" : "stdout",
-          ),
+          colorEnabled: preParseColorEnabled(argv, runtime, "stdout"),
         },
-        stream,
+        runtime.stdout,
       );
       return 0;
     }
@@ -469,14 +492,18 @@ export class EngineImpl implements Engine {
       this.fireOnSettled(invocation, exitCode, startedAtMs);
       return exitCode;
     }
-    const stricliArgv = this.takeStatementFlags(invocation, argv, startedAtMs);
-    if (stricliArgv === undefined) {
+    const stricliArgv = this.prepareRoutedCommand(
+      invocation,
+      argv,
+      startedAtMs,
+    );
+    if (typeof stricliArgv === "number") {
       unsubscribe();
-      return 2;
+      return stricliArgv;
     }
     const stricliProcess = {
       /** stricli writes only help text here. In json mode stdout carries
-       *  exactly the frame stream, so help prose goes to stderr instead. */
+       *  only JSON, so help prose goes to stderr instead. */
       stdout: {
         write: (text: string) =>
           (state.format === "json" ? runtime.stderr : runtime.stdout).write(
@@ -516,10 +543,61 @@ export class EngineImpl implements Engine {
         ? state.settledExitCode
         : this.settleRouting(invocation, stricliProcess.exitCode);
     this.fireOnSettled(invocation, exitCode, startedAtMs);
+    // Settlement chose the code and printed it in the envelope; the
+    // force exit only stops handles a signal left open.
     if (state.pendingForceExit !== undefined) {
-      runtime.exit(state.pendingForceExit === "SIGTERM" ? 143 : 130);
+      runtime.exit(exitCode);
     }
     return exitCode;
+  }
+
+  /** What the engine settles about the command argv routes to before
+   *  the parser runs: a server command refuses an output format, the
+   *  output form is fixed, and statement flags come out of argv. Returns
+   *  the argv left for the parser, or the exit code of a run that has
+   *  already settled. */
+  private prepareRoutedCommand(
+    invocation: Invocation,
+    argv: readonly string[],
+    startedAtMs: number,
+  ): readonly string[] | number {
+    const routed = routedCommand(this.tree, argv);
+    if (routed?.def.kind === "server-command" && outputFormatFlagGiven(argv)) {
+      return this.refuseServerFormat(invocation, routed);
+    }
+    invocation.state.streams =
+      routed !== undefined && streamsOutput(routed.def);
+    return this.takeStatementFlags(invocation, routed, argv, startedAtMs) ?? 2;
+  }
+
+  /** A server command's stdout belongs to its protocol client, so it
+   *  takes no output format, and the refusal renders on stderr. */
+  private refuseServerFormat(
+    invocation: Invocation,
+    routed: CommandTreeEntry,
+  ): number {
+    const state = invocation.state;
+    state.format = "human";
+    state.commandId = routed.id;
+    state.docsBaseUrl = routed.docsBaseUrl;
+    const command = `${this.spec.name} ${routed.id.replaceAll(".", " ")}`;
+    settleErrored(
+      invocation,
+      new CliStructuredError(
+        "CLI.INVALID_ARGUMENTS",
+        `\`${command}\` speaks its own protocol on stdin and stdout, and takes no output format`,
+        {
+          why: "`--json` and `--format` choose how a command prints its result. This command prints no result: a client program reads its stdout.",
+          nextActions: [
+            {
+              kind: "user-choice",
+              label: "Run it again without --json or --format.",
+            },
+          ],
+        },
+      ),
+    );
+    return 2;
   }
 
   /** The routed command's statement flags come out of argv before the
@@ -527,11 +605,11 @@ export class EngineImpl implements Engine {
    *  when a statement flag was malformed and the run has settled. */
   private takeStatementFlags(
     invocation: Invocation,
+    routed: CommandTreeEntry | undefined,
     argv: readonly string[],
     startedAtMs: number,
   ): readonly string[] | undefined {
     const state = invocation.state;
-    const routed = routedCommand(this.tree, argv);
     if (routed === undefined) {
       return argv;
     }
@@ -751,6 +829,9 @@ export class EngineImpl implements Engine {
     let needsOutcome: NeedsOutcome;
     try {
       applySharedFlags(state, rawFlags as SharedFlags, invocation.runtime);
+      if (state.format === "json" && state.streams) {
+        startStream(invocation, entry.id);
+      }
       needsOutcome = await checkNeeds(entry.def, invocation);
     } catch (cause) {
       // The child preflight can be awaiting the token endpoint when the
@@ -780,6 +861,7 @@ export class EngineImpl implements Engine {
       needsOutcome.configFiles,
       declaredCapabilities(entry.def),
     );
+    state.runsUntilStopped = runsUntilStopped(entry.def);
     if (entry.def.kind === "session-command") {
       await this.settleHandlerOutcome<undefined>(
         invocation,
@@ -877,6 +959,20 @@ export class EngineImpl implements Engine {
       settleThrown(invocation, cause);
     }
   }
+}
+
+/** Read defensively: a definition built by an older engine carries
+ *  neither field, and a session command always streams. */
+function streamsOutput(def: AnyCommand): boolean {
+  return (
+    def.kind === "session-command" ||
+    def.streams === true ||
+    def.runsUntilStopped === true
+  );
+}
+
+function runsUntilStopped(def: AnyCommand): boolean {
+  return def.kind === "session-command" || def.runsUntilStopped === true;
 }
 
 function succeeded(state: RunState, value: unknown): boolean {

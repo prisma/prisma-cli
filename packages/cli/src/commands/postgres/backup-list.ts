@@ -61,7 +61,7 @@ function backupListPresentations(
           ]
         : []),
     ],
-    stdout: () => stdoutRows.map((row) => row.join("\t")),
+    stdout: () => stdoutRows,
     json: () => serializeDatabaseBackupList(result),
   };
 }

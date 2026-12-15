@@ -52,11 +52,11 @@ describeCommand("bucket create", () => {
     const name = scratchName("bkt");
     const run = await scratch.run(["bucket", "create", "--name", name]);
     const created = run.envelope.result as {
-      readonly projectId: string;
+      readonly project: { readonly id: string };
       readonly bucket: BucketRow & { readonly status: string };
     };
 
-    expect(created.projectId).toBe(scratch.project().id);
+    expect(created.project.id).toBe(scratch.project().id);
     expect(created.bucket.id).toMatch(BUCKET_ID);
     expect(created.bucket.name).toBe(name);
     expect(created.bucket.status).toBeTruthy();
@@ -69,15 +69,14 @@ describeCommand("bucket list", () => {
   it("lists the bucket that was just created", async () => {
     const run = await scratch.run(["bucket", "list"]);
     const listed = run.envelope.result as {
-      readonly projectId: string;
-      readonly buckets: readonly BucketRow[];
-      readonly items: readonly unknown[];
+      readonly context: { readonly project: { readonly id: string } };
+      readonly items: readonly BucketRow[];
       readonly count: number;
     };
 
-    expect(listed.projectId).toBe(scratch.project().id);
+    expect(listed.context.project.id).toBe(scratch.project().id);
     expect(listed.count).toBe(listed.items.length);
-    const mine = listed.buckets.find((bucket) => bucket.id === requireBucket());
+    const mine = listed.items.find((bucket) => bucket.id === requireBucket());
     expect(mine?.name).toBe(bucketName);
   });
 });
@@ -96,12 +95,12 @@ describeCommand("bucket key create", () => {
       name,
     ]);
     const created = run.envelope.result as {
-      readonly bucketId: string;
+      readonly bucket: { readonly id: string };
       readonly key: KeyRow;
       readonly secretAccessKey: string;
     };
 
-    expect(created.bucketId).toBe(requireBucket());
+    expect(created.bucket.id).toBe(requireBucket());
     expect(created.key.id).toMatch(BUCKET_KEY_ID);
     expect(created.key.name).toBe(name);
     expect(created.key.role).toBe("read");
@@ -117,15 +116,14 @@ describeCommand("bucket key list", () => {
   it("lists the key that was just minted, with its role", async () => {
     const run = await scratch.run(["bucket", "key", "list", requireBucket()]);
     const listed = run.envelope.result as {
-      readonly bucketId: string;
-      readonly keys: readonly KeyRow[];
-      readonly items: readonly unknown[];
+      readonly context: { readonly bucket: { readonly id: string } };
+      readonly items: readonly KeyRow[];
       readonly count: number;
     };
 
-    expect(listed.bucketId).toBe(requireBucket());
+    expect(listed.context.bucket.id).toBe(requireBucket());
     expect(listed.count).toBe(listed.items.length);
-    const mine = listed.keys.find((key) => key.id === requireKey());
+    const mine = listed.items.find((key) => key.id === requireKey());
     expect(mine?.role).toBe("read");
   });
 });
@@ -143,15 +141,17 @@ describeCommand("bucket key delete", () => {
     ]);
     const deleted = run.envelope.result as {
       readonly key: { readonly id: string };
+      readonly bucket: { readonly id: string };
     };
 
     expect(deleted.key.id).toBe(requireKey());
+    expect(deleted.bucket.id).toBe(requireBucket());
 
     const after = await scratch.run(["bucket", "key", "list", requireBucket()]);
     const listed = after.envelope.result as {
-      readonly keys: readonly KeyRow[];
+      readonly items: readonly KeyRow[];
     };
-    expect(listed.keys.map((key) => key.id)).not.toContain(requireKey());
+    expect(listed.items.map((key) => key.id)).not.toContain(requireKey());
   });
 });
 
@@ -172,9 +172,9 @@ describeCommand("bucket delete", () => {
 
     const after = await scratch.run(["bucket", "list"]);
     const listed = after.envelope.result as {
-      readonly buckets: readonly BucketRow[];
+      readonly items: readonly BucketRow[];
     };
-    expect(listed.buckets.map((bucket) => bucket.id)).not.toContain(
+    expect(listed.items.map((bucket) => bucket.id)).not.toContain(
       requireBucket(),
     );
   });

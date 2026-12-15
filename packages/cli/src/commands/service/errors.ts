@@ -393,7 +393,7 @@ export function domainVerificationFailedError(
 ): CliStructuredError {
   const guidance = domainStateGuidance(
     { ...domain, serviceId: domain.appId },
-    `${CLI_NAME} ${domainRecoveryCommand("retry", hostname, target)}`,
+    `${CLI_NAME} ${domainRecoveryCommand("wait", hostname, target)}`,
   );
   return new CliStructuredError(
     "SERVICE.DOMAIN_VERIFICATION_FAILED",
@@ -428,7 +428,7 @@ export function domainVerificationTimeoutError(
 ): CliStructuredError {
   const guidance = domainStateGuidance(
     { ...domain, serviceId: domain.appId },
-    `${CLI_NAME} ${domainRecoveryCommand("retry", hostname, target)}`,
+    `${CLI_NAME} ${domainRecoveryCommand("wait", hostname, target)}`,
   );
   return new CliStructuredError(
     "SERVICE.DOMAIN_VERIFICATION_TIMEOUT",

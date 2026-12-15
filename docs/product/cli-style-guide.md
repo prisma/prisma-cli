@@ -175,7 +175,7 @@ When the word after the path names a command beneath it, that command runs, so `
 Shared flag rules:
 
 - long flags use kebab-case
-- boolean negation uses `--no-<flag>`
+- a plain boolean flag (`flag.boolean`) takes no `--no-<flag>` form; only a flag declared `flag.optionalBoolean`, and the shared `--interactive` and `--color`, take one. `--json`, `--verbose`, `--quiet` and `--yes` have none
 - short aliases exist only for high-frequency flags
 - flags should mean the same thing across commands whenever possible
 

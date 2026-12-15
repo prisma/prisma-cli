@@ -1,8 +1,8 @@
 # Error reference
 
-Every user-facing error the unified Prisma CLI emits is a structured envelope identified by a dotted `NAMESPACE.SUBCODE` code (see [Error Conventions](../product/error-conventions.md) and [ADR 0003](../architecture/adrs/0003-structured-output-and-errors.md)). This page lists every published code. It is the canonical source for the hosted reference at `https://docs.prisma.io/docs/cli/error-reference` (each code anchors as `#<CODE>`), and CI verifies completeness on every PR: `pnpm check:error-reference` fails if any code in production source is missing from this page.
+Every user-facing error the unified Prisma CLI emits is a structured envelope identified by a dotted `NAMESPACE.SUBCODE` code (see [Error Conventions](../product/error-conventions.md) and [ADR 0003](../architecture/adrs/0003-structured-output-and-errors.md)). This page lists every published code. It is the canonical source for the hosted reference at `https://www.prisma.io/docs/cli/error-reference`, and an error's `docsUrl` is that address followed by `/<CODE>`. CI verifies completeness on every PR: `pnpm check:error-reference` fails if any code in production source is missing from this page.
 
-Recognize an error programmatically by running with `--json` and matching on `error.code` in the emitted envelope — never on message text. Envelopes carry `message`, and optionally `why`, `fix`, `where`, `meta`, `cause`, `nextActions`, and `docsUrl`.
+Recognize an error programmatically by running with `--json` and matching on `error.code` in the emitted envelope — never on message text. The error is a diagnostic nested under the envelope's `error`: it carries `code`, `severity`, `summary` and `nextActions`, and optionally `why`, `where`, `meta` and `docsUrl` (see [JSON Error Shape](../product/error-conventions.md#json-error-shape)).
 
 Most codes on this page are expected failures. Some are warn-severity diagnostics that ride a successful run: the command completes and exits `0`, and the diagnostic carries the code (the entry says so where it applies). The process exit-code contract is in [Error Conventions](../product/error-conventions.md).
 
@@ -140,7 +140,7 @@ A Management API request made by `prisma build list` or `prisma build logs` fail
 
 ### CLI.ABORTED
 
-The run's abort signal fired before the command completed — a thrown abort error is recognized in settlement and reported as this code rather than as a bug. When the abort came from a delivered SIGINT/SIGTERM the run exits 130/143; an abort with no recorded signal (an engine-internal abort) exits 3. Meta: none.
+A command that does not run until stopped was stopped by a signal before it finished its job. When SIGINT or SIGTERM was delivered, the run reports this code with exit code 130 or 143, whatever the handler did afterwards: it may have caught the signal and returned a result, or failed. A failure it reported after the signal travels in `diagnostics`, and a plain exception thrown after it travels there as `CLI.INTERNAL_ERROR`. A command that runs until stopped (a session command such as `studio`, or a result command declared `runsUntilStopped`) never reports this code for a signal: being stopped is its normal end, and its envelope says `ok: true` with 130 or 143; if it fails while shutting down, it reports its own error with `ok: false`, still with 130 or 143. A thrown abort with no recorded signal (an engine-internal abort) reports this code with exit code 3. Meta: none.
 
 ### CLI.AUTH_SERVICE_ERROR
 
@@ -226,11 +226,11 @@ The session is not interactive (no TTY stdin, CI, or `--no-interactive`) and the
 
 ### CLI.INTERNAL_ERROR
 
-A bug, not a user error: a non-structured throw from a handler, an engine invariant violation (undocumented exit code, malformed result), or a stricli internal failure that never settled. The summary is the first line of the underlying error message. Exits 1, the taxonomy's bug code, rather than the usual 2. Meta: none.
+A bug, not a user error: a non-structured throw from a handler, an engine invariant violation (undocumented exit code, malformed result, a line of fields from a command that declares `printsDocument`), or a stricli internal failure that never settled. The summary is the first line of the underlying error message. Exits 1, the taxonomy's bug code, rather than the usual 2. After a signal has stopped a result command, the run reports `CLI.ABORTED` instead and keeps this error in `diagnostics`; a command that runs until stopped and hits a bug while shutting down after a signal reports this code with 130 or 143. Meta: none.
 
 ### CLI.INVALID_ARGUMENTS
 
-The invocation's arguments did not parse or contradict each other. Raise sites: stricli's argument-parse failure mapped at the adapter boundary (its usage text becomes summary and `why`), `--config=` given an empty value, a statement flag (such as `--delete`) given the wrong number of values for its declared arity or an empty value, `prisma init --skills` given `none` combined with agent names or an unknown agent name, and `prisma skills sync` given both `--disable` and `--enable`. Exits 2 as a usage error. Meta: none.
+The invocation's arguments did not parse or contradict each other. Raise sites: stricli's argument-parse failure mapped at the adapter boundary (its usage text becomes summary and `why`), `--config=` given an empty value, a statement flag (such as `--delete`) given the wrong number of values for its declared arity or an empty value, `prisma init --skills` given `none` combined with agent names or an unknown agent name, `prisma skills sync` given both `--disable` and `--enable`, and `--json` or `--format` given to a server command such as `lsp`, which speaks its own protocol on stdout and takes no output format; that refusal is printed in human form on stderr, so nothing reaches the protocol client. Exits 2 as a usage error. Meta: none.
 
 ### CLI.MISSING_DEPENDENCY
 

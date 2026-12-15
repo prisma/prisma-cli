@@ -20,6 +20,7 @@ export function createDeployCommand(composerDeploy: AnyCommand) {
   const runComposerDeploy = composerDeploy.handler as ComposerDeployHandler;
 
   return defineCommand({
+    streams: true,
     help: {
       summary:
         "Deploy the app in this folder to Prisma Cloud: build it, upload it and start it",

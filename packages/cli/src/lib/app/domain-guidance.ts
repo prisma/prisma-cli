@@ -95,8 +95,8 @@ export function cannotBecomeActive(
 /** What a hostname that is not serving yet waits on. Null once it serves. */
 export function domainStateGuidance(
   domain: DomainGuidanceInput,
-  /** The full `service domain retry` command for this hostname's service. */
-  retry: string,
+  /** The full `service domain wait` command for this hostname's service. */
+  wait: string,
 ): DomainStateGuidance | null {
   const records = formatRecords(domain.dnsRecords);
   const routingRecords = formatRecords(
@@ -118,7 +118,7 @@ export function domainStateGuidance(
       return {
         failed: false,
         waitingOn: "Proof in DNS that this workspace owns the domain.",
-        fix: `Publish ${records} at your DNS provider, then run ${retry}. ${apexNote}`,
+        fix: `Publish ${records} at your DNS provider, then run ${wait}. ${apexNote}`,
       };
     case "no_service":
       return {
@@ -148,8 +148,8 @@ export function domainStateGuidance(
           ? `The hostname's DNS does not point at Prisma. The platform reported: ${domain.dnsDetail}`
           : "The hostname's DNS does not point at Prisma.",
         fix: routingRecords
-          ? `Publish ${routingRecords} at your DNS provider, then run ${retry}. ${apexNote}`
-          : `Point the hostname at Prisma, then run ${retry}.`,
+          ? `Publish ${routingRecords} at your DNS provider, then run ${wait}. ${apexNote}`
+          : `Point the hostname at Prisma, then run ${wait}.`,
       };
     case "provisioning_certificate":
       return {

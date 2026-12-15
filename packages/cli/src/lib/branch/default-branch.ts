@@ -1,12 +1,12 @@
 import type { ManagementApiClient } from "@prisma/management-api-sdk";
 
-import type { BranchKind } from "../../types/branch";
+import type { BranchRole } from "../../types/branch";
 import { listProjectBranches } from "./list";
 
 export interface DefaultBranch {
   id: string;
   name: string;
-  kind: BranchKind;
+  role: BranchRole;
 }
 
 export type DefaultBranchLookup =
@@ -30,7 +30,7 @@ export async function resolveDefaultBranch(
   return chosen
     ? {
         kind: "found",
-        branch: { id: chosen.id, name: chosen.gitName, kind: chosen.role },
+        branch: { id: chosen.id, name: chosen.gitName, role: chosen.role },
       }
     : { kind: "no-default" };
 }

@@ -45,11 +45,12 @@
     "typecheck": "tsc --noEmit",
     "test": "pnpm run build && vitest run",
     "test:e2e": "vitest run --config vitest.e2e.config.ts",
-    "conformance": "tsx scripts/conformance.ts"
+    "conformance": "tsx scripts/conformance.ts",
+    "compat": "tsx scripts/compat-check.ts"
   },
   "dependencies": {
     "@manypkg/tools": "^2.1.2",
-    "@prisma/cli-engine": "workspace:0.10.4",
+    "@prisma/cli-engine": "workspace:0.11.0",
     "@prisma/composer": "0.44.0",
     "@prisma/composer-cli": "0.44.0",
     "@prisma/composer-prisma-cloud": "0.44.0",
@@ -70,6 +71,7 @@
     "postgres": "3.4.8"
   },
   "devDependencies": {
+    "ajv": "8.20.0",
     "@prisma/credentials-store": "^7.8.0",
     "@prisma/studio-core": "0.38.0",
     "@repo/cli-conformance": "workspace:8.0.0-rc.43",

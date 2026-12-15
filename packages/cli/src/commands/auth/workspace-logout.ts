@@ -12,15 +12,19 @@ import { ENVIRONMENT_CREDENTIAL_NOTICE } from "./credential-card";
 import {
   requireSession,
   type SessionUser,
+  type SessionWorkspace,
   sessionLabel,
   sessionUser,
   sessionUserLabel,
+  sessionWorkspace,
 } from "./session-ref";
 
 export interface WorkspaceLogoutResult {
-  readonly workspace: { readonly id: string; readonly name: string | null };
-  readonly user: SessionUser | null;
-  readonly wasSelected: boolean;
+  readonly workspace: SessionWorkspace;
+  readonly user?: SessionUser;
+  /** Whether it was the current workspace, as `auth workspace list`'s
+   *  `current` says. */
+  readonly wasCurrent: boolean;
 }
 
 function logoutPresentations(
@@ -106,12 +110,9 @@ export const authWorkspaceLogoutCommand = defineCommand({
     const wasSelected = session.workspaceId === stored.selectedWorkspaceId;
     await ctx.credentialManager.endSession(session.workspaceId);
     const result: WorkspaceLogoutResult = {
-      workspace: {
-        id: session.workspaceId,
-        name: session.workspaceName ?? null,
-      },
+      workspace: sessionWorkspace(session),
       user: sessionUser(session),
-      wasSelected,
+      wasCurrent: wasSelected,
     };
     return ok(
       ctx.present(

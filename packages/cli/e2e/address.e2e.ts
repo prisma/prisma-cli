@@ -261,14 +261,15 @@ describeCommands(["service show", "project show"], () => {
     const { app, project: scratch, productionService } = requireFixture();
     const result = await run(["service", "show", `@${app}.api`]);
     const shown = result.envelope.result as {
-      readonly projectId: string;
+      readonly project: Row;
       readonly service: Row;
-      readonly liveVersion: unknown;
+      readonly liveVersion?: unknown;
     };
 
-    expect(shown.projectId).toBe(scratch.id);
+    expect(shown.project.id).toBe(scratch.id);
     expect(shown.service.id).toBe(productionService.id);
-    expect(shown.liveVersion).toBeNull();
+    // Never promoted: no live version, left out of the result.
+    expect(shown.liveVersion).toBeUndefined();
   });
 
   it("resolves the same address in a named environment to that branch's row", async () => {
@@ -276,7 +277,7 @@ describeCommands(["service show", "project show"], () => {
     const result = await run(["service", "show", `@${environment}:${app}.api`]);
     const shown = result.envelope.result as {
       readonly service: Row;
-      readonly liveVersion: { readonly id: string } | null;
+      readonly liveVersion?: { readonly id: string };
     };
 
     expect(shown.service.id).toBe(previewService.id);
@@ -302,9 +303,11 @@ describeCommands(["bucket key list", "bucket delete"], () => {
       "list",
       `@${environment}:${app}.files`,
     ]);
-    const listed = result.envelope.result as { readonly bucketId: string };
+    const listed = result.envelope.result as {
+      readonly context: { readonly bucket: { readonly id: string } };
+    };
 
-    expect(listed.bucketId).toBe(bucket.id);
+    expect(listed.context.bucket.id).toBe(bucket.id);
   });
 
   it("says which kind an address is when the command expects another", async () => {

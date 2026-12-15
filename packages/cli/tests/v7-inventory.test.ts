@@ -1,10 +1,10 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { StreamEvent } from "@prisma/cli-engine";
 import { afterAll, describe, expect, it } from "vitest";
 import { buildCli, mountedCommands } from "../src/cli";
 import { assembleRuntime, type HostProcess } from "../src/runtime";
+import { envelopeFromStdout } from "./helpers/json-output";
 
 const WORK_DIR = mkdtempSync(join(tmpdir(), "v7-inventory-"));
 const CONFIG_HOME = join(WORK_DIR, "config-home");
@@ -302,15 +302,11 @@ async function run(argv: readonly string[]) {
 }
 
 function failedEnvelope(stdout: string) {
-  const frames = stdout
-    .split("\n")
-    .filter((line) => line !== "")
-    .map((line) => JSON.parse(line) as StreamEvent);
-  const last = frames.at(-1);
-  if (last?.kind !== "result" || last.envelope.ok) {
+  const last = envelopeFromStdout(stdout);
+  if (last === undefined || last.ok) {
     throw new Error(`expected a failed result frame, got: ${stdout}`);
   }
-  return last.envelope;
+  return last;
 }
 
 function commandPath(command: string): string {

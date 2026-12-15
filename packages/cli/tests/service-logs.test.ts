@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { printedResult } from "./helpers/printed-result";
 import {
   makeServiceCli,
   page,
@@ -181,11 +182,11 @@ describe("prisma service logs", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.envelope.error.code).toBe("SERVICE.LOGS_RANGE_CONFLICT");
+    expect(frame.error.code).toBe("SERVICE.LOGS_RANGE_CONFLICT");
     // Refused before any work: the target was never resolved or read.
     expect(queries).toEqual([]);
   });
@@ -220,12 +221,12 @@ describe("prisma service logs", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.envelope.error.code).toBe("SERVICE.TARGET_REQUIRED");
-    expect(frame.envelope.error.summary).toContain("requires a service");
+    expect(frame.error.code).toBe("SERVICE.TARGET_REQUIRED");
+    expect(frame.error.summary).toContain("requires a service");
   });
 
   it("resolves --version within the named service", async () => {
@@ -262,13 +263,13 @@ describe("prisma service logs", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.envelope.error.code).toBe("SERVICE.VERSION_NOT_FOUND");
+    expect(frame.error.code).toBe("SERVICE.VERSION_NOT_FOUND");
     // The service-scoped refusal, not the global lookup's 404.
-    expect(frame.envelope.error.summary).toContain('for service "hello-world"');
+    expect(frame.error.summary).toContain('for service "hello-world"');
   });
 
   it("scopes --version-id to the service named by an id argument", async () => {
@@ -291,12 +292,12 @@ describe("prisma service logs", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.envelope.error.code).toBe("SERVICE.VERSION_NOT_FOUND");
-    expect(frame.envelope.error.summary).toContain('for service "hello-world"');
+    expect(frame.error.code).toBe("SERVICE.VERSION_NOT_FOUND");
+    expect(frame.error.summary).toContain('for service "hello-world"');
   });
 
   it("settles an unknown --version as SERVICE.VERSION_NOT_FOUND", async () => {
@@ -318,11 +319,11 @@ describe("prisma service logs", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.envelope.error.code).toBe("SERVICE.VERSION_NOT_FOUND");
+    expect(frame.error.code).toBe("SERVICE.VERSION_NOT_FOUND");
   });
 
   it("resolves --version purely by id, with no project resolution", async () => {
@@ -365,11 +366,11 @@ describe("prisma service logs", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.envelope.error.code).toBe("SERVICE.NO_VERSIONS");
+    expect(frame.error.code).toBe("SERVICE.NO_VERSIONS");
   });
 
   it("settles an error terminal record as a structured failure", async () => {
@@ -386,13 +387,13 @@ describe("prisma service logs", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.envelope.error.code).toBe("SERVICE.LOGS_FAILED");
-    expect(frame.envelope.error.why).toBe("The log store is unavailable.");
-    expect(frame.envelope.error.meta).toMatchObject({
+    expect(frame.error.code).toBe("SERVICE.LOGS_FAILED");
+    expect(frame.error.why).toBe("The log store is unavailable.");
+    expect(frame.error.meta).toMatchObject({
       code: "log_read_failed",
       retryable: false,
     });
@@ -414,11 +415,11 @@ describe("prisma service logs", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.envelope.error.code).toBe("SERVICE.LOGS_INCOMPLETE");
+    expect(frame.error.code).toBe("SERVICE.LOGS_INCOMPLETE");
     // What did arrive is still reported: the refusal is about
     // completeness, not about discarding the lines that were read.
     expect(dataLines(result.events)).toEqual(["arrived", "also arrived"]);
@@ -440,12 +441,12 @@ describe("prisma service logs", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.envelope.error.code).toBe("SERVICE.LOGS_FAILED");
-    expect(frame.envelope.error.meta).toMatchObject({ status: 500 });
+    expect(frame.error.code).toBe("SERVICE.LOGS_FAILED");
+    expect(frame.error.meta).toMatchObject({ status: 500 });
   });
 
   it("frames log lines as json stream events, carrying their byte range", async () => {
@@ -469,11 +470,12 @@ describe("prisma service logs", () => {
         data: { byteStart: 10, byteEnd: 16 },
       }),
     );
-    const last = result.json[result.json.length - 1];
-    if (last?.kind !== "result" || !last.envelope.ok) {
+    printedResult(result.stdout);
+    const last = result.envelope;
+    if (last === undefined || !last.ok) {
       throw new Error("expected a completed envelope");
     }
-    expect(last.envelope.commandId).toBe("service.logs");
+    expect(last.commandId).toBe("service.logs");
   });
 
   it("fails early with the engine sign-in error when unauthenticated", async () => {
@@ -586,11 +588,11 @@ describe("prisma service logs --follow", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.envelope.error.code).toBe("SERVICE.LOGS_NO_CURSOR");
+    expect(frame.error.code).toBe("SERVICE.LOGS_NO_CURSOR");
     // The page itself was read and printed; only the follow stops.
     expect(dataLines(result.events)).toEqual(["only page"]);
     // And it stopped before asking for anything a second time.
@@ -612,11 +614,11 @@ describe("prisma service logs --follow", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.envelope.error.code).toBe("SERVICE.LOGS_INCOMPLETE");
+    expect(frame.error.code).toBe("SERVICE.LOGS_INCOMPLETE");
     expect(queries).toHaveLength(1);
   });
 
@@ -639,11 +641,11 @@ describe("prisma service logs --follow", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.envelope.error.code).toBe("SERVICE.LOGS_FAILED");
+    expect(frame.error.code).toBe("SERVICE.LOGS_FAILED");
     // Three requests: the first page, the error, and the one retry. A
     // fourth would mean the loop was hammering a persistent failure.
     expect(queries).toHaveLength(3);
