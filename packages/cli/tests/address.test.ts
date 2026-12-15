@@ -249,7 +249,6 @@ describe("resolveBranchScopedAddress", () => {
         gitName: "main",
         isDefault: true,
         role: "production",
-        variableGroup: null,
       },
     });
     expect(calls).toEqual([
@@ -282,7 +281,6 @@ describe("resolveBranchScopedAddress", () => {
       gitName: "main",
       isDefault: true,
       role: "production",
-      variableGroup: null,
     });
   });
 
@@ -302,7 +300,6 @@ describe("resolveBranchScopedAddress", () => {
       gitName: "pr-42",
       isDefault: false,
       role: "preview",
-      variableGroup: null,
     });
     expect(
       calls.find((call) => call.path === "/v1/projects/{projectId}/branches")
