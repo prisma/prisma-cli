@@ -224,6 +224,20 @@ describe("maturity", () => {
     );
   });
 
+  test("a Release Candidate's card says a breaking change is not expected but possible", async () => {
+    const result = await cli().run([
+      "tool",
+      "watch",
+      "--help",
+      "--format",
+      "markdown",
+    ]);
+
+    expect(result.stdout).toContain(
+      "Release Candidate: no breaking change is expected, but one is still possible before this command is GA.",
+    );
+  });
+
   test("a GA command's card says nothing about maturity", async () => {
     const result = await cli().run(["tool", "list", "--help"]);
 

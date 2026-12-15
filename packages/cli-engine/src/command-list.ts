@@ -31,6 +31,9 @@ export interface CommandListEntry {
   readonly printsDocument: boolean;
   /** False for a server command, which takes none of `sharedFlags`. */
   readonly takesSharedFlags: boolean;
+  /** The event kinds it promises to print before it ends; absent when
+   *  it promises none. */
+  readonly promisedEvents?: readonly string[];
   /** The JSON Schema file of the result, as its package exports it,
    *  when declared. */
   readonly outputSchema?: string;

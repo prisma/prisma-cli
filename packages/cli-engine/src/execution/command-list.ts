@@ -58,6 +58,8 @@ const KINDS = {
 
 function commandEntry(path: string, def: AnyCommand): CommandListEntry {
   const result = def.kind === "result-command" ? def : undefined;
+  const promised =
+    def.kind === "server-command" ? [] : (def.promisedEvents ?? []);
   return {
     commandPath: path,
     commandId: path.replaceAll(" ", "."),
@@ -73,6 +75,7 @@ function commandEntry(path: string, def: AnyCommand): CommandListEntry {
     maySpawn: def.maySpawn,
     printsDocument: def.printsDocument === true,
     takesSharedFlags: def.kind !== "server-command",
+    ...(promised.length === 0 ? {} : { promisedEvents: [...promised] }),
     ...(result?.outputSchema === undefined
       ? {}
       : { outputSchema: result.outputSchema }),

@@ -125,6 +125,7 @@ export const authLoginCommand = defineCommand({
   // The person signs in at a URL while the command waits; a script
   // without a browser must be able to read it from the stream.
   streams: true,
+  promisedEvents: ["endpoint"],
   args: {
     flags: {
       uiContext: flag.enum({

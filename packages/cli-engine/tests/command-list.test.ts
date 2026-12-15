@@ -378,3 +378,52 @@ describe("negatable flags", () => {
     );
   });
 });
+
+describe("promised events", () => {
+  const presentNothing = {
+    human: () => [],
+    stdout: () => [],
+    json: () => ({}),
+    next: () => [],
+  };
+
+  test("a command that does not stream cannot promise events", () => {
+    expect(() =>
+      defineCommand({
+        help: { summary: "x" },
+        promisedEvents: ["endpoint"],
+        handler: async (_args, ctx) =>
+          ok(ctx.present({ data: {} }, presentNothing)),
+      }),
+    ).toThrow("promisedEvents");
+  });
+
+  test("the command list reports them, and leaves them out when there are none", async () => {
+    const login = defineCommand({
+      help: { summary: "Sign in" },
+      streams: true,
+      promisedEvents: ["endpoint"],
+      handler: async (_args, ctx) =>
+        ok(ctx.present({ data: {} }, presentNothing)),
+    });
+    const watch = defineSessionCommand({
+      help: { summary: "Watch" },
+      promisedEvents: ["status"],
+      handler: async () => ok(undefined),
+    });
+    const listed = await createTestCli({
+      commands: { login, watch, plain: print },
+    }).run(["--help", "--json"]);
+    const commands = list(listed).commands;
+
+    expect(commands.find((c) => c.commandId === "login")).toMatchObject({
+      promisedEvents: ["endpoint"],
+    });
+    expect(commands.find((c) => c.commandId === "watch")).toMatchObject({
+      promisedEvents: ["status"],
+    });
+    expect(commands.find((c) => c.commandId === "plain")).not.toHaveProperty(
+      "promisedEvents",
+    );
+  });
+});

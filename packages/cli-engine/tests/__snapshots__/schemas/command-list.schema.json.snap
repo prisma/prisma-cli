@@ -161,6 +161,13 @@
           },
           "outputSchema": {
             "type": "string"
+          },
+          "promisedEvents": {
+            "type": "array",
+            "description": "Event kinds the command promises to print before it ends.",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [

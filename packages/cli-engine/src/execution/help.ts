@@ -609,11 +609,15 @@ function maturitySuffix(maturity: Maturity | undefined): string | undefined {
   return label === undefined ? undefined : `(${label})`;
 }
 
+const MATURITY_NOTICES: Readonly<Record<Maturity, string | undefined>> = {
+  ea: "Early Access: this command may change or be removed in any release.",
+  preview: "Preview: this command may change or be removed in any release.",
+  rc: "Release Candidate: no breaking change is expected, but one is still possible before this command is GA.",
+  ga: undefined,
+};
+
 function maturityNotice(maturity: Maturity | undefined): string | undefined {
-  const label = maturityLabel(maturity);
-  return label === undefined
-    ? undefined
-    : `${label}: this command may change or be removed in any release.`;
+  return MATURITY_NOTICES[maturity ?? "ga"];
 }
 
 function flagSuffix(runtime: FlagRuntimeSpec): string | undefined {

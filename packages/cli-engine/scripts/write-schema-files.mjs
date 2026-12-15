@@ -1,23 +1,45 @@
-// Writes the JSON Schemas the ./schemas subpath exports as files beside
-// it, so a reader can use them without running the package.
-import { mkdir, writeFile } from "node:fs/promises";
-import {
-  commandListSchema,
-  diagnosticSchema,
-  envelopeSchema,
-  streamEventSchema,
-} from "../dist/schemas.js";
+// Writes the JSON Schemas as the package's .schema.json files, and the
+// ./schemas subpath as a module of the same data, so the two are one
+// document and importing the subpath loads nothing. The arktype build
+// of the schemas is removed once it has been read.
+import { copyFile, mkdir, rm, writeFile } from "node:fs/promises";
 
-const outDir = new URL("../dist/schemas/", import.meta.url);
+const dist = new URL("../dist/", import.meta.url);
+const source = new URL("schema-source.js", dist);
+const schemas = await import(source.href);
+
+const documents = [
+  ["envelopeSchema", "envelope.schema.json"],
+  ["streamEventSchema", "stream-event.schema.json"],
+  ["diagnosticSchema", "diagnostic.schema.json"],
+  ["commandListSchema", "command-list.schema.json"],
+];
+
+const outDir = new URL("schemas/", dist);
 await mkdir(outDir, { recursive: true });
-const files = {
-  "envelope.schema.json": envelopeSchema,
-  "stream-event.schema.json": streamEventSchema,
-  "diagnostic.schema.json": diagnosticSchema,
-  "command-list.schema.json": commandListSchema,
-};
 await Promise.all(
-  Object.entries(files).map(([name, schema]) =>
-    writeFile(new URL(name, outDir), `${JSON.stringify(schema, null, 2)}\n`),
+  documents.map(([name, file]) =>
+    writeFile(
+      new URL(file, outDir),
+      `${JSON.stringify(schemas[name], null, 2)}\n`,
+    ),
+  ),
+);
+await writeFile(
+  new URL("schemas.js", dist),
+  documents
+    .map(
+      ([name]) =>
+        `export const ${name} = ${JSON.stringify(schemas[name], null, 2)};\n`,
+    )
+    .join("\n"),
+);
+await copyFile(
+  new URL("../src/exports/schemas.d.ts", import.meta.url),
+  new URL("schemas.d.ts", dist),
+);
+await Promise.all(
+  ["schema-source.js", "schema-source.d.ts"].map((file) =>
+    rm(new URL(file, dist), { force: true }),
   ),
 );

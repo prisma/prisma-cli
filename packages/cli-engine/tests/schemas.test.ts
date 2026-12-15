@@ -91,6 +91,8 @@ function cli() {
   });
 }
 
+const IMPORT_STATEMENT = /^\s*import\b/m;
+
 const SCHEMA_FILES = {
   envelope: "envelope.schema.json",
   streamEvent: "stream-event.schema.json",
@@ -285,6 +287,20 @@ describe("open sets", () => {
 });
 
 describe("the published schemas", () => {
+  test("the subpath's module is data: it imports nothing", async () => {
+    const manifest = createRequire(import.meta.url)(
+      "@prisma/cli-engine/package.json",
+    ) as { exports: Record<string, { import?: string }> };
+    const entry = manifest.exports["./schemas"]?.import ?? "";
+    const source = await readFile(
+      new URL(`../${entry}`, import.meta.url),
+      "utf8",
+    );
+
+    expect(source).not.toMatch(IMPORT_STATEMENT);
+    expect(source).not.toContain("arktype");
+  });
+
   test("the subpath exports the four documents and nothing else", () => {
     expect(Object.keys(schemas).sort()).toEqual([
       "commandListSchema",

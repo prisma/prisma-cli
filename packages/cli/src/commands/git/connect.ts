@@ -194,6 +194,7 @@ export const gitConnectCommand = defineCommand({
   // waits; a script without a browser must be able to read it from the
   // stream.
   streams: true,
+  promisedEvents: ["endpoint"],
   args: {
     positionals: {
       gitUrl: positional.optionalString({

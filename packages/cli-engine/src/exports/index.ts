@@ -47,6 +47,7 @@ export {
   defineSessionCommand,
   type Envelope,
   type ErroredEnvelope,
+  type EventKind,
   FORMAT_VERSION,
   type Handler,
   type HelpSpec,
