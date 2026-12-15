@@ -29,10 +29,10 @@ const SERVICE_BRANCH = "main";
 interface DomainRow {
   readonly id: string;
   readonly hostname: string;
-  readonly serviceId: string | null;
+  readonly service?: { readonly id: string };
   readonly status: string;
   readonly state: string;
-  readonly firstUnmetCondition: string | null;
+  readonly firstUnmetCondition?: string;
   readonly dnsRecords: ReadonlyArray<{
     readonly condition: string;
     readonly type: string;
@@ -138,7 +138,7 @@ describeCommand("service domain add", () => {
       readonly workspace: { readonly id: string };
       readonly service: { readonly id: string };
       readonly domain: DomainRow;
-      readonly existing: boolean;
+      readonly changed: boolean;
     };
     fixture = {
       serviceId: service.id,
@@ -147,10 +147,10 @@ describeCommand("service domain add", () => {
     };
     added = result.domain;
 
-    expect(result.existing).toBe(false);
+    expect(result.changed).toBe(true);
     expect(result.service.id).toBe(service.id);
     expect(result.domain.hostname).toBe(hostname);
-    expect(result.domain.serviceId).toBe(service.id);
+    expect(result.domain.service?.id).toBe(service.id);
     expect(result.domain.status).toBe("pending");
     expect(result.domain.state).toBe("not_verified");
     expect(result.domain.firstUnmetCondition).toBe("ownershipVerified");
@@ -167,10 +167,10 @@ describeCommand("service domain add", () => {
     const run = await scratch.run(domainArgs("add"));
     const result = run.envelope.result as {
       readonly domain: DomainRow;
-      readonly existing: boolean;
+      readonly changed: boolean;
     };
 
-    expect(result.existing).toBe(true);
+    expect(result.changed).toBe(false);
     expect(result.domain.id).toBe(added?.id);
   });
 });
@@ -203,7 +203,7 @@ describeCommand("service domain show", () => {
 
     expect(result.branch.name).toBe("main");
     expect(result.domain.id).toBe(added?.id);
-    expect(result.domain.serviceId).toBe(requireFixture().serviceId);
+    expect(result.domain.service?.id).toBe(requireFixture().serviceId);
   });
 
   it("reads the same state through wait, which gives up at once with --timeout 0", async () => {
@@ -238,12 +238,10 @@ describeCommand("service domain delete", () => {
       hostname,
     ]);
     const deleted = deletion.envelope.result as {
-      readonly hostname: string;
-      readonly deleted: boolean;
+      readonly domain: { readonly hostname: string };
     };
 
-    expect(deleted.hostname).toBe(hostname);
-    expect(deleted.deleted).toBe(true);
+    expect(deleted.domain.hostname).toBe(hostname);
 
     const after = await scratch.run(domainArgs("show"), { expectOk: false });
     expect(after.envelope.error?.code).toBe("SERVICE.DOMAIN_NOT_FOUND");

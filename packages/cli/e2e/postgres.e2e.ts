@@ -50,7 +50,6 @@ interface DatabaseRow {
 interface ConnectionRow {
   readonly id: string;
   readonly name: string;
-  readonly databaseId: string;
 }
 
 describeCommand("postgres create", () => {
@@ -58,11 +57,11 @@ describeCommand("postgres create", () => {
     const name = scratchDatabaseName("db");
     const run = await scratch.run(["postgres", "create", name]);
     const created = run.envelope.result as {
-      readonly projectId: string;
+      readonly project: { readonly id: string };
       readonly database: DatabaseRow;
     };
 
-    expect(created.projectId).toBe(scratch.project().id);
+    expect(created.project.id).toBe(scratch.project().id);
     expect(created.database.id).toMatch(DATABASE_ID);
     expect(created.database.name).toBe(name);
     expect(created.database.status).toBe("ready");
@@ -74,12 +73,12 @@ describeCommand("postgres create", () => {
 
 interface ListedDatabase {
   readonly id: string;
-  readonly status: string | null;
-  readonly isDefault: boolean | null;
+  readonly status?: string;
+  readonly isDefault?: boolean;
 }
 
 /**
- * The status the API sent, or null. Never the word the CLI used to put
+ * The status the API sent, or left out when it sent none. Never the word the CLI used to put
  * here: when the API reported no status, `formatStatus` answered a
  * different question — is this the project's default database — in the
  * status field, so a stopped database read as "default".
@@ -88,7 +87,7 @@ interface ListedDatabase {
  * status at all, which is the assumption under test.
  */
 function expectReportedStatus(status: unknown): void {
-  expect(status === null || typeof status === "string").toBe(true);
+  expect(status === undefined || typeof status === "string").toBe(true);
   expect(status).not.toBe("default");
 }
 
@@ -96,24 +95,23 @@ describeCommand("postgres list", () => {
   it("lists the database that was just created", async () => {
     const run = await scratch.run(["postgres", "list"]);
     const listed = run.envelope.result as {
-      readonly projectId: string;
-      readonly databases: readonly DatabaseRow[];
-      readonly items: readonly unknown[];
+      readonly context: { readonly project: { readonly id: string } };
+      readonly items: readonly DatabaseRow[];
       readonly count: number;
     };
 
-    expect(listed.projectId).toBe(scratch.project().id);
+    expect(listed.context.project.id).toBe(scratch.project().id);
     expect(listed.count).toBe(listed.items.length);
-    const mine = listed.databases.find((row) => row.id === requireDatabase());
+    const mine = listed.items.find((row) => row.id === requireDatabase());
     expect(mine?.name).toBe(databaseName);
   });
 
   it("reports the API's status, and the default flag as its own field", async () => {
     const run = await scratch.run(["postgres", "list"]);
     const listed = run.envelope.result as {
-      readonly databases: readonly ListedDatabase[];
+      readonly items: readonly ListedDatabase[];
     };
-    const created = listed.databases.find(
+    const created = listed.items.find(
       (database) => database.id === requireDatabase(),
     );
 
@@ -174,31 +172,22 @@ describeCommand("postgres usage", () => {
   // What this test can do is confirm the live API's answer parses into
   // the shape the fix assumes: every field measured or null, never
   // undefined and never a stand-in of another type.
-  it("answers with every metric and timestamp either measured or null", async () => {
+  it("answers with every metric and timestamp either measured or left out", async () => {
     const run = await scratch.run(["postgres", "usage", requireDatabase()]);
     const usage = run.envelope.result as {
-      readonly period: {
-        readonly start: string | null;
-        readonly end: string | null;
-      };
+      readonly period: { readonly start?: string; readonly end?: string };
       readonly metrics: {
-        readonly operations: {
-          readonly used: number | null;
-          readonly unit: string | null;
-        };
-        readonly storage: {
-          readonly used: number | null;
-          readonly unit: string | null;
-        };
+        readonly operations: { readonly used?: number; readonly unit?: string };
+        readonly storage: { readonly used?: number; readonly unit?: string };
       };
-      readonly generatedAt: string | null;
+      readonly generatedAt?: string;
     };
 
     for (const metric of [usage.metrics.operations, usage.metrics.storage]) {
-      expect(metric.used === null || typeof metric.used === "number").toBe(
+      expect(metric.used === undefined || typeof metric.used === "number").toBe(
         true,
       );
-      expect(metric.unit === null || typeof metric.unit === "string").toBe(
+      expect(metric.unit === undefined || typeof metric.unit === "string").toBe(
         true,
       );
     }
@@ -208,8 +197,11 @@ describeCommand("postgres usage", () => {
       usage.period.end,
       usage.generatedAt,
     ]) {
-      expect(timestamp === null || typeof timestamp === "string").toBe(true);
+      expect(timestamp === undefined || typeof timestamp === "string").toBe(
+        true,
+      );
     }
+    expect(JSON.stringify(usage)).not.toContain("null");
   });
 });
 
@@ -246,13 +238,14 @@ describeCommand("postgres connection create", () => {
       name,
     ]);
     const created = run.envelope.result as {
+      readonly database: { readonly id: string };
       readonly connection: ConnectionRow;
       readonly connectionString: string;
     };
 
     expect(created.connection.id).toMatch(CONNECTION_ID);
     expect(created.connection.name).toBe(name);
-    expect(created.connection.databaseId).toBe(requireDatabase());
+    expect(created.database.id).toBe(requireDatabase());
     // Shape only — the value is a live credential and is never printed.
     expect(created.connectionString).toMatch(POSTGRES_URL);
     connectionId = created.connection.id;
@@ -268,15 +261,12 @@ describeCommand("postgres connection list", () => {
       requireDatabase(),
     ]);
     const listed = run.envelope.result as {
-      readonly connections: readonly ConnectionRow[];
-      readonly items: readonly unknown[];
+      readonly items: readonly ConnectionRow[];
       readonly count: number;
     };
 
     expect(listed.count).toBe(listed.items.length);
-    expect(listed.connections.map((row) => row.id)).toContain(
-      requireConnection(),
-    );
+    expect(listed.items.map((row) => row.id)).toContain(requireConnection());
   });
 });
 
@@ -325,9 +315,9 @@ describeCommand("postgres connection delete", () => {
       requireDatabase(),
     ]);
     const listed = after.envelope.result as {
-      readonly connections: readonly ConnectionRow[];
+      readonly items: readonly ConnectionRow[];
     };
-    expect(listed.connections.map((row) => row.id)).not.toContain(
+    expect(listed.items.map((row) => row.id)).not.toContain(
       requireConnection(),
     );
   });
@@ -350,10 +340,8 @@ describeCommand("postgres delete", () => {
 
     const after = await scratch.run(["postgres", "list"]);
     const listed = after.envelope.result as {
-      readonly databases: readonly DatabaseRow[];
+      readonly items: readonly DatabaseRow[];
     };
-    expect(listed.databases.map((row) => row.id)).not.toContain(
-      requireDatabase(),
-    );
+    expect(listed.items.map((row) => row.id)).not.toContain(requireDatabase());
   });
 });

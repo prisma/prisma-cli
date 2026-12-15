@@ -30,9 +30,9 @@ function requireService(): { id: string; name: string } {
 interface ServiceRow {
   readonly id: string;
   readonly name: string;
-  readonly region: string | null;
-  readonly liveVersionId: string | null;
-  readonly liveUrl: string | null;
+  readonly region?: string;
+  readonly liveVersion?: { readonly id: string };
+  readonly liveUrl?: string;
 }
 
 describeCommand("service create", () => {
@@ -40,24 +40,24 @@ describeCommand("service create", () => {
     const name = scratchName("svc");
     const run = await scratch.run(["service", "create", name]);
     const created = run.envelope.result as {
-      readonly projectId: string;
-      readonly branch: string;
+      readonly project: { readonly id: string };
+      readonly branch: { readonly name: string };
       readonly service: ServiceRow;
-      readonly existing: boolean;
+      readonly changed: boolean;
     };
 
-    expect(created.projectId).toBe(scratch.project().id);
+    expect(created.project.id).toBe(scratch.project().id);
     expect(created.service.id).toBeTruthy();
     expect(created.service.name).toBe(name);
-    expect(created.existing).toBe(false);
+    expect(created.changed).toBe(true);
     // No --region: the API picks the default and reports which one.
     expect(created.service.region).toBeTruthy();
     // No --branch: the fresh project's default branch is main.
-    expect(created.branch).toBe("main");
+    expect(created.branch.name).toBe("main");
     // Nothing has been deployed, so the endpoint domain the service
     // already carries is not presented as a live URL.
-    expect(created.service.liveVersionId).toBeNull();
-    expect(created.service.liveUrl).toBeNull();
+    expect(created.service.liveVersion).toBeUndefined();
+    expect(created.service.liveUrl).toBeUndefined();
 
     serviceId = created.service.id;
     serviceName = created.service.name;
@@ -68,11 +68,11 @@ describeCommand("service create", () => {
     const run = await scratch.run(["service", "create", existing.name]);
     const result = run.envelope.result as {
       readonly service: ServiceRow;
-      readonly existing: boolean;
+      readonly changed: boolean;
     };
 
     expect(result.service.id).toBe(existing.id);
-    expect(result.existing).toBe(true);
+    expect(result.changed).toBe(false);
   });
 });
 
@@ -81,16 +81,18 @@ describeCommand("service list", () => {
     const existing = requireService();
     const run = await scratch.run(["service", "list"]);
     const listed = run.envelope.result as {
-      readonly projectId: string;
-      readonly branch: string;
-      readonly services: readonly ServiceRow[];
+      readonly context: {
+        readonly project: { readonly id: string };
+        readonly branch: { readonly name: string };
+      };
+      readonly items: readonly ServiceRow[];
     };
 
-    expect(listed.projectId).toBe(scratch.project().id);
-    const found = listed.services.find((service) => service.id === existing.id);
+    expect(listed.context.project.id).toBe(scratch.project().id);
+    const found = listed.items.find((service) => service.id === existing.id);
     expect(found?.name).toBe(existing.name);
     // Still undeployed, so still no live URL in the listing either.
-    expect(found?.liveUrl).toBeNull();
+    expect(found?.liveUrl).toBeUndefined();
   });
 
   it("with --branch naming a branch the project lacks, says the branch is missing", async () => {
@@ -112,21 +114,21 @@ describeCommand("service show", () => {
     const existing = requireService();
     const run = await scratch.run(["service", "show", existing.name]);
     const shown = run.envelope.result as {
-      readonly projectId: string;
+      readonly project: { readonly id: string };
       readonly service: { readonly id: string; readonly name: string };
-      readonly liveVersion: unknown;
-      readonly liveUrl: string | null;
+      readonly liveVersion?: unknown;
+      readonly liveUrl?: string;
       readonly recentVersions: readonly unknown[];
     };
 
-    expect(shown.projectId).toBe(scratch.project().id);
+    expect(shown.project.id).toBe(scratch.project().id);
     expect(shown.service.id).toBe(existing.id);
     expect(shown.service.name).toBe(existing.name);
     // `service create` does not deploy, so these three state the same
     // fact three ways, and each is a separate chance to invent one: no
     // promoted deployment, so no live URL, and no history to show.
-    expect(shown.liveVersion).toBeNull();
-    expect(shown.liveUrl).toBeNull();
+    expect(shown.liveVersion).toBeUndefined();
+    expect(shown.liveUrl).toBeUndefined();
     expect(shown.recentVersions).toEqual([]);
   });
 });
@@ -146,11 +148,9 @@ describeCommand("service delete", () => {
 
     const after = await scratch.run(["service", "list"]);
     const remaining = after.envelope.result as {
-      readonly services: readonly ServiceRow[];
+      readonly items: readonly ServiceRow[];
     };
-    expect(remaining.services.map((service) => service.id)).toContain(
-      existing.id,
-    );
+    expect(remaining.items.map((service) => service.id)).toContain(existing.id);
   });
 
   it("deletes the service, and the listing no longer reports it", async () => {
@@ -163,22 +163,22 @@ describeCommand("service delete", () => {
       existing.name,
     ]);
     const deleted = deletion.envelope.result as {
-      readonly projectId: string;
-      readonly branch: string;
+      readonly project: { readonly id: string };
+      readonly branch: { readonly name: string };
       readonly service: { readonly id: string; readonly name: string };
-      readonly deleted: boolean;
+      readonly versionsDeleted: number;
     };
 
-    expect(deleted.projectId).toBe(scratch.project().id);
-    expect(deleted.branch).toBe("main");
+    expect(deleted.project.id).toBe(scratch.project().id);
+    expect(deleted.branch.name).toBe("main");
     expect(deleted.service.id).toBe(existing.id);
-    expect(deleted.deleted).toBe(true);
+    expect(deleted.versionsDeleted).toBe(0);
 
     const after = await scratch.run(["service", "list"]);
     const remaining = after.envelope.result as {
-      readonly services: readonly ServiceRow[];
+      readonly items: readonly ServiceRow[];
     };
-    expect(remaining.services.map((service) => service.id)).not.toContain(
+    expect(remaining.items.map((service) => service.id)).not.toContain(
       existing.id,
     );
   });
