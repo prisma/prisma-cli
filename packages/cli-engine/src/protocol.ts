@@ -41,11 +41,6 @@ export interface NextAction {
   readonly reason?: string;
 }
 
-/**
- * The serialized form of a CliStructuredError.
- */
-export type CliErrorEnvelope = { readonly ok: false } & Diagnostic;
-
 function ifDefined<K extends string, V>(
   key: K,
   value: V | undefined,
@@ -116,10 +111,19 @@ export class CliStructuredError extends Error {
     this.docsUrl = options?.docsUrl;
   }
 
+  /** The error as a diagnostic. */
+  toDiagnostic(): Diagnostic {
+    const { ok: _ok, ...diagnostic } = this.toEnvelope();
+    return diagnostic;
+  }
+
   /**
-   * Converts this error to an error envelope for output formatting.
+   * @deprecated Use `toDiagnostic()`. The error's diagnostic with
+   * `ok: false`. It stays because it is how the engine reads an error
+   * built by an older copy of this package, which has no
+   * `toDiagnostic()`.
    */
-  toEnvelope(): CliErrorEnvelope {
+  toEnvelope(): { readonly ok: false } & Diagnostic {
     return {
       ok: false,
       code: this.code,

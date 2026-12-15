@@ -447,17 +447,20 @@ export const createTestCliSpec: Parameters<typeof createTestCli>[0] = {
 // —————————————————————————————————————————————————————————————————————
 
 export const completedEnvelope: CompletedEnvelope<{ readonly user: string }> = {
+  formatVersion: 1,
   ok: true,
   commandId: "auth.whoami",
-  result: { user: "someone" },
   exitCode: 0,
+  result: { user: "someone" },
   diagnostics: [],
   nextActions: [],
 };
 
 export const erroredEnvelope: ErroredEnvelope = {
+  formatVersion: 1,
   ok: false,
   commandId: "auth.whoami",
+  exitCode: 2,
   error: {
     code: "AUTH.NOT_LOGGED_IN",
     severity: "error",
@@ -471,6 +474,12 @@ export const erroredEnvelope: ErroredEnvelope = {
 };
 
 export const streamEvents: readonly StreamEvent[] = [
+  {
+    kind: "start",
+    formatVersion: 1,
+    commandId: "auth.whoami",
+    timestamp: "1970-01-01T00:00:00.000Z",
+  },
   {
     kind: "message",
     severity: "info",

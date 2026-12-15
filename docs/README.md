@@ -31,6 +31,8 @@ For local development, continue with:
 ## Reference
 
 - [Glossary](reference/glossary.md)
+- [Error reference](reference/error-reference.md)
+- [Output names](reference/output-names.md)
 - [Testing patterns](reference/testing-patterns.md)
 - [Versioning](oss/versioning.md)
 

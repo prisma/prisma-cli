@@ -28,7 +28,19 @@ export interface BuildLogsResult {
 
 function logsPresentations(result: BuildLogsResult): Presentations {
   return {
-    json: () => result,
+    json: () => ({
+      build: { id: result.buildId },
+      job: {
+        name: result.job.name,
+        url: result.job.url,
+        conclusion: result.job.conclusion ?? undefined,
+      },
+      lines: result.lines,
+      truncated: result.truncated,
+      // The log lines the CI job marked as errors: the log's content,
+      // not findings of this command, so not diagnostics.
+      errorLines: result.errors,
+    }),
     next: () => [],
     human: (): Block[] => [
       {
@@ -58,6 +70,7 @@ function logsPresentations(result: BuildLogsResult): Presentations {
 }
 
 export const buildLogsCommand = defineCommand({
+  printsDocument: true,
   help: {
     summary:
       "Print a build's log, to see why it failed (default: the newest build)",
@@ -141,7 +154,7 @@ export const buildLogsCommand = defineCommand({
           "BUILD.NONE",
           `Project ${target.project.name} has no builds yet`,
           {
-            why: "A build is reported when the deploy workflow runs on a push, or when 'prisma deploy' runs.",
+            why: "A build is reported when a push is built, by Prisma Builds or by the deploy workflow, or when 'prisma deploy' runs.",
             nextActions: [
               {
                 kind: "user-choice",

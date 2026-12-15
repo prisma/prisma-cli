@@ -9,6 +9,7 @@ import {
   type Block,
   type CommandContext,
   defineCommand,
+  type Envelope,
   type PromptSurface,
 } from "@prisma/cli-engine";
 import { ok } from "@prisma/cli-engine/protocol";
@@ -55,14 +56,8 @@ function promptProbe(run: (prompt: PromptSurface) => Promise<unknown>) {
   return probeCommand((ctx) => run(ctx.prompt));
 }
 
-function errorOf(result: { readonly json: readonly unknown[] }) {
-  const last = result.json[result.json.length - 1] as {
-    kind: string;
-    envelope: { ok: boolean; error: { code: string; summary: string } };
-  };
-  return last.kind === "result" && !last.envelope.ok
-    ? last.envelope.error
-    : undefined;
+function errorOf(result: { readonly envelope: Envelope | undefined }) {
+  return result.envelope?.ok === false ? result.envelope.error : undefined;
 }
 
 describe("consent tokens", () => {
@@ -325,19 +320,17 @@ describe("ctx.openUrl", () => {
     expect(result.stderr).toContain("https://console.test.invalid/projects");
   });
 
-  test("json mode surfaces the URL as an endpoint frame", async () => {
+  test("json mode reports the URL as an endpoint event and prints only the envelope", async () => {
     const cli = createTestCli({ commands: { probe: dashboard }, now: EPOCH });
     const result = await cli.run(["probe", "--json"], INTERACTIVE);
 
     expect(result.exitCode).toBe(0);
-    expect(result.json[0]).toEqual({
+    expect(result.events).toContainEqual({
       kind: "endpoint",
       name: "Open your dashboard",
       url: "https://console.test.invalid/projects",
-      commandId: "probe",
-      timestamp: new Date(0).toISOString(),
     });
-    expect(result.stdout).toContain("endpoint");
+    expect(result.json).toEqual([result.envelope]);
   });
 
   test("an opener that fails is never an error: it reports opened false", async () => {

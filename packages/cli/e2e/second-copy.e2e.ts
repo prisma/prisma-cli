@@ -20,7 +20,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { CLI_BINARY } from "./harness";
+import { CLI_BINARY, envelopeIn } from "./harness";
 
 const execFileAsync = promisify(execFile);
 
@@ -75,19 +75,10 @@ async function runMigrationList(cwd: string): Promise<{
       stdout: failure.stdout,
     }),
   );
-  const last = result.stdout
-    .split("\n")
-    .filter((line) => line.trim().startsWith("{"))
-    .map(
-      (line) =>
-        JSON.parse(line) as {
-          kind?: string;
-          envelope?: { error?: { code?: string } };
-        },
-    )
-    .reverse()
-    .find((frame) => frame.kind === "result");
-  return { exitCode: result.exitCode, errorCode: last?.envelope?.error?.code };
+  const envelope = envelopeIn(result.stdout) as
+    | { readonly error?: { readonly code?: string } }
+    | undefined;
+  return { exitCode: result.exitCode, errorCode: envelope?.error?.code };
 }
 
 afterEach(async () => {

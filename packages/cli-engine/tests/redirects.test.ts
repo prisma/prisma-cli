@@ -7,10 +7,10 @@ import {
   defineCommand,
   defineCommandFamily,
   defineServerCommand,
+  type Envelope,
   type ErroredEnvelope,
   flag,
   type RedirectSpec,
-  type StreamEvent,
 } from "@prisma/cli-engine";
 import { ok } from "@prisma/cli-engine/protocol";
 import { createTestCli } from "@prisma/cli-engine/testing";
@@ -42,12 +42,13 @@ function redirectingCli(redirects: readonly RedirectSpec[]) {
   });
 }
 
-function erroredEnvelope(frames: readonly StreamEvent[]): ErroredEnvelope {
-  const last = frames[frames.length - 1];
-  if (last.kind !== "result" || last.envelope.ok) {
-    throw new Error("expected an errored result frame");
+function erroredEnvelope(run: {
+  readonly envelope: Envelope | undefined;
+}): ErroredEnvelope {
+  if (run.envelope === undefined || run.envelope.ok) {
+    throw new Error("expected an errored envelope");
   }
-  return last.envelope;
+  return run.envelope;
 }
 
 describe("construction-time validation", () => {
@@ -311,7 +312,7 @@ describe("retired verbs", () => {
     ]);
 
     expect(result.exitCode).toBe(2);
-    const envelope = erroredEnvelope(result.json);
+    const envelope = erroredEnvelope(result);
     expect(envelope.error.code).toBe("CLI.COMMAND_MOVED");
     expect(envelope.error.summary).toBe("`migration apply` has been replaced");
     expect(envelope.error.why).toBe(
@@ -334,7 +335,7 @@ describe("retired verbs", () => {
       "--json",
     ]);
 
-    expect(erroredEnvelope(result.json).commandId).toBe("migration.apply");
+    expect(erroredEnvelope(result).commandId).toBe("migration.apply");
   });
 
   test("a redirect without a reason carries no why", async () => {
@@ -342,7 +343,7 @@ describe("retired verbs", () => {
       { from: "migration apply", replacement: "migrate --to <ref>" },
     ]).run(["migration", "apply", "--json"]);
 
-    expect(erroredEnvelope(result.json).error.why).toBeUndefined();
+    expect(erroredEnvelope(result).error.why).toBeUndefined();
   });
 
   test("arguments after the retired path do not stop it matching", async () => {
@@ -353,7 +354,7 @@ describe("retired verbs", () => {
       "--json",
     ]);
 
-    expect(erroredEnvelope(result.json).error.code).toBe("CLI.COMMAND_MOVED");
+    expect(erroredEnvelope(result).error.code).toBe("CLI.COMMAND_MOVED");
   });
 
   test("the longest matching redirect wins", async () => {
@@ -369,12 +370,12 @@ describe("retired verbs", () => {
     });
 
     const deep = await cli.run(["migration", "apply", "--json"]);
-    expect(erroredEnvelope(deep.json).error.summary).toBe(
+    expect(erroredEnvelope(deep).error.summary).toBe(
       "`migration apply` has been replaced",
     );
 
     const shallow = await cli.run(["migration", "list", "--json"]);
-    expect(erroredEnvelope(shallow.json).error.summary).toBe(
+    expect(erroredEnvelope(shallow).error.summary).toBe(
       "`migration` has been replaced",
     );
   });
@@ -394,10 +395,10 @@ describe("retired verbs", () => {
     });
 
     const first = await cli.run(["migration", "apply", "--json"]);
-    expect(erroredEnvelope(first.json).error.code).toBe("CLI.COMMAND_MOVED");
+    expect(erroredEnvelope(first).error.code).toBe("CLI.COMMAND_MOVED");
 
     const second = await cli.run(["introspect", "--json"]);
-    expect(erroredEnvelope(second.json).nextActions[0].command).toBe(
+    expect(erroredEnvelope(second).nextActions[0].command).toBe(
       "prisma-test db pull",
     );
   });
@@ -413,7 +414,7 @@ describe("retired verbs", () => {
     ]).run(["migration", "apply", "--json"]);
 
     expect(result.exitCode).toBe(2);
-    const envelope = erroredEnvelope(result.json);
+    const envelope = erroredEnvelope(result);
     expect(envelope.error.code).toBe("CLI.COMMAND_MOVED");
     // The summary quotes the normalized path, not what the author typed.
     expect(envelope.error.summary).toBe("`migration apply` has been replaced");
@@ -440,7 +441,7 @@ describe("retired verbs", () => {
     const result = await cli.run(["migration", "ref", "--json"]);
 
     expect(result.exitCode).toBe(2);
-    expect(erroredEnvelope(result.json).error.code).toBe("CLI.COMMAND_MOVED");
+    expect(erroredEnvelope(result).error.code).toBe("CLI.COMMAND_MOVED");
   });
 
   test("segments match exactly, never fuzzily", async () => {
@@ -450,14 +451,14 @@ describe("retired verbs", () => {
       "--json",
     ]);
 
-    expect(erroredEnvelope(result.json).error.code).toBe("CLI.UNKNOWN_COMMAND");
+    expect(erroredEnvelope(result).error.code).toBe("CLI.UNKNOWN_COMMAND");
   });
 
   test("an unknown command matching no redirect is unchanged", async () => {
     const result = await redirectingCli([APPLY]).run(["nonsense", "--json"]);
 
     expect(result.exitCode).toBe(2);
-    expect(erroredEnvelope(result.json).error.code).toBe("CLI.UNKNOWN_COMMAND");
+    expect(erroredEnvelope(result).error.code).toBe("CLI.UNKNOWN_COMMAND");
   });
 
   test("a replacement carrying {bin} is rendered in place", async () => {
@@ -468,7 +469,7 @@ describe("retired verbs", () => {
       },
     ]).run(["migration", "apply", "--json"]);
 
-    expect(erroredEnvelope(result.json).nextActions[0].command).toBe(
+    expect(erroredEnvelope(result).nextActions[0].command).toBe(
       "prisma-test migrate --to <ref> && prisma-test migration status",
     );
   });
@@ -505,7 +506,7 @@ describe("retired flags", () => {
     ]);
 
     expect(result.exitCode).toBe(2);
-    const envelope = erroredEnvelope(result.json);
+    const envelope = erroredEnvelope(result);
     expect(envelope.commandId).toBe("migration.status");
     expect(envelope.error.code).toBe("CLI.COMMAND_MOVED");
     expect(envelope.error.summary).toBe(
@@ -536,8 +537,8 @@ describe("retired flags", () => {
       "--skip-generate",
       "--json",
     ]);
-    expect(erroredEnvelope(kebab.json).error.code).toBe("CLI.COMMAND_MOVED");
-    expect(erroredEnvelope(kebab.json).error.summary).toBe(
+    expect(erroredEnvelope(kebab).error.code).toBe("CLI.COMMAND_MOVED");
+    expect(erroredEnvelope(kebab).error.summary).toBe(
       "`--skip-generate` on `migration status` has been replaced",
     );
 
@@ -547,7 +548,7 @@ describe("retired flags", () => {
       "--skipGenerate",
       "--json",
     ]);
-    expect(erroredEnvelope(camel.json).error.code).toBe("CLI.COMMAND_MOVED");
+    expect(erroredEnvelope(camel).error.code).toBe("CLI.COMMAND_MOVED");
   });
 
   test("the command path is normalized here too", async () => {
@@ -559,7 +560,7 @@ describe("retired flags", () => {
       },
     ]).run(["migration", "status", "--graph", "--json"]);
 
-    const envelope = erroredEnvelope(result.json);
+    const envelope = erroredEnvelope(result);
     expect(envelope.error.code).toBe("CLI.COMMAND_MOVED");
     expect(envelope.error.summary).toBe(
       "`--graph` on `migration status` has been replaced",
@@ -574,7 +575,7 @@ describe("retired flags", () => {
       "--json",
     ]);
 
-    expect(erroredEnvelope(result.json).error.code).toBe("CLI.COMMAND_MOVED");
+    expect(erroredEnvelope(result).error.code).toBe("CLI.COMMAND_MOVED");
   });
 
   test("an unknown flag matching no redirect is unchanged", async () => {
@@ -586,9 +587,7 @@ describe("retired flags", () => {
     ]);
 
     expect(result.exitCode).toBe(2);
-    expect(erroredEnvelope(result.json).error.code).toBe(
-      "CLI.INVALID_ARGUMENTS",
-    );
+    expect(erroredEnvelope(result).error.code).toBe("CLI.INVALID_ARGUMENTS");
   });
 
   test("the same flag retired on another command does not match", async () => {
@@ -627,9 +626,7 @@ describe("retired flags", () => {
 
     const result = await cli.run(["migration", "status", "--graph", "--json"]);
 
-    expect(erroredEnvelope(result.json).error.code).toBe(
-      "CLI.INVALID_ARGUMENTS",
-    );
+    expect(erroredEnvelope(result).error.code).toBe("CLI.INVALID_ARGUMENTS");
   });
 
   test("a redirect on a server command never frames onto stdout", async () => {
@@ -754,7 +751,7 @@ describe("redirects with optional next actions", () => {
     ]).run(["migrate", "dev", "--json"]);
 
     expect(result.exitCode).toBe(2);
-    const envelope = erroredEnvelope(result.json);
+    const envelope = erroredEnvelope(result);
     expect(envelope.error.code).toBe("CLI.COMMAND_MOVED");
     expect(envelope.nextActions).toEqual([
       {
@@ -776,7 +773,7 @@ describe("redirects with optional next actions", () => {
       { from: "migration apply", replacement: ["migrate --to <ref>"] },
     ]).run(["migration", "apply", "--json"]);
 
-    expect(erroredEnvelope(result.json).nextActions).toEqual([
+    expect(erroredEnvelope(result).nextActions).toEqual([
       {
         kind: "run-command",
         label: "Use the replacement",
@@ -791,7 +788,7 @@ describe("redirects with optional next actions", () => {
     ]).run(["migrate", "status", "--json"]);
 
     expect(result.exitCode).toBe(2);
-    expect(erroredEnvelope(result.json).nextActions).toEqual([
+    expect(erroredEnvelope(result).nextActions).toEqual([
       {
         kind: "run-command",
         label: "Read its help",
@@ -806,7 +803,7 @@ describe("redirects with optional next actions", () => {
     ]).run(["studio", "--json"]);
 
     expect(result.exitCode).toBe(2);
-    expect(erroredEnvelope(result.json).nextActions).toEqual([
+    expect(erroredEnvelope(result).nextActions).toEqual([
       {
         kind: "open-url",
         label: "Read the docs",
@@ -825,7 +822,7 @@ describe("redirects with optional next actions", () => {
       },
     ]).run(["bootstrap", "--json"]);
 
-    const envelope = erroredEnvelope(result.json);
+    const envelope = erroredEnvelope(result);
     expect(envelope.nextActions.map((action) => action.label)).toEqual([
       "Step 1",
       "Step 2",
@@ -845,7 +842,7 @@ describe("redirects with optional next actions", () => {
     ]).run(["generate", "--json"]);
 
     expect(result.exitCode).toBe(2);
-    expect(erroredEnvelope(result.json).error.code).toBe("CLI.TEST_REDIRECT");
+    expect(erroredEnvelope(result).error.code).toBe("CLI.TEST_REDIRECT");
   });
 
   test("a custom summary replaces the default and has {bin} substituted", async () => {
@@ -857,7 +854,7 @@ describe("redirects with optional next actions", () => {
       },
     ]).run(["generate", "--json"]);
 
-    expect(erroredEnvelope(result.json).error.summary).toBe(
+    expect(erroredEnvelope(result).error.summary).toBe(
       "`prisma-test generate` is not available here",
     );
   });
@@ -900,7 +897,7 @@ describe("redirects with optional next actions", () => {
     ]).run(["migration", "status", "--graph", "--json"]);
 
     expect(result.exitCode).toBe(2);
-    const envelope = erroredEnvelope(result.json);
+    const envelope = erroredEnvelope(result);
     expect(envelope.commandId).toBe("migration.status");
     expect(envelope.error.code).toBe("CLI.TEST_FLAG_REDIRECT");
     expect(envelope.error.summary).toBe(

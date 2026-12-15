@@ -3,7 +3,7 @@
  * engine substitutes the name of the CLI the user ran in everything it
  * prints or serializes from the command.
  */
-import { defineCommand, type StreamEvent } from "@prisma/cli-engine";
+import { defineCommand, type Envelope } from "@prisma/cli-engine";
 import {
   CliStructuredError,
   type Diagnostic,
@@ -105,12 +105,11 @@ const HUMAN = { isTty: { stdout: true } };
 
 const cli = () => createTestCli({ commands: { plan, failing } });
 
-function lastEnvelope(frames: readonly StreamEvent[]) {
-  const last = frames[frames.length - 1];
-  if (last.kind !== "result") {
-    throw new Error("expected a result frame");
+function lastEnvelope(run: { readonly envelope: Envelope | undefined }) {
+  if (run.envelope === undefined) {
+    throw new Error("expected an envelope");
   }
-  return last.envelope;
+  return run.envelope;
 }
 
 describe("a completed command", () => {
@@ -176,7 +175,7 @@ describe("a completed command", () => {
   test("the json envelope names the binary and leaves the result alone", async () => {
     const result = await cli().run(["plan", "--json"]);
 
-    expect(lastEnvelope(result.json)).toMatchObject({
+    expect(lastEnvelope(result)).toMatchObject({
       ok: true,
       result: { note: "the row says {bin}" },
       nextActions: [
@@ -239,7 +238,7 @@ describe("a failed command", () => {
       label: "Plan one",
       command: "prisma-test migration plan",
     };
-    expect(lastEnvelope(result.json)).toMatchObject({
+    expect(lastEnvelope(result)).toMatchObject({
       ok: false,
       error: {
         summary: "Run `prisma-test migration plan` first.",

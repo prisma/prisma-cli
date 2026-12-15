@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "code": {
+      "type": "string",
+      "description": "A stable dotted code, NAMESPACE.SUBCODE. An open set: a reader must expect new codes.",
+      "pattern": "\\."
+    },
+    "nextActions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "description": "What the action asks for. Known values: run-command, open-url, user-choice, edit-file, done. An open set: a reader must expect new kinds."
+          },
+          "label": {
+            "type": "string",
+            "description": "Help text, written for people. Not promised: it may change in any release."
+          },
+          "command": {
+            "type": "string"
+          },
+          "commands": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "reason": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "label"
+        ]
+      }
+    },
+    "severity": {
+      "enum": [
+        "error",
+        "info",
+        "warn"
+      ]
+    },
+    "summary": {
+      "type": "string",
+      "description": "Help text, written for people. Not promised: it may change in any release."
+    },
+    "docsUrl": {
+      "type": "string"
+    },
+    "meta": {
+      "type": "object",
+      "additionalProperties": {}
+    },
+    "where": {
+      "type": "object",
+      "properties": {
+        "line": {
+          "type": "number"
+        },
+        "path": {
+          "type": "string"
+        }
+      }
+    },
+    "why": {
+      "type": "string",
+      "description": "Help text, written for people. Not promised: it may change in any release."
+    }
+  },
+  "required": [
+    "code",
+    "nextActions",
+    "severity",
+    "summary"
+  ]
+}

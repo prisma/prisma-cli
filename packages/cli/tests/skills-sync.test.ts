@@ -4,6 +4,7 @@
  * layouts npm and pnpm produce, a workspace with two members, and every
  * state a copy can be in.
  */
+
 import {
   chmod,
   lstat,
@@ -18,7 +19,6 @@ import path from "node:path";
 import { realpathOr } from "@prisma/cli-engine";
 import { createTestCli } from "@prisma/cli-engine/testing";
 import { describe, expect, it } from "vitest";
-
 import { skillsCommandFamily } from "../src/commands/skills/family";
 import type {
   SkillsListResult,
@@ -29,6 +29,7 @@ import {
   agentSkillDirs,
   DEFAULT_AGENTS,
 } from "../src/lib/skills/allowlist";
+import { printedResult } from "./helpers/printed-result";
 import {
   installPackage,
   isolateModuleResolution,
@@ -184,6 +185,22 @@ describe("skills sync", () => {
     expect(await readFile(path.join(root, "package.json"), "utf8")).toBe(
       manifestBefore,
     );
+  });
+
+  it("prints no null in --json", async () => {
+    const root = await makeProjectRoot();
+    await installPackage(root, {
+      name: "@prisma/orm-postgres",
+      version: "8.2.0",
+      skills: ["prisma-8"],
+    });
+
+    const run = await makeCli().run(["skills", "sync", "--json"], {
+      cwd: root,
+    });
+
+    expect(run.exitCode).toBe(0);
+    expect(printedResult(run.stdout).synced).not.toHaveLength(0);
   });
 
   it("resolves a package pnpm installed as a link into its store", async () => {
@@ -1045,6 +1062,32 @@ describe("skills list", () => {
       { dir: ".devin/skills", syncedVersion: null, state: "absent" },
     ]);
     expect(result.checkDisabled).toBe(false);
+  });
+
+  it("leaves a target's absent synced version out of the JSON", async () => {
+    const root = await makeProjectRoot();
+    await installPackage(root, {
+      name: "@prisma/orm-postgres",
+      version: "8.2.0",
+      skills: ["prisma-8"],
+    });
+    await seedSyncedSkill(root, ".claude/skills", {
+      skill: "prisma-8",
+      library: "@prisma/orm-postgres",
+      version: "8.0.0",
+    });
+
+    const run = await makeCli().run(["skills", "list", "--json"], {
+      cwd: root,
+    });
+
+    expect(run.stdout).not.toContain(":null");
+    const targets = printedResult(run.stdout).skills[0]?.targets ?? [];
+    expect(
+      targets.find(
+        (target: { dir: string }) => target.dir === ".agents/skills",
+      ),
+    ).toEqual({ dir: ".agents/skills", state: "absent" });
   });
 
   it("reports the project as up to date after a sync", async () => {

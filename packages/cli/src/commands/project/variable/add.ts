@@ -35,7 +35,7 @@ function addPresentations(
   result: { projectId: string; groupName: string } & WrittenVariable,
 ): Presentations {
   return {
-    stdout: () => [result.key],
+    stdout: () => [[result.key]],
     json: () => result,
     next: () => [],
     human: (): Block[] => [
@@ -64,7 +64,7 @@ function addFilePresentations(result: {
   variables: WrittenVariable[];
 }): Presentations {
   return {
-    stdout: () => result.variables.map((v) => v.key),
+    stdout: () => result.variables.map((v) => [v.key]),
     json: () => result,
     next: () => [],
     human: (): Block[] => [

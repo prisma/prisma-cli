@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { printedResult } from "./helpers/printed-result";
 
 import {
   makeServiceCli,
@@ -75,6 +76,25 @@ describe("prisma service version promote", () => {
     ).rejects.toMatchObject({ code: "ENOENT" });
   });
 
+  it("reports in --json that nothing changed, and the live url, when the target is already live", async () => {
+    const harness = await makeServiceCli({ routes: releaseRoutes() });
+
+    const result = await harness.cli.run(
+      ["service", "version", "promote", "dep_2", "--json"],
+      { cwd: harness.cwd, env: harness.env },
+    );
+
+    expect(result.exitCode).toBe(0);
+    expect(printedResult(result.stdout)).toMatchObject({
+      version: { id: "dep_2", live: true },
+      liveUrl: "https://hello.prisma.app",
+      changed: false,
+    });
+    expect(JSON.parse(result.stdout).diagnostics).toMatchObject([
+      { code: "SERVICE.VERSION_ALREADY_LIVE" },
+    ]);
+  });
+
   it("warns instead of promoting when the target is already live", async () => {
     const harness = await makeServiceCli({ routes: releaseRoutes() });
 
@@ -116,14 +136,16 @@ describe("prisma service version promote", () => {
     );
 
     expect(result.exitCode).toBe(0);
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || !frame.envelope.ok) {
+    printedResult(result.stdout);
+    const frame = result.envelope;
+    if (frame === undefined || !frame.ok) {
       throw new Error("expected a completed envelope");
     }
-    expect(frame.envelope.commandId).toBe("service.version.promote");
-    expect(frame.envelope.result).toMatchObject({
+    expect(frame.commandId).toBe("service.version.promote");
+    expect(frame.result).toMatchObject({
       service: { id: "svc_1", name: "hello-world" },
       version: { id: "dep_1" },
+      liveUrl: "https://hello.prisma.app",
     });
   });
 
@@ -143,11 +165,11 @@ describe("prisma service version promote", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.envelope.error.code).toBe("SERVICE.VERSION_NOT_FOUND");
+    expect(frame.error.code).toBe("SERVICE.VERSION_NOT_FOUND");
   });
 
   it("settles a failing promote call as SERVICE.DEPLOY_FAILED after a failed step", async () => {
@@ -178,11 +200,11 @@ describe("prisma service version promote", () => {
       step: "promote",
       outcome: "failed",
     });
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.envelope.error.code).toBe("SERVICE.DEPLOY_FAILED");
+    expect(frame.error.code).toBe("SERVICE.DEPLOY_FAILED");
   });
 
   it("settles a deployment with no owning service as SERVICE.VERSION_DETACHED", async () => {
@@ -201,11 +223,11 @@ describe("prisma service version promote", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.envelope.error.code).toBe("SERVICE.VERSION_DETACHED");
+    expect(frame.error.code).toBe("SERVICE.VERSION_DETACHED");
   });
 
   it("fails early with the engine sign-in error when unauthenticated", async () => {

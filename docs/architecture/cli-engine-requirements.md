@@ -78,7 +78,7 @@ credentials, which Composer needs even when the user authenticated through a
 Cloud command — has to flow somewhere, and handing it in as context is
 strictly simpler than sharing the read-it-off-disk logic between packages.
 Products that never touch the environment are agnostic about runtime (node,
-bun, deno) by construction. And a handler whose whole world arrives as one
+bun) by construction. And a handler whose whole world arrives as one
 argument is trivially fakeable in tests.
 
 ### R5 — Products have no presentational API

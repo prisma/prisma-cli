@@ -1,6 +1,7 @@
 import { defineCommand, flag } from "@prisma/cli-engine";
 import type { Diagnostic } from "@prisma/cli-engine/protocol";
 import { ok } from "@prisma/cli-engine/protocol";
+import { projectRef } from "../../types/project";
 import {
   deployFailedError,
   runCommandAction,
@@ -17,6 +18,7 @@ import {
   describeServiceLocation,
   resolveCurrentLiveVersionId,
   resolveServiceReadState,
+  serviceBranch,
   servicePositional,
   toServiceSummary,
 } from "./target";
@@ -100,16 +102,17 @@ export const serviceVersionRollbackCommand = defineCommand({
     }
 
     const alreadyLive = currentLiveDeploymentId === targetVersion.id;
+    let promotedUrl: string | undefined;
 
     if (!alreadyLive) {
       ctx.report({ kind: "step-started", step: "rollback" });
       try {
-        await state.provider.promoteDeployment({
+        ({ liveUrl: promotedUrl } = await state.provider.promoteDeployment({
           appId: state.service.id,
           deploymentId: targetVersion.id,
           signal: ctx.signal,
           progress: promoteProgressReporter(ctx, targetVersion.id),
-        });
+        }));
       } catch (error) {
         ctx.report({
           kind: "step-finished",
@@ -127,11 +130,13 @@ export const serviceVersionRollbackCommand = defineCommand({
     }
 
     const result: ServiceRollbackResult = {
-      projectId: state.projectId,
-      branch: state.target.branch.name,
+      project: projectRef(state.target.project),
+      branch: serviceBranch(state.target.branch),
       service: toServiceSummary(deploymentsResult.app),
       version: { ...targetVersion, status: "running", live: true },
       previousLiveVersionId: currentLiveDeploymentId,
+      liveUrl: promotedUrl ?? deploymentsResult.app.liveUrl ?? undefined,
+      changed: !alreadyLive,
     };
     const diagnostics: Diagnostic[] = alreadyLive
       ? [

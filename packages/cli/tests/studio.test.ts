@@ -16,7 +16,6 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import type { StreamEvent } from "@prisma/cli-engine";
 import type { Executor } from "@prisma/studio-core/data";
 import type { StudioBFFRequest } from "@prisma/studio-core/data/bff";
 import { afterAll, describe, expect, it } from "vitest";
@@ -32,6 +31,7 @@ import {
   startStudioServer,
 } from "../src/commands/studio/server";
 import { assembleRuntime, type HostProcess } from "../src/runtime";
+import { envelopeFromStdout } from "./helpers/json-output";
 
 const WORK_DIR = mkdtempSync(join(tmpdir(), "studio-"));
 const CONFIG_HOME = join(WORK_DIR, "config-home");
@@ -608,15 +608,11 @@ async function runStudio(args: readonly string[]) {
   const proc = makeProcess(argv, dir);
   const runtime = await assembleRuntime(proc as unknown as HostProcess);
   const exitCode = await buildCli().run(argv, runtime);
-  const frames = proc.stdoutText
-    .split("\n")
-    .filter((line) => line !== "")
-    .map((line) => JSON.parse(line) as StreamEvent);
-  const last = frames.at(-1);
-  if (last?.kind !== "result" || last.envelope.ok) {
+  const last = envelopeFromStdout(proc.stdoutText);
+  if (last === undefined || last.ok) {
     throw new Error(`expected a failed result frame, got: ${proc.stdoutText}`);
   }
-  return { exitCode, error: last.envelope.error };
+  return { exitCode, error: last.error };
 }
 
 describe("prisma studio", () => {

@@ -14,7 +14,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { telemetryCommandGroup } from "@prisma/cli-engine";
+import { type Envelope, telemetryCommandGroup } from "@prisma/cli-engine";
 import { createTestCli } from "@prisma/cli-engine/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { readUserConfig } from "../src/telemetry/user-config";
@@ -61,12 +61,9 @@ function run(
   });
 }
 
-/** The `result` frame's envelope payload from a --json run. */
-function jsonResult(frames: readonly unknown[]): unknown {
-  const terminal = frames.at(-1) as
-    | { readonly envelope?: { readonly result?: unknown } }
-    | undefined;
-  return terminal?.envelope?.result;
+/** The envelope's result from a --json run. */
+function jsonResult(run: { readonly envelope: Envelope | undefined }): unknown {
+  return run.envelope?.ok === true ? run.envelope.result : undefined;
 }
 
 function seedConfig(config: Record<string, unknown>): void {
@@ -161,7 +158,7 @@ describe("telemetry status", () => {
     const result = await run(["telemetry", "status", "--json"]);
 
     expect(result.stdout).not.toContain("7f1e1d6c-3b2a-4c5e-9f0d-1a2b3c4d5e6f");
-    expect(jsonResult(result.json)).toEqual({
+    expect(jsonResult(result)).toEqual({
       enabled: true,
       reason: "default-on",
       configPath: configPath(),
@@ -205,7 +202,7 @@ describe("telemetry enable", () => {
   it("reports the stored decision as json", async () => {
     const result = await run(["telemetry", "enable", "--json"]);
 
-    expect(jsonResult(result.json)).toEqual({
+    expect(jsonResult(result)).toEqual({
       enableTelemetry: true,
       configPath: configPath(),
     });
@@ -244,7 +241,7 @@ describe("telemetry disable", () => {
   it("reports the stored decision as json", async () => {
     const result = await run(["telemetry", "disable", "--json"]);
 
-    expect(jsonResult(result.json)).toEqual({
+    expect(jsonResult(result)).toEqual({
       enableTelemetry: false,
       configPath: configPath(),
     });

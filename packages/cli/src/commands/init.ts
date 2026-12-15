@@ -25,6 +25,7 @@ import { hasSkillsSyncHook } from "../lib/skills/member-leftovers";
 import { readSkillsStatus } from "../lib/skills/status";
 import { syncSkills } from "../lib/skills/sync";
 import { getCliVersion } from "../lib/version";
+import { withoutNulls } from "../output/without-nulls";
 import {
   type AnchoredSkills,
   anchoredSkills,
@@ -58,9 +59,10 @@ export interface InitPostinstallReport {
   readonly outcome: InitPostinstallOutcome;
   readonly reason?: InitSkipReason;
   /** The postinstall script init found or wrote: its own on "added" and
-   *  "exists", the user's own on "kept" (null when that is not a
-   *  string), and null on "skipped", which every run in a workspace
-   *  member reports, because init never manages a member's hook. */
+   *  "exists", the user's own on "kept". Left out of `--json` when the
+   *  user's is not a string, and on "skipped", which every run in a
+   *  workspace member reports, because init never manages a member's
+   *  hook. */
   readonly script: string | null;
   /** The prisma dev dependency: "declared" when any dependency field
    *  already names prisma, "skipped" when the manifest edit did not
@@ -85,6 +87,7 @@ export type InitSkillsOutcome =
 export interface InitSkillsReport {
   readonly outcome: InitSkillsOutcome;
   readonly reason?: InitSkipReason;
+  /** What the sync did; left out of `--json` when it did not run. */
   readonly sync: SkillsSyncResult | null;
 }
 
@@ -92,9 +95,9 @@ export type InitConfigOutcome = "created" | "exists" | "skipped";
 
 export interface InitConfigReport {
   readonly outcome: InitConfigOutcome;
-  /** The agents list the scaffold carries; null when nothing was
-   *  written, or when the scaffold is in a workspace member, whose
-   *  skills settings live in the workspace root's config. */
+  /** The agents list the scaffold carries. Left out of `--json` when
+   *  nothing was written, or when the scaffold is in a workspace member,
+   *  whose skills settings live in the workspace root's config. */
   readonly agents: readonly AgentName[] | null;
 }
 
@@ -1165,7 +1168,14 @@ function initPresentations(
   skills: Step<InitSkillsReport>,
 ): Presentations {
   return {
-    json: () => result,
+    // `skills` names a skills report's list of skills, so the step is
+    // `skillsSync` here.
+    json: () =>
+      withoutNulls({
+        postinstall: result.postinstall,
+        config: result.config,
+        skillsSync: result.skills,
+      }),
     next: () => postinstall.next ?? [],
     stdout: noDataLines(
       "init writes files into the project; the card names them, and no value is left to pass on.",

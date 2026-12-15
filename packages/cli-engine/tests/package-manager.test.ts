@@ -103,6 +103,21 @@ describe("resolvePackageManager", () => {
     ).toBe("pnpm");
   });
 
+  test("a deno.lock names no manager, since Prisma does not support Deno", async () => {
+    await writeFile(join(dir, "deno.lock"), "{}");
+
+    expect(await resolvePackageManager({ cwd: dir, env: {} })).toBe("npm");
+  });
+
+  test("a deno user agent is ignored, since Prisma does not support Deno", async () => {
+    expect(
+      await resolvePackageManager({
+        cwd: parse(dir).root,
+        env: invokedBy("deno"),
+      }),
+    ).toBe("npm");
+  });
+
   test("an unrecognized user agent is ignored", async () => {
     expect(
       await resolvePackageManager({
@@ -151,12 +166,6 @@ describe("installCommand", () => {
       args: ["add", "prisma@latest", "@prisma/client"],
       line: "bun add prisma@latest @prisma/client",
     },
-    {
-      manager: "deno",
-      file: "deno",
-      args: ["add", "npm:prisma@latest", "npm:@prisma/client"],
-      line: "deno add npm:prisma@latest npm:@prisma/client",
-    },
   ])("$manager adds dependencies", ({ manager, ...expected }) => {
     expect(installCommand(manager, { packages: PACKAGES })).toEqual(expected);
   });
@@ -185,12 +194,6 @@ describe("installCommand", () => {
       file: "bun",
       args: ["add", "-D", "prisma@latest", "@prisma/client"],
       line: "bun add -D prisma@latest @prisma/client",
-    },
-    {
-      manager: "deno",
-      file: "deno",
-      args: ["add", "--dev", "npm:prisma@latest", "npm:@prisma/client"],
-      line: "deno add --dev npm:prisma@latest npm:@prisma/client",
     },
   ])("$manager adds dev dependencies", ({ manager, ...expected }) => {
     expect(installCommand(manager, { packages: PACKAGES, dev: true })).toEqual(
@@ -224,12 +227,6 @@ describe("runCommand", () => {
       file: "bunx",
       args: ["skills@latest", "add", "-y"],
       line: "bunx skills@latest add -y",
-    },
-    {
-      manager: "deno",
-      file: "deno",
-      args: ["run", "-A", "npm:skills@latest", "add", "-y"],
-      line: "deno run -A npm:skills@latest add -y",
     },
   ])("$manager runs a package once", ({ manager, ...expected }) => {
     expect(

@@ -2,17 +2,15 @@ import { existsSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import type { ManagementApiClient, StreamEvent } from "@prisma/cli-engine";
+import type { ManagementApiClient } from "@prisma/cli-engine";
 import type { CliStructuredError } from "@prisma/cli-engine/protocol";
 import { createTestCli, mintTestJwt } from "@prisma/cli-engine/testing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 import {
   RecipientSessionInvalidError,
   resolveRecipientWorkspaceSession,
 } from "../src/auth/recipient";
 import { WorkspaceSelectionError } from "../src/auth/token-storage";
-
 import { projectCreateCommand } from "../src/commands/project/create";
 import { projectDeleteCommand } from "../src/commands/project/delete";
 import { projectEnvAddCommand } from "../src/commands/project/env-add";
@@ -25,6 +23,7 @@ import { projectRenameCommand } from "../src/commands/project/rename";
 import { projectShowCommand } from "../src/commands/project/show";
 import { projectTransferCommand } from "../src/commands/project/transfer";
 import { resolveActiveWorkspace } from "../src/commands/resources-shared/workspace";
+import { printedResult } from "./helpers/printed-result";
 
 vi.mock("../src/auth/recipient", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/auth/recipient")>()),
@@ -147,14 +146,6 @@ async function tempCwd(pin?: { workspaceId: string; projectId: string }) {
     );
   }
   return cwd;
-}
-
-function resultFrame(frames: ReadonlyArray<{ kind: string }>) {
-  const frame = frames.at(-1);
-  if (frame === undefined || frame.kind !== "result") {
-    throw new Error("expected a terminal result frame");
-  }
-  return frame as Extract<StreamEvent, { kind: "result" }>;
 }
 
 function blocks(presented: unknown) {
@@ -294,7 +285,7 @@ describe("prisma project list", () => {
     ).run(["project", "list", "--json"], { cwd });
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "PROJECT.API_ERROR",
@@ -313,18 +304,19 @@ describe("prisma project list", () => {
       { cwd },
     );
 
-    const frame = resultFrame(result.json);
-    expect(frame.envelope).toMatchObject({
+    printedResult(result.stdout);
+    const frame = result.envelope;
+    expect(frame).toMatchObject({
       ok: true,
       commandId: "project.list",
       result: {
-        context: { workspace: "Acme Inc" },
+        context: { workspace: { id: "ws_1", name: "Acme Inc" } },
         items: [
-          { name: "Billing", id: "proj_1", status: null },
-          { name: "Storefront", id: "proj_2", status: null },
+          { name: "Billing", id: "proj_1", defaultRegion: "us-east-1" },
+          { name: "Storefront", id: "proj_2" },
         ],
         count: 2,
-        localBinding: { status: "linked" },
+        link: { status: "linked" },
       },
       nextActions: [],
     });
@@ -339,7 +331,7 @@ describe("prisma project list", () => {
     ]);
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.CREDENTIALS_REQUIRED" },
     });
@@ -375,11 +367,45 @@ describe("prisma project show", () => {
     // fact per line, under the labels this command already uses when
     // the directory is not linked.
     expect(result.presented?.presentation.stdout).toEqual([
-      `local repo\t${cwd}`,
+      `local repo\t${cwd.replaceAll("\\", "\\\\")}`,
       "workspace\tAcme Inc",
       "project\tBilling",
       "region\tus-east-1",
     ]);
+  });
+
+  it("prints one result shape in --json, with the setup suggestion only when unlinked", async () => {
+    const unlinked = await makeCli(fakeClient()).run(
+      ["project", "show", "--json"],
+      { cwd: await tempCwd() },
+    );
+    // `project show` still writes `null` for an unlinked project.
+    const unboundResult = printedResult(unlinked.stdout, {
+      allowNull: ["result.project"],
+    });
+    expect(unboundResult).toMatchObject({
+      workspace: { id: "ws_1", name: "Acme Inc" },
+      project: null,
+      resolution: { projectSource: "unbound" },
+      setup: {
+        suggestedProjectName: expect.any(String),
+        suggestedProjectNameSource: "directory-name",
+        candidates: [],
+      },
+    });
+    expect(unboundResult).not.toHaveProperty("recoveryCommands");
+    expect(unboundResult).not.toHaveProperty("localBinding");
+
+    const linked = await makeCli(fakeClient()).run(
+      ["project", "show", "--json"],
+      { cwd: await tempCwd({ workspaceId: "ws_1", projectId: "proj_1" }) },
+    );
+    const boundResult = printedResult(linked.stdout);
+    expect(boundResult).toMatchObject({
+      project: { id: "proj_1", name: "Billing" },
+      resolution: { projectSource: "local-pin" },
+    });
+    expect(boundResult).not.toHaveProperty("setup");
   });
 
   it("treats an unlinked directory as a success with setup next actions", async () => {
@@ -407,7 +433,7 @@ describe("prisma project show", () => {
     });
     // "Not linked" is prose for a reader; stdout leaves the absent field out.
     expect(result.presented?.presentation.stdout).toEqual([
-      `local repo\t${cwd}`,
+      `local repo\t${cwd.replaceAll("\\", "\\\\")}`,
       "workspace\tAcme Inc",
     ]);
   });
@@ -419,7 +445,7 @@ describe("prisma project show", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "PROJECT.NOT_FOUND",
@@ -440,7 +466,7 @@ describe("prisma project show", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "PROJECT.AMBIGUOUS",
@@ -463,7 +489,7 @@ describe("prisma project show", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "PROJECT.LOCAL_STATE_STALE",
@@ -481,7 +507,7 @@ describe("prisma project show", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "PROJECT.LOCAL_WORKSPACE_MISMATCH",
@@ -504,7 +530,9 @@ describe("prisma project show", () => {
 
     expect(result.exitCode).toBe(0);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    printedResult(result.stdout);
+
+    expect(result.envelope).toMatchObject({
       ok: true,
       commandId: "project.show",
       result: {
@@ -523,7 +551,7 @@ describe("prisma project show", () => {
     ]);
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.CREDENTIALS_REQUIRED" },
     });
@@ -545,7 +573,7 @@ describe("prisma project create", () => {
     expect(result.exitCode).toBe(0);
     expect(result.presented?.data).toMatchObject({
       project: { id: "proj_new", name: "my-app" },
-      localPin: { path: ".prisma/local.json", written: true },
+      localPin: { path: ".prisma/local.json" },
       action: "created",
     });
     expect(blocks(result.presented)).toEqual([
@@ -582,7 +610,7 @@ describe("prisma project create", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "PROJECT.USAGE_ERROR",
@@ -603,7 +631,7 @@ describe("prisma project create", () => {
     ).run(["project", "create", "my-app", "--json"], { cwd: await tempCwd() });
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "PROJECT.CREATE_FAILED",
@@ -647,7 +675,7 @@ describe("prisma project create", () => {
     });
 
     expect(result.exitCode).toBe(130);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.ABORTED" },
     });
@@ -663,7 +691,7 @@ describe("prisma project create", () => {
     ).run(["project", "create", "my-app", "--json"], { cwd });
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "PROJECT.LOCAL_STATE_WRITE_FAILED",
@@ -683,13 +711,15 @@ describe("prisma project create", () => {
 
     expect(result.exitCode).toBe(0);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    printedResult(result.stdout);
+
+    expect(result.envelope).toMatchObject({
       ok: true,
       commandId: "project.create",
       result: {
         workspace: { id: WORKSPACE_ID, name: "Acme Inc" },
         project: { id: "proj_new", name: "my-app" },
-        localPin: { path: ".prisma/local.json", written: true },
+        link: { path: ".prisma/local.json", status: "linked", changed: true },
         action: "created",
       },
       nextActions: [
@@ -711,7 +741,7 @@ describe("prisma project create", () => {
     ]);
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.CREDENTIALS_REQUIRED" },
     });
@@ -751,7 +781,7 @@ describe("prisma project link", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "PROJECT.AMBIGUOUS" },
     });
@@ -764,7 +794,7 @@ describe("prisma project link", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "PROJECT.NOT_FOUND" },
     });
@@ -831,7 +861,7 @@ describe("prisma project link", () => {
     });
 
     expect(result.exitCode).toBe(130);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.ABORTED" },
     });
@@ -848,7 +878,7 @@ describe("prisma project link", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "PROJECT.USAGE_ERROR",
@@ -865,7 +895,7 @@ describe("prisma project link", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.PROMPT_REQUIRED" },
     });
@@ -879,7 +909,9 @@ describe("prisma project link", () => {
 
     expect(result.exitCode).toBe(0);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    printedResult(result.stdout);
+
+    expect(result.envelope).toMatchObject({
       ok: true,
       commandId: "project.link",
       result: { project: { id: "proj_1" }, action: "linked" },
@@ -894,7 +926,7 @@ describe("prisma project link", () => {
     ]);
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.CREDENTIALS_REQUIRED" },
     });
@@ -957,7 +989,7 @@ describe("prisma project rename", () => {
     ).run(["project", "rename", "Storefront", "--json"], { cwd });
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "PROJECT.RENAME_FAILED",
@@ -975,7 +1007,7 @@ describe("prisma project rename", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "PROJECT.SETUP_REQUIRED",
@@ -997,7 +1029,9 @@ describe("prisma project rename", () => {
 
     expect(result.exitCode).toBe(0);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    printedResult(result.stdout);
+
+    expect(result.envelope).toMatchObject({
       ok: true,
       commandId: "project.rename",
       result: {
@@ -1018,7 +1052,7 @@ describe("prisma project rename", () => {
     ]);
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.CREDENTIALS_REQUIRED" },
     });
@@ -1239,7 +1273,7 @@ describe("prisma project env add", () => {
       },
     ]);
     expect(result.presented?.data).toMatchObject({
-      projectId: "proj_1",
+      project: { id: "proj_1", name: "Billing" },
       scope: { kind: "role", role: "production" },
       variable: { key: "STRIPE_KEY", source: "production" },
     });
@@ -1325,7 +1359,7 @@ describe("prisma project env add", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "PROJECT.ENV_BRANCH_CREATE_REQUIRES_DEFAULT_BRANCH",
@@ -1351,7 +1385,7 @@ describe("prisma project env add", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "PROJECT.USAGE_ERROR",
@@ -1368,7 +1402,7 @@ describe("prisma project env add", () => {
 
     expect(result.exitCode).toBe(2);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "PROJECT.USAGE_ERROR",
@@ -1395,7 +1429,7 @@ describe("prisma project env add", () => {
 
     expect(result.exitCode).toBe(2);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "PROJECT.USAGE_ERROR",
@@ -1420,7 +1454,7 @@ describe("prisma project env add", () => {
 
     expect(result.exitCode).toBe(2);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "PROJECT.USAGE_ERROR",
@@ -1462,7 +1496,7 @@ describe("prisma project env add", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "PROJECT.ENV_VARIABLE_ALREADY_EXISTS",
@@ -1527,7 +1561,7 @@ describe("prisma project env add", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "PROJECT.ENV_FILE_APPLY_FAILED",
@@ -1574,7 +1608,7 @@ describe("prisma project env add", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "PROJECT.ENV_VARIABLE_ALREADY_EXISTS",
@@ -1622,7 +1656,7 @@ describe("prisma project env add", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "PROJECT.ENV_API_ERROR",
@@ -1656,13 +1690,15 @@ describe("prisma project env add", () => {
 
     expect(result.exitCode).toBe(0);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    printedResult(result.stdout);
+
+    expect(result.envelope).toMatchObject({
       ok: true,
       commandId: "project.env.add",
       result: {
-        projectId: "proj_1",
+        project: { id: "proj_1", name: "Billing" },
         scope: { kind: "role", role: "production" },
-        variable: { key: "STRIPE_KEY", isManagedBySystem: false },
+        variables: [{ key: "STRIPE_KEY", isManagedBySystem: false }],
       },
     });
   });
@@ -1679,7 +1715,7 @@ describe("prisma project env add", () => {
     ]);
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.CREDENTIALS_REQUIRED" },
     });
@@ -1720,7 +1756,7 @@ describe("prisma project env update", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "PROJECT.ENV_VARIABLE_NOT_FOUND",
@@ -1745,7 +1781,7 @@ describe("prisma project env update", () => {
 
     expect(result.exitCode).toBe(2);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "PROJECT.ENV_BRANCH_NOT_FOUND",
@@ -1772,7 +1808,7 @@ describe("prisma project env update", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "PROJECT.ENV_VARIABLE_NOT_FOUND",
@@ -1819,10 +1855,15 @@ describe("prisma project env update", () => {
 
     expect(result.exitCode).toBe(0);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    printedResult(result.stdout);
+
+    expect(result.envelope).toMatchObject({
       ok: true,
       commandId: "project.env.update",
-      result: { projectId: "proj_1", variable: { key: "STRIPE_KEY" } },
+      result: {
+        project: { id: "proj_1", name: "Billing" },
+        variables: [{ key: "STRIPE_KEY" }],
+      },
     });
   });
 
@@ -1839,7 +1880,7 @@ describe("prisma project env update", () => {
 
     expect(result.exitCode).toBe(2);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.CREDENTIALS_REQUIRED" },
     });
@@ -1870,12 +1911,21 @@ describe("prisma project env update", () => {
         "STRIPE_KEY=sk_new",
         "--branch",
         "feature/foo",
+        "--json",
       ],
       { cwd: await pinnedCwd() },
     );
 
     expect(result.exitCode).toBe(0);
     expect(writes).toEqual([{ envVarId: "env_br", value: "sk_new" }]);
+    // A branch is the same object here as in every command.
+    const printed = printedResult(result.stdout);
+    const branchScope = {
+      kind: "branch",
+      branch: { id: "br_feature", name: "feature/foo", role: "preview" },
+    };
+    expect(printed.scope).toEqual(branchScope);
+    expect(printed.variables).toMatchObject([{ scope: branchScope }]);
     expect(result.presented?.data).toMatchObject({
       scope: {
         kind: "branch",
@@ -1943,7 +1993,7 @@ describe("prisma project env update", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "PROJECT.ENV_FILE_APPLY_FAILED",
@@ -1970,7 +2020,7 @@ describe("prisma project env update", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "PROJECT.USAGE_ERROR",
@@ -1987,7 +2037,7 @@ describe("prisma project env update", () => {
 
     expect(result.exitCode).toBe(2);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "PROJECT.USAGE_ERROR",
@@ -2014,7 +2064,7 @@ describe("prisma project env update", () => {
 
     expect(result.exitCode).toBe(2);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "PROJECT.USAGE_ERROR",
@@ -2039,7 +2089,7 @@ describe("prisma project env update", () => {
 
     expect(result.exitCode).toBe(2);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "PROJECT.USAGE_ERROR",
@@ -2174,7 +2224,7 @@ describe("prisma project env list", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "PROJECT.ENV_API_ERROR",
@@ -2200,14 +2250,24 @@ describe("prisma project env list", () => {
 
     expect(result.exitCode).toBe(0);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    printedResult(result.stdout);
+
+    expect(result.envelope).toMatchObject({
       ok: true,
       commandId: "project.env.list",
       result: {
-        projectId: "proj_1",
-        scope: { kind: "role", role: "production" },
-        context: { target: "production" },
-        items: [{ name: "STRIPE_KEY (production)", id: "env_1", status: null }],
+        context: {
+          project: { id: "proj_1", name: "Billing" },
+          scope: { kind: "role", role: "production" },
+        },
+        items: [
+          {
+            key: "STRIPE_KEY",
+            id: "env_1",
+            source: "production",
+            isManagedBySystem: false,
+          },
+        ],
         count: 1,
       },
     });
@@ -2223,7 +2283,7 @@ describe("prisma project env list", () => {
 
     expect(result.exitCode).toBe(2);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.CREDENTIALS_REQUIRED" },
     });
@@ -2269,15 +2329,16 @@ describe("prisma project env list", () => {
       { cwd: await pinnedCwd() },
     );
     expect(jsonResult.exitCode).toBe(0);
-    expect(resultFrame(jsonResult.json).envelope).toMatchObject({
+    expect(jsonResult.envelope).toMatchObject({
       ok: true,
       result: {
-        scope: {
-          kind: "branch",
-          branchName: "feature/foo",
-          branchId: "br_feature",
+        context: {
+          scope: {
+            kind: "branch",
+            branch: { id: "br_feature", name: "feature/foo" },
+          },
         },
-        variables: [
+        items: [
           { id: "env_ovr", key: "STRIPE_KEY", source: "branch:feature/foo" },
         ],
       },
@@ -2309,19 +2370,18 @@ describe("prisma project env list", () => {
     });
 
     expect(result.exitCode).toBe(0);
-    const envelope = resultFrame(result.json).envelope;
+    const envelope = result.envelope;
     expect(envelope).toMatchObject({
       ok: true,
       result: {
-        variables: [
+        items: [
           {
             id: "env_ovr",
             key: "API_URL",
             source: "branch:staging",
             scope: {
               kind: "branch",
-              branchName: "staging",
-              branchId: "br_staging",
+              branch: { id: "br_staging", name: "staging" },
             },
           },
         ],
@@ -2375,8 +2435,8 @@ describe("prisma project env list", () => {
       { cwd: await pinnedCwd() },
     );
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
-      result: { variables: [{ id: "env_ovr", source: "branch:staging" }] },
+    expect(result.envelope).toMatchObject({
+      result: { items: [{ id: "env_ovr", source: "branch:staging" }] },
     });
   });
 
@@ -2405,16 +2465,17 @@ describe("prisma project env list", () => {
     });
 
     expect(result.exitCode).toBe(0);
-    const envelope = resultFrame(result.json).envelope;
+    const envelope = result.envelope;
     expect(envelope).toMatchObject({
       ok: true,
       result: {
-        scope: {
-          kind: "branch",
-          branchName: "feature/foo",
-          branchId: "br_feature",
+        context: {
+          scope: {
+            kind: "branch",
+            branch: { id: "br_feature", name: "feature/foo" },
+          },
         },
-        variables: [{ id: "env_prev", key: "STRIPE_KEY", source: "preview" }],
+        items: [{ id: "env_prev", key: "STRIPE_KEY", source: "preview" }],
       },
     });
   });
@@ -2464,7 +2525,7 @@ describe("prisma project env delete", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "PROJECT.ENV_VARIABLE_NOT_FOUND",
@@ -2500,13 +2561,17 @@ describe("prisma project env delete", () => {
 
     expect(result.exitCode).toBe(0);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    printedResult(result.stdout);
+
+    expect(result.envelope).toMatchObject({
       ok: true,
       commandId: "project.env.delete",
       result: {
-        projectId: "proj_1",
-        scope: { kind: "role", role: "production" },
-        key: "STRIPE_KEY",
+        project: { id: "proj_1", name: "Billing" },
+        variable: {
+          key: "STRIPE_KEY",
+          scope: { kind: "role", role: "production" },
+        },
       },
     });
   });
@@ -2524,7 +2589,7 @@ describe("prisma project env delete", () => {
 
     expect(result.exitCode).toBe(2);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.CREDENTIALS_REQUIRED" },
     });
@@ -2573,7 +2638,7 @@ describe("prisma project env delete", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "PROJECT.USAGE_ERROR",
@@ -2590,7 +2655,7 @@ describe("prisma project env delete", () => {
 
     expect(result.exitCode).toBe(2);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "PROJECT.USAGE_ERROR",
@@ -2815,7 +2880,7 @@ describe("prisma project env deprecation warnings", () => {
     );
 
     expect(result.exitCode).toBe(0);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: true,
       diagnostics: [{ code: "PROJECT.ENV_SOON_DEPRECATED", severity: "warn" }],
     });
@@ -2897,7 +2962,7 @@ describe("prisma project delete", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.CONSENT_REQUIRED" },
     });
@@ -2910,7 +2975,7 @@ describe("prisma project delete", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.CONSENT_REQUIRED" },
     });
@@ -2941,7 +3006,7 @@ describe("prisma project delete", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.PROMPT_INVALID" },
     });
@@ -2960,7 +3025,7 @@ describe("prisma project delete", () => {
     });
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "PROJECT.DELETE_BLOCKED",
@@ -2977,7 +3042,7 @@ describe("prisma project delete", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "PROJECT.NOT_FOUND" },
     });
@@ -2994,7 +3059,7 @@ describe("prisma project delete", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "PROJECT.AMBIGUOUS" },
     });
@@ -3008,13 +3073,15 @@ describe("prisma project delete", () => {
 
     expect(result.exitCode).toBe(0);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    printedResult(result.stdout);
+
+    expect(result.envelope).toMatchObject({
       ok: true,
       commandId: "project.delete",
       result: {
         workspace: { id: WORKSPACE_ID, name: "Acme Inc" },
         project: { id: "proj_1", name: "Billing" },
-        localPin: { cleared: false },
+        link: { changed: false },
       },
       nextActions: [],
     });
@@ -3031,7 +3098,7 @@ describe("prisma project delete", () => {
     ]);
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.CREDENTIALS_REQUIRED" },
     });
@@ -3075,8 +3142,7 @@ describe("prisma project transfer", () => {
     ]);
     expect(result.presented?.data).toMatchObject({
       recipient: {
-        workspaceId: "ws_2",
-        workspaceName: "Prisma Labs",
+        workspace: { id: "ws_2", name: "Prisma Labs" },
         source: "workspace-session",
       },
       localPin: { action: "rewritten" },
@@ -3112,11 +3178,7 @@ describe("prisma project transfer", () => {
 
     expect(result.exitCode).toBe(0);
     expect(result.presented?.data).toMatchObject({
-      recipient: {
-        workspaceId: null,
-        workspaceName: null,
-        source: "recipient-token",
-      },
+      recipient: { source: "recipient-token" },
       localPin: { action: "cleared" },
     });
     expect(existsSync(path.join(cwd, ".prisma", "local.json"))).toBe(false);
@@ -3141,7 +3203,7 @@ describe("prisma project transfer", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "PROJECT.USAGE_ERROR",
@@ -3170,7 +3232,7 @@ describe("prisma project transfer", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "PROJECT.TRANSFER_RECIPIENT_REQUIRED",
@@ -3196,7 +3258,7 @@ describe("prisma project transfer", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "PROJECT.TRANSFER_RECIPIENT_UNAVAILABLE",
@@ -3227,7 +3289,7 @@ describe("prisma project transfer", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "AUTH.WORKSPACE_AMBIGUOUS",
@@ -3255,7 +3317,7 @@ describe("prisma project transfer", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "AUTH.WORKSPACE_NOT_AUTHENTICATED",
@@ -3271,7 +3333,7 @@ describe("prisma project transfer", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.CONSENT_REQUIRED" },
     });
@@ -3292,7 +3354,7 @@ describe("prisma project transfer", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.CONSENT_REQUIRED" },
     });
@@ -3323,7 +3385,7 @@ describe("prisma project transfer", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.PROMPT_INVALID" },
     });
@@ -3352,7 +3414,7 @@ describe("prisma project transfer", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "PROJECT.TRANSFER_REJECTED",
@@ -3379,14 +3441,16 @@ describe("prisma project transfer", () => {
 
     expect(result.exitCode).toBe(0);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    printedResult(result.stdout);
+
+    expect(result.envelope).toMatchObject({
       ok: true,
       commandId: "project.transfer",
       result: {
         workspace: { id: "ws_1" },
         project: { id: "proj_1" },
         recipient: { source: "recipient-token" },
-        localPin: { action: "none" },
+        link: { changed: false },
       },
       nextActions: [],
     });
@@ -3405,7 +3469,7 @@ describe("prisma project transfer", () => {
     ]);
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.CREDENTIALS_REQUIRED" },
     });
@@ -3476,7 +3540,7 @@ describe("project commands given an address", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "CLI.CONSENT_REQUIRED",
@@ -3501,7 +3565,7 @@ describe("project commands given an address", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "ADDRESS.USAGE_ERROR",
@@ -3526,7 +3590,7 @@ describe("project commands given an address", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "ADDRESS.WRONG_KIND", meta: { expected: "project" } },
     });
@@ -3539,7 +3603,7 @@ describe("project commands given an address", () => {
       { cwd: await tempCwd() },
     );
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "CLI.CONSENT_REQUIRED",
@@ -3585,7 +3649,7 @@ describe("project commands given an address", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "ADDRESS.USAGE_ERROR" },
     });
@@ -3599,7 +3663,8 @@ describe("project commands given an address", () => {
     );
 
     expect(result.exitCode).toBe(0);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    printedResult(result.stdout);
+    expect(result.envelope).toMatchObject({
       ok: true,
       result: { project: { id: "proj_1", name: "Billing" } },
     });
@@ -3627,9 +3692,52 @@ describe("project commands given an address", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "ADDRESS.NOT_FOUND", meta: { app: "storefront" } },
     });
+  });
+});
+
+/** Data lines are fields the engine escapes, so a value holding a tab or
+ *  a newline stays one field on one line. */
+describe("data lines escape tabs and newlines", () => {
+  const AWKWARD = "Bill\ting\nCo\\";
+  const ESCAPED = "Bill\\ting\\nCo\\\\";
+
+  it("in a list", async () => {
+    const cwd = await tempCwd();
+    const result = await makeCli(
+      fakeClient({
+        projects: [{ ...API_PROJECTS[0], name: AWKWARD }],
+      }),
+    ).run(["project", "list"], { cwd });
+    expect(result.presented?.presentation.stdout).toEqual([
+      `${ESCAPED}\tproj_1\tus-east-1`,
+    ]);
+  });
+
+  it("in a show", async () => {
+    const cwd = await tempCwd({ workspaceId: "ws_1", projectId: "proj_1" });
+    const result = await makeCli(
+      fakeClient({
+        projects: [{ ...API_PROJECTS[0], name: AWKWARD }],
+      }),
+    ).run(["project", "show"], { cwd, env: { HOME: "/nowhere" } });
+    expect(result.presented?.presentation.stdout).toContain(
+      `project\t${ESCAPED}`,
+    );
+  });
+
+  it("in a one-value line", async () => {
+    const cwd = await tempCwd();
+    const result = await makeCli(
+      fakeClient({
+        post: () => ({
+          data: { data: { id: AWKWARD, name: "my-app", defaultRegion: null } },
+        }),
+      }),
+    ).run(["project", "create", "my-app"], { cwd });
+    expect(result.presented?.presentation.stdout).toEqual([ESCAPED]);
   });
 });

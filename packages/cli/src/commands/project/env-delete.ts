@@ -1,4 +1,5 @@
 /** The `project env delete` command. */
+
 import {
   type Block,
   defineCommand,
@@ -14,8 +15,9 @@ import {
 } from "../../controllers/app-env-api";
 import { formatScopeLabel } from "../../lib/app/env-config";
 import { runCommand, userChoice } from "../../lib/app/env-errors";
-import { scopeLabel } from "../../presenters/app-env";
+import { scopeLabel, serializeEnvDelete } from "../../presenters/app-env";
 import type { EnvRmResult } from "../../types/app-env";
+import { projectRef } from "../../types/project";
 import {
   branchFlag,
   envDeprecationDiagnostic,
@@ -30,16 +32,16 @@ const TITLE = "Deleting the environment variable from the scope.";
 function deletePresentations(result: EnvRmResult): Presentations {
   return {
     stdout: noDataLines("A delete has no data; its exit code is the result."),
-    json: () => result,
+    json: () => serializeEnvDelete(result),
     next: () => [],
     human: (): Block[] => [
       { kind: "summary", status: "info", text: TITLE },
       {
         kind: "fields",
         rows: [
-          { label: "project", value: result.projectId },
-          { label: "scope", value: scopeLabel(result.scope) },
-          { label: "key", value: result.key },
+          { label: "project", value: result.project.id },
+          { label: "scope", value: scopeLabel(result.variable.scope) },
+          { label: "key", value: result.variable.key },
         ],
       },
     ],
@@ -75,7 +77,7 @@ export const projectEnvDeleteCommand = defineCommand({
   handler: async (args, ctx) => {
     const key = args.positionals.key;
     const scope = requireEnvScope(args.flags, "delete");
-    const { projectId, resolved } = await resolveEnvTarget(
+    const { projectId, verboseContext, resolved } = await resolveEnvTarget(
       ctx,
       args.flags,
       scope,
@@ -118,9 +120,8 @@ export const projectEnvDeleteCommand = defineCommand({
     }
 
     const result: EnvRmResult = {
-      projectId,
-      scope: resolved.descriptor,
-      key,
+      project: projectRef(verboseContext.project),
+      variable: { id: existing.id, key, scope: resolved.descriptor },
     };
     return ok(
       ctx.present(

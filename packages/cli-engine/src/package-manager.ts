@@ -2,7 +2,7 @@ import { detect } from "package-manager-detector/detect";
 import type { CliStructuredError, Result } from "./protocol";
 
 /** The package managers the engine knows how to drive. */
-export type PackageManagerId = "npm" | "pnpm" | "yarn" | "bun" | "deno";
+export type PackageManagerId = "npm" | "pnpm" | "yarn" | "bun";
 
 /**
  * ctx.packages: what a command declaring `installsPackages` may do to
@@ -80,7 +80,6 @@ const MANAGERS: ReadonlySet<string> = new Set<PackageManagerId>([
   "pnpm",
   "yarn",
   "bun",
-  "deno",
 ]);
 
 function isManager(name: string): name is PackageManagerId {
@@ -195,16 +194,6 @@ const SPELLINGS: Readonly<Record<PackageManagerId, Spelling>> = {
   bun: {
     install: addSpelling("bun"),
     run: (packageName, args) => spell("bunx", [packageName, ...args]),
-  },
-  deno: {
-    install: (packages, dev) =>
-      spell("deno", [
-        "add",
-        ...(dev ? ["--dev"] : []),
-        ...packages.map((specifier) => `npm:${specifier}`),
-      ]),
-    run: (packageName, args) =>
-      spell("deno", ["run", "-A", `npm:${packageName}`, ...args]),
   },
 };
 

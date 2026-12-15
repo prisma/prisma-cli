@@ -10,10 +10,12 @@ import {
   runCommand,
   userChoice,
 } from "../../lib/app/env-errors";
-import { scopeLabel } from "../../presenters/app-env";
+import { scopeLabel, serializeEnvWrite } from "../../presenters/app-env";
 import type {
+  EnvAddResult,
   EnvResolvedContext,
   EnvScopeDescriptor,
+  EnvUpdateResult,
   EnvVariableMetadata,
 } from "../../types/app-env";
 import { resolveActiveWorkspace } from "../resources-shared/workspace";
@@ -153,13 +155,12 @@ export function fileWritePresentations(
     readonly filePath: string;
     readonly variables: readonly EnvVariableMetadata[];
   },
-  result: unknown,
+  result: EnvAddResult | EnvUpdateResult,
 ): Presentations {
   const rows = variableRows(input.variables);
   return {
-    stdout: () =>
-      variableStdoutRows(input.variables).map((row) => row.join("\t")),
-    json: () => result,
+    stdout: () => variableStdoutRows(input.variables),
+    json: () => serializeEnvWrite(result),
     next: () => [],
     human: (): Block[] => [
       { kind: "summary", status: "info", text: input.title },

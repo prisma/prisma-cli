@@ -68,7 +68,7 @@ function updateFilePresentations(result: {
   variables: WrittenVariable[];
 }): Presentations {
   return {
-    stdout: () => result.variables.map((v) => v.key),
+    stdout: () => result.variables.map((v) => [v.key]),
     json: () => result,
     next: () => [],
     human: (): Block[] => [

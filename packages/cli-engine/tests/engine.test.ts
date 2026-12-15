@@ -16,6 +16,7 @@ describe("main export", () => {
   test("exposes exactly the definition-surface runtime values", () => {
     expect(Object.keys(engine).sort()).toEqual([
       "EnvironmentCredentialManager",
+      "FORMAT_VERSION",
       "PRESENTED",
       "PRISMA_CONFIG_VERSION",
       "SERVICE_TOKEN_ENV_VAR",
@@ -127,27 +128,32 @@ describe("flag and positional builders", () => {
     expect(flag.string({ brief: "b", placeholder: "p", alias: "s" })).toEqual({
       type: "string",
       brief: "b",
+      maturity: "ga",
       placeholder: "p",
       alias: "s",
     });
     expect(flag.requiredString({ brief: "b" })).toEqual({
       type: "requiredString",
       brief: "b",
+      maturity: "ga",
     });
     expect(flag.number({ brief: "b", default: 3 })).toEqual({
       type: "number",
       brief: "b",
+      maturity: "ga",
       default: 3,
     });
     expect(flag.boolean({ brief: "b", alias: "f" })).toEqual({
       type: "boolean",
       brief: "b",
+      maturity: "ga",
       alias: "f",
     });
     expect(flag.enum({ brief: "b", values: ["a", "b"], default: "a" })).toEqual(
       {
         type: "enum",
         brief: "b",
+        maturity: "ga",
         values: ["a", "b"],
         default: "a",
       },
@@ -155,6 +161,7 @@ describe("flag and positional builders", () => {
     expect(flag.repeated({ brief: "b", placeholder: "p" })).toEqual({
       type: "repeated",
       brief: "b",
+      maturity: "ga",
       placeholder: "p",
     });
     expect(Object.isFrozen(flag.boolean({ brief: "b" }))).toBe(true);

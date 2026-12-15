@@ -1,5 +1,6 @@
 import { defineCommand, flag } from "@prisma/cli-engine";
 import { ok } from "@prisma/cli-engine/protocol";
+import { projectRef } from "../../types/project";
 import {
   deployFailedError,
   liveUrlUnavailableError,
@@ -96,7 +97,7 @@ export const serviceOpenCommand = defineCommand({
     const { opened } = await ctx.openUrl({ url, message: "Live URL" });
 
     const result: ServiceOpenResult = {
-      projectId: state.projectId,
+      project: projectRef(state.target.project),
       service: toServiceSummary(deploymentsResult.app),
       url,
       opened,

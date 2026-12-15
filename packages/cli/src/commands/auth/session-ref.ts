@@ -16,21 +16,41 @@ export type SessionRefResolution =
   | { readonly kind: "no-match" }
   | { readonly kind: "ambiguous"; readonly matches: readonly Session[] };
 
+/** A field the credential does not carry is left out. */
 export interface SessionUser {
-  readonly id: string | null;
-  readonly email: string | null;
-  readonly name: string | null;
+  readonly id?: string;
+  readonly email?: string;
+  readonly name?: string;
 }
 
-/** The safe identity fields a command may expose for a stored session. */
-export function sessionUser(session: Session): SessionUser | null {
+/** A workspace as a result reports it; `name` is left out when the
+ *  session does not know it. */
+export interface SessionWorkspace {
+  readonly id: string;
+  readonly name?: string;
+}
+
+/** The safe identity fields a command may expose for a stored session;
+ *  undefined when the credential carries none. */
+export function sessionUser(session: Session): SessionUser | undefined {
   const identity = sessionIdentity(session);
-  if (identity === undefined) return null;
+  if (
+    identity === undefined ||
+    (identity.userId === undefined &&
+      identity.email === undefined &&
+      identity.name === undefined)
+  ) {
+    return undefined;
+  }
   return {
-    id: identity.userId ?? null,
-    email: identity.email ?? null,
-    name: identity.name ?? null,
+    id: identity.userId,
+    email: identity.email,
+    name: identity.name,
   };
+}
+
+export function sessionWorkspace(session: Session): SessionWorkspace {
+  return { id: session.workspaceId, name: session.workspaceName };
 }
 
 /** The shortest useful human identity for a workspace session. */

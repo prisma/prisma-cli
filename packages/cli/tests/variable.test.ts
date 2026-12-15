@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import type { ManagementApiClient, StreamEvent } from "@prisma/cli-engine";
+import type { ManagementApiClient } from "@prisma/cli-engine";
 import { CliStructuredError } from "@prisma/cli-engine/protocol";
 import { createTestCli, mintTestJwt } from "@prisma/cli-engine/testing";
 import { describe, expect, it, onTestFinished } from "vitest";
@@ -307,14 +307,6 @@ async function pinnedCwd() {
   return cwd;
 }
 
-function resultFrame(frames: ReadonlyArray<{ kind: string }>) {
-  const frame = frames.at(-1);
-  if (frame === undefined || frame.kind !== "result") {
-    throw new Error("expected a terminal result frame");
-  }
-  return frame as Extract<StreamEvent, { kind: "result" }>;
-}
-
 function humanBlocks(result: { presented?: unknown }): unknown[] {
   const presented = result.presented as
     | { presentation: { human: unknown[] } }
@@ -349,8 +341,8 @@ describe("flag validation", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({ ok: false });
-    expect(JSON.stringify(resultFrame(result.json).envelope)).toContain("role");
+    expect(result.envelope).toMatchObject({ ok: false });
+    expect(JSON.stringify(result.envelope)).toContain("role");
   });
 
   it("rejects add without --group", async () => {
@@ -360,7 +352,7 @@ describe("flag validation", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "VARIABLE.MISSING_GROUP",
@@ -390,10 +382,8 @@ describe("flag validation", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({ ok: false });
-    expect(JSON.stringify(resultFrame(result.json).envelope)).toContain(
-      "branch",
-    );
+    expect(result.envelope).toMatchObject({ ok: false });
+    expect(JSON.stringify(result.envelope)).toContain("branch");
   });
 });
 
@@ -429,7 +419,7 @@ describe("project variable add", () => {
       key: "STRIPE_KEY",
     });
     expect(put?.init.body).toEqual({ value: "sk_test_xxx" });
-    expect(resultFrame(result.json).envelope).toEqual(
+    expect(result.envelope).toEqual(
       expect.objectContaining({
         ok: true,
         result: {
@@ -487,7 +477,7 @@ describe("project variable add", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "VARIABLE.ALREADY_EXISTS",
@@ -513,7 +503,7 @@ describe("project variable add", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "VARIABLE.GROUP_NOT_FOUND",
@@ -590,7 +580,7 @@ describe("project variable update", () => {
       key: "API_KEY",
     });
     expect(put?.init.body).toEqual({ value: "new_value" });
-    expect(resultFrame(result.json).envelope).toEqual(
+    expect(result.envelope).toEqual(
       expect.objectContaining({
         ok: true,
         result: {
@@ -619,7 +609,7 @@ describe("project variable update", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "VARIABLE.NOT_FOUND",
@@ -649,7 +639,7 @@ describe("project variable update", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "VARIABLE.GROUP_NOT_FOUND" },
     });
@@ -746,7 +736,7 @@ describe("project variable delete", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "VARIABLE.NOT_FOUND",
@@ -774,7 +764,7 @@ describe("project variable delete", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "VARIABLE.GROUP_NOT_FOUND",
@@ -799,7 +789,7 @@ describe("project variable delete", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "VARIABLE.USAGE_ERROR" },
     });
@@ -823,7 +813,7 @@ describe("project variable list", () => {
     });
 
     expect(result.exitCode).toBe(0);
-    const envelope = resultFrame(result.json).envelope as {
+    const envelope = result.envelope as {
       ok: boolean;
       result: {
         groups: Array<{ group: { name: string }; variables: unknown[] }>;
@@ -978,7 +968,7 @@ describe("project variable list --branch", () => {
     });
 
     expect(result.exitCode).toBe(0);
-    expect(resultFrame(result.json).envelope).toEqual(
+    expect(result.envelope).toEqual(
       expect.objectContaining({
         ok: true,
         result: {
@@ -1024,7 +1014,7 @@ describe("project variable group list", () => {
     );
 
     expect(result.exitCode).toBe(0);
-    expect(resultFrame(result.json).envelope).toEqual(
+    expect(result.envelope).toEqual(
       expect.objectContaining({
         ok: true,
         result: {
@@ -1107,7 +1097,7 @@ describe("project variable group create", () => {
       name: "staging",
       rule: { type: "equals", value: "staging" },
     });
-    expect(resultFrame(result.json).envelope).toEqual(
+    expect(result.envelope).toEqual(
       expect.objectContaining({
         ok: true,
         result: {
@@ -1163,7 +1153,7 @@ describe("project variable group create", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "VARIABLE.GROUP_RULE_MISSING" },
     });
@@ -1187,7 +1177,7 @@ describe("project variable group create", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "VARIABLE.GROUP_RULE_CONFLICT" },
     });
@@ -1227,7 +1217,7 @@ describe("project variable group update", () => {
     expect(patch?.init.body).toEqual({
       rule: { type: "startsWith", value: "stg/" },
     });
-    expect(resultFrame(result.json).envelope).toEqual(
+    expect(result.envelope).toEqual(
       expect.objectContaining({
         ok: true,
         result: {
@@ -1266,7 +1256,7 @@ describe("project variable group update", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "VARIABLE.BUILTIN_GROUP_UPDATE" },
     });
@@ -1289,7 +1279,7 @@ describe("project variable group update", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "VARIABLE.GROUP_NOT_FOUND",
@@ -1355,7 +1345,7 @@ describe("project variable group delete", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "VARIABLE.BUILTIN_GROUP_DELETE" },
     });
@@ -1371,7 +1361,7 @@ describe("project variable group delete", () => {
     });
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "VARIABLE.GROUP_NOT_FOUND" },
     });
@@ -1385,7 +1375,7 @@ describe("project variable group delete", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.CONSENT_REQUIRED" },
     });
@@ -1402,7 +1392,7 @@ describe("project variable group delete", () => {
     );
 
     expect(result.exitCode).toBe(3);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.PROMPT_CANCELLED" },
     });
@@ -1434,7 +1424,7 @@ describe("project variable writes check the group first", () => {
       { cwd },
     );
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "VARIABLE.ALREADY_EXISTS", meta: { keys: ["A", "B"] } },
     });
@@ -1459,7 +1449,7 @@ describe("project variable writes check the group first", () => {
       { cwd },
     );
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "VARIABLE.GROUP_NOT_FOUND" },
     });
@@ -1486,7 +1476,7 @@ describe("project variable writes check the group first", () => {
       { cwd },
     );
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "VARIABLE.NOT_FOUND", meta: { keys: ["MISSING"] } },
     });
@@ -1525,7 +1515,7 @@ describe("project variable writes check the group first", () => {
       { cwd },
     );
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "VARIABLE.FILE_APPLY_FAILED",
@@ -1561,7 +1551,7 @@ describe("project variable writes check the group first", () => {
       { cwd: await pinnedCwd() },
     );
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "VARIABLE.USAGE_ERROR",
@@ -1621,7 +1611,7 @@ describe("project variable list filters", () => {
       { cwd: await pinnedCwd() },
     );
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "VARIABLE.CONFLICTING_FLAGS" },
     });
@@ -1633,7 +1623,7 @@ describe("project variable list filters", () => {
       { cwd: await pinnedCwd() },
     );
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "VARIABLE.GROUP_NOT_FOUND" },
     });
@@ -1645,7 +1635,7 @@ describe("project variable list filters", () => {
       { cwd: await pinnedCwd() },
     );
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "VARIABLE.BRANCH_NOT_FOUND" },
     });
@@ -1732,7 +1722,7 @@ describe("project variable list filters", () => {
       { cwd: await pinnedCwd() },
     );
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "VARIABLE.SERVICE_NOT_FOUND" },
     });
@@ -1763,7 +1753,7 @@ describe("project variable list filters", () => {
       { cwd: await pinnedCwd() },
     );
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "VARIABLE.API_ERROR" },
     });
@@ -1795,7 +1785,7 @@ describe("project variable list filters", () => {
       { cwd: await pinnedCwd() },
     );
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "VARIABLE.USAGE_ERROR" },
     });
@@ -1849,7 +1839,7 @@ describe("variable API error mapping", () => {
       { cwd: await pinnedCwd() },
     );
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "VARIABLE.AUTH_ERROR", meta: { status: 401 } },
     });
@@ -1881,12 +1871,12 @@ describe("variable API error mapping", () => {
       { cwd: await pinnedCwd() },
     );
 
-    const envelope = resultFrame(result.json).envelope;
+    const envelope = result.envelope;
     expect(envelope).toMatchObject({
       ok: false,
       error: { code: "VARIABLE.GROUPS_NOT_ENABLED" },
     });
-    if (envelope.ok) {
+    if (envelope === undefined || envelope.ok) {
       throw new Error("expected error envelope");
     }
     const nextActions: ReadonlyArray<{ label: string }> =
@@ -1920,7 +1910,7 @@ describe("variable API error mapping", () => {
       { cwd: await pinnedCwd() },
     );
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "VARIABLE.GROUP_ALREADY_EXISTS" },
     });
@@ -1952,7 +1942,7 @@ describe("variable API error mapping", () => {
       { cwd: await pinnedCwd() },
     );
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "VARIABLE.GROUP_LIMIT" },
     });
@@ -1985,7 +1975,7 @@ describe("variable API error mapping", () => {
       { cwd: await pinnedCwd() },
     );
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "VARIABLE.GROUP_ALREADY_EXISTS" },
     });
@@ -2015,7 +2005,7 @@ describe("variable API error mapping", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "VARIABLE.GROUP_INVALID_NAME" },
     });
@@ -2041,7 +2031,7 @@ describe("variable API error mapping", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "VARIABLE.GROUP_INVALID_NAME" },
     });
@@ -2096,7 +2086,7 @@ describe("paginated variable list", () => {
     });
 
     expect(result.exitCode).toBe(0);
-    const envelope = resultFrame(result.json).envelope as {
+    const envelope = result.envelope as {
       ok: boolean;
       result?: { groups: Array<{ variables: Array<{ key: string }> }> };
     };
@@ -2175,7 +2165,7 @@ describe("errors the API client raises", () => {
       cwd: await pinnedCwd(),
     });
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.CREDENTIALS_REQUIRED" },
     });
@@ -2268,7 +2258,7 @@ describe("errors the API client raises", () => {
       { cwd: await pinnedCwd() },
     );
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "VARIABLE.API_ERROR", meta: { status: 500 } },
     });
@@ -2297,7 +2287,7 @@ describe("errors the API client raises", () => {
       { cwd: await pinnedCwd() },
     );
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "VARIABLE.API_ERROR", meta: { status: 500 } },
     });
@@ -2326,14 +2316,14 @@ describe("dotenv files the key scan cannot fully read", () => {
       { cwd },
     );
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "VARIABLE.USAGE_ERROR",
         summary: 'Could not read every key in ".env"',
       },
     });
-    expect(JSON.stringify(resultFrame(result.json).envelope)).toContain(
+    expect(JSON.stringify(result.envelope)).toContain(
       `${missing} could not be matched`,
     );
     expect(calls.some((c) => c.method === "PUT")).toBe(false);

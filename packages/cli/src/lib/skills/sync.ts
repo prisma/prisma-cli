@@ -27,6 +27,7 @@ export interface SyncedSkill {
 
 export interface PrunedSkill {
   readonly skill: string;
+  /** Left out of `--json` when the copy's stamp names no package. */
   readonly library: string | null;
   readonly dirs: readonly string[];
 }

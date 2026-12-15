@@ -48,7 +48,7 @@ function listPresentations(result: {
       })),
     }),
     next: () => [],
-    stdout: () => tableRows.map((row) => row.join("\t")),
+    stdout: () => tableRows,
     human: (): Block[] => [
       {
         kind: "summary",

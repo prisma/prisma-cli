@@ -29,7 +29,7 @@ function createPresentations(result: {
   };
 }): Presentations {
   return {
-    stdout: () => [result.group.id],
+    stdout: () => [[result.group.id]],
     json: () => ({
       projectId: result.projectId,
       group: {

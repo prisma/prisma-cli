@@ -21,7 +21,7 @@ import { promisify } from "node:util";
 import { loadConfig } from "@prisma/cli-engine";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { CLI_BINARY } from "./harness";
+import { CLI_BINARY, envelopeIn } from "./harness";
 
 const execFileAsync = promisify(execFile);
 
@@ -36,17 +36,17 @@ interface InitEnvelope {
     readonly postinstall: {
       readonly outcome: string;
       readonly reason?: string;
-      readonly script: string | null;
+      readonly script?: string;
       readonly dependency: string;
     };
     readonly config: {
       readonly outcome: string;
-      readonly agents: readonly string[] | null;
+      readonly agents?: readonly string[];
     };
-    readonly skills: {
+    readonly skillsSync: {
       readonly outcome: string;
       readonly reason?: string;
-      readonly sync: { readonly packages: readonly unknown[] } | null;
+      readonly sync?: { readonly packages: readonly unknown[] };
     };
   };
 }
@@ -72,15 +72,11 @@ async function runInit(
       timeout: 60_000,
     },
   );
-  const frames = stdout
-    .split("\n")
-    .filter((line) => line.trim().startsWith("{"))
-    .map((line) => JSON.parse(line) as { kind?: string; envelope?: unknown });
-  const result = frames.reverse().find((frame) => frame.kind === "result");
-  if (result?.envelope === undefined) {
-    throw new Error(`no terminal result frame in:\n${stdout.slice(0, 2000)}`);
+  const envelope = envelopeIn(stdout);
+  if (envelope === undefined) {
+    throw new Error(`no envelope in:\n${stdout.slice(0, 2000)}`);
   }
-  return result.envelope as InitEnvelope;
+  return envelope as InitEnvelope;
 }
 
 describe("prisma init", () => {
@@ -140,8 +136,8 @@ describe("prisma init", () => {
     ]);
     // The fixture installs prisma itself, which ships the platform
     // skill, so init's sync delivers it into the agent directories.
-    expect(envelope.result.skills.outcome).toBe("synced");
-    expect(envelope.result.skills.sync?.packages).toMatchObject([
+    expect(envelope.result.skillsSync.outcome).toBe("synced");
+    expect(envelope.result.skillsSync.sync?.packages).toMatchObject([
       { package: "prisma" },
     ]);
     expect(
@@ -184,7 +180,7 @@ describe("prisma init", () => {
 
     expect(envelope.ok).toBe(true);
     expect(envelope.result.config.outcome).toBe("created");
-    expect(envelope.result.skills.outcome).toBe("skipped");
+    expect(envelope.result.skillsSync.outcome).toBe("skipped");
     expect(envelope.diagnostics).toEqual([]);
     const scaffold = await readFile(
       path.join(noneDir, "prisma.config.ts"),
@@ -223,7 +219,7 @@ describe("prisma init", () => {
     expect(envelope.result.config.outcome).toBe("exists");
     // The first run already synced the skill and its stamp still
     // matches the installed package, so the rerun writes nothing.
-    expect(envelope.result.skills.outcome).toBe("up-to-date");
+    expect(envelope.result.skillsSync.outcome).toBe("up-to-date");
     expect(envelope.diagnostics).toEqual([]);
   });
 
@@ -249,11 +245,10 @@ describe("prisma init", () => {
     expect(envelope.result.postinstall).toEqual({
       outcome: "skipped",
       reason: "governing-config",
-      script: null,
       dependency: "skipped",
     });
-    expect(envelope.result.skills.outcome).toBe("skipped");
-    expect(envelope.result.skills.reason).toBe("governing-config");
+    expect(envelope.result.skillsSync.outcome).toBe("skipped");
+    expect(envelope.result.skillsSync.reason).toBe("governing-config");
     expect(envelope.result.config.outcome).toBe("created");
     expect(envelope.diagnostics).toEqual([]);
     const manifest = JSON.parse(

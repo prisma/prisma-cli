@@ -1,4 +1,5 @@
 /** The `project env list` command. */
+
 import {
   type Block,
   defineCommand,
@@ -17,6 +18,7 @@ import { toMetadata } from "../../controllers/app-env-api";
 import { resolveEnvScope } from "../../lib/app/env-config";
 import { listTargetLabel, serializeEnvList } from "../../presenters/app-env";
 import type { EnvListResult } from "../../types/app-env";
+import { projectRef } from "../../types/project";
 import { resolveActiveWorkspace } from "../resources-shared/workspace";
 import { resolvePinnedProject } from "./context";
 import {
@@ -58,7 +60,7 @@ function listPresentations(
             },
           ]),
     ],
-    stdout: () => stdoutRows.map((row) => row.join("\t")),
+    stdout: () => stdoutRows,
     json: () => serializeEnvList(result),
     next: () =>
       result.variables.length === 0
@@ -133,7 +135,7 @@ export const projectEnvListCommand = defineCommand({
         : await listOverviewVariables(ctx.api, projectId, ctx.signal);
 
     const result: EnvListResult = {
-      projectId,
+      project: projectRef(target.project),
       scope: resolved.descriptor,
       target: resolved.target,
       variables: rows.map((row) => toMetadata(row, resolved.descriptor)),

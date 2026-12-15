@@ -18,7 +18,7 @@ import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadConfig, type StreamEvent } from "@prisma/cli-engine";
+import { loadConfig } from "@prisma/cli-engine";
 import {
   CliStructuredError,
   type Diagnostic,
@@ -41,6 +41,7 @@ import {
   refusedCommandsFor,
   refusedPathsOf,
 } from "../src/second-copy";
+import { envelopeFromStdout } from "./helpers/json-output";
 import {
   installPackage,
   isolateModuleResolution,
@@ -219,15 +220,11 @@ function makeProcess(options: {
 }
 
 function resultFailure(stdoutText: string): Diagnostic {
-  const frames = stdoutText
-    .split("\n")
-    .filter((line) => line !== "")
-    .map((line) => JSON.parse(line) as StreamEvent);
-  const last = frames.at(-1);
-  if (last?.kind !== "result" || last.envelope.ok) {
+  const last = envelopeFromStdout(stdoutText);
+  if (last === undefined || last.ok) {
     throw new Error(`expected a failed result frame, got: ${stdoutText}`);
   }
-  return last.envelope.error;
+  return last.error;
 }
 
 /** The error a refused command's stand-in throws. */

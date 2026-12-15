@@ -20,7 +20,6 @@ import { describe, expect, it } from "vitest";
 import { authWhoamiCommand } from "../src/commands/auth/whoami";
 
 const EPOCH = () => new Date(0);
-const T0 = "1970-01-01T00:00:00.000Z";
 
 const SESSION: SessionRecord = {
   workspaceId: "ws_123",
@@ -139,19 +138,17 @@ describe("prisma auth whoami", () => {
     );
   });
 
-  it("emits the json stream with a terminal completed envelope", async () => {
+  it("prints one completed envelope under --json", async () => {
     const result = await makeCli().run(["auth", "whoami", "--json"]);
 
     expect(result.exitCode).toBe(0);
     expect(result.stderr).toBe("");
     expect(result.stdout).toBe(
-      `{"kind":"result","envelope":{"ok":true,"commandId":"auth.whoami",` +
+      `{"formatVersion":1,"ok":true,"commandId":"auth.whoami","exitCode":0,` +
         `"result":{"authenticated":false,"verified":false,"workspace":null,` +
-        `"user":null,` +
-        `"source":null,"expiresAt":null},"exitCode":0,"diagnostics":[],` +
+        `"user":null,"source":null,"expiresAt":null},"diagnostics":[],` +
         `"nextActions":[{"kind":"run-command","label":"Sign in",` +
-        `"command":"prisma auth login"}]},"commandId":"auth.whoami",` +
-        `"timestamp":"${T0}"}\n`,
+        `"command":"prisma auth login"}]}\n`,
     );
     expect(result.json).toHaveLength(1);
   });
@@ -160,11 +157,12 @@ describe("prisma auth whoami", () => {
     const result = await signedInCli().run(["auth", "whoami", "--json"]);
 
     expect(result.exitCode).toBe(0);
-    const frame = result.json[0];
-    if (frame.kind !== "result") {
+    const frame = result.envelope;
+    if (frame === undefined) {
       throw new Error("expected a result frame");
     }
-    expect(frame.envelope).toEqual({
+    expect(frame).toEqual({
+      formatVersion: 1,
       ok: true,
       commandId: "auth.whoami",
       result: {
@@ -205,11 +203,11 @@ describe("prisma auth whoami", () => {
     expect(human.stderr).not.toContain("undefined");
 
     const json = await cli.run(["auth", "whoami", "--json"]);
-    const frame = json.json[0];
-    if (frame.kind !== "result") {
+    const frame = json.envelope;
+    if (frame === undefined) {
       throw new Error("expected a result frame");
     }
-    expect(frame.envelope).toMatchObject({
+    expect(frame).toMatchObject({
       ok: true,
       result: {
         authenticated: true,
@@ -235,11 +233,11 @@ describe("prisma auth whoami", () => {
     });
 
     const json = await cli.run(["auth", "whoami", "--json"]);
-    const frame = json.json[0];
-    if (frame.kind !== "result") {
+    const frame = json.envelope;
+    if (frame === undefined) {
       throw new Error("expected a result frame");
     }
-    expect(frame.envelope).toMatchObject({
+    expect(frame).toMatchObject({
       ok: true,
       result: {
         authenticated: true,
@@ -268,11 +266,11 @@ describe("prisma auth whoami", () => {
       client: differentUser,
     }).run(["auth", "whoami", "--json"]);
 
-    const frame = result.json[0];
-    if (frame.kind !== "result") {
+    const frame = result.envelope;
+    if (frame === undefined) {
       throw new Error("expected a result frame");
     }
-    expect(frame.envelope).toMatchObject({
+    expect(frame).toMatchObject({
       ok: true,
       result: { user: { id: "usr_999", email: null, name: null } },
     });
@@ -285,11 +283,11 @@ describe("prisma auth whoami", () => {
     }).run(["auth", "whoami", "--json"]);
 
     expect(result.exitCode).toBe(0);
-    const frame = result.json[0];
-    if (frame.kind !== "result") {
+    const frame = result.envelope;
+    if (frame === undefined) {
       throw new Error("expected a result frame");
     }
-    expect(frame.envelope).toMatchObject({
+    expect(frame).toMatchObject({
       result: {
         user: { id: "usr_456", email: null, name: null },
         source: "stored",
@@ -305,11 +303,11 @@ describe("prisma auth whoami", () => {
     }).run(["auth", "whoami", "--json"]);
 
     expect(result.exitCode).toBe(0);
-    const frame = result.json[0];
-    if (frame.kind !== "result") {
+    const frame = result.envelope;
+    if (frame === undefined) {
       throw new Error("expected a result frame");
     }
-    expect(frame.envelope).toMatchObject({
+    expect(frame).toMatchObject({
       ok: true,
       result: {
         authenticated: false,
@@ -345,11 +343,11 @@ describe("prisma auth whoami", () => {
     const result = await cli.run(["auth", "whoami", "--json"]);
 
     expect(result.exitCode).toBe(0);
-    const frame = result.json[0];
-    if (frame.kind !== "result") {
+    const frame = result.envelope;
+    if (frame === undefined) {
       throw new Error("expected a result frame");
     }
-    expect(frame.envelope).toMatchObject({
+    expect(frame).toMatchObject({
       result: {
         authenticated: true,
         verified: false,

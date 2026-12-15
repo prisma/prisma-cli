@@ -1,10 +1,11 @@
+import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import type { ManagementApiClient, StreamEvent } from "@prisma/cli-engine";
+import type { ManagementApiClient } from "@prisma/cli-engine";
 import { createTestCli, mintTestJwt } from "@prisma/cli-engine/testing";
+import { parse as parseDotenv } from "dotenv";
 import { describe, expect, it } from "vitest";
-
 import { bucketCreateCommand } from "../src/commands/bucket/create";
 import { bucketDeleteCommand } from "../src/commands/bucket/delete";
 import { bucketKeyCreateCommand } from "../src/commands/bucket/key-create";
@@ -15,6 +16,7 @@ import {
   type AddressFixture,
   addressListing,
 } from "./helpers/fake-address-api";
+import { printedResult } from "./helpers/printed-result";
 
 const ACME_SESSION = {
   workspaceId: "ws_1",
@@ -166,14 +168,6 @@ function unpinnedCwd() {
   return mkdtemp(path.join(os.tmpdir(), "bucket-unpinned-"));
 }
 
-function resultFrame(frames: ReadonlyArray<{ kind: string }>) {
-  const frame = frames.at(-1);
-  if (frame === undefined || frame.kind !== "result") {
-    throw new Error("expected a terminal result frame");
-  }
-  return frame as Extract<StreamEvent, { kind: "result" }>;
-}
-
 function blocks(presented: unknown) {
   const value = presented as
     | { presentation: { human: Array<{ kind: string }> } }
@@ -261,7 +255,7 @@ describe("prisma bucket list", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "PROJECT.SETUP_REQUIRED",
@@ -279,18 +273,23 @@ describe("prisma bucket list", () => {
 
     expect(result.exitCode).toBe(0);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    printedResult(result.stdout);
+
+    expect(result.envelope).toMatchObject({
       ok: true,
       commandId: "bucket.list",
       result: {
-        context: { project: "Billing" },
+        context: { project: { id: "proj_1", name: "Billing" } },
         items: [
-          { name: "assets", id: "bkt_1", status: "ready" },
+          {
+            name: "assets",
+            id: "bkt_1",
+            status: "ready",
+            branch: { id: "main" },
+          },
           { name: "uploads", id: "bkt_2", status: "creating" },
         ],
         count: 2,
-        projectId: "proj_1",
-        branchName: null,
       },
     });
   });
@@ -303,7 +302,7 @@ describe("prisma bucket list", () => {
     ]);
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.CREDENTIALS_REQUIRED" },
     });
@@ -383,7 +382,7 @@ describe("prisma bucket create", () => {
     ).run(["bucket", "create", "--json"], { cwd: await pinnedCwd() });
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "BUCKET.API_ERROR",
@@ -410,12 +409,13 @@ describe("prisma bucket create", () => {
 
     expect(result.exitCode).toBe(0);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    printedResult(result.stdout);
+
+    expect(result.envelope).toMatchObject({
       ok: true,
       commandId: "bucket.create",
       result: {
-        projectId: "proj_1",
-        projectName: "Billing",
+        project: { id: "proj_1", name: "Billing" },
         bucket: { id: "bkt_1", name: "assets" },
       },
     });
@@ -430,7 +430,7 @@ describe("prisma bucket create", () => {
 
     expect(result.exitCode).toBe(2);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.CREDENTIALS_REQUIRED" },
     });
@@ -469,7 +469,7 @@ describe("prisma bucket delete", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "BUCKET.USAGE_ERROR",
@@ -490,7 +490,7 @@ describe("prisma bucket delete", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.CONSENT_REQUIRED" },
     });
@@ -504,7 +504,7 @@ describe("prisma bucket delete", () => {
 
     expect(result.exitCode).toBe(2);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.CONSENT_REQUIRED" },
     });
@@ -526,7 +526,7 @@ describe("prisma bucket delete", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.PROMPT_INVALID" },
     });
@@ -539,7 +539,7 @@ describe("prisma bucket delete", () => {
     );
 
     expect(result.exitCode).toBe(3);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.PROMPT_CANCELLED" },
     });
@@ -556,7 +556,7 @@ describe("prisma bucket delete", () => {
     ).run(["bucket", "delete", "bkt_1", "--confirm", "bkt_1", "--json"], {});
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "BUCKET.API_ERROR",
@@ -574,7 +574,9 @@ describe("prisma bucket delete", () => {
 
     expect(result.exitCode).toBe(0);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    printedResult(result.stdout);
+
+    expect(result.envelope).toMatchObject({
       ok: true,
       commandId: "bucket.delete",
       result: { bucket: { id: "bkt_1" } },
@@ -594,7 +596,7 @@ describe("prisma bucket delete", () => {
 
     expect(result.exitCode).toBe(2);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.CREDENTIALS_REQUIRED" },
     });
@@ -655,7 +657,7 @@ describe("prisma bucket key list", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "BUCKET.USAGE_ERROR",
@@ -677,14 +679,15 @@ describe("prisma bucket key list", () => {
 
     expect(result.exitCode).toBe(0);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    printedResult(result.stdout);
+
+    expect(result.envelope).toMatchObject({
       ok: true,
       commandId: "bucket.key.list",
       result: {
-        context: { bucket: "bkt_1" },
-        items: [{ name: "ci-key", id: "bkey_1", status: null }],
+        context: { bucket: { id: "bkt_1" } },
+        items: [{ name: "ci-key", id: "bkey_1", role: "read_write" }],
         count: 1,
-        bucketId: "bkt_1",
       },
     });
   });
@@ -700,7 +703,7 @@ describe("prisma bucket key list", () => {
 
     expect(result.exitCode).toBe(2);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.CREDENTIALS_REQUIRED" },
     });
@@ -788,7 +791,7 @@ describe("prisma bucket key create", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "BUCKET.USAGE_ERROR",
@@ -810,7 +813,7 @@ describe("prisma bucket key create", () => {
     ).run(["bucket", "key", "create", "bkt_1", "--json"], {});
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "BUCKET.KEY_SECRET_MISSING",
@@ -844,16 +847,17 @@ describe("prisma bucket key create", () => {
 
     expect(result.exitCode).toBe(0);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    printedResult(result.stdout);
+
+    expect(result.envelope).toMatchObject({
       ok: true,
       commandId: "bucket.key.create",
       result: {
-        bucketId: "bkt_1",
+        bucket: { id: "bkt_1", name: "assets" },
         key: { id: "bkey_1", name: "ci-key" },
         secretAccessKey: "s3cr3t",
         accessKeyId: "AKIAEXAMPLE",
         endpoint: "https://s3.prisma.io",
-        bucketName: "assets",
       },
     });
   });
@@ -869,7 +873,7 @@ describe("prisma bucket key create", () => {
 
     expect(result.exitCode).toBe(2);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.CREDENTIALS_REQUIRED" },
     });
@@ -909,7 +913,7 @@ describe("prisma bucket key delete", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "BUCKET.USAGE_ERROR",
@@ -937,7 +941,7 @@ describe("prisma bucket key delete", () => {
     ).run(["bucket", "key", "delete", "bkt_1", "bkey_1", "--json"], {});
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "BUCKET.API_ERROR",
@@ -955,10 +959,12 @@ describe("prisma bucket key delete", () => {
 
     expect(result.exitCode).toBe(0);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    printedResult(result.stdout);
+
+    expect(result.envelope).toMatchObject({
       ok: true,
       commandId: "bucket.key.delete",
-      result: { key: { id: "bkey_1" } },
+      result: { key: { id: "bkey_1" }, bucket: { id: "bkt_1" } },
     });
   });
 
@@ -974,7 +980,7 @@ describe("prisma bucket key delete", () => {
 
     expect(result.exitCode).toBe(2);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.CREDENTIALS_REQUIRED" },
     });
@@ -1066,7 +1072,7 @@ describe("bucket commands given an address", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "CLI.CONSENT_REQUIRED",
@@ -1101,9 +1107,79 @@ describe("bucket commands given an address", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "ADDRESS.NOT_FOUND", meta: { expected: "bucket" } },
     });
+  });
+});
+
+/**
+ * The S3_* lines are a dotenv document a user appends to `.env` or
+ * sources in a shell. A value either reader would misread is written in
+ * single quotes, which both read literally, so it round-trips: a
+ * backslash, a tab and a newline included.
+ */
+describe("bucket key create's dotenv lines", () => {
+  const AWKWARD = "s3\\cr\t3t\nend";
+
+  async function lines(secret: string) {
+    const result = await makeCli(
+      bucketClient({
+        routes: {
+          "POST /v1/buckets/{bucketId}/keys": () => ({
+            data: { data: { ...CREATED_KEY, secretAccessKey: secret } },
+          }),
+        },
+      }),
+    ).run(["bucket", "key", "create", "bkt_1"]);
+    return result.presented?.presentation.stdout ?? [];
+  }
+
+  it("quotes a value a reader would misread, and leaves plain values bare", async () => {
+    expect(await lines(AWKWARD)).toEqual([
+      "S3_ENDPOINT=https://s3.prisma.io",
+      "S3_ACCESS_KEY_ID=AKIAEXAMPLE",
+      `S3_SECRET_ACCESS_KEY='${AWKWARD}'`,
+      "S3_BUCKET=assets",
+    ]);
+  });
+
+  it("round-trips through a dotenv parser", async () => {
+    const text = `${(await lines(AWKWARD)).join("\n")}\n`;
+    expect(parseDotenv(text).S3_SECRET_ACCESS_KEY).toBe(AWKWARD);
+  });
+
+  /**
+   * No quoting reads back the same in both readers once a value holds a
+   * single quote and also a backslash, `$`, `"` or backquote. The line
+   * is written for a shell; a dotenv parser keeps the escaping
+   * backslashes and reads `\n` as a newline. Pinned here so that any
+   * change to it is a decision.
+   */
+  it.each([
+    ["it's", "it's"],
+    ["a'b\\c$d", "a'b\\\\c\\$d"],
+    ["a'b\\nc", "a'b\\\nc"],
+  ])("a dotenv parser reads %j back as %j", async (secret, read) => {
+    const text = `${(await lines(secret)).join("\n")}\n`;
+    expect(parseDotenv(text).S3_SECRET_ACCESS_KEY).toBe(read);
+  });
+
+  it.each([
+    AWKWARD,
+    "it's",
+    "a'b\\c$d",
+    "a'b\\nc",
+  ])("round-trips %j through a shell's source", async (secret) => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "bucket-dotenv-"));
+    const file = path.join(dir, ".env");
+    await writeFile(file, `${(await lines(secret)).join("\n")}\n`);
+    const read = execFileSync(
+      "sh",
+      ["-c", '. "$0"; printf %s "$S3_SECRET_ACCESS_KEY"', file],
+      { encoding: "utf8" },
+    );
+    expect(read).toBe(secret);
   });
 });

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { printedResult } from "./helpers/printed-result";
 import {
   makeServiceCli,
   presentedSummary,
@@ -175,15 +176,15 @@ describe("prisma service version start", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.envelope.error.code).toBe("SERVICE.DEPLOY_FAILED");
-    expect(frame.envelope.error.summary).toBe("Failed to start version");
+    expect(frame.error.code).toBe("SERVICE.DEPLOY_FAILED");
+    expect(frame.error.summary).toBe("Failed to start version");
     // The CLI invents no precondition of its own: what the user reads is
     // the message the API sent back.
-    expect(frame.envelope.error.why).toContain(
+    expect(frame.error.why).toContain(
       "Deployment artifact has not been uploaded yet.",
     );
   });
@@ -198,11 +199,11 @@ describe("prisma service version start", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.envelope.error.code).toBe("SERVICE.VERSION_NOT_FOUND");
+    expect(frame.error.code).toBe("SERVICE.VERSION_NOT_FOUND");
     expect(start.started).toEqual([]);
   });
 
@@ -216,13 +217,15 @@ describe("prisma service version start", () => {
     );
 
     expect(result.exitCode).toBe(0);
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || !frame.envelope.ok) {
+    printedResult(result.stdout);
+    const frame = result.envelope;
+    if (frame === undefined || !frame.ok) {
       throw new Error("expected a completed envelope");
     }
-    expect(frame.envelope.commandId).toBe("service.version.start");
-    expect(frame.envelope.result).toMatchObject({
+    expect(frame.commandId).toBe("service.version.start");
+    expect(frame.result).toMatchObject({
       version: { id: "dep_1", status: "running" },
+      changed: true,
     });
   });
 

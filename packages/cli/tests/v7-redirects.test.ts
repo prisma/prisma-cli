@@ -1,12 +1,12 @@
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { StreamEvent } from "@prisma/cli-engine";
 import type { NextAction } from "@prisma/cli-engine/protocol";
 import { describe, expect, it } from "vitest";
 import { buildCli, mountedCommands } from "../src/cli";
 import { CLI_DOCS_URL } from "../src/cli-name";
 import { assembleRuntime, type HostProcess } from "../src/runtime";
 import { v7CommandFamily } from "../src/v7-redirects";
+import { envelopeFromStdout } from "./helpers/json-output";
 
 const CONFIG_HOME = join(tmpdir(), "v7-redirects-test-config-home");
 const UPPERCASE_LETTER = /[A-Z]/g;
@@ -70,15 +70,11 @@ async function run(argv: readonly string[], stdoutIsTty = false) {
 }
 
 function failedEnvelope(stdout: string) {
-  const frames = stdout
-    .split("\n")
-    .filter((line) => line !== "")
-    .map((line) => JSON.parse(line) as StreamEvent);
-  const last = frames.at(-1);
-  if (last?.kind !== "result" || last.envelope.ok) {
+  const last = envelopeFromStdout(stdout);
+  if (last === undefined || last.ok) {
     throw new Error(`expected a failed result frame, got: ${stdout}`);
   }
-  return last.envelope;
+  return last;
 }
 
 function step(label: string, command: string): NextAction {

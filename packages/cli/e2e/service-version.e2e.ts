@@ -40,8 +40,8 @@ interface DeploymentRow {
   readonly id: string;
   readonly status: string;
   readonly createdAt: string;
-  readonly url: string | null;
-  readonly live: boolean | null;
+  readonly url?: string;
+  readonly live?: boolean;
 }
 
 afterAll(async () => {
@@ -87,12 +87,12 @@ describeCommand("service version start", () => {
     ]);
     const started = run.envelope.result as {
       readonly version: DeploymentRow;
-      readonly alreadyInState: boolean;
+      readonly changed: boolean;
     };
 
     expect(started.version.id).toBe(existing.deploymentId);
     expect(started.version.status).toBe("running");
-    expect(started.alreadyInState).toBe(true);
+    expect(started.changed).toBe(false);
   });
 });
 
@@ -106,14 +106,16 @@ describeCommand("service version list", () => {
       existing.serviceName,
     ]);
     const listed = run.envelope.result as {
-      readonly projectId: string;
-      readonly service: { readonly id: string };
-      readonly versions: readonly DeploymentRow[];
+      readonly context: {
+        readonly project: { readonly id: string };
+        readonly service: { readonly id: string };
+      };
+      readonly items: readonly DeploymentRow[];
     };
 
-    expect(listed.projectId).toBe(scratch.project().id);
-    expect(listed.service.id).toBe(existing.serviceId);
-    const found = listed.versions.find(
+    expect(listed.context.project.id).toBe(scratch.project().id);
+    expect(listed.context.service.id).toBe(existing.serviceId);
+    const found = listed.items.find(
       (deployment) => deployment.id === existing.deploymentId,
     );
     expect(found?.live).toBe(true);
@@ -151,12 +153,12 @@ describeCommand("service open", () => {
     const run = await scratch.run(["service", "open", existing.serviceName]);
     const opened = run.envelope.result as {
       readonly service: { readonly id: string };
-      readonly url: string;
+      readonly liveUrl: string;
       readonly opened: boolean;
     };
 
     expect(opened.service.id).toBe(existing.serviceId);
-    expect(opened.url).toMatch(HTTPS_URL);
+    expect(opened.liveUrl).toMatch(HTTPS_URL);
     expect(opened.opened).toBe(false);
   });
 });
@@ -172,14 +174,14 @@ describeCommand("service version stop", () => {
     ]);
     const stopped = run.envelope.result as {
       readonly version: DeploymentRow;
-      readonly alreadyInState: boolean;
+      readonly changed: boolean;
     };
 
     expect(stopped.version.id).toBe(existing.deploymentId);
     expect(stopped.version.status).toBe("stopped");
-    expect(stopped.alreadyInState).toBe(false);
+    expect(stopped.changed).toBe(true);
     // Stopping takes it out of service, so it is no longer the live one.
-    expect(stopped.version.live).toBeNull();
+    expect(stopped.version.live).toBeUndefined();
   });
 });
 
@@ -195,12 +197,10 @@ describeCommand("service version delete", () => {
       existing.deploymentId,
     ]);
     const removed = run.envelope.result as {
-      readonly versionId: string;
-      readonly deleted: boolean;
+      readonly version: { readonly id: string };
     };
 
-    expect(removed.versionId).toBe(existing.deploymentId);
-    expect(removed.deleted).toBe(true);
+    expect(removed.version.id).toBe(existing.deploymentId);
     // Teardown has nothing left to remove.
     deployed = undefined;
 
@@ -211,9 +211,9 @@ describeCommand("service version delete", () => {
       existing.serviceName,
     ]);
     const remaining = after.envelope.result as {
-      readonly versions: readonly DeploymentRow[];
+      readonly items: readonly DeploymentRow[];
     };
-    expect(remaining.versions.map((deployment) => deployment.id)).not.toContain(
+    expect(remaining.items.map((deployment) => deployment.id)).not.toContain(
       existing.deploymentId,
     );
   });

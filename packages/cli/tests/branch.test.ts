@@ -1,11 +1,11 @@
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import type { ManagementApiClient, StreamEvent } from "@prisma/cli-engine";
+import type { ManagementApiClient } from "@prisma/cli-engine";
 import { createTestCli, mintTestJwt } from "@prisma/cli-engine/testing";
 import { describe, expect, it } from "vitest";
-
 import { branchListCommand } from "../src/commands/branch/list";
+import { printedResult } from "./helpers/printed-result";
 
 const ACME_SESSION = {
   workspaceId: "ws_1",
@@ -113,14 +113,6 @@ async function pinnedCwd() {
     "utf8",
   );
   return cwd;
-}
-
-function resultFrame(frames: ReadonlyArray<{ kind: string }>) {
-  const frame = frames.at(-1);
-  if (frame === undefined || frame.kind !== "result") {
-    throw new Error("expected a terminal result frame");
-  }
-  return frame as Extract<StreamEvent, { kind: "result" }>;
 }
 
 function blocks(presented: unknown) {
@@ -231,7 +223,7 @@ describe("prisma branch list", () => {
     ).run(["branch", "list", "--json"], { cwd: await pinnedCwd() });
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "BRANCH.API_ERROR",
@@ -259,7 +251,7 @@ describe("prisma branch list", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "PROJECT.SETUP_REQUIRED",
@@ -277,22 +269,19 @@ describe("prisma branch list", () => {
 
     expect(result.exitCode).toBe(0);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    printedResult(result.stdout);
+
+    expect(result.envelope).toMatchObject({
       ok: true,
       commandId: "branch.list",
       result: {
-        projectId: "proj_1",
-        projectName: "Billing",
-        branches: [
-          {
-            id: "br_2",
-            name: "main",
-            role: "production",
-            envMap: "production",
-          },
-          { id: "br_3", name: "alpha", role: "preview", envMap: "preview" },
-          { id: "br_1", name: "zeta", role: "preview", envMap: "preview" },
+        context: { project: { id: "proj_1", name: "Billing" } },
+        items: [
+          { id: "br_2", name: "main", role: "production" },
+          { id: "br_3", name: "alpha", role: "preview" },
+          { id: "br_1", name: "zeta", role: "preview" },
         ],
+        count: 3,
       },
       nextActions: [],
     });
@@ -335,7 +324,7 @@ describe("prisma branch list", () => {
     ]);
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.CREDENTIALS_REQUIRED" },
     });

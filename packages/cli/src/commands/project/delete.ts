@@ -1,4 +1,5 @@
 /** The `project delete` command. */
+
 import {
   type Block,
   defineCommand,
@@ -14,6 +15,7 @@ import {
   resolveProjectForSetup,
   toProjectSummary,
 } from "../../lib/project/setup";
+import { serializeProjectDelete } from "../../presenters/project";
 import type { ProjectDeleteResult } from "../../types/project";
 import { resolveActiveWorkspace } from "../resources-shared/workspace";
 import {
@@ -35,7 +37,7 @@ function consentQuestion(
 function deletePresentations(result: ProjectDeleteResult): Presentations {
   return {
     stdout: noDataLines("A delete has no data; its exit code is the result."),
-    json: () => result,
+    json: () => serializeProjectDelete(result),
     next: () => [],
     human: (): Block[] => [
       { kind: "summary", status: "ok", text: "Deleting project." },

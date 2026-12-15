@@ -82,7 +82,7 @@ function branchPresentations(
   return {
     json: () => ({ projectId, branchResolved: branch }),
     next: () => [],
-    stdout: () => rows.map((row) => row.slice(0, 2).join("\t")),
+    stdout: () => rows.map((row) => row.slice(0, 2)),
     human: (): Block[] => [
       {
         kind: "summary",

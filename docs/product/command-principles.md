@@ -54,7 +54,7 @@ The CLI should keep the meaning of these nouns stable:
 - `service`
 - `version` (always qualified in prose: a service version)
 - `domain`
-- `build` (one run that built and deployed the app from a Git commit, such as a GitHub Actions run of the deploy workflow; its id starts with `bld_`)
+- `build` (one run that built and deployed the app from a Git commit, such as a Prisma Builds run on push; its id starts with `bld_`)
 
 If a noun means one thing in docs and a different thing in commands or output, the model is already drifting.
 
@@ -205,7 +205,7 @@ A hostname on a service is one thing to the CLI, although the API accepts the sa
 Shared CLI flag rules:
 
 - long flags use kebab-case
-- boolean negation uses `--no-<flag>`
+- a plain boolean flag (`flag.boolean`) takes no `--no-<flag>` form; only a flag declared `flag.optionalBoolean`, and the shared `--interactive` and `--color`, take one. `--json`, `--verbose`, `--quiet` and `--yes` have none
 - short aliases exist only for high-frequency flags
 - flag meaning should stay stable across commands
 

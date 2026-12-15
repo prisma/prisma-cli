@@ -1,0 +1,776 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "anyOf": [
+    {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "description": "What the action asks for. Known values: run-command, open-url, user-choice, edit-file, done. An open set: a reader must expect new kinds."
+            },
+            "label": {
+              "type": "string",
+              "description": "Help text, written for people. Not promised: it may change in any release."
+            },
+            "command": {
+              "type": "string"
+            },
+            "commands": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "reason": {
+              "type": "string"
+            },
+            "url": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "label"
+          ]
+        },
+        "commandId": {
+          "type": "string"
+        },
+        "kind": {
+          "const": "remediation"
+        },
+        "timestamp": {
+          "type": "string",
+          "description": "ISO 8601, UTC."
+        },
+        "data": {}
+      },
+      "required": [
+        "action",
+        "commandId",
+        "kind",
+        "timestamp"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "channel": {
+          "enum": [
+            "data",
+            "diagnostic"
+          ]
+        },
+        "commandId": {
+          "type": "string"
+        },
+        "kind": {
+          "const": "output"
+        },
+        "line": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "timestamp": {
+          "type": "string",
+          "description": "ISO 8601, UTC."
+        },
+        "data": {}
+      },
+      "required": [
+        "channel",
+        "commandId",
+        "kind",
+        "line",
+        "source",
+        "timestamp"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "commandId": {
+          "type": "string"
+        },
+        "completed": {
+          "type": "number"
+        },
+        "kind": {
+          "const": "progress"
+        },
+        "timestamp": {
+          "type": "string",
+          "description": "ISO 8601, UTC."
+        },
+        "data": {},
+        "step": {
+          "type": "string"
+        },
+        "total": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "commandId",
+        "completed",
+        "kind",
+        "timestamp"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "commandId": {
+          "type": "string"
+        },
+        "envelope": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "commandId": {
+                  "type": "string"
+                },
+                "diagnostics": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "code": {
+                        "type": "string",
+                        "description": "A stable dotted code, NAMESPACE.SUBCODE. An open set: a reader must expect new codes.",
+                        "pattern": "\\."
+                      },
+                      "nextActions": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "description": "What the action asks for. Known values: run-command, open-url, user-choice, edit-file, done. An open set: a reader must expect new kinds."
+                            },
+                            "label": {
+                              "type": "string",
+                              "description": "Help text, written for people. Not promised: it may change in any release."
+                            },
+                            "command": {
+                              "type": "string"
+                            },
+                            "commands": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "reason": {
+                              "type": "string"
+                            },
+                            "url": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "label"
+                          ]
+                        }
+                      },
+                      "severity": {
+                        "enum": [
+                          "error",
+                          "info",
+                          "warn"
+                        ]
+                      },
+                      "summary": {
+                        "type": "string",
+                        "description": "Help text, written for people. Not promised: it may change in any release."
+                      },
+                      "docsUrl": {
+                        "type": "string"
+                      },
+                      "meta": {
+                        "type": "object",
+                        "additionalProperties": {}
+                      },
+                      "where": {
+                        "type": "object",
+                        "properties": {
+                          "line": {
+                            "type": "number"
+                          },
+                          "path": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "why": {
+                        "type": "string",
+                        "description": "Help text, written for people. Not promised: it may change in any release."
+                      }
+                    },
+                    "required": [
+                      "code",
+                      "nextActions",
+                      "severity",
+                      "summary"
+                    ]
+                  }
+                },
+                "error": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "description": "A stable dotted code, NAMESPACE.SUBCODE. An open set: a reader must expect new codes.",
+                      "pattern": "\\."
+                    },
+                    "nextActions": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "description": "What the action asks for. Known values: run-command, open-url, user-choice, edit-file, done. An open set: a reader must expect new kinds."
+                          },
+                          "label": {
+                            "type": "string",
+                            "description": "Help text, written for people. Not promised: it may change in any release."
+                          },
+                          "command": {
+                            "type": "string"
+                          },
+                          "commands": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "reason": {
+                            "type": "string"
+                          },
+                          "url": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "label"
+                        ]
+                      }
+                    },
+                    "severity": {
+                      "enum": [
+                        "error",
+                        "info",
+                        "warn"
+                      ]
+                    },
+                    "summary": {
+                      "type": "string",
+                      "description": "Help text, written for people. Not promised: it may change in any release."
+                    },
+                    "docsUrl": {
+                      "type": "string"
+                    },
+                    "meta": {
+                      "type": "object",
+                      "additionalProperties": {}
+                    },
+                    "where": {
+                      "type": "object",
+                      "properties": {
+                        "line": {
+                          "type": "number"
+                        },
+                        "path": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "why": {
+                      "type": "string",
+                      "description": "Help text, written for people. Not promised: it may change in any release."
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "nextActions",
+                    "severity",
+                    "summary"
+                  ]
+                },
+                "exitCode": {
+                  "type": "integer",
+                  "description": "The process's exit code."
+                },
+                "formatVersion": {
+                  "const": 1,
+                  "description": "The version of the envelope, event and diagnostic shapes. Changes only in a major release."
+                },
+                "nextActions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "description": "What the action asks for. Known values: run-command, open-url, user-choice, edit-file, done. An open set: a reader must expect new kinds."
+                      },
+                      "label": {
+                        "type": "string",
+                        "description": "Help text, written for people. Not promised: it may change in any release."
+                      },
+                      "command": {
+                        "type": "string"
+                      },
+                      "commands": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "reason": {
+                        "type": "string"
+                      },
+                      "url": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "label"
+                    ]
+                  }
+                },
+                "ok": {
+                  "const": false
+                }
+              },
+              "required": [
+                "commandId",
+                "diagnostics",
+                "error",
+                "exitCode",
+                "formatVersion",
+                "nextActions",
+                "ok"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "commandId": {
+                  "type": "string"
+                },
+                "diagnostics": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "code": {
+                        "type": "string",
+                        "description": "A stable dotted code, NAMESPACE.SUBCODE. An open set: a reader must expect new codes.",
+                        "pattern": "\\."
+                      },
+                      "nextActions": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "description": "What the action asks for. Known values: run-command, open-url, user-choice, edit-file, done. An open set: a reader must expect new kinds."
+                            },
+                            "label": {
+                              "type": "string",
+                              "description": "Help text, written for people. Not promised: it may change in any release."
+                            },
+                            "command": {
+                              "type": "string"
+                            },
+                            "commands": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "reason": {
+                              "type": "string"
+                            },
+                            "url": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "label"
+                          ]
+                        }
+                      },
+                      "severity": {
+                        "enum": [
+                          "error",
+                          "info",
+                          "warn"
+                        ]
+                      },
+                      "summary": {
+                        "type": "string",
+                        "description": "Help text, written for people. Not promised: it may change in any release."
+                      },
+                      "docsUrl": {
+                        "type": "string"
+                      },
+                      "meta": {
+                        "type": "object",
+                        "additionalProperties": {}
+                      },
+                      "where": {
+                        "type": "object",
+                        "properties": {
+                          "line": {
+                            "type": "number"
+                          },
+                          "path": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "why": {
+                        "type": "string",
+                        "description": "Help text, written for people. Not promised: it may change in any release."
+                      }
+                    },
+                    "required": [
+                      "code",
+                      "nextActions",
+                      "severity",
+                      "summary"
+                    ]
+                  }
+                },
+                "exitCode": {
+                  "type": "integer",
+                  "description": "The process's exit code."
+                },
+                "formatVersion": {
+                  "const": 1,
+                  "description": "The version of the envelope, event and diagnostic shapes. Changes only in a major release."
+                },
+                "nextActions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "description": "What the action asks for. Known values: run-command, open-url, user-choice, edit-file, done. An open set: a reader must expect new kinds."
+                      },
+                      "label": {
+                        "type": "string",
+                        "description": "Help text, written for people. Not promised: it may change in any release."
+                      },
+                      "command": {
+                        "type": "string"
+                      },
+                      "commands": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "reason": {
+                        "type": "string"
+                      },
+                      "url": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "label"
+                    ]
+                  }
+                },
+                "ok": {
+                  "const": true
+                },
+                "result": {
+                  "type": "object",
+                  "description": "The command's answer. Its shape is the command's own result schema.",
+                  "additionalProperties": {}
+                }
+              },
+              "required": [
+                "commandId",
+                "diagnostics",
+                "exitCode",
+                "formatVersion",
+                "nextActions",
+                "ok",
+                "result"
+              ]
+            }
+          ]
+        },
+        "kind": {
+          "const": "result"
+        },
+        "timestamp": {
+          "type": "string",
+          "description": "ISO 8601, UTC."
+        }
+      },
+      "required": [
+        "commandId",
+        "envelope",
+        "kind",
+        "timestamp"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "commandId": {
+          "type": "string"
+        },
+        "formatVersion": {
+          "const": 1
+        },
+        "kind": {
+          "const": "start"
+        },
+        "timestamp": {
+          "type": "string",
+          "description": "ISO 8601, UTC."
+        }
+      },
+      "required": [
+        "commandId",
+        "formatVersion",
+        "kind",
+        "timestamp"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "commandId": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "description": "A kind added after this version.",
+          "pattern": "^(?!(?:start|result|step-started|step-finished|progress|message|output|remediation|endpoint|status|artifact)$)"
+        },
+        "timestamp": {
+          "type": "string",
+          "description": "ISO 8601, UTC."
+        }
+      },
+      "required": [
+        "commandId",
+        "kind",
+        "timestamp"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "commandId": {
+          "type": "string"
+        },
+        "kind": {
+          "const": "artifact"
+        },
+        "path": {
+          "type": "string"
+        },
+        "timestamp": {
+          "type": "string",
+          "description": "ISO 8601, UTC."
+        },
+        "data": {},
+        "description": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "commandId",
+        "kind",
+        "path",
+        "timestamp"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "commandId": {
+          "type": "string"
+        },
+        "kind": {
+          "const": "endpoint"
+        },
+        "name": {
+          "type": "string"
+        },
+        "timestamp": {
+          "type": "string",
+          "description": "ISO 8601, UTC."
+        },
+        "url": {
+          "type": "string"
+        },
+        "data": {}
+      },
+      "required": [
+        "commandId",
+        "kind",
+        "name",
+        "timestamp",
+        "url"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "commandId": {
+          "type": "string"
+        },
+        "kind": {
+          "const": "message"
+        },
+        "severity": {
+          "enum": [
+            "info",
+            "verbose",
+            "warn"
+          ]
+        },
+        "text": {
+          "type": "string"
+        },
+        "timestamp": {
+          "type": "string",
+          "description": "ISO 8601, UTC."
+        },
+        "data": {}
+      },
+      "required": [
+        "commandId",
+        "kind",
+        "severity",
+        "text",
+        "timestamp"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "commandId": {
+          "type": "string"
+        },
+        "kind": {
+          "const": "status"
+        },
+        "status": {
+          "type": "string"
+        },
+        "subject": {
+          "type": "string"
+        },
+        "timestamp": {
+          "type": "string",
+          "description": "ISO 8601, UTC."
+        },
+        "data": {},
+        "from": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "commandId",
+        "kind",
+        "status",
+        "subject",
+        "timestamp"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "commandId": {
+          "type": "string"
+        },
+        "kind": {
+          "const": "step-finished"
+        },
+        "outcome": {
+          "enum": [
+            "failed",
+            "ok",
+            "skipped",
+            "warning"
+          ]
+        },
+        "step": {
+          "type": "string"
+        },
+        "timestamp": {
+          "type": "string",
+          "description": "ISO 8601, UTC."
+        },
+        "data": {},
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "commandId",
+        "kind",
+        "outcome",
+        "step",
+        "timestamp"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "commandId": {
+          "type": "string"
+        },
+        "kind": {
+          "const": "step-started"
+        },
+        "step": {
+          "type": "string"
+        },
+        "timestamp": {
+          "type": "string",
+          "description": "ISO 8601, UTC."
+        },
+        "data": {},
+        "id": {
+          "type": "string"
+        },
+        "parentId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "commandId",
+        "kind",
+        "step",
+        "timestamp"
+      ]
+    }
+  ]
+}

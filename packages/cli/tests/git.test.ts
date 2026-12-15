@@ -1,13 +1,13 @@
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import type { ManagementApiClient, StreamEvent } from "@prisma/cli-engine";
+import type { Envelope, ManagementApiClient } from "@prisma/cli-engine";
 import { createTestCli, mintTestJwt } from "@prisma/cli-engine/testing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 import { readGitOriginRemote } from "../src/adapters/git";
 import { gitConnectCommand } from "../src/commands/git/connect";
 import { gitDisconnectCommand } from "../src/commands/git/disconnect";
+import { printedResult } from "./helpers/printed-result";
 
 vi.mock("../src/adapters/git", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/adapters/git")>()),
@@ -200,20 +200,11 @@ async function pinnedCwd() {
  *  the rest run non-interactively, as a scripted caller would. */
 const INTERACTIVE = { stdin: true, stdout: true };
 
-function resultFrame(frames: ReadonlyArray<{ kind: string }>) {
-  const frame = frames.at(-1);
-  if (frame === undefined || frame.kind !== "result") {
-    throw new Error("expected a terminal result frame");
-  }
-  return frame as Extract<StreamEvent, { kind: "result" }>;
-}
-
-function errorOf(frames: ReadonlyArray<{ kind: string }>) {
-  const { envelope } = resultFrame(frames);
-  if (envelope.ok) {
+function errorOf(run: { readonly envelope: Envelope | undefined }) {
+  if (run.envelope === undefined || run.envelope.ok) {
     throw new Error("expected an errored envelope");
   }
-  return envelope.error;
+  return run.envelope.error;
 }
 
 function blocks(presented: unknown) {
@@ -273,6 +264,33 @@ describe("prisma git connect", () => {
     ]);
   });
 
+  it("returns the builder and the Prisma Builds next step in json mode", async () => {
+    const result = await makeCli(
+      gitClient({
+        routes: {
+          "POST /v1/source-repositories": () => ({
+            data: { data: { ...SOURCE_REPOSITORY, builder: "prisma" } },
+          }),
+        },
+      }),
+    ).run(["git", "connect", REPO_URL, "--json"], {
+      cwd: await pinnedCwd(),
+      isTty: INTERACTIVE,
+    });
+
+    expect(result.exitCode).toBe(0);
+    expect(result.envelope).toMatchObject({
+      result: { repositoryConnection: { builder: "prisma" } },
+    });
+    expect(result.envelope?.nextActions).toEqual([
+      {
+        kind: "user-choice",
+        label:
+          "Push a commit to deploy it. If the repository has a workflow running prisma/cloud-deploy-action, remove it, or each push deploys twice.",
+      },
+    ]);
+  });
+
   it("falls back to the origin remote when no url is passed", async () => {
     readOrigin.mockResolvedValue("https://github.com/prisma/prisma-cli");
     const cwd = await pinnedCwd();
@@ -295,7 +313,7 @@ describe("prisma git connect", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "GIT.USAGE_ERROR",
@@ -323,7 +341,7 @@ describe("prisma git connect", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "GIT.REPO_PROVIDER_UNSUPPORTED",
@@ -374,7 +392,7 @@ describe("prisma git connect", () => {
     });
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "GIT.REPO_ALREADY_CONNECTED",
@@ -404,7 +422,7 @@ describe("prisma git connect", () => {
     });
 
     expect(result.exitCode).toBe(2);
-    const error = errorOf(result.json);
+    const error = errorOf(result);
     expect(error).toMatchObject({
       code: "GIT.REPO_INSTALLATION_REQUIRED",
       summary: "GitHub App installation required",
@@ -439,7 +457,7 @@ describe("prisma git connect", () => {
     });
 
     expect(result.exitCode).toBe(2);
-    const error = errorOf(result.json);
+    const error = errorOf(result);
     expect(error).toMatchObject({
       code: "GIT.REPO_NOT_ACCESSIBLE",
       summary: "GitHub repository is not accessible",
@@ -512,6 +530,44 @@ describe("prisma git connect", () => {
     ).toMatchObject({ providerRepositoryId: 42, installationId: "scm_1" });
   });
 
+  it("under --json, prints the install URL while it waits, then the result", async () => {
+    let repositoryListCalls = 0;
+    const result = await makeCli(
+      gitClient({
+        routes: {
+          ...INSTALL_INTENT_ROUTE,
+          "GET /v1/scm-installations/{installationId}/repositories": () => {
+            repositoryListCalls += 1;
+            return {
+              data: {
+                data: repositoryListCalls > 2 ? [SCM_REPOSITORY] : [],
+                pagination: { hasMore: false, nextCursor: null },
+              },
+            };
+          },
+        },
+      }),
+    ).run(["git", "connect", REPO_URL, "--json"], {
+      cwd: await pinnedCwd(),
+      isTty: INTERACTIVE,
+      env: { PRISMA_CLI_GITHUB_INSTALL_POLL_INTERVAL_MS: "1" },
+    });
+
+    expect(result.exitCode).toBe(0);
+    const lines = result.stdout
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as { kind?: string; url?: string });
+    expect(lines[0]?.kind).toBe("start");
+    expect(lines).toContainEqual(
+      expect.objectContaining({ kind: "endpoint", url: INSTALL_URL }),
+    );
+    expect(lines.at(-1)).toMatchObject({
+      kind: "result",
+      envelope: { ok: true },
+    });
+  });
+
   it("stops polling at the configured timeout", async () => {
     let polls = 0;
     const intervals: number[] = [];
@@ -544,7 +600,7 @@ describe("prisma git connect", () => {
     });
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "GIT.REPO_INSTALLATION_REQUIRED" },
     });
@@ -586,7 +642,7 @@ describe("prisma git connect", () => {
     });
 
     expect(result.exitCode).toBe(3);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.PROMPT_CANCELLED" },
     });
@@ -620,7 +676,7 @@ describe("prisma git connect", () => {
     // Divergence 45: cancelling exits 3 while the wait sleeps and 130
     // when a request is in flight, which is what the legacy loop did.
     expect(result.exitCode).toBe(130);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.ABORTED" },
     });
@@ -637,7 +693,7 @@ describe("prisma git connect", () => {
     });
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "GIT.REPO_CONNECTION_FAILED",
@@ -664,7 +720,9 @@ describe("prisma git connect", () => {
 
     expect(result.exitCode).toBe(0);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    printedResult(result.stdout);
+
+    expect(result.envelope).toMatchObject({
       ok: true,
       commandId: "git.connect",
       result: {
@@ -682,6 +740,7 @@ describe("prisma git connect", () => {
             url: "https://github.com/prisma/prisma-cli",
           },
           status: "active",
+          builder: "github_actions",
           installation: { id: "scm_1", status: "connected" },
           automation: { branches: true, pullRequests: false, comments: false },
         },
@@ -726,8 +785,8 @@ describe("prisma git connect", () => {
     // The engine's own refusal, raised by prompt.browserWait when it has
     // a person to wait for and no terminal to wait in. It names the
     // install URL, so a scripted caller can act on it.
-    expect(errorOf(result.json).code).toBe("CLI.INTERACTION_REQUIRED");
-    expect(errorOf(result.json).summary).toContain(INSTALL_URL);
+    expect(errorOf(result).code).toBe("CLI.INTERACTION_REQUIRED");
+    expect(errorOf(result).summary).toContain(INSTALL_URL);
   });
 
   it("requires credentials", async () => {
@@ -737,7 +796,7 @@ describe("prisma git connect", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.CREDENTIALS_REQUIRED" },
     });
@@ -792,7 +851,7 @@ describe("prisma git disconnect", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "GIT.REPO_NOT_CONNECTED",
@@ -821,7 +880,7 @@ describe("prisma git disconnect", () => {
     ).run(["git", "disconnect", "--json"], { cwd: await pinnedCwd() });
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "GIT.REPO_CONNECTION_FAILED",
@@ -851,7 +910,7 @@ describe("prisma git disconnect", () => {
     ).run(["git", "disconnect", "--json"], { cwd: await pinnedCwd() });
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "GIT.REPO_CONNECTION_FAILED",
@@ -886,7 +945,7 @@ describe("prisma git disconnect", () => {
     ).run(["git", "disconnect", "--json"], { cwd: await pinnedCwd() });
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "GIT.REPO_CONNECTION_FAILED",
@@ -911,7 +970,9 @@ describe("prisma git disconnect", () => {
 
     expect(result.exitCode).toBe(0);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    printedResult(result.stdout);
+
+    expect(result.envelope).toMatchObject({
       ok: true,
       commandId: "git.disconnect",
       result: {
@@ -933,7 +994,7 @@ describe("prisma git disconnect", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.CREDENTIALS_REQUIRED" },
     });

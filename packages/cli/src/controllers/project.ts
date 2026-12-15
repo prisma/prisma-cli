@@ -245,7 +245,8 @@ export async function listRealWorkspaceProjects(
       ...("url" in project && typeof project.url === "string"
         ? { url: project.url }
         : {}),
-      ...("defaultRegion" in project
+      ...("defaultRegion" in project &&
+      typeof project.defaultRegion === "string"
         ? { defaultRegion: project.defaultRegion }
         : {}),
       slug:
@@ -270,6 +271,9 @@ interface SourceRepositoryResponse {
   defaultBranch: string;
   isPrivate: boolean;
   status: "active" | "archived";
+  /** Absent from an API that predates Prisma Builds, where every link
+   *  deploys through the workflow. */
+  builder?: "prisma" | "github_actions";
   installationId: string;
   createdAt: string;
   updatedAt: string;
@@ -590,6 +594,7 @@ export function toRepositoryConnection(
     defaultBranch: record.defaultBranch,
     isPrivate: record.isPrivate,
     status: record.status,
+    builder: record.builder === "prisma" ? "prisma" : "github_actions",
     installation: {
       id: record.installationId,
       status: "connected",

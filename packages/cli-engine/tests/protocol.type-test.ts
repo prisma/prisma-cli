@@ -1,5 +1,4 @@
 import type {
-  CliErrorEnvelope,
   CliStructuredError,
   Diagnostic,
   NextAction,
@@ -28,11 +27,11 @@ type MutuallyAssignable<A, B> = [A] extends [B]
   : false;
 
 export const envelopeIsOkFalseAndDiagnostic: MutuallyAssignable<
-  CliErrorEnvelope,
+  ReturnType<CliStructuredError["toEnvelope"]>,
   { readonly ok: false } & Diagnostic
 > = true;
 
-export const envelopeFromError: CliErrorEnvelope =
-  undefined as unknown as ReturnType<CliStructuredError["toEnvelope"]>;
+// @ts-expect-error CliErrorEnvelope is no longer exported: nothing writes it
+export type { CliErrorEnvelope } from "@prisma/cli-engine/protocol";
 
 export type VoidResult = Result<void, CliStructuredError>;

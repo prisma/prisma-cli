@@ -24,7 +24,13 @@ function listPresentations(result: BranchListResult): Presentations {
     branch.variableGroup?.name ?? branch.role,
   ]);
   return {
-    json: () => result,
+    json: () => ({
+      context: {
+        project: { id: result.projectId, name: result.projectName },
+      },
+      items: result.branches,
+      count: result.branches.length,
+    }),
     next: () => [],
     human: (): Block[] => [
       { kind: "summary", status: "info", text: TITLE },
@@ -48,7 +54,7 @@ function listPresentations(result: BranchListResult): Presentations {
             },
           ]),
     ],
-    stdout: () => rows.map((row) => row.join("\t")),
+    stdout: () => rows,
   };
 }
 
