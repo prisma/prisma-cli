@@ -17,7 +17,7 @@ import {
   type RecordedBreak,
   renderCompat,
 } from "@repo/cli-conformance/cli-compat";
-import { validateJson } from "@repo/cli-conformance/schema-validate";
+import Ajv2020 from "ajv/dist/2020";
 
 export const RECORD_FILE = "packages/cli/cli-breaks.json";
 
@@ -153,7 +153,7 @@ async function gatherSide(
 ): Promise<CompatSide> {
   const list = listFromHelp(await source.runHelpJson(), name);
   const engineSchemas = readEngineSchemas(source, name);
-  const problems = validateJson(
+  const problems = schemaProblems(
     list,
     engineSchemas["command-list.schema.json"] as JsonSchema,
   );
@@ -168,6 +168,16 @@ async function gatherSide(
     engineSchemas,
     outputSchemas: readOutputSchemas(source, name, commandList, options),
   };
+}
+
+function schemaProblems(value: unknown, schema: JsonSchema): string[] {
+  const validate = new Ajv2020({ strict: false, allErrors: true }).compile(
+    schema,
+  );
+  if (validate(value)) return [];
+  return (validate.errors ?? []).map(
+    (error) => `${error.instancePath || "/"}: ${error.message ?? "invalid"}`,
+  );
 }
 
 function listFromHelp(help: HelpRun, name: string): unknown {
