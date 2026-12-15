@@ -16,7 +16,11 @@ import {
 } from "../../../lib/variable/api";
 import { resolveActiveWorkspace } from "../../resources-shared/workspace";
 import { resolvePinnedProject } from "../context";
-import { projectFlag, requireValidGroupName } from "./shared";
+import {
+  projectFlag,
+  requireValidGroupName,
+  requireValidRuleValue,
+} from "./shared";
 
 function createPresentations(result: {
   projectId: string;
@@ -139,6 +143,7 @@ export const projectVariableGroupCreateCommand = defineCommand({
       args.flags.equals !== undefined
         ? { type: "equals", value: args.flags.equals }
         : { type: "startsWith", value: args.flags.startsWith ?? "" };
+    requireValidRuleValue(rule.value);
 
     const workspace = await resolveActiveWorkspace(ctx);
     const resolved = await resolvePinnedProject(

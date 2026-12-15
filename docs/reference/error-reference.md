@@ -907,6 +907,10 @@ A `prisma project variable` command named a group that does not exist in the pro
 
 `prisma project variable group create` or `update` passed both `--equals` and `--starts-with`. A custom group has exactly one rule, so pass one. Meta: none.
 
+### VARIABLE.GROUP_RULE_INVALID
+
+`prisma project variable group create` or `update` gave `--equals` or `--starts-with` a value that is not allowed. A rule's value uses letters, digits, and `.`, `_`, `-` and `/` only, does not contain `..`, and is at most 255 characters long. The CLI checks it before it calls the API, which applies the same rule. Meta: none.
+
 ### VARIABLE.GROUP_RULE_MISSING
 
 `prisma project variable group create` was run without `--equals` or `--starts-with`. A custom group needs a rule that says which branches receive it. Meta: none.

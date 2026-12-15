@@ -20,6 +20,7 @@ import {
   BUILT_IN_GROUP_NAMES,
   projectFlag,
   requireValidGroupName,
+  requireValidRuleValue,
 } from "./shared";
 
 function updatePresentations(result: {
@@ -122,6 +123,10 @@ export const projectVariableGroupUpdateCommand = defineCommand({
 
     if (args.flags.name !== undefined) {
       requireValidGroupName(args.flags.name);
+    }
+    const ruleValue = args.flags.equals ?? args.flags.startsWith;
+    if (ruleValue !== undefined) {
+      requireValidRuleValue(ruleValue);
     }
 
     if (

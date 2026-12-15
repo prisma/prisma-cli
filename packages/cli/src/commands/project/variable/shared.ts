@@ -70,6 +70,35 @@ export function requireValidGroupName(name: string): void {
   );
 }
 
+const RULE_VALUE_RE = /^[A-Za-z0-9._\-/]+$/;
+const MAX_RULE_VALUE_LENGTH = 255;
+
+/** Fails with VARIABLE.GROUP_RULE_INVALID unless `value` can be the value
+ *  of a group's rule. The API applies the same rule. */
+export function requireValidRuleValue(value: string): void {
+  if (
+    RULE_VALUE_RE.test(value) &&
+    !value.includes("..") &&
+    value.length <= MAX_RULE_VALUE_LENGTH
+  ) {
+    return;
+  }
+
+  throw new CliStructuredError(
+    "VARIABLE.GROUP_RULE_INVALID",
+    `"${value}" is not a valid rule value`,
+    {
+      why: `A rule's value uses letters, digits, and . _ - / only, does not contain .., and is at most ${MAX_RULE_VALUE_LENGTH} characters long.`,
+      nextActions: [
+        {
+          kind: "user-choice",
+          label: "Examples: --equals staging, --starts-with feature/.",
+        },
+      ],
+    },
+  );
+}
+
 /** The group a write targets. A write never picks a group by default, so a
  *  value cannot reach production by accident. */
 export function requireGroupName(

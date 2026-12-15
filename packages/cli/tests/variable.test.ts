@@ -2646,3 +2646,77 @@ describe("help", () => {
     expect(result.stdout).not.toContain("prisma-test API_URL=");
   });
 });
+
+describe("rule values", () => {
+  it.each([
+    ["a value with a space", "a b"],
+    ["a value with ..", "feature/../main"],
+    ["a value longer than 255 characters", "x".repeat(256)],
+  ])("group create refuses %s before calling the API", async (_name, value) => {
+    const calls: Call[] = [];
+    const result = await makeCli(variableClient({ calls })).run(
+      [
+        "project",
+        "variable",
+        "group",
+        "create",
+        "staging",
+        "--equals",
+        value,
+        "--json",
+      ],
+      { cwd: await pinnedCwd() },
+    );
+
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      error: { code: "VARIABLE.GROUP_RULE_INVALID" },
+    });
+    expect(groupRequests(calls)).toEqual([]);
+  });
+
+  it("group update refuses a rule value with a space before calling the API", async () => {
+    const calls: Call[] = [];
+    const result = await makeCli(
+      variableClient({ calls, groups: ALL_GROUPS }),
+    ).run(
+      [
+        "project",
+        "variable",
+        "group",
+        "update",
+        "staging",
+        "--starts-with",
+        "feat x/",
+        "--json",
+      ],
+      { cwd: await pinnedCwd() },
+    );
+
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      error: { code: "VARIABLE.GROUP_RULE_INVALID" },
+    });
+    expect(groupRequests(calls)).toEqual([]);
+  });
+
+  it("accepts a 255-character rule value with letters, digits and . _ - /", async () => {
+    const value = `feat_1.x-y/${"z".repeat(244)}`;
+    const result = await makeCli(variableClient()).run(
+      [
+        "project",
+        "variable",
+        "group",
+        "create",
+        "staging",
+        "--starts-with",
+        value,
+        "--json",
+      ],
+      { cwd: await pinnedCwd() },
+    );
+
+    expect(value).toHaveLength(255);
+    expect(result.exitCode).toBe(0);
+  });
+});
