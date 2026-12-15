@@ -71,6 +71,8 @@ export interface ServiceOpenResult {
 export interface ServicePromoteResult {
   service: ServiceSummary;
   version: ServiceVersionSummary;
+  /** The address the service now serves on, when known. */
+  liveUrl?: string;
 }
 
 export interface ServiceRollbackResult {
@@ -79,6 +81,8 @@ export interface ServiceRollbackResult {
   service: ServiceSummary;
   version: ServiceVersionSummary;
   previousLiveVersionId: string | null;
+  /** The address the service now serves on, when known. */
+  liveUrl?: string;
 }
 
 /** What `service version start` and `stop` report. `alreadyInState`
@@ -101,6 +105,8 @@ export interface ServiceDeleteResult {
   branch: string;
   service: ServiceSummary;
   deleted: true;
+  /** How many versions the deletion removed with the service. */
+  versionsDeleted: number;
 }
 
 /** Whether the hostname has gone live. `state` says what it does now. */
@@ -190,8 +196,8 @@ export interface ServiceDomainRetryResult extends ServiceDomainTarget {
 }
 
 export interface ServiceDomainWaitResult extends ServiceDomainTarget {
-  hostname: string;
-  status: ServiceDomainStatus;
-  state: "active";
+  domain: { id: string; hostname: string; status: ServiceDomainStatus };
   liveUrl: string;
+  /** How long the command waited, in milliseconds. */
+  waitedMs: number;
 }

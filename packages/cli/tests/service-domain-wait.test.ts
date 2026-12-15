@@ -119,13 +119,34 @@ describe("prisma service domain wait", () => {
       },
     ]);
     expect(result.presented?.data).toMatchObject({
-      hostname: "shop.acme.com",
-      status: "active",
-      state: "active",
+      domain: { hostname: "shop.acme.com", status: "active" },
       liveUrl: "https://shop.acme.com",
     });
     expect(result.stdout).toBe("https://shop.acme.com\n");
     expect(reads).toEqual(["check", "show"]);
+  });
+
+  it("reports in --json the domain it waited for and how long it took", async () => {
+    const harness = await makeServiceCli({
+      routes: waitRoutes([provisioning(), activeRecord()]),
+    });
+
+    const result = await harness.cli.run(
+      ["service", "domain", "wait", "shop.acme.com", ...TARGET_ARGS, "--json"],
+      { cwd: harness.cwd, env: waitEnv(harness.env) },
+    );
+
+    expect(result.exitCode).toBe(0);
+    const printed = JSON.parse(result.stdout).result;
+    expect(printed).toMatchObject({
+      branch: { name: "main", role: "production" },
+      domain: { hostname: "shop.acme.com", status: "active" },
+      liveUrl: "https://shop.acme.com",
+    });
+    expect(typeof printed.domain.id).toBe("string");
+    expect(typeof printed.waitedMs).toBe("number");
+    expect(printed).not.toHaveProperty("hostname");
+    expect(printed).not.toHaveProperty("state");
   });
 
   it("does not repeat status events while the state is unchanged", async () => {
@@ -190,7 +211,9 @@ describe("prisma service domain wait", () => {
 
     expect(result.exitCode).toBe(0);
     expect(reads).toEqual(["check (429)", "show"]);
-    expect(result.presented?.data).toMatchObject({ state: "active" });
+    expect(result.presented?.data).toMatchObject({
+      domain: { status: "active" },
+    });
   });
 
   it("fails at once when the certificate failed, relaying the platform's reason and offering the retry", async () => {
@@ -500,9 +523,7 @@ describe("prisma service domain wait", () => {
     }
     expect(last.commandId).toBe("service.domain.wait");
     expect(last.result).toMatchObject({
-      hostname: "shop.acme.com",
-      status: "active",
-      state: "active",
+      domain: { hostname: "shop.acme.com", status: "active" },
       liveUrl: "https://shop.acme.com",
     });
   });
@@ -553,7 +574,9 @@ describe("prisma service domain wait", () => {
 
     expect(result.exitCode).toBe(0);
     expect(readIds).toEqual(["url_2"]);
-    expect(result.presented?.data).toMatchObject({ state: "active" });
+    expect(result.presented?.data).toMatchObject({
+      domain: { status: "active" },
+    });
   });
 
   it("moves to the entry that takes the hostname when the one it followed loses it", async () => {

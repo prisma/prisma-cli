@@ -30,6 +30,7 @@ describe("prisma service delete", () => {
       branch: "main",
       service: { id: "svc_1", name: "hello-world" },
       deleted: true,
+      versionsDeleted: 2,
     });
     expect(presentedSummary(result.presented)).toEqual({
       kind: "summary",
@@ -104,7 +105,10 @@ describe("prisma service delete", () => {
       throw new Error("expected a completed envelope");
     }
     expect(frame.commandId).toBe("service.delete");
-    expect(frame.result).toMatchObject({ deleted: true });
+    expect(frame.result).toMatchObject({
+      service: { id: "svc_1", name: "hello-world" },
+      versionsDeleted: 2,
+    });
   });
 
   it("settles a mistyped consent token as the engine mismatch error", async () => {

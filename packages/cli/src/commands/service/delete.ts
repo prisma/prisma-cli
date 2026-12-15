@@ -3,7 +3,7 @@ import { ok } from "@prisma/cli-engine/protocol";
 import { projectRef } from "../../types/project";
 import { deleteFailedError, userCancelledError } from "./errors";
 import { deletePresentations } from "./presentation";
-import { destroyProgressReporter } from "./release";
+import { type DestroyOutcome, destroyProgressReporter } from "./release";
 import type { ServiceDeleteResult } from "./results";
 import {
   describeServiceLocation,
@@ -67,10 +67,11 @@ export const serviceDeleteCommand = defineCommand({
       status: "deleting",
     });
     let deletedService: { id: string; name: string };
+    const destroyed: DestroyOutcome = { versionsDeleted: 0 };
     try {
       deletedService = await state.provider.removeApp(state.service.id, {
         signal: ctx.signal,
-        progress: destroyProgressReporter(ctx, state.service.name),
+        progress: destroyProgressReporter(ctx, state.service.name, destroyed),
       });
     } catch (error) {
       ctx.report({ kind: "step-finished", step: "delete", outcome: "failed" });
@@ -87,6 +88,7 @@ export const serviceDeleteCommand = defineCommand({
       branch: state.target.branch.name,
       service: toServiceSummary(deletedService),
       deleted: true,
+      versionsDeleted: destroyed.versionsDeleted,
     };
     return ok(ctx.present({ data: result }, deletePresentations(result)));
   },

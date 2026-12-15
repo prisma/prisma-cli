@@ -198,6 +198,7 @@ describe("prisma service version rollback", () => {
     expect(frame.result).toMatchObject({
       version: { id: "dep_1" },
       previousLiveVersion: { id: "dep_2" },
+      liveUrl: "https://hello.prisma.app",
     });
   });
 

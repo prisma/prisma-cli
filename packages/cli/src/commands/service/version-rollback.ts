@@ -9,6 +9,7 @@ import {
 } from "./errors";
 import { rollbackPresentations } from "./presentation";
 import {
+  type PromoteOutcome,
   promoteProgressReporter,
   requireVersionForService,
   resolveRollbackTarget,
@@ -101,6 +102,7 @@ export const serviceVersionRollbackCommand = defineCommand({
     }
 
     const alreadyLive = currentLiveDeploymentId === targetVersion.id;
+    const promoted: PromoteOutcome = {};
 
     if (!alreadyLive) {
       ctx.report({ kind: "step-started", step: "rollback" });
@@ -109,7 +111,7 @@ export const serviceVersionRollbackCommand = defineCommand({
           appId: state.service.id,
           deploymentId: targetVersion.id,
           signal: ctx.signal,
-          progress: promoteProgressReporter(ctx, targetVersion.id),
+          progress: promoteProgressReporter(ctx, targetVersion.id, promoted),
         });
       } catch (error) {
         ctx.report({
@@ -133,6 +135,7 @@ export const serviceVersionRollbackCommand = defineCommand({
       service: toServiceSummary(deploymentsResult.app),
       version: { ...targetVersion, status: "running", live: true },
       previousLiveVersionId: currentLiveDeploymentId,
+      liveUrl: promoted.liveUrl ?? deploymentsResult.app.liveUrl ?? undefined,
     };
     const diagnostics: Diagnostic[] = alreadyLive
       ? [

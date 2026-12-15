@@ -743,12 +743,13 @@ export function domainWaitPresentations(
     json: () => serializeDomainWait(result),
     next: () => [],
     human: () => [
-      completed(`${result.hostname} is live at ${result.liveUrl}`),
+      completed(`${result.domain.hostname} is live at ${result.liveUrl}`),
       fields([
         ...domainTargetRows(result),
-        { label: "hostname", value: result.hostname },
-        { label: "status", value: result.status },
-        { label: "state", value: result.state },
+        { label: "hostname", value: result.domain.hostname },
+        { label: "status", value: result.domain.status },
+        // Waiting ends only when the hostname is active.
+        { label: "state", value: "active" },
       ]),
     ],
   };

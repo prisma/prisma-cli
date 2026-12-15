@@ -3,7 +3,7 @@ import type { Diagnostic } from "@prisma/cli-engine/protocol";
 import { ok } from "@prisma/cli-engine/protocol";
 import { deployFailedError, runCommandAction } from "./errors";
 import { promotePresentations } from "./presentation";
-import { promoteProgressReporter } from "./release";
+import { type PromoteOutcome, promoteProgressReporter } from "./release";
 import type { ServicePromoteResult } from "./results";
 import { resolveVersionSubject, toServiceSummary } from "./target";
 
@@ -30,6 +30,7 @@ export const serviceVersionPromoteCommand = defineCommand({
       args.positionals.version,
     );
     const alreadyLive = service.liveDeploymentId === version.id;
+    const promoted: PromoteOutcome = {};
 
     if (!alreadyLive) {
       ctx.report({ kind: "step-started", step: "promote" });
@@ -38,7 +39,7 @@ export const serviceVersionPromoteCommand = defineCommand({
           appId: service.id,
           deploymentId: version.id,
           signal: ctx.signal,
-          progress: promoteProgressReporter(ctx, version.id),
+          progress: promoteProgressReporter(ctx, version.id, promoted),
         });
       } catch (error) {
         ctx.report({
@@ -59,6 +60,7 @@ export const serviceVersionPromoteCommand = defineCommand({
     const result: ServicePromoteResult = {
       service: toServiceSummary(service),
       version: { ...version, status: "running", live: true },
+      liveUrl: promoted.liveUrl ?? service.liveUrl ?? undefined,
     };
     const diagnostics: Diagnostic[] = alreadyLive
       ? [

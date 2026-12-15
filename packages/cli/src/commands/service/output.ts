@@ -226,7 +226,11 @@ export function serializeVersionShow(result: ServiceVersionShowResult) {
 }
 
 export function serializePromote(result: ServicePromoteResult) {
-  return { service: result.service, version: versionOutput(result.version) };
+  return {
+    service: result.service,
+    version: versionOutput(result.version),
+    liveUrl: result.liveUrl,
+  };
 }
 
 export function serializeRollback(result: ServiceRollbackResult) {
@@ -236,6 +240,7 @@ export function serializeRollback(result: ServiceRollbackResult) {
     service: result.service,
     version: versionOutput(result.version),
     previousLiveVersion: ref(result.previousLiveVersionId),
+    liveUrl: result.liveUrl,
   };
 }
 
@@ -262,6 +267,7 @@ export function serializeServiceDelete(result: ServiceDeleteResult) {
     branch: { name: result.branch } satisfies BranchRef,
     service: result.service,
     deleted: result.deleted,
+    versionsDeleted: result.versionsDeleted,
   };
 }
 
@@ -291,9 +297,8 @@ export function serializeDomainDelete(result: ServiceDomainDeleteResult) {
 export function serializeDomainWait(result: ServiceDomainWaitResult) {
   return {
     ...domainTarget(result),
-    hostname: result.hostname,
-    status: result.status,
-    state: result.state,
+    domain: result.domain,
     liveUrl: result.liveUrl,
+    waitedMs: result.waitedMs,
   };
 }

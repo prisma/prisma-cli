@@ -124,6 +124,7 @@ describe("prisma service version promote", () => {
     expect(frame.result).toMatchObject({
       service: { id: "svc_1", name: "hello-world" },
       version: { id: "dep_1" },
+      liveUrl: "https://hello.prisma.app",
     });
   });
 
