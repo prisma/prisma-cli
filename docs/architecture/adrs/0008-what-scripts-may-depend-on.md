@@ -94,7 +94,7 @@ These are checked per command.
 
 ### Errors and exit codes
 
-The error is the envelope's `error`, in the diagnostic shape [error conventions](../../product/error-conventions.md) describes: a stable `code`, `severity`, `summary`, and optionally `why`, `where`, `meta`, `nextActions` and `docsUrl`. Every document that shows the flat shape is corrected. A file a command writes reports a failure in the same shape: the deploy report's `failure` carries the diagnostic, not only a message.
+The error is the envelope's `error`, in the diagnostic shape [error conventions](../../product/error-conventions.md) describes: a stable `code`, `severity`, `summary` and `nextActions` (always present, empty when there are none), and optionally `why`, `where`, `meta` and `docsUrl`. Every document that shows the flat shape is corrected. A file a command writes reports a failure in the same shape: the deploy report's `failure` carries the diagnostic, not only a message.
 
 | Code | Meaning |
 | --- | --- |
@@ -108,7 +108,7 @@ The error is the envelope's `error`, in the diagnostic shape [error conventions]
 
 A failure gets a code of its own from 4 to 99 only when a script would act on it differently from other failures, for example by retrying an install; any other failure exits 2. A command declares its codes from 4 to 99 in its definition's `exitCodes`, the one place they are declared; the command list shows them. A package may export them as constants for its tests and readers. A diagnostic of severity `error` always comes with a non-zero exit code. A command asked to write a file, such as `deploy --report`, fails when it cannot write it. This replaces error conventions' exit-code list and the CLI Style Guide's requirement of an exported exit-code module per command.
 
-`docsUrl` points at the error reference of the product that raised the error, on `https://www.prisma.io/docs/`, with the code as the anchor. The ORM's links, which point at `docs.prisma.io` today, change to it, and every code a command can raise has an entry there.
+`docsUrl` points at the error reference of the product that raised the error, on `https://www.prisma.io/docs/`, with a page or anchor for each code. The engine writes the code as the last path segment, for example `https://www.prisma.io/docs/cli/error-reference/CLI.ABORTED`. The ORM's links, which point at `docs.prisma.io` today, change to it, and every code a command can raise has an entry there.
 
 ### Data lines
 
