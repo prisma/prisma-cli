@@ -14,3 +14,4 @@ Since engine 0.11.0 a result command prints no event lines under `--json`. These
 ## Found while building slice 3
 
 - **`telemetry status` data lines are not escaped by the engine.** The engine's own `telemetry` commands still return strings, not fields. Moving them to fields is an engine change, so it waits for the next engine release instead of forcing one on the ORM and Composer; their values practically never contain a tab or newline.
+- **A flag can print a document.** `migration graph` prints data lines, and `migration graph --dot` prints a DOT document, so `printsDocument` must be declarable for a flag (or a run), not only a whole command, before the engine refuses string data lines. Needed by the ORM (ramone-79); goes in the next engine change, with the `outputSchema` doc comment in `packages/cli-engine/src/commands.ts`, whose example should become `@prisma/orm-toolchain/cli/orm-init-output.schema.json`.
