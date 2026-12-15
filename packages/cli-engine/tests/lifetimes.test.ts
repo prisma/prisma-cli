@@ -109,13 +109,14 @@ describe("session commands", () => {
     });
 
     expect(result.exitCode).toBe(130);
-    expect(result.json[result.json.length - 1]).toEqual({
+    expect(result.json.at(-1)).toEqual({
       kind: "result",
       envelope: {
+        formatVersion: 1,
         ok: true,
         commandId: "dev",
-        result: null,
         exitCode: 130,
+        result: {},
         diagnostics: [],
         nextActions: [],
       },
@@ -134,10 +135,10 @@ describe("session commands", () => {
     const result = await cli.run(["broken", "--json"]);
 
     expect(result.exitCode).toBe(2);
-    const last = result.json[result.json.length - 1];
-    expect(
-      last.kind === "result" && !last.envelope.ok && last.envelope.error.code,
-    ).toBe("DEV.PORT_TAKEN");
+    const last = result.envelope;
+    expect(last !== undefined && !last.ok && last.error.code).toBe(
+      "DEV.PORT_TAKEN",
+    );
   });
 });
 
@@ -165,10 +166,8 @@ describe("signal exit codes", () => {
     const result = await runAborted("SIGINT");
 
     expect(result.exitCode).toBe(130);
-    const last = result.json[result.json.length - 1];
-    expect(
-      last.kind === "result" && !last.envelope.ok && last.envelope.error,
-    ).toEqual({
+    const last = result.envelope;
+    expect(last !== undefined && !last.ok && last.error).toEqual({
       code: "CLI.ABORTED",
       severity: "error",
       summary: "The command was aborted before it completed.",
@@ -188,7 +187,7 @@ describe("signal exit codes", () => {
     expect(result.exitCode).toBe(130);
   });
 
-  test("a handler that finishes its work after the signal settles 130 too", async () => {
+  test("a handler that finishes its work after the signal still settles aborted, 130", async () => {
     const graceful = defineCommand({
       help: { summary: "Completes successfully after the signal" },
       handler: async (_args, ctx) => {
@@ -215,10 +214,11 @@ describe("signal exit codes", () => {
     });
 
     expect(result.exitCode).toBe(130);
-    const last = result.json[result.json.length - 1];
-    expect(
-      last.kind === "result" && last.envelope.ok && last.envelope.exitCode,
-    ).toBe(130);
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      exitCode: 130,
+      error: { code: "CLI.ABORTED" },
+    });
   });
 
   test("a documented exit code does not outrank the delivered signal", async () => {
@@ -468,10 +468,8 @@ describe("optional dependencies", () => {
     });
 
     expect(result.exitCode).toBe(2);
-    const last = result.json[result.json.length - 1];
-    expect(
-      last.kind === "result" && !last.envelope.ok && last.envelope.error,
-    ).toEqual({
+    const last = result.envelope;
+    expect(last !== undefined && !last.ok && last.error).toEqual({
       code: "CLI.MISSING_DEPENDENCY",
       severity: "error",
       summary: `This command requires the optional dependency '${MISSING}', which is not installed in this project.`,
@@ -526,12 +524,8 @@ describe("optional dependencies", () => {
 
     expect(result.exitCode).toBe(2);
     expect(ran).toBe(false);
-    const last = result.json[result.json.length - 1];
-    expect(
-      last.kind === "result" &&
-        !last.envelope.ok &&
-        last.envelope.error.nextActions,
-    ).toEqual([
+    const last = result.envelope;
+    expect(last !== undefined && !last.ok && last.error.nextActions).toEqual([
       {
         kind: "run-command",
         label: `Install '${MISSING}'`,
@@ -563,12 +557,8 @@ describe("optional dependencies", () => {
       const cli = createTestCli({ commands: { command }, now: EPOCH });
       const result = await cli.run(["command", "--json"], { cwd: dir });
 
-      const last = result.json[result.json.length - 1];
-      expect(
-        last.kind === "result" &&
-          !last.envelope.ok &&
-          last.envelope.error.nextActions,
-      ).toEqual([
+      const last = result.envelope;
+      expect(last !== undefined && !last.ok && last.error.nextActions).toEqual([
         {
           kind: "run-command",
           label: `Install '${MISSING}'`,

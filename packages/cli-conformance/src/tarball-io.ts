@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import {
+  existsSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -130,20 +131,24 @@ export function realTarballIo(
       }
     },
 
-    readInstalledManifest(sandboxDir, name) {
-      const path = join(
-        sandboxDir,
-        "node_modules",
-        ...name.split("/"),
-        "package.json",
-      );
-      try {
-        return Promise.resolve(
-          JSON.parse(readFileSync(path, "utf8")) as PackedManifest,
-        );
-      } catch {
-        return Promise.resolve(undefined);
+    readInstalledManifest(sandboxDir, name, from) {
+      const modules = join(sandboxDir, "node_modules");
+      const candidates = [
+        join(modules, ...from.split("/"), "node_modules", ...name.split("/")),
+        join(modules, ...name.split("/")),
+      ];
+      for (const dir of candidates) {
+        const path = join(dir, "package.json");
+        if (!existsSync(path)) continue;
+        try {
+          return Promise.resolve(
+            JSON.parse(readFileSync(path, "utf8")) as PackedManifest,
+          );
+        } catch (error) {
+          return Promise.reject(error);
+        }
       }
+      return Promise.resolve(undefined);
     },
 
     listInstalledCopies(sandboxDir, name) {

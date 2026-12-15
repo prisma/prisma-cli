@@ -83,10 +83,8 @@ const askBoth = (prompt: PromptSurface) =>
   prompt.statements([legacyQuestion, userNameQuestion]);
 
 function errorOf(result: Awaited<ReturnType<TestCli["run"]>>) {
-  const last = result.json[result.json.length - 1];
-  return last.kind === "result" && !last.envelope.ok
-    ? last.envelope.error
-    : undefined;
+  const last = result.envelope;
+  return last !== undefined && !last.ok ? last.error : undefined;
 }
 
 describe("a verb flag answers the statement", () => {

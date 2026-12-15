@@ -158,12 +158,12 @@ describe("service commands given an address", () => {
       ],
       { cwd: harness.cwd, env: harness.env },
     );
-    const frame = byName.json.at(-1);
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = byName.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.envelope.error.code).toBe("CLI.CONSENT_REQUIRED");
-    expect(frame.envelope.error.meta).toMatchObject({
+    expect(frame.error.code).toBe("CLI.CONSENT_REQUIRED");
+    expect(frame.error.meta).toMatchObject({
       consentToken: "@pr-42:shop.api",
     });
     expect(recorded.deletes).toEqual([]);
@@ -194,11 +194,11 @@ describe("service commands given an address", () => {
       { cwd: harness.cwd, env: harness.env },
     );
 
-    const frame = result.json.at(-1);
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.envelope.error.why).toContain(
+    expect(frame.error.why).toContain(
       '"hello-world" (svc_1) in production (branch main)',
     );
   });
@@ -211,11 +211,11 @@ describe("service commands given an address", () => {
       cwd: harness.cwd,
       env: harness.env,
     });
-    const frame = refused.json.at(-1);
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = refused.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.envelope.error.why).toBe(
+    expect(frame.error.why).toBe(
       'Roll back Service "hello-world" (svc_api_pr42) in environment pr-42 (branch pr-42) to version dep_1 and make it live?',
     );
 
@@ -249,11 +249,11 @@ describe("service commands given an address", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    const frame = result.json.at(-1);
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.envelope.error.code).toBe("ADDRESS.USAGE_ERROR");
+    expect(frame.error.code).toBe("ADDRESS.USAGE_ERROR");
   });
 
   it.each([
@@ -268,11 +268,11 @@ describe("service commands given an address", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    const frame = result.json.at(-1);
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.envelope.error).toMatchObject({
+    expect(frame.error).toMatchObject({
       code: "ADDRESS.WRONG_KIND",
       meta: { expected: "service", actual },
     });

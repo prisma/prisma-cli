@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import type { ManagementApiClient, StreamEvent } from "@prisma/cli-engine";
+import type { ManagementApiClient } from "@prisma/cli-engine";
 import { createTestCli, mintTestJwt } from "@prisma/cli-engine/testing";
 import { describe, expect, it } from "vitest";
 
@@ -115,14 +115,6 @@ async function pinnedCwd() {
   return cwd;
 }
 
-function resultFrame(frames: ReadonlyArray<{ kind: string }>) {
-  const frame = frames.at(-1);
-  if (frame === undefined || frame.kind !== "result") {
-    throw new Error("expected a terminal result frame");
-  }
-  return frame as Extract<StreamEvent, { kind: "result" }>;
-}
-
 function blocks(presented: unknown) {
   const value = presented as
     | { presentation: { human: Array<{ kind: string }> } }
@@ -231,7 +223,7 @@ describe("prisma branch list", () => {
     ).run(["branch", "list", "--json"], { cwd: await pinnedCwd() });
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "BRANCH.API_ERROR",
@@ -259,7 +251,7 @@ describe("prisma branch list", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "PROJECT.SETUP_REQUIRED",
@@ -277,7 +269,7 @@ describe("prisma branch list", () => {
 
     expect(result.exitCode).toBe(0);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: true,
       commandId: "branch.list",
       result: {
@@ -306,7 +298,7 @@ describe("prisma branch list", () => {
     ]);
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.CREDENTIALS_REQUIRED" },
     });

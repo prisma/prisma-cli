@@ -190,6 +190,11 @@ function connectPresentations(
 }
 
 export const gitConnectCommand = defineCommand({
+  // The person installs the GitHub App at a URL while the command
+  // waits; a script without a browser must be able to read it from the
+  // stream.
+  streams: true,
+  promisedEvents: ["endpoint"],
   args: {
     positionals: {
       gitUrl: positional.optionalString({

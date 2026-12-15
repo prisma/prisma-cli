@@ -9,6 +9,7 @@ import type { AddressInfo } from "node:net";
 import {
   type Credential,
   defineCommand,
+  type Envelope,
   type ManagementApiClient,
 } from "@prisma/cli-engine";
 import { ok } from "@prisma/cli-engine/protocol";
@@ -131,37 +132,25 @@ function makeCli(spec?: {
   return cli;
 }
 
-type ResultFrame = {
-  readonly kind: string;
-  readonly envelope: {
-    readonly ok: boolean;
-    readonly error?: Record<string, unknown>;
-    readonly result?: unknown;
-  };
-};
-
-function envelopeOf(result: { readonly json: readonly unknown[] }) {
-  const frame = (result.json as readonly ResultFrame[]).find(
-    (candidate) => candidate.kind === "result",
-  );
-  if (frame === undefined) {
-    throw new Error("expected a terminal result frame");
+function envelopeOf(result: { readonly envelope: Envelope | undefined }) {
+  if (result.envelope === undefined) {
+    throw new Error("expected an envelope");
   }
-  return frame.envelope;
+  return result.envelope;
 }
 
-function errorOf(result: { readonly json: readonly unknown[] }) {
+function errorOf(result: { readonly envelope: Envelope | undefined }) {
   const envelope = envelopeOf(result);
   if (envelope.ok) {
-    throw new Error("expected an errored result frame");
+    throw new Error("expected an errored envelope");
   }
-  return envelope.error as Record<string, unknown>;
+  return envelope.error as unknown as Record<string, unknown>;
 }
 
-function resultOf(result: { readonly json: readonly unknown[] }) {
+function resultOf(result: { readonly envelope: Envelope | undefined }) {
   const envelope = envelopeOf(result);
   if (!envelope.ok) {
-    throw new Error("expected an ok result frame");
+    throw new Error("expected a completed envelope");
   }
   return envelope.result;
 }
@@ -198,6 +187,33 @@ describe("auth login", () => {
       "uiContext",
     );
     expect(JSON.stringify(resultOf(result))).not.toContain("uiContext");
+  });
+
+  it("under --json, prints the verification URL while it waits, then the result", async () => {
+    vi.mocked(performLogin).mockImplementation(
+      async (_env, _signal, options) => {
+        options?.onVerificationUrl?.("https://auth.test.invalid/verify");
+        return credentialFor("ws_1");
+      },
+    );
+    const result = await makeCli().run(["auth", "login", "--json"]);
+
+    expect(result.exitCode).toBe(0);
+    const lines = result.stdout
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as { kind?: string; url?: string });
+    expect(lines[0]?.kind).toBe("start");
+    expect(lines).toContainEqual(
+      expect.objectContaining({
+        kind: "endpoint",
+        url: "https://auth.test.invalid/verify",
+      }),
+    );
+    expect(lines.at(-1)).toMatchObject({
+      kind: "result",
+      envelope: { ok: true },
+    });
   });
 
   it.each([

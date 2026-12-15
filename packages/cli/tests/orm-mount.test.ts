@@ -119,12 +119,12 @@ describe("the ORM family answers from the assembled tree", () => {
     });
 
     expect(result.exitCode).toBe(2);
-    const frame = result.json[result.json.length - 1];
-    if (frame.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored result frame");
     }
-    expect(frame.envelope.error.code).toBe("CLI.CONFIG_SECTION_INVALID");
-    expect(frame.envelope.error.summary).toContain("'orm' section");
+    expect(frame.error.code).toBe("CLI.CONFIG_SECTION_INVALID");
+    expect(frame.error.summary).toContain("'orm' section");
   });
 
   it("answers a retired invocation with the family's redirect", async () => {
@@ -134,12 +134,12 @@ describe("the ORM family answers from the assembled tree", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    const frame = result.json[result.json.length - 1];
-    if (frame.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored result frame");
     }
-    expect(frame.envelope.error.code).toBe("CLI.COMMAND_MOVED");
-    expect(frame.envelope.nextActions[0]).toMatchObject({
+    expect(frame.error.code).toBe("CLI.COMMAND_MOVED");
+    expect(frame.nextActions[0]).toMatchObject({
       kind: "run-command",
       command: "prisma-test db migrate --to <contract>",
     });

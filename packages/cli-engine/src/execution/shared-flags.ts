@@ -41,6 +41,7 @@ export const SHARED_FLAG_PARAMETERS = {
   json: {
     kind: "boolean",
     default: false,
+    withNegated: false,
     brief: "Shorthand for --format json",
   },
   logLevel: {
@@ -52,16 +53,19 @@ export const SHARED_FLAG_PARAMETERS = {
   verbose: {
     kind: "boolean",
     default: false,
+    withNegated: false,
     brief: "Shorthand for --log-level verbose",
   },
   quiet: {
     kind: "boolean",
     default: false,
+    withNegated: false,
     brief: "Shorthand for --log-level error",
   },
   yes: {
     kind: "boolean",
     default: false,
+    withNegated: false,
     brief: "Accept prompt defaults without asking",
   },
   confirm: {
@@ -179,8 +183,8 @@ function resolveColorEnabled(shared: SharedFlags, runtime: Runtime): boolean {
 /** Interactive iff TTY stdin outside CI; --interactive and
  *  --no-interactive override in either direction. Format never decides
  *  interactivity (operator ruling, 2026-08-09): an interactive json run
- *  may prompt — the prompt UI writes to stderr, so stdout stays a clean
- *  frame stream.
+ *  may prompt — the prompt UI writes to stderr, so stdout stays clean
+ *  JSON.
  *
  *  This asks the engine's CI detection rather than testing `CI` for
  *  being set at all: a Jenkins, TeamCity or Azure Pipelines job sets no

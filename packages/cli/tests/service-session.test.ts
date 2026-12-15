@@ -138,13 +138,13 @@ describe("prisma service — the workspace comes from the engine session", () =>
     );
 
     expect(result.exitCode).not.toBe(0);
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.envelope.error.code).not.toBe("SERVICE.LOCAL_STATE_STALE");
-    expect(frame.envelope.error.summary).toBe("Failed to list projects");
-    expect(frame.envelope.error.why).toContain("Access denied for this token.");
+    expect(frame.error.code).not.toBe("SERVICE.LOCAL_STATE_STALE");
+    expect(frame.error.summary).toBe("Failed to list projects");
+    expect(frame.error.why).toContain("Access denied for this token.");
   });
 
   it("refuses a project the API did not return", async () => {
@@ -156,15 +156,15 @@ describe("prisma service — the workspace comes from the engine session", () =>
     );
 
     expect(result.exitCode).toBe(2);
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
     // An unmatched --project is the project group's failure whichever
     // command met it, so it carries that group's code here too.
-    expect(frame.envelope.error.code).toBe("PROJECT.NOT_FOUND");
+    expect(frame.error.code).toBe("PROJECT.NOT_FOUND");
     // The workspace the refusal names still comes from the session.
-    expect(frame.envelope.error.why).toContain('workspace "Acme Inc"');
+    expect(frame.error.why).toContain('workspace "Acme Inc"');
   });
 
   it("presents the session's workspace name, not the one the API reports for the project", async () => {
@@ -234,11 +234,11 @@ describe("prisma service — the workspace comes from the engine session", () =>
     );
 
     expect(result.exitCode).toBe(2);
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.envelope.error.code).toBe("CLI.CREDENTIALS_REQUIRED");
+    expect(frame.error.code).toBe("CLI.CREDENTIALS_REQUIRED");
   });
 
   /** The API fake reports this project in "Acme Inc" (ws_1) throughout,
@@ -290,10 +290,10 @@ describe("prisma service — the workspace comes from the engine session", () =>
     );
 
     expect(result.exitCode).toBe(2);
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.envelope.error.code).toBe("SERVICE.WORKSPACE_REQUIRED");
+    expect(frame.error.code).toBe("SERVICE.WORKSPACE_REQUIRED");
   });
 });

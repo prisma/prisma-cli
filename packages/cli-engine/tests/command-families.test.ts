@@ -195,11 +195,11 @@ describe("docs-URL derivation", () => {
   test("an errored envelope carries docsUrl derived as base + code", async () => {
     const result = await familyCli().run(["failing", "--json"]);
 
-    const frame = result.json[0];
-    if (frame.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored result frame");
     }
-    expect(frame.envelope.error.docsUrl).toBe(`${BASE}TOY.BROKEN`);
+    expect(frame.error.docsUrl).toBe(`${BASE}TOY.BROKEN`);
   });
 
   test("human rendering shows the derived docs link", async () => {
@@ -224,13 +224,11 @@ describe("docs-URL derivation", () => {
     });
     const result = await cli.run(["failing", "--json"]);
 
-    const frame = result.json[0];
-    if (frame.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored result frame");
     }
-    expect(frame.envelope.error.docsUrl).toBe(
-      "https://pris.ly/cli/errors/TOY.BROKEN",
-    );
+    expect(frame.error.docsUrl).toBe("https://pris.ly/cli/errors/TOY.BROKEN");
   });
 
   test("a docsBaseUrl that is not a URL fails construction", () => {
@@ -251,23 +249,21 @@ describe("docs-URL derivation", () => {
   test("a per-raise docsUrl wins over the derived one", async () => {
     const result = await familyCli().run(["overriding", "--json"]);
 
-    const frame = result.json[0];
-    if (frame.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored result frame");
     }
-    expect(frame.envelope.error.docsUrl).toBe(
-      "https://example.invalid/override",
-    );
+    expect(frame.error.docsUrl).toBe("https://example.invalid/override");
   });
 
   test("completed-envelope diagnostics get the derived docsUrl too", async () => {
     const result = await familyCli().run(["finding", "--json"]);
 
-    const frame = result.json[0];
-    if (frame.kind !== "result" || !frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || !frame.ok) {
       throw new Error("expected a completed result frame");
     }
-    expect(frame.envelope.diagnostics).toEqual([
+    expect(frame.diagnostics).toEqual([
       {
         code: "TOY.FINDING",
         severity: "warn",
@@ -287,10 +283,10 @@ describe("docs-URL derivation", () => {
     });
     const result = await cli.run(["failing", "--json"]);
 
-    const frame = result.json[0];
-    if (frame.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored result frame");
     }
-    expect(frame.envelope.error.docsUrl).toBeUndefined();
+    expect(frame.error.docsUrl).toBeUndefined();
   });
 });
