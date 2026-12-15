@@ -14,10 +14,20 @@ Part of the Prisma 8.0 GA compatibility stream (stream 7, project 13; rollout it
 
 See `spec.md` for the design and `deferred.md` for what is out of scope.
 
-## Next: the `prisma` tool's interface
+## The `prisma` tool's interface
 
-Project 13 also covers designing every command's flags, exit codes and machine-readable output before 8.0.0, with a CI check that fails on an incompatible change. Release 8.0 waits for it. Its scope is section 13 of prisma/orm `projects/ga-compatibility/plan.md` (branch `ga-compatibility`), and the survey of 91 commands and 21 issues is `projects/ga-compatibility/research/2026-11-25-prisma-cli-surface-survey.md` on the same branch. Design with Will comes first. Open questions it must answer, among others:
+Project 13 also covers every command's flags, exit codes and machine-readable output, settled before 8.0.0 and checked in CI. Release 8.0 waits for it. Scope: section 13 of prisma/orm `projects/ga-compatibility/plan.md` (branch `ga-compatibility`); the survey of 91 commands and 21 issues is `projects/ga-compatibility/research/2026-11-25-prisma-cli-surface-survey.md` on the same branch.
 
-- Which of the CLI's own commands (Prisma Postgres, Compute, Composer) the compatibility policy covers.
-- Whether a flag below GA states its level in its name or only in its help text.
-- Whether `prisma` keeps pinning `@prisma/orm-toolchain` and `@prisma/orm-framework` exactly, while the ORM tells applications to write `~` ranges. After an ORM patch release a project on a range gets a newer copy than `prisma`'s, and the copy check refuses it. Not settled; if the answer is ranges, try npm, pnpm and Yarn on a small project first.
+Agreed with Will on 2026-12-14: all 91 commands are brought in line before 8.0; which are frozen as GA at 8.0 is decided later, possibly only the ORM's. The rules are in [ADR 0008](../../../docs/architecture/adrs/0008-what-scripts-may-depend-on.md) (proposed, reviewed twice).
+
+| Slice | Repository | What | State |
+| --- | --- | --- | --- |
+| 1. Engine and conventions | prisma-cli | One envelope for result commands, `formatVersion`, `exitCode` on errors, `{}` for empty results, JSON not filtered by log level, `start` event, interrupted and server-command cases, data-line escaping in the engine, maturity field, `--help --json` command list, JSON Schemas for envelope, events and diagnostic, `CliErrorEnvelope` removed; output and error conventions corrected; `docs/reference/output-names.md` started; ADR 0008 | Next |
+| 2. Compatibility check | prisma-cli | CI job comparing the command list and schemas with the last release | After 1 |
+| 3. The tool's own 62 commands | prisma-cli | Results follow ADR 0008's rules; schemas exported; names in output names | After 1 |
+| 4. The ORM's 23 commands | prisma/orm | Inner `ok` becomes `outcome`, no `summary`, one name per concept, diagnostics in the envelope, flag variants, schemas exported, exit codes in definitions, `docsUrl`; CLI Style Guide, README and `prisma-8` skill corrected | After the engine release from 1 |
+| 5. Composer's 6 commands | prisma/composer | Results follow the rules; `dev` behaves as a command that runs until stopped; deploy report's next version (no `null`, failure as a diagnostic) with a schema | After the engine release from 1 |
+| 6. Readers | create-prisma | Tests read the published schemas, not hand-written documents | After 4 and 5 |
+| 7. Which commands are GA at 8.0 | - | Decided with Will once 3 to 5 show the cost | Last |
+
+Open: version pinning. `prisma` pins `@prisma/orm-toolchain` and `@prisma/orm-framework` exactly (ADR 0004, edge 2), while the ORM tells applications to write `~` ranges, so after an ORM patch release a project on a range gets a second copy and the copy check refuses. Being tested with npm, pnpm and Yarn; a change to ADR 0004 goes to Will first.
