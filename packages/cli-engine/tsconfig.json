@@ -8,5 +8,5 @@
       "@prisma/cli-engine/testing": ["./src/exports/testing.ts"]
     }
   },
-  "include": ["src/**/*.ts", "tests/**/*.ts"]
+  "include": ["src/**/*.ts", "tests/**/*.ts", "scripts/**/*.ts"]
 }

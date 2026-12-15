@@ -1,6 +1,6 @@
 /**
  * The JSON Schemas, generated from the arktype types at build time only.
- * scripts/write-schema-files.mjs writes them as the package's
+ * scripts/write-schema-files.ts writes them as the package's
  * `.schema.json` files and as the data-only module behind the
  * ./schemas subpath, whose types are src/exports/schemas.d.ts.
  */

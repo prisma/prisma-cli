@@ -4,7 +4,6 @@ export default defineConfig({
   entry: {
     index: "src/exports/index.ts",
     protocol: "src/exports/protocol.ts",
-    "schema-source": "src/schema-source.ts",
     testing: "src/exports/testing.ts",
   },
   format: ["esm"],
