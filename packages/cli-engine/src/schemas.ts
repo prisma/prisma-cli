@@ -208,7 +208,7 @@ export const commandListType = type({
     maySpawn: "boolean",
     printsDocument: "boolean",
     takesSharedFlags: "boolean",
-    "promisedEvents?": type("string[]").describe(
+    promisedEvents: type("string[]").describe(
       "Event kinds the command promises to print before it ends.",
     ),
     "outputSchema?": "string",

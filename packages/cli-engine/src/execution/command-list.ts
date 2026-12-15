@@ -75,7 +75,7 @@ function commandEntry(path: string, def: AnyCommand): CommandListEntry {
     maySpawn: def.maySpawn,
     printsDocument: def.printsDocument === true,
     takesSharedFlags: def.kind !== "server-command",
-    ...(promised.length === 0 ? {} : { promisedEvents: [...promised] }),
+    promisedEvents: [...promised],
     ...(result?.outputSchema === undefined
       ? {}
       : { outputSchema: result.outputSchema }),

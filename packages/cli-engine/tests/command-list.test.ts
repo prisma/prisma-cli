@@ -148,6 +148,7 @@ describe("--help --json", () => {
       maySpawn: false,
       printsDocument: false,
       takesSharedFlags: true,
+      promisedEvents: [],
       outputSchema: "@prisma/orm-toolchain/cli/status-output",
       flags: [
         {
@@ -254,6 +255,7 @@ describe("--help --json", () => {
     });
     expect(byId("lsp")).toMatchObject({
       kind: "server",
+      promisedEvents: [],
       streams: false,
       takesSharedFlags: false,
     });
@@ -398,7 +400,7 @@ describe("promised events", () => {
     ).toThrow("promisedEvents");
   });
 
-  test("the command list reports them, and leaves them out when there are none", async () => {
+  test("the command list reports them, as [] when there are none", async () => {
     const login = defineCommand({
       help: { summary: "Sign in" },
       streams: true,
@@ -422,8 +424,8 @@ describe("promised events", () => {
     expect(commands.find((c) => c.commandId === "watch")).toMatchObject({
       promisedEvents: ["status"],
     });
-    expect(commands.find((c) => c.commandId === "plain")).not.toHaveProperty(
-      "promisedEvents",
-    );
+    expect(commands.find((c) => c.commandId === "plain")).toMatchObject({
+      promisedEvents: [],
+    });
   });
 });

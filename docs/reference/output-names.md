@@ -118,7 +118,7 @@ The `result` of `prisma --help --json`.
 | `summary` | The command's one-line summary for people. Not promised | Command |
 | `maturity` | Its maturity level, on the ORM's scale: `ea` (Early Access), `preview`, `rc` (Release Candidate) or `ga`. `ga` when undeclared, which the compatibility check does not treat as a promise until levels are decided | Command, flag |
 | `streams` | Prints a stream of events under `--json`, not one envelope | Command |
-| `promisedEvents` | The event kinds a streaming command promises to print before it ends, such as `["endpoint"]` for `auth login`. Removing a kind is breaking | Command |
+| `promisedEvents` | The event kinds a streaming command promises to print before it ends, such as `["endpoint"]` for `auth login`. Always present, `[]` when it promises none. Removing a kind is breaking | Command |
 | `runsUntilStopped` | Runs until a signal stops it; being stopped is its normal end | Command |
 | `maySpawn` | May start a child process | Command |
 | `printsDocument` | Prints a document raw on stdout rather than data lines | Command |

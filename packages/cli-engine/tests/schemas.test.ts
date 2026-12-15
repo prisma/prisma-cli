@@ -247,6 +247,7 @@ describe("open sets", () => {
           maySpawn: false,
           printsDocument: false,
           takesSharedFlags: true,
+          promisedEvents: [],
           flags: [
             {
               name: "--x",
