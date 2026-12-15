@@ -255,6 +255,61 @@ Names in the results of Composer's commands (`deploy`, `deploy list`, `dev url`,
 | `version` | The run report's format version, the field readers dispatch on. Distinct from a service's `version{id}` in this repository's results. The report keeps `version`, not the engine's `formatVersion`, because readers of formats 1 and 2 already dispatch on it, so it cannot be renamed | The run report |
 | `outcome`, `failure` | `succeeded` or `failed`; the diagnostic that failed it, in the engine's shape | The run report |
 
+### The ORM's results
+
+Names in the results of the ORM's commands (`contract`, `db`, `migration` and `orm init`), contributed by `@prisma/orm-toolchain`. The ORM owns these names. They are as of the ORM's slice 4 pull request, and may still change in its review. The unit tests here check only this repository's names, above.
+
+| Name | Meaning | Where |
+| --- | --- | --- |
+| `dirName`, `migrationHash` | A migration's folder name and its hash | `migration` commands |
+| `from`, `to` | Two meanings. A migration's two ends, as `migration.json` records them; `from` is absent for a baseline. Also a `status` event's old and new state, and a renamed file's old and new path in `filesRenamed` | `migration` commands, `db migrate`, `orm init`, stream events |
+| `providedInvariants` | The invariants a migration provides | `migration` commands |
+| `operationCount`, `operationsExecuted` | How many operations a migration holds, and how many ran | `migration` commands, `db migrate` |
+| `createdAt`, `appliedAt` | When a migration was created, and applied | `migration list`, `migration status`, `migration log` |
+| `spaceId` | A contract space; also in a diagnostic's `meta`. Flat, not `space{id}`: a contract space appears only as its id | Every command that reports per space |
+| `state` | A space's migration state: `up-to-date`, `pending`, `no-path`, `unsigned`, `unknown`, `signature-not-in-graph` | `migration status` |
+| `currentContract`, `targetContract` | The contract the database has, and the one it is moving to | `migration status` |
+| `status` | A migration's state: `applied` or `pending` | `migration status` |
+| `policyDifferences{setting, declared, inForce}` | A policy whose declared value differs from the one in force | `migration status` |
+| `target{familyId, id}` | The database target | `contract`, `db`, `migration` commands |
+| `ref{name, hash, invariants, policies}` | A ref; `policies` when it has any. Commands that report only the name give `ref{name}` | `db`, `migration` commands |
+| `refs` | An array of refs, or of ref names on a migration or contract | `migration` commands, `migration graph` |
+| `advancedRef{name, hash}`, `plannedAdvanceRef{name, hash}` | The ref a command moved, or would move | `db migrate`, `migration plan` |
+| `advancedRefs{spaceId, name, hash}` | The refs a command moved, one per space | `db migrate` |
+| `policies` | `change`, `dataProtection.dataLoss`, `dataProtection.accessWidening`; each undeclared one left out | `db`, `migration` commands |
+| `changes{setting, before, after, effect}` | Policy changes; `effect` is `tightens`, `loosens` or `unchanged` | `db sign`, `db migrate` |
+| `databasePoliciesUpdated` | Whether the database's policies were updated | `db sign`, `db migrate` |
+| `mode` | `plan` or `apply`; in `db verify`, `full`, `signature-only` or `schema-only` | `db` commands, `db verify` |
+| `outcome` | `db verify`: `match`, `signature-mismatch`, `schema-drift`. `migration check`: `passed`, `failed`. Each `db sign` space: an open set | `db verify`, `migration check`, `db sign` |
+| `schemaVerification`, `strict`, `issues`, `warnings`, `unclaimed`, `missingCodecs`, `codecCoverageSkipped` | Whether the schema was verified (`performed` or `skipped`), the strict setting, each space's issues and warnings, what no space claims, codecs missing, and whether codec coverage was skipped | `db verify` |
+| `path`, `expected`, `actual`, `dependsOn`, `explanation{cause, notProvided}` | A schema issue: where, what was expected and found, what it depends on, and why | `db verify` |
+| `signature{storageHash, profileHash, targetId}` | A database's signature; `profileHash` when present, and in `db verify` `targetId` when it names another target. `targetId` stays flat: a signature's target appears only as its id | `db` commands |
+| `signatureHash`, `previous` | A signature's hash, and the signature before | `db sign`, `migration` commands |
+| `plan{destination, operations, preview}` | What a command would do | `db update`, `db migrate`, `migration plan` |
+| `execution{operationsPlanned, operationsExecuted}` | What it did | `db update`, `db migrate` |
+| `perSpace{spaceId, kind, operations, signature}` | The plan for each space | `db migrate`, `migration plan` |
+| `pathDecision{from, to, alternativeCount, ref, requiredInvariants, satisfiedInvariants, selectedPath}` | How the migration path was chosen; `from` absent from a baseline | `db migrate`, `migration plan` |
+| `operations{id, label, operationClass}` | Operations; `label` is text for people, not promised; `operationClass` is an open set | `db update`, `db migrate`, `migration plan` |
+| `statements{text, language}` | The statements a plan previews, in `preview`; `language` is the database family's own name | `db update`, `db migrate`, `migration plan` |
+| `appliedStatements{verb, statement, operationIndexes}` | Statements applied | `db update`, `migration plan` |
+| `temporaryValues{field, value}` | Values used to fill a column for the change | `db update`, `migration plan` |
+| `dataLoss`, `accessChanges` | `operationIndex`, `subject`, `text`, `answered`, `answeredBy`, `removedNamespace`, `loss` | `db update`, `migration plan` |
+| `permitted`, `removedNamespaces`, `addedNamespaces` | Whether the change was permitted, and the namespaces removed and added | `db update`, `migration plan` |
+| `changedStorageEntities{plane, namespaceId, entityKind, entityName}` | What changed in storage | `db update`, `migration plan` |
+| `noOp`, `path`, `baselinePath`, `emittedExtensionDirs`, `baselineOperations`, `pendingPlaceholders`, `placeholderPaths`, `fromDefaulted` | What `migration plan` wrote: the migration's path, the baseline's, and the placeholders'; and whether `from` was defaulted. `dirName` is a migration folder's name; these hold paths | `migration plan` |
+| `files{json, dts}`, `pinnedFiles` | The contract files written, and the pinned files | `contract` commands |
+| `rewrittenSnapshot{path, previousProfileHash, profileHash}` | A snapshot the command rewrote | `contract` commands |
+| `psl` | `path` or `text` of the schema | `contract` commands |
+| `sourcePaths`, `sourceSettings{defaultControlPolicy}`, `formatted`, `paths` | The files the contract came from (`contract print`), its settings, whether it was formatted, and the paths | `contract` commands |
+| `schema` | The database's schema, as the database family's own tree. Not promised | `db schema` |
+| `targetPackage{name, shortName}`, `authoring`, `schemaPath` | The target package, how the contract is written, and the schema file | `orm init` |
+| `filesWritten`, `filesDeleted`, `filesRenamed{from, to}` | Files `orm init` changed | `orm init` |
+| `packagesInstalled{status, deps, devDeps, requiredPeers}` | Packages installed; `requiredPeers` with `name`, `version`, `outcome` | `orm init` |
+| `contractEmitted` | Whether the contract was emitted | `orm init` |
+| `prisma7{schemaPath, configRenamedTo, scriptsRewritten, packagesMoved}` | What `orm init` changed in a Prisma 7 project | `orm init` |
+| `contracts{storageHash, refs}`, `dot` | The migration graph's contracts, and the graph in DOT | `migration graph` |
+| `records` | The log's records | `migration log` |
+
 ## Data lines
 
 Data lines are not JSON, but scripts read them, so their conventions are listed here too; the rules are in [output conventions](../product/output-conventions.md#data-lines). Fields are separated by a tab. In each field the engine writes a backslash as `\\`, a tab as `\t`, a newline as `\n` and a carriage return as `\r`, and an absent value as an empty field.
