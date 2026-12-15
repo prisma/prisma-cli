@@ -1,4 +1,5 @@
 /** The `bucket delete` command. */
+
 import {
   type Block,
   defineCommand,
@@ -10,6 +11,8 @@ import {
   type AddressMatch,
   describeEnvironment,
 } from "../../lib/address/address";
+import type { BucketDeleteJson } from "../../presenters/bucket";
+import { outputSchemaFor } from "../../result-schemas";
 import type { BucketDeleteResult } from "../../types/bucket";
 import {
   bucketPositional,
@@ -30,7 +33,7 @@ function consentQuestion(
 function deletePresentations(result: BucketDeleteResult): Presentations {
   return {
     stdout: noDataLines("A delete has no data; its exit code is the result."),
-    json: () => result,
+    json: (): BucketDeleteJson => result,
     next: () => [],
     human: (): Block[] => [
       { kind: "summary", status: "ok", text: "Deleting object-store bucket." },
@@ -44,6 +47,7 @@ function deletePresentations(result: BucketDeleteResult): Presentations {
 }
 
 export const bucketDeleteCommand = defineCommand({
+  outputSchema: outputSchemaFor("bucket delete"),
   args: { positionals: { bucketId: bucketPositional } },
   help: {
     summary: "Delete a bucket and all its access keys",

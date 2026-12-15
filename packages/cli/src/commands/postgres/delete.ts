@@ -12,6 +12,7 @@ import {
   describeEnvironment,
 } from "../../lib/address/address";
 import { serializeDatabaseDelete } from "../../presenters/database";
+import { outputSchemaFor } from "../../result-schemas";
 import type { DatabaseDeleteResult } from "../../types/database";
 import {
   branchFlag,
@@ -53,6 +54,7 @@ function deletePresentations(result: DatabaseDeleteResult): Presentations {
 }
 
 export const postgresDeleteCommand = defineCommand({
+  outputSchema: outputSchemaFor("postgres delete"),
   args: {
     positionals: { database: databasePositional },
     flags: { project: projectFlag, branch: branchFlag },

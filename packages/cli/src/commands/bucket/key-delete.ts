@@ -1,4 +1,5 @@
 /** The `bucket key delete` command. */
+
 import {
   type Block,
   defineCommand,
@@ -8,6 +9,8 @@ import {
 } from "@prisma/cli-engine";
 import { CliStructuredError, ok } from "@prisma/cli-engine/protocol";
 import { CLI_NAME } from "../../cli-name";
+import type { BucketKeyDeleteJson } from "../../presenters/bucket";
+import { outputSchemaFor } from "../../result-schemas";
 import type { BucketKeyDeleteResult } from "../../types/bucket";
 import {
   bucketPositional,
@@ -18,7 +21,7 @@ import {
 function deletePresentations(result: BucketKeyDeleteResult): Presentations {
   return {
     stdout: noDataLines("A delete has no data; its exit code is the result."),
-    json: () => result,
+    json: (): BucketKeyDeleteJson => result,
     next: () => [],
     human: (): Block[] => [
       { kind: "summary", status: "ok", text: "Deleting bucket access key." },
@@ -29,6 +32,7 @@ function deletePresentations(result: BucketKeyDeleteResult): Presentations {
 }
 
 export const bucketKeyDeleteCommand = defineCommand({
+  outputSchema: outputSchemaFor("bucket key delete"),
   args: {
     positionals: {
       bucketId: bucketPositional,

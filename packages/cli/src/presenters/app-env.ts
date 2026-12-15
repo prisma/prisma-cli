@@ -6,6 +6,7 @@ import type {
   EnvUpdateResult,
   EnvVariableMetadata,
 } from "../types/app-env";
+import type { ProjectRef } from "../types/project";
 
 export function scopeLabel(scope: EnvScopeDescriptor): string {
   if (scope.kind === "role") {
@@ -66,10 +67,32 @@ function variableOutput(variable: EnvVariableMetadata): EnvVariableOutput {
   return { ...variable, scope: envScopeOutput(variable.scope) };
 }
 
+export interface EnvListJson {
+  context: { project: ProjectRef; scope: EnvScopeOutput };
+  items: EnvVariableOutput[];
+  count: number;
+}
+
+/** `project env add` and `update`. */
+export interface EnvWriteJson {
+  project: ProjectRef;
+  scope: EnvScopeOutput;
+  /** The variables written: one without `--file`. */
+  variables: EnvVariableOutput[];
+  /** The dotenv file the variables came from; only with `--file`. */
+  file?: { path: string; count: number };
+}
+
+export interface EnvDeleteJson {
+  project: ProjectRef;
+  /** The variable deleted. */
+  variable: { id: string; key: string; scope: EnvScopeOutput };
+}
+
 /** `project env list --json`: a list, in the shape every list has. Its
  *  `context` is the project and the scope the variables were listed
  *  from. */
-export function serializeEnvList(result: EnvListResult) {
+export function serializeEnvList(result: EnvListResult): EnvListJson {
   return {
     context: {
       project: result.project,
@@ -82,7 +105,9 @@ export function serializeEnvList(result: EnvListResult) {
 
 /** `project env add` and `update`: one shape, with or without `--file`.
  *  `file` is there only when the variables came from one. */
-export function serializeEnvWrite(result: EnvAddResult | EnvUpdateResult) {
+export function serializeEnvWrite(
+  result: EnvAddResult | EnvUpdateResult,
+): EnvWriteJson {
   const variables =
     result.variables ??
     (result.variable === undefined ? [] : [result.variable]);
@@ -94,7 +119,7 @@ export function serializeEnvWrite(result: EnvAddResult | EnvUpdateResult) {
   };
 }
 
-export function serializeEnvDelete(result: EnvRmResult) {
+export function serializeEnvDelete(result: EnvRmResult): EnvDeleteJson {
   return {
     project: result.project,
     variable: {

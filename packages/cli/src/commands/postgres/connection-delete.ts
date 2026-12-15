@@ -1,4 +1,5 @@
 /** The `postgres connection delete` command. */
+
 import {
   type Block,
   defineCommand,
@@ -7,6 +8,8 @@ import {
 } from "@prisma/cli-engine";
 import { CliStructuredError, ok } from "@prisma/cli-engine/protocol";
 import { CLI_NAME } from "../../cli-name";
+import type { ConnectionDeleteJson } from "../../presenters/database";
+import { outputSchemaFor } from "../../result-schemas";
 import type { DatabaseConnectionDeleteResult } from "../../types/database";
 import { resolvePostgresProviderOnly } from "./context";
 
@@ -14,6 +17,7 @@ const CONSENT_QUESTION =
   "Deleting this database connection is destructive and requires the exact id.";
 
 export const postgresConnectionDeleteCommand = defineCommand({
+  outputSchema: outputSchemaFor("postgres connection delete"),
   args: {
     positionals: {
       connection: positional.string({
@@ -81,7 +85,7 @@ export const postgresConnectionDeleteCommand = defineCommand({
           stdout: noDataLines(
             "A delete has no data; its exit code is the result.",
           ),
-          json: () => ({ connection: result.connection }),
+          json: (): ConnectionDeleteJson => ({ connection: result.connection }),
           next: () => [],
         },
       ),

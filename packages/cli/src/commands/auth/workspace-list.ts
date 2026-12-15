@@ -1,4 +1,5 @@
 /** The `auth workspace list` command. */
+
 import {
   defineCommand,
   type Presentations,
@@ -8,6 +9,7 @@ import { type NextAction, ok } from "@prisma/cli-engine/protocol";
 import { sessionsForDisplay } from "../../auth/credential-manager";
 import { environmentCredentialInForce } from "../../auth/service-token";
 import { CLI_NAME } from "../../cli-name";
+import { outputSchemaFor } from "../../result-schemas";
 import { ENVIRONMENT_CREDENTIAL_NOTICE } from "./credential-card";
 import {
   type SessionUser,
@@ -38,15 +40,27 @@ export interface WorkspaceListItem {
   readonly expiresAt?: string;
 }
 
-export function serializeWorkspaceList(result: WorkspaceListResult) {
+/** What `auth workspace list` prints under `--json`. */
+export interface WorkspaceListJson {
+  /** The sessions are this machine's; nothing scopes the list. */
+  context: object;
+  /** Whether a PRISMA_SERVICE_TOKEN credential overrides the sessions. */
+  environmentCredentialInForce: boolean;
+  /** The workspace commands use now; left out when none is selected. */
+  currentWorkspace?: SessionWorkspace;
+  items: WorkspaceListItem[];
+  count: number;
+}
+
+export function serializeWorkspaceList(
+  result: WorkspaceListResult,
+): WorkspaceListJson {
   const current = result.sessions.find(
     (session) => session.workspaceId === result.selectedWorkspaceId,
   );
   return {
     context: {},
-    /** Whether a PRISMA_SERVICE_TOKEN credential overrides the sessions. */
     environmentCredentialInForce: result.environmentCredentialInForce,
-    /** The workspace commands use now; left out when none is selected. */
     currentWorkspace:
       current === undefined ? undefined : sessionWorkspace(current),
     items: result.sessions.map(
@@ -108,6 +122,7 @@ function listPresentations(result: WorkspaceListResult): Presentations {
 }
 
 export const authWorkspaceListCommand = defineCommand({
+  outputSchema: outputSchemaFor("auth workspace list"),
   managesCredentials: true,
   help: {
     summary: "List your workspace sessions",

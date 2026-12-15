@@ -6,6 +6,7 @@ import { writeSkillsCheckDisabled } from "../../lib/skills/opt-out";
 import type { InstalledSourcePackage } from "../../lib/skills/status";
 import { readSkillsStatus } from "../../lib/skills/status";
 import { type RefusedSkill, syncSkills } from "../../lib/skills/sync";
+import { outputSchemaFor } from "../../result-schemas";
 import {
   anchoredSkills,
   skillsConfigSection,
@@ -85,6 +86,7 @@ function bothSwitchesError(): CliStructuredError {
 }
 
 export const skillsSyncCommand = defineCommand({
+  outputSchema: outputSchemaFor("skills sync"),
   help: {
     summary:
       "Copy the AI-agent instruction files (skills) from installed Prisma packages into this project",

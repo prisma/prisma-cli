@@ -3,11 +3,13 @@
 import { defineCommand, flag } from "@prisma/cli-engine";
 import { ok } from "@prisma/cli-engine/protocol";
 import { serializeBucketCreate } from "../../presenters/bucket";
+import { outputSchemaFor } from "../../result-schemas";
 import type { BucketCreateResult } from "../../types/bucket";
 import { branchFlag, projectFlag, resolveBucketContext } from "./context";
 import { bucketTargetLabel } from "./presentation";
 
 export const bucketCreateCommand = defineCommand({
+  outputSchema: outputSchemaFor("bucket create"),
   args: {
     flags: {
       name: flag.string({
