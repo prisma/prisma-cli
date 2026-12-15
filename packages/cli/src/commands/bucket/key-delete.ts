@@ -69,7 +69,10 @@ export const bucketKeyDeleteCommand = defineCommand({
       signal: ctx.signal,
     });
 
-    const result: BucketKeyDeleteResult = { key: { id: keyId } };
+    const result: BucketKeyDeleteResult = {
+      key: { id: keyId },
+      bucket: { id: bucketId },
+    };
     return ok(ctx.present({ data: result }, deletePresentations(result)));
   },
 });

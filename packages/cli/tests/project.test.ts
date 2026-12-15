@@ -374,6 +374,37 @@ describe("prisma project show", () => {
     ]);
   });
 
+  it("prints one result shape in --json, with the setup suggestion only when unlinked", async () => {
+    const unlinked = await makeCli(fakeClient()).run(
+      ["project", "show", "--json"],
+      { cwd: await tempCwd() },
+    );
+    const unboundResult = JSON.parse(unlinked.stdout).result;
+    expect(unboundResult).toMatchObject({
+      workspace: { id: "ws_1", name: "Acme Inc" },
+      project: null,
+      resolution: { projectSource: "unbound" },
+      setup: {
+        suggestedProjectName: expect.any(String),
+        suggestedProjectNameSource: "directory-name",
+        candidates: [],
+      },
+    });
+    expect(unboundResult).not.toHaveProperty("recoveryCommands");
+    expect(unboundResult).not.toHaveProperty("localBinding");
+
+    const linked = await makeCli(fakeClient()).run(
+      ["project", "show", "--json"],
+      { cwd: await tempCwd({ workspaceId: "ws_1", projectId: "proj_1" }) },
+    );
+    const boundResult = JSON.parse(linked.stdout).result;
+    expect(boundResult).toMatchObject({
+      project: { id: "proj_1", name: "Billing" },
+      resolution: { projectSource: "local-pin" },
+    });
+    expect(boundResult).not.toHaveProperty("setup");
+  });
+
   it("treats an unlinked directory as a success with setup next actions", async () => {
     const cwd = await tempCwd();
     const result = await makeCli(fakeClient()).run(["project", "show"], {
@@ -537,7 +568,7 @@ describe("prisma project create", () => {
     expect(result.exitCode).toBe(0);
     expect(result.presented?.data).toMatchObject({
       project: { id: "proj_new", name: "my-app" },
-      localPin: { path: ".prisma/local.json", written: true },
+      localPin: { path: ".prisma/local.json" },
       action: "created",
     });
     expect(blocks(result.presented)).toEqual([
@@ -681,7 +712,7 @@ describe("prisma project create", () => {
       result: {
         workspace: { id: WORKSPACE_ID, name: "Acme Inc" },
         project: { id: "proj_new", name: "my-app" },
-        localPin: { path: ".prisma/local.json", written: true },
+        localPin: { path: ".prisma/local.json" },
         action: "created",
       },
       nextActions: [
@@ -1651,7 +1682,7 @@ describe("prisma project env add", () => {
       result: {
         project: { id: "proj_1", name: "Billing" },
         scope: { kind: "role", role: "production" },
-        variable: { key: "STRIPE_KEY", isManagedBySystem: false },
+        variables: [{ key: "STRIPE_KEY", isManagedBySystem: false }],
       },
     });
   });
@@ -1813,7 +1844,7 @@ describe("prisma project env update", () => {
       commandId: "project.env.update",
       result: {
         project: { id: "proj_1", name: "Billing" },
-        variable: { key: "STRIPE_KEY" },
+        variables: [{ key: "STRIPE_KEY" }],
       },
     });
   });
@@ -2315,8 +2346,10 @@ describe("prisma project env delete", () => {
       commandId: "project.env.delete",
       result: {
         project: { id: "proj_1", name: "Billing" },
-        scope: { kind: "role", role: "production" },
-        key: "STRIPE_KEY",
+        variable: {
+          key: "STRIPE_KEY",
+          scope: { kind: "role", role: "production" },
+        },
       },
     });
   });

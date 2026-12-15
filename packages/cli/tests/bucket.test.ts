@@ -952,7 +952,7 @@ describe("prisma bucket key delete", () => {
     expect(result.envelope).toMatchObject({
       ok: true,
       commandId: "bucket.key.delete",
-      result: { key: { id: "bkey_1" } },
+      result: { key: { id: "bkey_1" }, bucket: { id: "bkt_1" } },
     });
   });
 

@@ -210,3 +210,16 @@ Every field 3b renamed or removed in a `--json` result, for create-prisma's slic
 - `service version rollback`: gains `liveUrl`.
 - `service delete`: gains `versionsDeleted` (was only `progress` events).
 - `service domain wait`: `hostname`, `status`, `state` → `domain{id, hostname, status}` (`domain.id` was only in `status` events; `state` was always `active`); gains `waitedMs`.
+
+### Dispatch 3: the rest of the rules
+
+- `project show` (**create-prisma** reads `workspace` and `project`, unchanged): one shape. `localBinding` and `recoveryCommands` (the same commands as `nextActions`) removed; `suggestedProjectName`, `suggestedProjectNameSource`, `candidates` move into `setup`, there only when the directory is not linked. `project` is still `null` when unlinked.
+- `project create`, `link`: `localPin.written` (always `true`) removed.
+- `project env add`, `update`: one shape with or without `--file`: `variable` → `variables` (one entry without `--file`); `file` only with `--file`.
+- `project env delete`: `scope`, `key` → `variable{id, key, scope}`.
+- `postgres delete`: `database` holds `{id, name}` only.
+- `bucket key delete`: gains `bucket{id}`.
+- `service delete`, `service version delete`: `deleted` (always `true`) removed.
+- `service domain delete`: `hostname` → `domain{hostname}`; `deleted` removed.
+
+Kept, under rule 2: `build list` `errorMessage` and the domain's `failureReason`, `dnsDetail` and `heldBy.message` are the platform's text for people, passed on and documented as not promised; `feedback` `context` is what was sent with the feedback; `project rename` `previousName` is data (the name before).

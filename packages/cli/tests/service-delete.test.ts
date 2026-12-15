@@ -109,6 +109,7 @@ describe("prisma service delete", () => {
       service: { id: "svc_1", name: "hello-world" },
       versionsDeleted: 2,
     });
+    expect(frame.result).not.toHaveProperty("deleted");
   });
 
   it("settles a mistyped consent token as the engine mismatch error", async () => {
@@ -187,7 +188,10 @@ describe("prisma service delete", () => {
       throw new Error("expected a completed envelope");
     }
     expect(frame.commandId).toBe("service.delete");
-    expect(frame.result).toMatchObject({ deleted: true });
+    expect(frame.result).toMatchObject({
+      service: { id: "svc_1", name: "hello-world" },
+    });
+    expect(frame.result).not.toHaveProperty("deleted");
   });
 
   it("refuses a --confirm value that is not the service name", async () => {

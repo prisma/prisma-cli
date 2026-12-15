@@ -1,4 +1,9 @@
-import type { EnvListResult, EnvScopeDescriptor } from "../types/app-env";
+import type {
+  EnvAddResult,
+  EnvListResult,
+  EnvScopeDescriptor,
+  EnvUpdateResult,
+} from "../types/app-env";
 
 export function scopeLabel(scope: EnvScopeDescriptor): string {
   if (scope.kind === "role") {
@@ -34,5 +39,18 @@ export function serializeEnvList(result: EnvListResult) {
     },
     items: result.variables,
     count: result.variables.length,
+  };
+}
+
+/** `project env add` and `update`: one shape, with or without `--file`.
+ *  `file` is there only when the variables came from one. */
+export function serializeEnvWrite(result: EnvAddResult | EnvUpdateResult) {
+  return {
+    project: result.project,
+    scope: result.scope,
+    variables:
+      result.variables ??
+      (result.variable === undefined ? [] : [result.variable]),
+    file: result.file,
   };
 }

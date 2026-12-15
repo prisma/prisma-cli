@@ -21,6 +21,7 @@ import {
 import { runEnvAddFile } from "../../controllers/app-env-file";
 import { formatScopeLabel } from "../../lib/app/env-config";
 import { runCommand, userChoice } from "../../lib/app/env-errors";
+import { serializeEnvWrite } from "../../presenters/app-env";
 import type { EnvAddResult, EnvSingleWriteResult } from "../../types/app-env";
 import { projectRef } from "../../types/project";
 import { operationContext } from "./context";
@@ -41,7 +42,7 @@ const TITLE = "Setting a new environment variable.";
 function singlePresentations(result: EnvSingleWriteResult): Presentations {
   return {
     stdout: () => [[result.variable.id]],
-    json: () => result,
+    json: () => serializeEnvWrite(result),
     next: () => [],
     human: (): Block[] => [
       { kind: "summary", status: "info", text: TITLE },

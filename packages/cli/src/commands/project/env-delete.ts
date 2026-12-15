@@ -39,8 +39,8 @@ function deletePresentations(result: EnvRmResult): Presentations {
         kind: "fields",
         rows: [
           { label: "project", value: result.project.id },
-          { label: "scope", value: scopeLabel(result.scope) },
-          { label: "key", value: result.key },
+          { label: "scope", value: scopeLabel(result.variable.scope) },
+          { label: "key", value: result.variable.key },
         ],
       },
     ],
@@ -120,8 +120,7 @@ export const projectEnvDeleteCommand = defineCommand({
 
     const result: EnvRmResult = {
       project: projectRef(verboseContext.project),
-      scope: resolved.descriptor,
-      key,
+      variable: { id: existing.id, key, scope: resolved.descriptor },
     };
     return ok(ctx.present({ data: result }, deletePresentations(result)));
   },

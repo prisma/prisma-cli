@@ -3,6 +3,7 @@ import type {
   ProjectListOutput,
   ProjectListResult,
   ProjectSetupResult,
+  ProjectShowResult,
 } from "../types/project";
 
 export function serializeProjectList(
@@ -13,6 +14,32 @@ export function serializeProjectList(
     items: result.projects,
     count: result.projects.length,
     localBinding: result.localBinding,
+  };
+}
+
+/**
+ * `project show --json`: one shape whether or not the directory is
+ * linked. `project` is `null` when it is not (create-prisma reads `null`
+ * there until it accepts an absent field), and only then is `setup`
+ * there, with what `project create` or `project link` would use.
+ */
+export function serializeProjectShow(result: ProjectShowResult) {
+  if (result.project !== null) {
+    return {
+      workspace: result.workspace,
+      project: result.project,
+      resolution: result.resolution,
+    };
+  }
+  return {
+    workspace: result.workspace,
+    project: null,
+    resolution: result.resolution,
+    setup: {
+      suggestedProjectName: result.suggestedProjectName,
+      suggestedProjectNameSource: result.suggestedProjectNameSource,
+      candidates: result.candidates,
+    },
   };
 }
 

@@ -123,7 +123,7 @@ The `result` of `prisma --help --json`.
 | `maySpawn` | May start a child process | Command |
 | `printsDocument` | Prints a document raw on stdout rather than data lines | Command |
 | `takesSharedFlags` | Takes the `sharedFlags`. `false` for a server command | Command |
-| `outputSchema` | The JSON Schema file of the command's result, as the owning package exports it, such as `@prisma/orm-toolchain/cli/init-output.schema.json` | Command, when declared |
+| `outputSchema` | The JSON Schema file of the command's result, as the owning package exports it, such as `@prisma/orm-toolchain/cli/orm-init-output.schema.json`. The file is named after the command's whole path, joined by hyphens, so `orm init` and `db init` cannot clash | Command, when declared |
 | `flags` | The command's own flags | Command |
 | `positionals` | The command's positional arguments, in order | Command |
 | `exitCodes` | The codes from 4 to 99 the command declares: `code` and `meaning` | Command |
@@ -148,6 +148,8 @@ The `result` a command prints. These rules hold for every command, and the names
 - **A list** is `{ context, items, count }`. `items` holds the listed resources, each with all its fields: `id`, `name` where it has one, and the rest. `count` is the number of items. Fields about the list as a whole, such as `hasMore`, sit beside them.
 - **What a list is of goes in `context`**: the parent resources that scope it, each as an object with `id` and `name` (`context.project`, `context.workspace`, `context.database`, `context.service`, `context.bucket`), and the branch as `context.branch`.
 - **A result about one resource** names its parents at the top level beside it: `project`, `branch`, `service`, `database`. The same objects, in the same shape, as a list's `context`.
+- **A delete names what it deleted** as an object (`database{id, name}`, `domain{hostname}`) beside its parents, and nothing more. Its exit code is its result, so it has no `deleted` field.
+- **A result holds data.** Text the platform writes for people, such as a build's `errorMessage` or a domain's `failureReason`, is passed on, and its schema marks it as help text: not promised.
 - **A value that is absent is left out.** No field is ever `null`. A field that may be absent is listed as optional in the command's schema. Two exceptions, until create-prisma reads an absent field: `auth whoami` and `project show` still write `null`.
 - **A set of values the Management API owns** (a database's, bucket's, build's or version's `status`, a domain's `state`) is a string. Its schema lists the known values in its description, and a reader must expect new ones. A set this CLI owns is closed.
 

@@ -45,6 +45,8 @@ export interface BuildOutput {
   readonly commitSha: string;
   readonly createdAt: string;
   readonly failingStep?: string;
+  /** The platform's explanation of the failure, for people. Not
+   *  promised: its wording may change in any release. */
   readonly errorMessage?: string;
 }
 

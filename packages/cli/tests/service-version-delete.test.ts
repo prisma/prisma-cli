@@ -96,7 +96,8 @@ describe("prisma service version delete", () => {
       throw new Error("expected a completed envelope");
     }
     expect(frame.commandId).toBe("service.version.delete");
-    expect(frame.result).toMatchObject({ deleted: true });
+    expect(frame.result).toMatchObject({ version: { id: "dep_1" } });
+    expect(frame.result).not.toHaveProperty("deleted");
   });
 
   it("refuses a --confirm value that is not the deployment id", async () => {

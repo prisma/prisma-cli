@@ -1772,7 +1772,10 @@ describe("prisma service domain delete", () => {
     if (frame === undefined || !frame.ok) {
       throw new Error("expected a completed envelope");
     }
-    expect(frame.result).toMatchObject({ deleted: true });
+    expect(frame.result).toMatchObject({
+      domain: { hostname: "shop.acme.com" },
+    });
+    expect(frame.result).not.toHaveProperty("deleted");
   });
 
   it("stops at a delete that fails for another reason", async () => {
@@ -1892,9 +1895,9 @@ describe("prisma service domain delete", () => {
     }
     expect(frame.commandId).toBe("service.domain.delete");
     expect(frame.result).toMatchObject({
-      hostname: "shop.acme.com",
-      deleted: true,
+      domain: { hostname: "shop.acme.com" },
     });
+    expect(frame.result).not.toHaveProperty("deleted");
   });
 
   it("still asks interactively when --confirm is present, and takes the typed token", async () => {
@@ -1927,7 +1930,10 @@ describe("prisma service domain delete", () => {
       throw new Error("expected a completed envelope");
     }
     expect(frame.commandId).toBe("service.domain.delete");
-    expect(frame.result).toMatchObject({ deleted: true });
+    expect(frame.result).toMatchObject({
+      domain: { hostname: "shop.acme.com" },
+    });
+    expect(frame.result).not.toHaveProperty("deleted");
   });
 
   it("deletes the domain after interactive consent", async () => {
@@ -1981,9 +1987,9 @@ describe("prisma service domain delete", () => {
     expect(frame.commandId).toBe("service.domain.delete");
     expect(frame.result).toMatchObject({
       ...EXPECTED_OUTPUT_TARGET,
-      hostname: "shop.acme.com",
-      deleted: true,
+      domain: { hostname: "shop.acme.com" },
     });
+    expect(frame.result).not.toHaveProperty("deleted");
   });
 
   it("fails early with the engine sign-in error when unauthenticated", async () => {

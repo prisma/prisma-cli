@@ -51,4 +51,8 @@ export interface BucketKeyDeleteResult {
   key: {
     id: string;
   };
+  /** The bucket the key belonged to. */
+  bucket: {
+    id: string;
+  };
 }

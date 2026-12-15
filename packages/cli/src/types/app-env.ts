@@ -64,6 +64,6 @@ export interface EnvListResult {
 
 export interface EnvRmResult {
   project: ProjectRef;
-  scope: EnvScopeDescriptor;
-  key: string;
+  /** The variable deleted. */
+  variable: { id: string; key: string; scope: EnvScopeDescriptor };
 }

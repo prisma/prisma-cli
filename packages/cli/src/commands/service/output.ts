@@ -257,7 +257,6 @@ export function serializeVersionDelete(result: ServiceVersionDeleteResult) {
   return {
     service: result.service,
     version: { id: result.versionId },
-    deleted: result.deleted,
   };
 }
 
@@ -266,7 +265,6 @@ export function serializeServiceDelete(result: ServiceDeleteResult) {
     project: result.project,
     branch: { name: result.branch } satisfies BranchRef,
     service: result.service,
-    deleted: result.deleted,
     versionsDeleted: result.versionsDeleted,
   };
 }
@@ -289,8 +287,7 @@ export function serializeDomainShow(
 export function serializeDomainDelete(result: ServiceDomainDeleteResult) {
   return {
     ...domainTarget(result),
-    hostname: result.hostname,
-    deleted: result.deleted,
+    domain: { hostname: result.hostname },
   };
 }
 

@@ -22,6 +22,7 @@ import {
 import { runEnvUpdateFile } from "../../controllers/app-env-file";
 import { formatScopeLabel } from "../../lib/app/env-config";
 import { runCommand, userChoice } from "../../lib/app/env-errors";
+import { serializeEnvWrite } from "../../presenters/app-env";
 import type { EnvUpdateResult } from "../../types/app-env";
 import { projectRef } from "../../types/project";
 import { operationContext } from "./context";
@@ -43,7 +44,7 @@ function singlePresentations(result: EnvUpdateResult): Presentations {
     stdout: noDataLines(
       "Replacing a value has no data; the variable keeps its key and id.",
     ),
-    json: () => result,
+    json: () => serializeEnvWrite(result),
     next: () => [],
     human: (): Block[] => [
       { kind: "summary", status: "info", text: TITLE },

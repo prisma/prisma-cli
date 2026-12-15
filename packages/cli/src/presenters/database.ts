@@ -148,10 +148,11 @@ export function serializeDatabaseCreate(
   };
 }
 
+/** A delete names what it deleted and where it was. */
 export function serializeDatabaseDelete(result: DatabaseDeleteResult) {
   return {
     project: project(result),
-    database: databaseOutput(result.database),
+    database: databaseRef(result.database),
   };
 }
 

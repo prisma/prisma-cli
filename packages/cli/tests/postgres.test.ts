@@ -1719,6 +1719,11 @@ describe("prisma postgres delete", () => {
       },
       nextActions: [],
     });
+    // A delete names what it deleted, and nothing more.
+    expect(JSON.parse(result.stdout).result.database).toEqual({
+      id: "db_1",
+      name: "acme-production",
+    });
   });
 
   it("requires credentials", async () => {

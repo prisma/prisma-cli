@@ -93,9 +93,9 @@ export interface ProjectSetupResult {
   workspace: AuthWorkspace;
   project: ProjectSummary;
   directory: string;
+  /** The file that now links the directory to the project. */
   localPin: {
     path: string;
-    written: true;
   };
   action: "created" | "linked";
 }
