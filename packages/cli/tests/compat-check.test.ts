@@ -74,10 +74,10 @@ beforeAll(async () => {
   realList = list as CommandList;
 });
 
-const SCHEMA_PACKAGE_PREFIX = /^prisma\//;
+const SCHEMA_PACKAGE_PREFIX = /^(@prisma\/cli|prisma)\//;
 
 /** Each command's result schema, as the built package publishes it:
- *  `prisma/cli/<file>` is `dist/cli/<file>` here. */
+ *  `<package>/cli/<file>` is `dist/cli/<file>` here. */
 function builtOutputSchemas(list: CommandList): Record<string, JsonSchema> {
   const schemas: Record<string, JsonSchema> = {};
   for (const command of list.commands) {

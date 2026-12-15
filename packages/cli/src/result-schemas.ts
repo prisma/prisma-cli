@@ -75,11 +75,16 @@ export const RESULT_TYPES = {
 
 export type ResultCommandPath = keyof typeof RESULT_TYPES;
 
-/** The package that publishes the schemas under the name commands use:
- *  `prisma`, the package users install, which the compatibility check
- *  installs and resolves schemas from. `@prisma/cli` publishes the same
- *  files under its own name. */
-export const SCHEMA_PACKAGE = "prisma";
+declare const __PRISMA_SCHEMA_PACKAGE__: string | undefined;
+
+/** The package whose schemas outputSchema names: the one this build ships
+ *  in. Both `prisma` and `@prisma/cli` publish the same files, and a user
+ *  who installed one cannot resolve the other's. Each package's build sets
+ *  its own name; unbundled source is `@prisma/cli`'s. */
+export const SCHEMA_PACKAGE: string =
+  typeof __PRISMA_SCHEMA_PACKAGE__ === "string"
+    ? __PRISMA_SCHEMA_PACKAGE__
+    : "@prisma/cli";
 
 /** The schema file's path inside a package: the command's whole path,
  *  joined by hyphens, so `orm init` and `db init` cannot clash. */

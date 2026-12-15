@@ -25,6 +25,8 @@ export default defineConfig([
         "@repo/cli-telemetry",
       ],
     },
+    // The bundled @prisma/cli names this package's schemas in outputSchema.
+    define: { __PRISMA_SCHEMA_PACKAGE__: JSON.stringify("prisma") },
     outDir: "dist",
   },
   // The `prisma/config` subpath for user prisma.config.ts files.

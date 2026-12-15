@@ -3,7 +3,9 @@
  * (scripts/result-schemas-lib.ts), checked for what the compatibility
  * check and readers rely on.
  */
+import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import Ajv2020 from "ajv/dist/2020";
@@ -28,6 +30,30 @@ type Schema = Record<string, unknown>;
 
 const NOT_PROMISED = /Not promised/;
 const DIST_CLI = path.resolve(import.meta.dirname, "../dist/cli");
+const PACKAGES = path.resolve(import.meta.dirname, "../..");
+const BUILDS = [
+  {
+    name: "@prisma/cli",
+    packageDir: path.join(PACKAGES, "cli"),
+    bin: path.join(PACKAGES, "cli/dist/cli.js"),
+  },
+  {
+    name: "prisma",
+    packageDir: path.join(PACKAGES, "prisma"),
+    bin: path.join(PACKAGES, "prisma/dist/prisma.js"),
+  },
+];
+
+function commandListOf(
+  bin: string,
+): { commandPath: string; outputSchema?: string }[] {
+  const stdout = execFileSync(process.execPath, [bin, "--help", "--json"], {
+    cwd: path.dirname(bin),
+    encoding: "utf8",
+  });
+  const lines = stdout.trim().split("\n");
+  return JSON.parse(lines.at(-1) ?? "").result.commands;
+}
 const STRING_ARRAY = /\[\s*((?:"[^"]*"\s*,\s*)*"[^"]*")/g;
 const STRING_LITERAL = /"([^"]*)"/g;
 const COMMAND_WORD = /^[a-z][a-z-]*$/;
@@ -180,6 +206,29 @@ describe("the generated result schemas", () => {
       }
     },
   );
+
+  // Each package's build names itself, so a user who installed only one of
+  // them can resolve every outputSchema its --help --json lists.
+  for (const build of BUILDS) {
+    it.skipIf(!existsSync(build.bin))(
+      `are named from ${build.name} in its own build`,
+      () => {
+        const listed = commandListOf(build.bin).filter(
+          (command) => command.outputSchema !== undefined,
+        );
+        expect(listed.length).toBe(Object.keys(RESULT_TYPES).length);
+        const resolveFrom = createRequire(
+          path.join(build.packageDir, "package.json"),
+        );
+        for (const { commandPath, outputSchema = "" } of listed) {
+          expect(outputSchema, commandPath).toMatch(
+            new RegExp(`^${build.name}/cli/`),
+          );
+          expect(() => resolveFrom.resolve(outputSchema)).not.toThrow();
+        }
+      },
+    );
+  }
 
   it("name each command's schema file in its outputSchema", () => {
     for (const command of Object.keys(RESULT_TYPES) as ResultCommandPath[]) {
