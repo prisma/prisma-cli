@@ -10,6 +10,29 @@ Pass: system design (architect lens), `/drive-code-review` § 3. The code review
 - Model the spec names: prisma/orm's API check. Read from prisma/orm `origin/main` (`af6a0ff51b`): `docs/architecture docs/adrs/ADR 336 - CI finds breaking and accidental API changes against the last release.md`, and the record rules in `packages/9-public/AGENTS.md`.
 - Also read: `docs/architecture/package-structure.md`, `docs/oss/release-automation.md`, `docs/product/output-conventions.md` (open sets), `packages/cli-engine/src/schemas.ts` (how the engine marks open sets), `packages/cli-conformance/src/findings.ts` and `subjects.ts`. The repository has no `.drive/CODE-REVIEW.md`.
 
+## Round 2 (`4301e288..e1a1f6d3`)
+
+Read fresh: `4acaaf6f`, `041bb5bf`, `e1a1f6d3`. Round 1's findings follow this section unchanged, as the record of what was raised.
+
+**Resolved**
+
+- 1: the record's field is `lastRelease`; the spec's Design item 6 and "Done when" describe the expiring record.
+- 2: an unreadable result schema in the current build, or an unreadable engine schema on either side, stops the check with exit code 2 (`readEngineSchemas`, `readOutputSchemas` in `packages/cli/scripts/compat-check-core.ts`). Only an unreadable result schema from the last release stays a recordable `schema-needs-manual-check`, which round 1 accepted.
+- 3: ADR 0008's Status paragraph lists the amendment; the maturity sentence no longer implies the promise applies, and says the check uses only the declared level, not the package's.
+- 4: the ADR no longer promises reuse to the ORM and Composer; `renderCompat` no longer names the record file (record advice is rendered in the script); `highestRelease` is gone from the shared module; the module header says why it does not use `Finding`; the package description and `package-structure.md` are updated.
+- 5: entries match on subject, kind, place, and old and new values; `release-automation.md` says an entry covers exactly one break.
+- 6: the last release is the newest published `prisma` that is not a dev or integration build and is at or below the version being built (`lastReleaseOf`), which is the ORM's rule in substance.
+- 7: `release-automation.md` says who records a product's breaks, and how to repair `main` when a release lands between a pull request's check and its merge.
+- 8: every `enum` and `const` is closed; an open set is a string with no `enum`, as the engine's are. The phrase match is gone.
+- 9: `command` is `subject` in the finding and the record.
+- 10: the gathered list is validated against `command-list.schema.json` with ajv, and `packages/cli/tests/compat-check.test.ts` compares the real current list with itself and asserts more than 50 commands and no findings.
+
+New code since round 1 (`positional-no-longer-variadic`, `schema-variant-split-out`, the `pattern` comparison, `levelOf` treating an unknown level as GA, a new flag under a below-GA command counting as below GA) fits the existing typology and raises no system-design concern.
+
+**Remaining**
+
+- **R2-1. The spec still contradicts the build in two places.** Design item 4 still says a closed set is "an `enum` without the open-set marker the engine's schemas use"; the check now treats every `enum` as closed and has no marker. Design item 7 still says the comparison lives in `@repo/cli-conformance` "so the ORM and Composer can run it over their own commands later", the promise the ADR dropped. Fix: item 4, "adds a value to an `enum` or `const` (every one is a closed set; an open set is a string with no `enum`)"; item 7, drop the reuse clause or say the package is unpublished. The decision on how a command marks a set of its own open (ADR 0008 rule 6: "A command may mark a set of its own open") now has an answer in code only; one sentence in ADR 0008's rule 6 or in output conventions ("an open set is a string with no `enum`; its known values are listed in its description") would put it where slices 3 to 5 will look.
+
 ## What the branch adds
 
 A new concept: **the record of breaks made on purpose** (`packages/cli/cli-breaks.json`), and a CI job that compares what `prisma` promises scripts (command list, engine schemas, each command's result schema) with the last published `prisma`. A difference is sorted into one of five statuses: breaking, needs a person to check, recorded, below GA, compatible. The first two fail the job.
@@ -133,6 +156,10 @@ Two cheap checks would close this, and neither needs the network:
 - Whether `release-automation.md`'s new section is clear to a contributor recording their first break: a documentation reader review.
 
 ## Summary
+
+Round 2: findings 1 to 10 are resolved. R2-1 (spec items 4 and 7 out of date; open-set convention not yet written in the ADR or output conventions) remains.
+
+Round 1:
 
 | # | Finding | Kind |
 | --- | --- | --- |
