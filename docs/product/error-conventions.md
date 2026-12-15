@@ -219,12 +219,14 @@ Every command uses these process exit codes. They are part of what a script may 
 | 2 | The command could not do its job: bad usage, bad config, a refusal, an error from a database or service |
 | 3 | A prompt was cancelled (`CLI.PROMPT_CANCELLED`) |
 | 4 to 99 | An outcome the command declares in its definition's `exitCodes`. It may be a finding (`ok: true`, such as `db verify` finding drift) or a failure of its own (`ok: false`, such as `orm init` failing to install packages) |
-| 130, 143 | Stopped by SIGINT (130) or SIGTERM (143). For a command that runs until stopped, such as `studio`, this is its normal end and the envelope says `ok: true`. Any other command stopped this way reports `ok: false` with `CLI.ABORTED`, even when its handler caught the signal and returned |
+| 130, 143 | Stopped by SIGINT (130) or SIGTERM (143). For a command that runs until stopped, such as `studio`, this is its normal end and the envelope says `ok: true`; if it fails while shutting down, the envelope says `ok: false` with its own error, and the code is still 130 or 143. Any other command stopped this way reports `ok: false` with `CLI.ABORTED`, whatever its handler did afterwards: a failure it reported after the signal is kept in `diagnostics`, and a plain exception thrown after it is kept there as `CLI.INTERNAL_ERROR` |
 | the child's code | A command that starts a child process, when the child fails: `CLI.CHILD_PROCESS_FAILED`, with the child's `exitCode` and `signal` in `error.meta`. The child's code can be any number, so a reader branches on the error code, not the number |
 
 A failure gets a code of its own from 4 to 99 only when a script would act on it differently from other failures, for example by retrying an install; any other failure exits 2. A diagnostic of severity `error` always comes with a non-zero exit code. The command list (`prisma --help --json`) shows each command's declared codes.
 
 A cancelled prompt exits 3, not 130: the user declined to answer, and the run did not receive a signal. A SIGTERM that arrives while a prompt waits for input still ends the run as a signal, with exit code 143 and `CLI.PROMPT_CANCELLED`. Agents and CI branch on the structured code (`CLI.PROMPT_CANCELLED`, `CLI.ABORTED`) as well as the exit code.
+
+The envelope's `exitCode` is always the process's exit code. A second signal while a child process owns the terminal makes the process exit once the run has settled, with the code the run settled. A second SIGINT or SIGTERM with no child running ends the run at once, with exit code 130 or 143 and no envelope.
 
 ## Production Safety
 

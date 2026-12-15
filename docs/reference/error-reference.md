@@ -140,7 +140,7 @@ A Management API request made by `prisma build list` or `prisma build logs` fail
 
 ### CLI.ABORTED
 
-A command that does not run until stopped was stopped by a signal before it finished its job. When SIGINT or SIGTERM was delivered, the run reports this code with exit code 130 or 143, even when the handler caught the signal and returned a result, or failed afterwards; that later failure travels in `diagnostics`. A command that runs until stopped (a session command such as `studio`, or a result command declared `runsUntilStopped`) never reports this code for a signal: being stopped is its normal end, and its envelope says `ok: true` with 130 or 143. A thrown abort with no recorded signal (an engine-internal abort) reports this code with exit code 3. Meta: none.
+A command that does not run until stopped was stopped by a signal before it finished its job. When SIGINT or SIGTERM was delivered, the run reports this code with exit code 130 or 143, whatever the handler did afterwards: it may have caught the signal and returned a result, or failed. A failure it reported after the signal travels in `diagnostics`, and a plain exception thrown after it travels there as `CLI.INTERNAL_ERROR`. A command that runs until stopped (a session command such as `studio`, or a result command declared `runsUntilStopped`) never reports this code for a signal: being stopped is its normal end, and its envelope says `ok: true` with 130 or 143; if it fails while shutting down, it reports its own error with `ok: false`, still with 130 or 143. A thrown abort with no recorded signal (an engine-internal abort) reports this code with exit code 3. Meta: none.
 
 ### CLI.AUTH_SERVICE_ERROR
 
@@ -226,7 +226,7 @@ The session is not interactive (no TTY stdin, CI, or `--no-interactive`) and the
 
 ### CLI.INTERNAL_ERROR
 
-A bug, not a user error: a non-structured throw from a handler, an engine invariant violation (undocumented exit code, malformed result, a line of fields from a command that declares `printsDocument`), or a stricli internal failure that never settled. The summary is the first line of the underlying error message. Exits 1, the taxonomy's bug code, rather than the usual 2. Meta: none.
+A bug, not a user error: a non-structured throw from a handler, an engine invariant violation (undocumented exit code, malformed result, a line of fields from a command that declares `printsDocument`), or a stricli internal failure that never settled. The summary is the first line of the underlying error message. Exits 1, the taxonomy's bug code, rather than the usual 2. After a signal has stopped a result command, the run reports `CLI.ABORTED` instead and keeps this error in `diagnostics`; a command that runs until stopped and hits a bug while shutting down after a signal reports this code with 130 or 143. Meta: none.
 
 ### CLI.INVALID_ARGUMENTS
 

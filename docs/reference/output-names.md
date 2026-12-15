@@ -8,7 +8,7 @@ How to use it:
 - A command that reports a concept not listed here adds the name in the same change. Take the name from the type in the code that owns the concept.
 - When two commands, or two repositories, want different names for one concept, or one name for two concepts, settle it here first, then change the commands.
 
-The engine's own names come first. They are kept by `@prisma/cli-engine` and published as JSON Schemas from `@prisma/cli-engine/schemas` (see [output conventions](../product/output-conventions.md#the-command-list-and-json-schemas)). A reader must ignore fields it does not know, because a later 8.x release may add one.
+The engine's own names come first. They are kept by `@prisma/cli-engine` and published as JSON Schema files under `@prisma/cli-engine/schemas/` (see [output conventions](../product/output-conventions.md#the-command-list-and-json-schemas)). A reader must ignore fields it does not know, because a later 8.x release may add one.
 
 ## Envelope
 
@@ -18,7 +18,7 @@ The one object a result command prints under `--json`, and the `envelope` of a s
 | --- | --- | --- |
 | `formatVersion` | The version of the envelope, event and diagnostic shapes: `1`. Changes only in a major release | Every envelope; the `start` event |
 | `ok` | `true`: the command did its job and `result` holds its answer. `false`: it could not, and `error` holds why | Every envelope |
-| `commandId` | The command's path joined by dots, such as `project.list`. `help` for `--help --json`, `version` for `--version --json` | Every envelope; every stream event |
+| `commandId` | The command's path joined by dots, such as `project.list`. `help` (the command list, from `--help --json`) and `version` (from `--version --json`) are the engine's own ids. When the run reached no command, such as an unknown command, it is the words typed joined by dots, and names no command | Every envelope; every stream event; each command in the command list |
 | `exitCode` | The process's exit code | Every envelope |
 | `result` | The command's answer. Always an object; `{}` when there is nothing to report. Its shape is the command's own result schema | Envelope with `ok: true` |
 | `error` | The diagnostic that stopped the command | Envelope with `ok: false` |
@@ -99,7 +99,7 @@ One JSON object per line, from a command that streams under `--json`.
 | `name` | The name of an endpoint | `endpoint` |
 | `url` | An absolute address | `endpoint` |
 | `subject`, `status`, `from` | What changed state, its new state, and its old one | `status` |
-| `path` | A file path | `artifact` |
+| `path` | A file path. Not a command path: the command list uses `commandPath` and `groupPath` | `artifact`; a diagnostic's `where` |
 | `description` | What a file is, for people | `artifact` |
 
 ## Command list
@@ -109,32 +109,32 @@ The `result` of `prisma --help --json`.
 | Name | Meaning | Where |
 | --- | --- | --- |
 | `sharedFlags` | The flags every command except a server command takes, listed once | Result |
-| `groups` | The command groups: `path` and `brief` | Result |
+| `groups` | The command groups: `groupPath` and `brief` | Result |
 | `commands` | The commands, sorted by path | Result |
-| `path` | A command or group path as typed: `migration status` | Group, command |
+| `groupPath` | A group's path as typed: `migration` | Group |
+| `commandPath` | A command's path as typed: `migration status` | Command |
 | `brief` | One line for people. Not promised | Group, flag |
-| `id` | The command's `commandId`: `migration.status` | Command |
-| `kind` | `result`, `session` or `server` | Command |
+| `kind` | `result`, `session` or `server`. An open set: the engine may gain kinds of command | Command |
 | `summary` | The command's one-line summary for people. Not promised | Command |
-| `maturity` | How settled it is: `ea` (Early Access), `preview`, `rc` (Release Candidate) or `ga` | Command, flag |
+| `maturity` | Its maturity level, on the ORM's scale: `ea` (Early Access), `preview`, `rc` (Release Candidate) or `ga`. `ga` when undeclared, which the compatibility check does not treat as a promise until levels are decided | Command, flag |
 | `streams` | Prints a stream of events under `--json`, not one envelope | Command |
 | `runsUntilStopped` | Runs until a signal stops it; being stopped is its normal end | Command |
 | `maySpawn` | May start a child process | Command |
 | `printsDocument` | Prints a document raw on stdout rather than data lines | Command |
 | `takesSharedFlags` | Takes the `sharedFlags`. `false` for a server command | Command |
-| `outputSchema` | The module that exports the command's result schema, such as `@prisma/orm-toolchain/cli/init-output` | Command, when declared |
+| `outputSchema` | The JSON Schema file of the command's result, as the owning package exports it, such as `@prisma/orm-toolchain/cli/init-output.schema.json` | Command, when declared |
 | `flags` | The command's own flags | Command |
 | `positionals` | The command's positional arguments, in order | Command |
 | `exitCodes` | The codes from 4 to 99 the command declares: `code` and `meaning` | Command |
 | `name` | A flag as typed (`--dry-run`), or a positional's name | Flag, positional |
-| `type` | A flag: `string`, `number`, `boolean`, `enum` or `statement`. A positional: `string` | Flag, positional |
+| `type` | A flag: `string`, `number`, `boolean`, `enum` or `statement`. A positional: `string`. An open set: a reader treats an unknown type as a string | Flag, positional |
 | `alias` | A flag's short form as typed: `-n` | Flag, when it has one |
 | `values` | The values an `enum` flag accepts | Flag |
 | `default` | The value a flag has when it is not given | Flag, when it has one |
 | `arity` | How many values a `statement` flag takes | Statement flag |
 | `optional` | Whether it may be left out | Flag, positional |
 | `repeated` | Whether a flag may be given more than once | Flag |
-| `negatable` | Whether a flag also takes a `--no-` form | Flag |
+| `negatable` | Whether a flag also takes a `--no-` form. A plain boolean flag does not | Flag |
 | `variadic` | Whether a positional takes any number of values | Positional |
 | `code`, `meaning` | A declared exit code and what it means | Exit code |
 

@@ -634,7 +634,7 @@ The fields, always in this order:
 
 - `formatVersion` is the version of the envelope, event and diagnostic shapes. It is `1`, and changes only in a major release.
 - `ok` is `true` when the command did its job and `result` holds its answer. It is `false` when the command could not: `result` is absent and `error` holds one diagnostic. A finding the command exists to report, such as drift found by a check, is part of its answer: `ok` stays `true`, and the command exits with the code it declares for that finding.
-- `commandId` is the command's path joined by dots, such as `project.list`. `prisma --help --json` uses `help`, and `prisma --version --json` uses `version`.
+- `commandId` is the command's path joined by dots, such as `project.list`. `prisma --help --json` uses `help`, and `prisma --version --json` uses `version`. A run that reached no command, such as an unknown command, reports the words typed joined by dots, which name no command.
 - `exitCode` is the process's exit code. See [error conventions](error-conventions.md#exit-codes).
 - `result`, when `ok` is `true`, is the command's answer. It is always an object, and `{}` when there is nothing to report.
 - `error`, when `ok` is `false`, is the diagnostic that stopped the command, in the shape [error conventions](error-conventions.md#json-error-shape) describes.
@@ -662,9 +662,9 @@ Use `user-choice` when the next move requires the caller or user to choose a tar
 
 ## Streaming JSON Shape
 
-A command prints a stream of events under `--json` only when its definition says so. These commands stream:
+A command prints a stream of events under `--json` only when its definition says so. It streams for one of two reasons: it runs until stopped, or a reader needs something from it before it ends. These commands stream:
 
-- a result command declared with `streams: true`; ADR 0008 names Composer's `deploy`
+- a result command declared with `streams: true`, because a reader needs something before it ends: `auth login` and `git connect` report the address the user must visit as an `endpoint` event while they wait, and ADR 0008 names Composer's `deploy`
 - a result command declared with `runsUntilStopped: true`, which runs until a signal stops it, such as Composer's `dev` without `--detach`
 - every session command (`defineSessionCommand`), such as `studio` and `service logs`
 
@@ -682,12 +682,14 @@ Required conventions:
 - every event has `kind`, `commandId` and `timestamp` (ISO 8601 UTC)
 - the first event is `start` and the last is `result`
 - `kind` is an open set: a reader ignores a kind it does not know
-- promised: those fields, the `result` event, and the shape of each kind of event; not promised: which events appear, how many, or in what order, because that follows how the command is built inside
+- promised: those fields, the `result` event, the shape of each kind of event, and the event a command streams for, such as the `endpoint` event of `auth login`; not promised: which other events appear, how many, or in what order, because that follows how the command is built inside
+- a second SIGINT or SIGTERM with no child process running ends the run at once: no `result` event (and, for a command that does not stream, no envelope) is printed, and the exit code is 130 or 143
+- changing whether a command streams is a breaking change
 - a command that does not declare that it streams prints a single envelope, not a stream
 
 The event kinds and their fields are listed in [output names](../reference/output-names.md#stream-events).
 
-A command that runs until stopped ends normally when SIGINT or SIGTERM stops it: its envelope says `ok: true`, and the exit code is 130 for SIGINT or 143 for SIGTERM. Any other command stopped by a signal did not finish its job: its envelope says `ok: false` with `CLI.ABORTED` and the same exit code, even when its handler caught the signal and returned.
+A command that runs until stopped ends normally when SIGINT or SIGTERM stops it: its envelope says `ok: true`, and the exit code is 130 for SIGINT or 143 for SIGTERM. When a stop ends its handler with the abort, its result is `{}`, so its result schema must accept `{}`. If it fails while shutting down, its envelope says `ok: false` with its own error, and the exit code is still 130 or 143. Any other command stopped by a signal did not finish its job: its envelope says `ok: false` with `CLI.ABORTED` and the same exit code, whatever its handler did afterwards; a failure it reported after the signal is kept in `diagnostics`.
 
 In human mode, `app logs` is a special case: raw app log lines are the primary streamed payload and go to stdout so they can be piped or redirected. CLI context, status, decoration, and errors stay on stderr.
 
@@ -696,19 +698,19 @@ In human mode, `app logs` is a special case: raw app log lines are the primary s
 `prisma --help --json` prints one envelope, with `commandId` `help`, whose `result` lists the commands as data. Run on a group or a command (`prisma project --help --json`, or a bare group such as `prisma project --json`), it lists only that part. The result has three fields:
 
 - `sharedFlags`: the flags every command except a server command takes, such as `--json`, `--format`, `--quiet` and `--help`, listed once rather than on every command
-- `groups`: each group's `path` and `brief`
-- `commands`: for each command, its `path`, its `id` (the envelope's `commandId`), its `kind` (`result`, `session` or `server`), its `maturity`, whether it streams, runs until stopped, may start a child process, prints a document, and takes the shared flags, its result schema's entrypoint (`outputSchema`) when it declares one, its flags, its positional arguments, and the exit codes from 4 to 99 it declares
+- `groups`: each group's `groupPath` and `brief`
+- `commands`: for each command, its `commandPath`, its `commandId` (as on the envelope), its `kind` (`result`, `session` or `server`), its `maturity`, whether it streams, runs until stopped, may start a child process, prints a document, and takes the shared flags, its result schema file (`outputSchema`) when it declares one, its flags, its positional arguments, and the exit codes from 4 to 99 it declares
 
-Each field is listed in [output names](../reference/output-names.md#command-list). Summaries and briefs are help text, written for people, and are not promised.
+Each field is listed in [output names](../reference/output-names.md#command-list). Summaries and briefs are help text, written for people, and are not promised. A command's `kind`, and a flag's and a positional's `type`, are open sets: a reader treats an unknown flag type as a string. A plain boolean flag takes no `--no-` form; a flag that does is listed with `negatable: true`.
 
-`@prisma/cli-engine/schemas` exports JSON Schemas (draft 2020-12) for what a script reads:
+The engine ships its JSON Schemas (draft 2020-12) as files, so a reader in any language can read them without running code:
 
-- `envelopeSchema`: a bare envelope, or the `envelope` of a stream's `result` event
-- `streamEventSchema`: one line of a stream
-- `diagnosticSchema`: one diagnostic
-- `commandListSchema`: the `result` of `--help --json`
+- `@prisma/cli-engine/schemas/envelope.schema.json`: a bare envelope, or the `envelope` of a stream's `result` event
+- `@prisma/cli-engine/schemas/stream-event.schema.json`: one line of a stream
+- `@prisma/cli-engine/schemas/diagnostic.schema.json`: one diagnostic
+- `@prisma/cli-engine/schemas/command-list.schema.json`: the `result` of `--help --json`
 
-The schemas accept fields they do not declare, because a later 8.x release may add one, and accept any value in the open sets: a diagnostic's `code`, a next action's `kind`, and an event's `kind`. Each command's own result schema is exported by the package that owns the command, under a `cli/<command>-output` entrypoint such as `@prisma/orm-toolchain/cli/init-output`, and the command list names it in `outputSchema`.
+The same four documents are exported as values from `@prisma/cli-engine/schemas` (`envelopeSchema`, `streamEventSchema`, `diagnosticSchema`, `commandListSchema`). They accept fields they do not declare, because a later 8.x release may add one, and accept any value in the open sets: a diagnostic's `code`, a next action's `kind`, and an event's `kind`. Each command's own result schema is a JSON Schema file that the package owning the command exports, such as `@prisma/orm-toolchain/cli/init-output.schema.json`, and the command list names it in `outputSchema`.
 
 ## Data Conventions
 

@@ -8,7 +8,7 @@ Every command describes its output once, as blocks, and the engine renders it in
 
 - `@prisma/cli-engine` — the engine: command definitions, context, and the runner.
 - `@prisma/cli-engine/protocol` — the wire types for machine-readable (JSON) output.
-- `@prisma/cli-engine/schemas` — JSON Schemas for the envelope, a stream event, the diagnostic and the command list (`--help --json`).
+- `@prisma/cli-engine/schemas` — JSON Schemas for the envelope, a stream event, the diagnostic and the command list (`--help --json`), as values; the same documents ship as files under `@prisma/cli-engine/schemas/*.schema.json`.
 - `@prisma/cli-engine/testing` — the test harness for running commands in-process.
 
 ## Mounting commands

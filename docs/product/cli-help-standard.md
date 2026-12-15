@@ -28,7 +28,7 @@ Definitions of each surface: a group's *brief* is the one-line text on its paren
 
 ## Maturity
 
-A command or a flag below general availability (GA) declares its level with `maturity`: `"ea"`, `"preview"` or `"rc"`. Without it, the level is GA. Help states every level below GA, in the same words everywhere, and says nothing for GA:
+A command or a flag below general availability (GA) declares its level with `maturity`: `"ea"`, `"preview"` or `"rc"`. Without it, the level is GA. The levels are the ORM's maturity scale (prisma/orm's ADR 330 and its versioning policy, which say what each level promises), and a command's or flag's level can be no higher than its package's. Help states every level below GA, in the same words everywhere, and says nothing for GA:
 
 | Level | Help says |
 | --- | --- |
@@ -37,7 +37,7 @@ A command or a flag below general availability (GA) declares its level with `mat
 | `rc` | Release Candidate |
 
 - On a group's listing, the command's row ends with the level in parentheses, dimmed: `new    Create a thing (Preview)`.
-- On the command's own card, after the usage line, one line says: `Preview: this command may change in a minor release.`
+- On the command's own card, after the usage line, one line says: `Preview: this command may change or be removed in any release.`
 - A flag's level comes first in its suffix, before its values and default: `--mode    How to build (Early Access; fast|safe; default: safe)`.
 - Markdown help says the same: the level in parentheses after the row's or the flag's description, and the line on the command's card as its own paragraph.
 
