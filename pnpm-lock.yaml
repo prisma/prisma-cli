@@ -108,6 +108,9 @@ importers:
       '@types/node':
         specifier: ^22.19.19
         version: 22.19.19
+      ajv:
+        specifier: 8.20.0
+        version: 8.20.0
       esbuild:
         specifier: 0.28.2
         version: 0.28.2

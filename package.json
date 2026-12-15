@@ -23,6 +23,7 @@
     "prisma-cli": "tsx packages/cli/src/bin.ts",
     "prisma": "tsx packages/cli/src/bin.ts",
     "check:conformance": "turbo run conformance",
+    "check:compat": "pnpm --filter @prisma/cli compat",
     "bump-cli-engine-version": "node scripts/bump-cli-engine-version.ts"
   },
   "devDependencies": {
