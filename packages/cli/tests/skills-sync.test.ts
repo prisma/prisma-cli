@@ -187,7 +187,7 @@ describe("skills sync", () => {
     );
   });
 
-  it("prints no null in --json, where a pruned copy names no package", async () => {
+  it("prints no null in --json", async () => {
     const root = await makeProjectRoot();
     await installPackage(root, {
       name: "@prisma/orm-postgres",

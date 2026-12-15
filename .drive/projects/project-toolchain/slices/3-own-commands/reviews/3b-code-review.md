@@ -1,15 +1,16 @@
 # Slice 3b code review: results follow ADR 0008
 
-Principal-engineer pass of `/drive-code-review` (§ 4 only). Round 2.
+Principal-engineer pass of `/drive-code-review` (§ 4 only). Round 3.
 
-- Branch: `pippi-32/results-follow-adr-0008`, range `origin/main...HEAD`, HEAD 6526ab94 (fetched 2026-12-15).
-- Round 1 reviewed up to b375ca8e. Round 2 read `git diff b375ca8e..HEAD` (the fixes and the design pass's renames) and re-checked the whole range against the acceptance criteria.
+- Branch: `pippi-32/results-follow-adr-0008`, range `origin/main...HEAD`, HEAD d477fb70 (fetched 2026-12-15).
+- Round 1 reviewed up to b375ca8e. Round 2 read `git diff b375ca8e..6526ab94` (the fixes and the design pass's renames) and re-checked the whole range against the acceptance criteria. Round 3 read `git diff 6526ab94..d477fb70`: F13's fix, `auth logout`'s `workspaces`, `init`'s `skillsSync` step, and output-names wording.
+- Test files run in round 3, each alone under the machine lock: `auth`, `init`, `service-show`, `skills-sync`, `project`. All pass (336 tests).
 - Expectation sources: `../spec.md` (decisions 1 to 7, 3b's paragraph), `../audit.md` ("Changed fields (3b)"), ADR 0008 (`docs/architecture/adrs/0008-what-scripts-may-depend-on.md`, rule 2 amended in this branch), `docs/reference/output-names.md`, `AGENTS.md`.
 - Test files run in round 2, each alone under the machine lock: `printed-result`, `without-nulls`, `project`, `service-version-rollback`, `service-version-promote`, `service-domain`, `auth`, `build`, `feedback`, `git`, `service-delete`, `bucket`, `postgres`, `service-create`, `service-list`. All pass (550 tests).
 
 ## Summary
 
-Every round-1 finding is fixed, and the design pass's renames (`link`, `client`, `trigger`, `errorLines`, `defaultRegion`, the branch object with `role`, the `project env` scope) are applied in the code, in the tests, in output names and in the changed-fields list. One small gap remains: three commands' `--json` tests do not go through the new check that the printed result holds no `null`.
+Every round-1 finding is fixed, and the design pass's renames (`link`, `client`, `trigger`, `errorLines`, `defaultRegion`, the branch object with `role`, the `project env` scope) are applied in the code, in the tests, in output names and in the changed-fields list. Round 3's changes are correct: `auth logout` prints `workspaces: [{id}]`, `init` prints its skills step as `skillsSync`, both are in output names and the changed-fields list, and neither is read by create-prisma (checked against its `origin/main`). F13 is fixed. One trivial item remains: a new test's name describes a case it does not set up.
 
 ## What looks solid
 
@@ -22,11 +23,11 @@ Every round-1 finding is fixed, and the design pass's renames (`link`, `client`,
 
 ## Findings
 
-### F13 — Three commands' `--json` tests skip the no-`null` check
+### F14 — A `skills sync` test is named for a case it does not set up
 
-- **Location:** `packages/cli/tests/project.test.ts` ("serializes the legacy list envelope in json mode", `project list`); `packages/cli/tests/service-show.test.ts` (the `--json` test reading `frame.result`); `packages/cli/tests/skills-sync.test.ts` line 484 (`skills sync --json`).
-- **Issue:** F06's fix runs `printedResult` in the `--json` test of nearly every command, but not these three. `service show` is the one most likely to print a `null`: its working type carries `liveVersion` and `liveUrl` as `null` before the first promotion, and only its serializer's `present(...)` keeps them out. `project list`'s `link` and `skills sync`'s `library` are the same kind of field.
-- **Suggestion:** Call `printedResult(result.stdout)` in those three tests, as the others do. For `service show`, use a fixture with no live version so the nullable fields are exercised.
+- **Location:** `packages/cli/tests/skills-sync.test.ts`, "prints no null in --json, where a pruned copy names no package" (added in bfb877be).
+- **Issue:** The fixture installs one package and syncs; nothing is pruned, and no copy lacks a package, so `library: null` (the field the name points at) never occurs. The test does check that `skills sync --json` prints no `null`, which is what F13 asked for. But a reader trusts the name and believes the pruned-without-package path is covered.
+- **Suggestion:** Rename it to "prints no null in --json" or seed a copy whose stamp names no package (as the `skills list` orphan tests do) and assert `pruned[0]` has no `library`.
 
 ## Deferred (out of scope)
 
@@ -50,6 +51,7 @@ Every round-1 finding is fixed, and the design pass's renames (`link`, `client`,
 | F10 | `withoutNulls` turned a `Date` into `{}` | 6526ab94: walks only arrays and plain objects; tested with `Date` and `URL` |
 | F11 | Misplaced doc comments in `release.ts` | 6526ab94: the interfaces are gone |
 | F12 | Doc comments said `null` where `--json` leaves the field out | 6526ab94: reworded in `init`, `skills` status and sync types |
+| F13 | `project list`, `service show`, `skills sync` `--json` tests skipped the no-`null` check | bfb877be: `printedResult` in all three; `service show` has a new test with no live version, asserting `liveVersion` and `liveUrl` absent |
 
 ## Acceptance-criteria verification
 
@@ -61,7 +63,7 @@ The spec's 3b acceptance: every `--json` result follows ADR 0008 rules 1 to 8, w
 | Rule 2: no sentences; no echo of input | **PASS** | `recoveryCommands` removed from `project show` and asserted absent; `project env list` items carry the variable, not `"KEY (source)"`. The platform's text for people (`errorMessage`, `failureReason`, `dnsDetail`, `heldBy.message`) stays under rule 2 as amended in this branch, marked not promised. `build logs` `errorLines` and `feedback` `client` are recorded as data. |
 | Rule 3: one concept, one name, listed in output names | **PASS** | A branch is `branch{id, name, role}` in `service` commands (including `domain`) and in the `project env` scope (asserted in `project.test.ts` on stdout and in `service-domain.test.ts`). Each name the results use has an entry in output names, including `scope`, `link`, `trigger`, `errorLines`, `client`, `defaultRegion`, `changed` for promote and rollback. |
 | Rule 4: one kind of value per field | **PASS** | `isDefault` replaces `status: "default"` (asserted); `context.*` are always objects; `region` (where a resource runs) and `defaultRegion` (a project's default) are distinct names. |
-| Rule 5: no `null`, except the three recorded | **PASS** | Serializers map nullable fields to absent; `withoutNulls` covers `init`, `skills`, `feedback`. `printedResult` fails on any unnamed `null` in the printed result and runs in the `--json` tests of all commands but three (F13, a test gap, not a defect found). The exceptions are asserted with `allowNull` (`project show`) or by `whoami`'s unchanged tests. |
+| Rule 5: no `null`, except the three recorded | **PASS** | Serializers map nullable fields to absent; `withoutNulls` covers `init`, `skills`, `feedback`. `printedResult` fails on any unnamed `null` in the printed result and runs in the `--json` test of every command of this repository, including `auth logout`'s new `workspaces` and `init`'s `skillsSync`. The exceptions are asserted with `allowNull` (`project show`) or by `whoami`'s unchanged tests. |
 | Rule 6: fixed sets named; API-owned sets open (decision 5) | **PASS** | `changed` replaces `existing`/`alreadyInState`; API-owned sets are `string` with known values in doc comments. Closed sets left are this CLI's own (`link.status`, scope `kind`, branch `role` as output names records). Openness in schemas is 3c's to check. |
 | Rule 7: one result type per command | **PASS** | `project env add`/`update` print `variables[]` with or without `--file` (asserted); `project show` has one shape, `setup` only when unlinked (asserted both ways); `project delete`/`transfer` print one `link` shape for every outcome (asserted). |
 | Rule 8: findings in `diagnostics` | **PASS** | Already-live `promote`/`rollback` report `SERVICE.VERSION_ALREADY_LIVE` as a diagnostic, asserted in the new tests; `build logs` `errorLines` are log content, recorded as such. |
