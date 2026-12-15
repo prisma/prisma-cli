@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import {
+  existsSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -137,14 +138,14 @@ export function realTarballIo(
         join(modules, ...name.split("/")),
       ];
       for (const dir of candidates) {
+        const path = join(dir, "package.json");
+        if (!existsSync(path)) continue;
         try {
           return Promise.resolve(
-            JSON.parse(
-              readFileSync(join(dir, "package.json"), "utf8"),
-            ) as PackedManifest,
+            JSON.parse(readFileSync(path, "utf8")) as PackedManifest,
           );
-        } catch {
-          // not placed here; try the next place Node would look
+        } catch (error) {
+          return Promise.reject(error);
         }
       }
       return Promise.resolve(undefined);
