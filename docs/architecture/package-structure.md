@@ -9,7 +9,7 @@ The repository is a pnpm workspace. The root owns shared scripts, docs, release 
 | `packages/prisma` | `prisma` | yes, `prisma` binary | A wrapper that publishes the same shell under the unscoped name |
 | `packages/compute` | `@prisma/compute` | yes, on its own version line and workflow | Runtime utilities for applications deployed to Prisma Compute; pending extraction to another repository |
 | `packages/cli-telemetry` | `@repo/cli-telemetry` | no | The telemetry sender, bundled into both bins |
-| `packages/cli-conformance` | `@repo/cli-conformance` | no | The conformance checks the publish workflow runs on the built output and packed tarballs |
+| `packages/cli-conformance` | `@repo/cli-conformance` | no | The conformance checks the publish workflow runs on the built output and packed tarballs, and the comparison behind the pull-request check that `prisma` keeps what its last release promised scripts |
 | `packages/tsconfig` | `@repo/tsconfig` | no | The shared TypeScript base config |
 
 [Versioning](../oss/versioning.md) explains which packages version in lockstep and which do not.

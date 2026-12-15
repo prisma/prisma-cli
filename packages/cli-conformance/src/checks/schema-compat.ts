@@ -3,6 +3,9 @@
  * output sees them. Handles the parts of JSON Schema the engine's
  * generator emits; any other keyword that differs is reported for a
  * person to check, never passed silently.
+ *
+ * Every `enum` and `const` is a closed set. An open set is a string with
+ * no `enum`, as the engine's own open sets are.
  */
 
 export type JsonSchema = boolean | { readonly [keyword: string]: unknown };
@@ -17,7 +20,8 @@ export type SchemaChangeKind =
   | "schema-needs-manual-check"
   | "schema-property-added"
   | "schema-value-removed"
-  | "schema-variant-removed";
+  | "schema-variant-removed"
+  | "schema-variant-split-out";
 
 export interface SchemaChange {
   readonly kind: SchemaChangeKind;
@@ -28,14 +32,14 @@ export interface SchemaChange {
   readonly new?: unknown;
 }
 
-export const BREAKING_SCHEMA_CHANGES: ReadonlySet<SchemaChangeKind> = new Set([
+export const BREAKING_SCHEMA_CHANGES = [
   "schema-property-removed",
   "schema-type-changed",
   "schema-property-made-required",
   "schema-property-made-optional",
   "schema-value-added",
   "schema-variant-added",
-]);
+] as const satisfies readonly SchemaChangeKind[];
 
 /** Keywords that carry text for people, or name the dialect. */
 const ANNOTATIONS = new Set([
@@ -60,10 +64,8 @@ const HANDLED = new Set([
   "$ref",
   "$defs",
   "additionalProperties",
+  "pattern",
 ]);
-
-/** How the engine's schemas mark a set a reader must expect to grow. */
-const OPEN_SET = /an open set/i;
 
 type Node = { readonly [keyword: string]: unknown };
 
@@ -98,7 +100,7 @@ function compareNode(
   const oldNode = resolve(oldSchema, context.oldRoot);
   const newNode = resolve(newSchema, context.newRoot);
   if (!isNode(oldNode) || !isNode(newNode)) {
-    if (!deepEqual(oldNode ?? oldSchema, newNode ?? newSchema)) {
+    if (!sameSchema(oldSchema, newSchema, context)) {
       manual(
         context,
         at,
@@ -110,7 +112,24 @@ function compareNode(
     return;
   }
 
-  if (isUnion(oldNode) || isUnion(newNode)) {
+  const oldIsUnion = isUnion(oldNode);
+  const newIsUnion = isUnion(newNode);
+  if (oldIsUnion && newIsUnion) {
+    compareShape(withoutUnion(oldNode), withoutUnion(newNode), at, context);
+  } else if (oldIsUnion || newIsUnion) {
+    const unionNode = oldIsUnion ? oldNode : newNode;
+    if (hasConstraints(withoutUnion(unionNode))) {
+      manual(
+        context,
+        at,
+        "keywords beside a choice of shapes changed",
+        oldNode,
+        newNode,
+      );
+      return;
+    }
+  }
+  if (oldIsUnion || newIsUnion) {
     compareUnions(variantsOf(oldNode), variantsOf(newNode), at, context);
     return;
   }
@@ -138,6 +157,7 @@ function compareShape(
 
   compareValueSets(oldNode, newNode, at, context);
   compareProperties(oldNode, newNode, at, context);
+  comparePatterns(oldNode, newNode, at, context);
 
   if (oldNode.items !== undefined && newNode.items !== undefined) {
     compareNode(oldNode.items, newNode.items, `${at}[]`, context);
@@ -168,7 +188,7 @@ function compareShape(
   const keywords = new Set([...Object.keys(oldNode), ...Object.keys(newNode)]);
   for (const keyword of keywords) {
     if (HANDLED.has(keyword) || ANNOTATIONS.has(keyword)) continue;
-    if (!deepEqual(oldNode[keyword], newNode[keyword])) {
+    if (!sameSchema(oldNode[keyword], newNode[keyword], context)) {
       manual(
         context,
         at,
@@ -204,7 +224,7 @@ function compareValueSets(
   const removed = oldValues.filter(
     (value) => !newValues.some((now) => deepEqual(now, value)),
   );
-  if (added.length > 0 && !isOpenSet(newNode)) {
+  if (added.length > 0) {
     context.changes.push({
       kind: "schema-value-added",
       at,
@@ -222,6 +242,43 @@ function compareValueSets(
       new: newValues,
     });
   }
+}
+
+/**
+ * A pattern that only excludes more known values, in the form the
+ * engine's generator writes for "any kind but these", accepts less, which
+ * a reader can only welcome. Any other change is for a person to check.
+ */
+function comparePatterns(
+  oldNode: Node,
+  newNode: Node,
+  at: string,
+  context: Context,
+): void {
+  if (deepEqual(oldNode.pattern, newNode.pattern)) return;
+  const oldExcluded = excludedValues(oldNode.pattern);
+  const newExcluded = excludedValues(newNode.pattern);
+  if (
+    oldExcluded !== undefined &&
+    newExcluded !== undefined &&
+    oldExcluded.every((value) => newExcluded.includes(value))
+  ) {
+    return;
+  }
+  manual(
+    context,
+    at,
+    `"pattern" changed, which this check cannot compare`,
+    oldNode.pattern,
+    newNode.pattern,
+  );
+}
+
+const EXCLUSION = /^\^\(\?!\(\?:([\w|-]+)\)\$\)$/;
+
+function excludedValues(pattern: unknown): string[] | undefined {
+  if (typeof pattern !== "string") return undefined;
+  return EXCLUSION.exec(pattern)?.[1]?.split("|");
 }
 
 /**
@@ -275,6 +332,7 @@ function compareProperties(
 
 interface Variant {
   readonly key: string;
+  readonly constants: readonly (readonly [string, unknown])[];
   readonly schema: unknown;
 }
 
@@ -285,7 +343,7 @@ function compareUnions(
   context: Context,
 ): void {
   if (!keysAreUnique(oldVariants) || !keysAreUnique(newVariants)) {
-    if (!deepEqual(oldVariants, newVariants)) {
+    if (!sameSchema(oldVariants, newVariants, context)) {
       manual(
         context,
         at,
@@ -311,40 +369,111 @@ function compareUnions(
   }
   for (const newVariant of newVariants) {
     if (oldVariants.some((v) => v.key === newVariant.key)) continue;
-    context.changes.push({
-      kind: "schema-variant-added",
-      at: `${at}(${newVariant.key})`,
-      summary: "the value can take a shape it could not before",
-    });
+    const path = `${at}(${newVariant.key})`;
+    context.changes.push(
+      oldVariants.some((old) => allowsConstants(old, newVariant, context))
+        ? {
+            kind: "schema-variant-split-out",
+            at: path,
+            summary:
+              "a shape was added for values another shape already allowed",
+          }
+        : {
+            kind: "schema-variant-added",
+            at: path,
+            summary: "the value can take a shape it could not before",
+          },
+    );
   }
+}
+
+/**
+ * Whether an old variant already accepted the values that tell a new
+ * variant apart, as the engine's open event accepts any new event kind.
+ */
+function allowsConstants(
+  oldVariant: Variant,
+  newVariant: Variant,
+  context: Context,
+): boolean {
+  if (newVariant.constants.length === 0) return false;
+  const oldNode = resolve(oldVariant.schema, context.oldRoot);
+  if (!isNode(oldNode)) return false;
+  const properties = recordOf(oldNode.properties);
+  return newVariant.constants.every(([name, value]) => {
+    const property = resolve(properties[name], context.oldRoot);
+    return isNode(property) && accepts(property, value);
+  });
+}
+
+function accepts(node: Node, value: unknown): boolean {
+  const values = valuesOf(node);
+  if (values !== undefined) return values.some((v) => deepEqual(v, value));
+  const types = typesOf(node);
+  if (
+    types !== undefined &&
+    !types.includes(jsonType(value)) &&
+    !(types.includes("number") && jsonType(value) === "integer")
+  ) {
+    return false;
+  }
+  if (typeof node.pattern === "string" && typeof value === "string") {
+    try {
+      return new RegExp(node.pattern, "u").test(value);
+    } catch {
+      return false;
+    }
+  }
+  return true;
+}
+
+function jsonType(value: unknown): string {
+  if (value === null) return "null";
+  if (Array.isArray(value)) return "array";
+  if (typeof value === "number") {
+    return Number.isInteger(value) ? "integer" : "number";
+  }
+  return typeof value;
 }
 
 function variantsOf(node: Node): Variant[] {
   const branches = (node.anyOf ?? node.oneOf) as unknown;
   const schemas = Array.isArray(branches) ? branches : [node];
-  return schemas.map((schema) => ({ key: variantKey(schema), schema }));
+  return schemas.map((schema) => {
+    const constants = constantsOf(schema);
+    return { key: variantKey(schema, constants), constants, schema };
+  });
+}
+
+function constantsOf(schema: unknown): [string, unknown][] {
+  if (!isNode(schema)) return [];
+  return Object.entries(recordOf(schema.properties))
+    .filter(([, property]) => isNode(property) && "const" in property)
+    .map(([name, property]): [string, unknown] => [
+      name,
+      (property as Node).const,
+    ])
+    .sort(([a], [b]) => (a < b ? -1 : 1));
 }
 
 /**
  * A variant is known by the constant fields that tell it apart, such as
  * `ok=true`; failing those, by its type.
  */
-function variantKey(schema: unknown): string {
-  if (typeof schema !== "object" || schema === null)
-    return JSON.stringify(schema);
-  const node = schema as Node;
-  const constants = Object.entries(recordOf(node.properties))
-    .filter(([, property]) => isNode(property) && "const" in property)
-    .map(
-      ([name, property]) =>
-        `${name}=${JSON.stringify((property as Node).const)}`,
-    )
-    .sort();
-  if (constants.length > 0) return constants.join(",");
-  const types = typesOf(node);
+function variantKey(
+  schema: unknown,
+  constants: readonly (readonly [string, unknown])[],
+): string {
+  if (!isNode(schema)) return JSON.stringify(schema);
+  if (constants.length > 0) {
+    return constants
+      .map(([name, value]) => `${name}=${JSON.stringify(value)}`)
+      .join(",");
+  }
+  const types = typesOf(schema);
   if (types !== undefined) return types.join("|");
-  if ("$ref" in node) return String(node.$ref);
-  return JSON.stringify(node);
+  if ("$ref" in schema) return String(schema.$ref);
+  return JSON.stringify(schema);
 }
 
 function keysAreUnique(variants: readonly Variant[]): boolean {
@@ -355,6 +484,17 @@ function isUnion(node: Node): boolean {
   return Array.isArray(node.anyOf) || Array.isArray(node.oneOf);
 }
 
+function withoutUnion(node: Node): Node {
+  const { anyOf: _anyOf, oneOf: _oneOf, ...rest } = node;
+  return rest;
+}
+
+function hasConstraints(node: Node): boolean {
+  return Object.keys(node).some(
+    (keyword) => !ANNOTATIONS.has(keyword) && keyword !== "$defs",
+  );
+}
+
 /** A pair of $refs is compared once, which also ends recursion. */
 function alreadyCompared(
   oldSchema: unknown,
@@ -363,8 +503,8 @@ function alreadyCompared(
 ): boolean {
   const oldRef = refOf(oldSchema);
   const newRef = refOf(newSchema);
-  if (oldRef === undefined && newRef === undefined) return false;
-  const pair = `${oldRef ?? ""}|${newRef ?? ""}`;
+  if (oldRef === undefined || newRef === undefined) return false;
+  const pair = `${oldRef}|${newRef}`;
   if (context.visited.has(pair)) return true;
   context.visited.add(pair);
   return false;
@@ -396,6 +536,62 @@ function resolve(
   return isNode(node) ? node : undefined;
 }
 
+/**
+ * Deep equality in which each `$ref` stands for what it points to, so a
+ * change inside a definition is seen wherever the definition is used.
+ */
+function sameSchema(a: unknown, b: unknown, context: Context): boolean {
+  return equalResolved(a, b, context, new Set());
+}
+
+function equalResolved(
+  a: unknown,
+  b: unknown,
+  context: Context,
+  seen: Set<string>,
+): boolean {
+  if (refOf(a) !== undefined || refOf(b) !== undefined) {
+    return equalThroughRefs(a, b, context, seen);
+  }
+  if (
+    typeof a !== "object" ||
+    typeof b !== "object" ||
+    a === null ||
+    b === null
+  ) {
+    return a === b;
+  }
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const aKeys = Object.keys(a);
+  const bKeys = Object.keys(b);
+  if (aKeys.length !== bKeys.length) return false;
+  return aKeys.every((key) =>
+    equalResolved(
+      (a as Record<string, unknown>)[key],
+      (b as Record<string, unknown>)[key],
+      context,
+      seen,
+    ),
+  );
+}
+
+function equalThroughRefs(
+  a: unknown,
+  b: unknown,
+  context: Context,
+  seen: Set<string>,
+): boolean {
+  const aRef = refOf(a);
+  const bRef = refOf(b);
+  const pair = `${aRef ?? ""}|${bRef ?? ""}`;
+  if (aRef !== undefined && bRef !== undefined && seen.has(pair)) return true;
+  seen.add(pair);
+  const aNode = aRef === undefined ? a : resolve(a, context.oldRoot);
+  const bNode = bRef === undefined ? b : resolve(b, context.newRoot);
+  if (aNode === undefined || bNode === undefined) return deepEqual(a, b);
+  return equalResolved(aNode, bNode, context, seen);
+}
+
 function typesOf(node: Node): string[] | undefined {
   if (typeof node.type === "string") return [node.type];
   if (Array.isArray(node.type)) return [...(node.type as string[])].sort();
@@ -406,12 +602,6 @@ function valuesOf(node: Node): unknown[] | undefined {
   if (Array.isArray(node.enum)) return node.enum;
   if ("const" in node) return [node.const];
   return undefined;
-}
-
-function isOpenSet(node: Node): boolean {
-  return (
-    typeof node.description === "string" && OPEN_SET.test(node.description)
-  );
 }
 
 /** `"any"` when the object accepts any further property. */

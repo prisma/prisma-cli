@@ -2,7 +2,7 @@
   "name": "@repo/cli-conformance",
   "private": true,
   "version": "8.0.0-rc.43",
-  "description": "Reusable conformance checks for the engine's consumers: import purity over built output, config-section validators that never throw, and verification of the tarballs a registry would receive. Depends on no package it checks.",
+  "description": "Conformance checks for the engine's consumers: import purity over built output, config-section validators that never throw, verification of the tarballs a registry would receive, and the comparison of a build's command list and schemas with the last release's. Depends on no package it checks.",
   "type": "module",
   "exports": {
     "./module-graph": "./src/module-graph.ts",
@@ -14,7 +14,8 @@
     "./tarball": "./src/checks/tarball.ts",
     "./release-pins": "./src/checks/release-pins.ts",
     "./tarball-io": "./src/tarball-io.ts",
-    "./cli-compat": "./src/checks/cli-compat.ts"
+    "./cli-compat": "./src/checks/cli-compat.ts",
+    "./schema-validate": "./src/checks/schema-validate.ts"
   },
   "engines": {
     "node": "^22.18.0 || ^24.11.0 || >=26.0.0"

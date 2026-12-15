@@ -4,6 +4,10 @@
  * difference into one that breaks a script, one recorded on purpose,
  * one below GA, one a person must check, or a compatible one.
  *
+ * It does not use `Finding` from ../findings: a compatibility finding
+ * has five outcomes, some only informational, carries old and new
+ * values, and its exceptions expire with the next release.
+ *
  * Pure: the caller gathers both sides. The command list types are
  * restated here, not imported, because this package depends on no
  * package it checks.
@@ -105,6 +109,7 @@ const BREAKING_KINDS = [
   "positional-moved",
   "positional-made-required",
   "positional-made-variadic",
+  "positional-no-longer-variadic",
   "positional-added-required",
   "positional-type-changed",
   "schema-removed",
@@ -144,26 +149,28 @@ export type CompatStatus =
   | "below-ga"
   | "compatible";
 
-/** A break made on purpose, as `packages/cli/cli-breaks.json` lists it. */
+/** A break made on purpose. It matches a finding with the same subject,
+ *  kind, place, and old and new values, so it covers that break only. */
 export interface RecordedBreak {
-  /** The command path, `(shared flags)`, or an engine schema's file name. */
-  readonly command: string;
+  readonly subject: string;
   readonly kind: ChangeKind;
-  /** The flag, positional, exit code, event kind or schema path, when the
-   *  finding names one. */
   readonly at?: string;
+  readonly old?: unknown;
+  readonly new?: unknown;
   readonly reason: string;
 }
 
 export interface BreakRecord {
-  /** The release the entries are breaks since. Once a later release is
+  /** The release the breaks are measured from. Once a later release is
    *  out, the entries no longer apply. */
-  readonly since: string;
+  readonly lastRelease: string;
   readonly breaks: readonly RecordedBreak[];
 }
 
 export interface CompatFinding {
-  readonly command: string;
+  /** What the finding is about: a command path, `(shared flags)`, or an
+   *  engine schema's file name. */
+  readonly subject: string;
   readonly kind: ChangeKind;
   readonly at?: string;
   readonly summary: string;
@@ -180,7 +187,7 @@ export interface CompatReport {
   /** The record names an earlier release than the last one. */
   readonly recordIsStale: boolean;
   readonly lastRelease: string;
-  readonly recordSince: string;
+  readonly recordLastRelease: string;
 }
 
 export interface CompatInput {
@@ -193,24 +200,22 @@ export interface CompatInput {
 
 export const SHARED_FLAGS = "(shared flags)";
 
-type Change = Omit<CompatFinding, "status" | "recordedBy" | "command"> & {
-  readonly command?: string;
-};
+type Change = Omit<CompatFinding, "status" | "recordedBy" | "subject">;
 
 interface Collected {
-  readonly change: Change & { readonly command: string };
+  readonly change: Change & { readonly subject: string };
   readonly belowGa: boolean;
 }
 
 export function compareCli(input: CompatInput): CompatReport {
   const collected: Collected[] = [];
   const add = (
-    command: string,
+    subject: string,
     belowGa: boolean,
     changes: readonly Change[],
   ) => {
     for (const change of changes) {
-      collected.push({ change: { ...change, command }, belowGa });
+      collected.push({ change: { ...change, subject }, belowGa });
     }
   };
 
@@ -225,7 +230,7 @@ export function compareCli(input: CompatInput): CompatReport {
   }
   compareEngineSchemas(input, add);
 
-  const recordIsStale = input.record.since !== input.lastRelease;
+  const recordIsStale = input.record.lastRelease !== input.lastRelease;
   const entries = recordIsStale ? [] : input.record.breaks;
   const used = new Set<RecordedBreak>();
   const findings = collected.map(({ change, belowGa }): CompatFinding => {
@@ -234,9 +239,11 @@ export function compareCli(input: CompatInput): CompatReport {
     if (belowGa) return { ...change, status: "below-ga" };
     const entry = entries.find(
       (e) =>
-        e.command === change.command &&
+        e.subject === change.subject &&
         e.kind === change.kind &&
-        e.at === change.at,
+        e.at === change.at &&
+        deepEqual(e.old, change.old) &&
+        deepEqual(e.new, change.new),
     );
     if (entry !== undefined) {
       used.add(entry);
@@ -255,12 +262,12 @@ export function compareCli(input: CompatInput): CompatReport {
     removableEntries: input.record.breaks.filter((e) => !used.has(e)),
     recordIsStale,
     lastRelease: input.lastRelease,
-    recordSince: input.record.since,
+    recordLastRelease: input.record.lastRelease,
   };
 }
 
 type Add = (
-  command: string,
+  subject: string,
   belowGa: boolean,
   changes: readonly Change[],
 ) => void;
@@ -273,7 +280,7 @@ function compareCommands(input: CompatInput, add: Add): void {
     input.old.commandList.commands.map((c) => c.commandPath),
   );
   for (const oldCommand of input.old.commandList.commands) {
-    const belowGa = oldCommand.maturity !== "ga";
+    const belowGa = levelOf(oldCommand.maturity) !== "ga";
     const newCommand = newCommands.get(oldCommand.commandPath);
     if (newCommand === undefined) {
       add(oldCommand.commandPath, belowGa, [
@@ -313,6 +320,13 @@ function compareCommands(input: CompatInput, add: Add): void {
   }
 }
 
+/** A missing or unknown level counts as GA, so the check fails closed. */
+function levelOf(maturity: unknown): Maturity {
+  return typeof maturity === "string" && maturity in MATURITY_ORDER
+    ? (maturity as Maturity)
+    : "ga";
+}
+
 const MATURITY_ORDER: Record<Maturity, number> = {
   ea: 0,
   preview: 1,
@@ -321,10 +335,12 @@ const MATURITY_ORDER: Record<Maturity, number> = {
 };
 
 function compareMaturity(
-  oldLevel: Maturity,
-  newLevel: Maturity,
+  oldMaturity: Maturity,
+  newMaturity: Maturity,
   at?: string,
 ): Change[] {
+  const oldLevel = levelOf(oldMaturity);
+  const newLevel = levelOf(newMaturity);
   const atField = at === undefined ? {} : { at };
   if (MATURITY_ORDER[newLevel] < MATURITY_ORDER[oldLevel]) {
     return [
@@ -522,7 +538,7 @@ function compareFlagLists(
   const oldNames = new Set(oldFlags.map((f) => f.name));
   const results: { flagBelowGa: boolean; changes: Change[] }[] = [];
   for (const oldFlag of oldFlags) {
-    const flagBelowGa = commandBelowGa || oldFlag.maturity !== "ga";
+    const flagBelowGa = commandBelowGa || levelOf(oldFlag.maturity) !== "ga";
     const newFlag = byName.get(oldFlag.name) ?? sharedByName.get(oldFlag.name);
     results.push({
       flagBelowGa,
@@ -541,7 +557,7 @@ function compareFlagLists(
   for (const newFlag of newFlags) {
     if (oldNames.has(newFlag.name)) continue;
     results.push({
-      flagBelowGa: false,
+      flagBelowGa: commandBelowGa,
       changes: [
         newFlag.optional
           ? {
@@ -744,6 +760,13 @@ function comparePositional(
       summary: "the argument now takes any number of values",
     });
   }
+  if (oldPositional.variadic && !newPositional.variadic) {
+    changes.push({
+      kind: "positional-no-longer-variadic",
+      at,
+      summary: "the argument no longer takes more than one value",
+    });
+  }
   return changes;
 }
 
@@ -771,6 +794,7 @@ const STATUS_ORDER: readonly CompatStatus[] = [
   "compatible",
 ];
 
+/** The findings and a summary line; what to do about them is the caller's. */
 export function renderCompat(report: CompatReport): string {
   const lines: string[] = [];
   const sorted = [...report.findings].sort(
@@ -779,48 +803,41 @@ export function renderCompat(report: CompatReport): string {
   for (const finding of sorted) {
     const where = finding.at === undefined ? "" : ` ${finding.at}`;
     lines.push(
-      `${MARKS[finding.status]} ${finding.status}: ${finding.command}${where}: ${finding.summary} [${finding.kind}]`,
+      `${MARKS[finding.status]} ${finding.status}: ${finding.subject}${where}: ${finding.summary} [${finding.kind}]`,
     );
-    if (finding.old !== undefined)
+    if (finding.old !== undefined) {
       lines.push(`    old: ${JSON.stringify(finding.old)}`);
-    if (finding.new !== undefined)
-      lines.push(`    new: ${JSON.stringify(finding.new)}`);
-    if (finding.recordedBy !== undefined) {
-      lines.push(
-        `    recorded in cli-breaks.json: ${finding.recordedBy.reason}`,
-      );
     }
-  }
-  if (report.recordIsStale && report.removableEntries.length > 0) {
-    lines.push(
-      `cli-breaks.json lists breaks since ${report.recordSince}, but the last release is ${report.lastRelease}, so none of its entries apply. Set "since" to "${report.lastRelease}" and remove them.`,
-    );
-  }
-  for (const entry of report.removableEntries) {
-    const where = entry.at === undefined ? "" : ` ${entry.at}`;
-    lines.push(
-      `- removable from cli-breaks.json: ${entry.command}${where} [${entry.kind}]: no current break matches it`,
-    );
+    if (finding.new !== undefined) {
+      lines.push(`    new: ${JSON.stringify(finding.new)}`);
+    }
+    if (finding.recordedBy !== undefined) {
+      lines.push(`    recorded: ${finding.recordedBy.reason}`);
+    }
   }
   const count = (status: CompatStatus) =>
     report.findings.filter((f) => f.status === status).length;
   lines.push(
-    `compat: against ${report.lastRelease}: ${count("breaking")} breaking, ${count("needs-manual-check")} to check by hand, ${count("recorded")} recorded, ${count("below-ga")} below GA, ${count("compatible")} compatible; ${report.removableEntries.length} record entries removable`,
+    `compat: against ${report.lastRelease}: ${count("breaking")} breaking, ${count("needs-manual-check")} to check by hand, ${count("recorded")} recorded, ${count("below-ga")} below GA, ${count("compatible")} compatible`,
   );
   return `${lines.join("\n")}\n`;
 }
 
-/** Checks the shape of `cli-breaks.json`. */
+/** Checks the shape of a record of intended breaks. */
 export function parseBreakRecord(
   value: unknown,
 ): { readonly record: BreakRecord } | { readonly error: string } {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    return { error: 'expected an object with "since" and "breaks"' };
+    return { error: 'expected an object with "lastRelease" and "breaks"' };
   }
-  const { since, breaks } = value as { since?: unknown; breaks?: unknown };
-  if (typeof since !== "string" || since.length === 0) {
+  const { lastRelease, breaks } = value as {
+    lastRelease?: unknown;
+    breaks?: unknown;
+  };
+  if (typeof lastRelease !== "string" || lastRelease.length === 0) {
     return {
-      error: '"since" must name the last release, such as "8.0.0-rc.43"',
+      error:
+        '"lastRelease" must name the release the breaks are measured from, such as "8.0.0-rc.43"',
     };
   }
   if (!Array.isArray(breaks)) {
@@ -830,14 +847,14 @@ export function parseBreakRecord(
     const problem = entryProblem(entry);
     if (problem !== undefined) return { error: `breaks[${index}]: ${problem}` };
   }
-  return { record: { since, breaks: breaks as RecordedBreak[] } };
+  return { record: { lastRelease, breaks: breaks as RecordedBreak[] } };
 }
 
 function entryProblem(entry: unknown): string | undefined {
   if (typeof entry !== "object" || entry === null) return "expected an object";
-  const { command, kind, at, reason } = entry as Record<string, unknown>;
-  if (typeof command !== "string" || command.length === 0) {
-    return '"command" must name the command';
+  const { subject, kind, at, reason } = entry as Record<string, unknown>;
+  if (typeof subject !== "string" || subject.length === 0) {
+    return '"subject" must name the command, "(shared flags)" or the schema file';
   }
   if (typeof kind !== "string" || !RECORDABLE.has(kind)) {
     return `"kind" must be one of the kinds that fail the check: ${[...RECORDABLE].join(", ")}`;
@@ -848,56 +865,4 @@ function entryProblem(entry: unknown): string | undefined {
     return '"reason" must say why the break is made';
   }
   return undefined;
-}
-
-/** The highest version under `latest` or `next`. */
-export function highestRelease(
-  distTags: Readonly<Record<string, string>>,
-): string | undefined {
-  const candidates = [distTags.latest, distTags.next].filter(
-    (v): v is string => typeof v === "string",
-  );
-  return candidates.sort(compareVersions).at(-1);
-}
-
-function compareVersions(a: string, b: string): number {
-  const [aCore = "", aPre] = splitVersion(a);
-  const [bCore = "", bPre] = splitVersion(b);
-  const core = compareIdentifiers(aCore.split("."), bCore.split("."));
-  if (core !== 0) return core;
-  if (aPre === bPre) return 0;
-  if (aPre === undefined) return 1;
-  if (bPre === undefined) return -1;
-  return compareIdentifiers(aPre.split("."), bPre.split("."));
-}
-
-function splitVersion(version: string): [string, string | undefined] {
-  const dash = version.indexOf("-");
-  return dash === -1
-    ? [version, undefined]
-    : [version.slice(0, dash), version.slice(dash + 1)];
-}
-
-const NUMERIC = /^\d+$/;
-
-function compareIdentifiers(
-  a: readonly string[],
-  b: readonly string[],
-): number {
-  for (let i = 0; i < Math.max(a.length, b.length); i += 1) {
-    const order = compareIdentifier(a[i], b[i]);
-    if (order !== 0) return order;
-  }
-  return 0;
-}
-
-function compareIdentifier(
-  x: string | undefined,
-  y: string | undefined,
-): number {
-  if (x === undefined) return y === undefined ? 0 : -1;
-  if (y === undefined) return 1;
-  if (NUMERIC.test(x) && NUMERIC.test(y)) return Number(x) - Number(y);
-  if (x === y) return 0;
-  return x < y ? -1 : 1;
 }

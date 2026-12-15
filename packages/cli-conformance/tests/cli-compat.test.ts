@@ -11,7 +11,6 @@ import {
   type CompatStatus,
   compareCli,
   compatExitCode,
-  highestRelease,
   type JsonSchema,
   type ListedCommand,
   type ListedFlag,
@@ -65,7 +64,7 @@ function side(
   };
 }
 
-const NO_RECORD: BreakRecord = { since: "8.0.0", breaks: [] };
+const NO_RECORD: BreakRecord = { lastRelease: "8.0.0", breaks: [] };
 
 function compare(
   oldSide: CompatSide,
@@ -332,7 +331,7 @@ describe("flags", () => {
       withShared([]),
     );
     expect(
-      report.findings.map((f) => `${f.command} ${f.status} ${f.kind} ${f.at}`),
+      report.findings.map((f) => `${f.subject} ${f.status} ${f.kind} ${f.at}`),
     ).toEqual(["(shared flags) breaking flag-removed --json"]);
   });
 });
@@ -512,14 +511,24 @@ describe("result schemas", () => {
     );
   });
 
-  test("a set marked open may grow", () => {
-    const open = (values: string[]) => ({
+  test("an enum is closed even when its description calls it open", () => {
+    const set = (values: string[]) => ({
       enum: values,
       description:
         "Known values: a. An open set: a reader must expect new kinds.",
     });
     expect(
-      schemas(obj({ k: open(["a"]) }), obj({ k: open(["a", "b"]) })),
+      schemas(obj({ k: set(["a"]) }), obj({ k: set(["a", "b"]) })),
+    ).toEqual(["breaking schema-value-added $.k"]);
+  });
+
+  test("an open set is a string with no enum, and may take any value", () => {
+    const open = { type: "string", description: "Known values: a, b." };
+    expect(
+      schemas(
+        obj({ k: open }),
+        obj({ k: { ...open, description: "Known values: a, b, c." } }),
+      ),
     ).toEqual([]);
   });
 
@@ -661,7 +670,7 @@ describe("the engine's schemas", () => {
     );
     expect(
       report.findings.map(
-        (f) => `${f.command} ${f.status} ${f.kind} ${f.at ?? ""}`,
+        (f) => `${f.subject} ${f.status} ${f.kind} ${f.at ?? ""}`,
       ),
     ).toEqual([
       "envelope.schema.json breaking schema-property-removed $.exitCode",
@@ -671,7 +680,7 @@ describe("the engine's schemas", () => {
 });
 
 describe("the record of intended breaks", () => {
-  const removed = { since: "8.0.0", breaks: [] } satisfies BreakRecord;
+  const removed = { lastRelease: "8.0.0", breaks: [] } satisfies BreakRecord;
   const oldSide = side([command({ flags: [flag()] })]);
   const newSide = side([command()]);
 
@@ -680,7 +689,7 @@ describe("the record of intended breaks", () => {
       ...removed,
       breaks: [
         {
-          command: "db verify",
+          subject: "db verify",
           kind: "flag-removed",
           at: "--force",
           reason: "--force did nothing",
@@ -700,7 +709,7 @@ describe("the record of intended breaks", () => {
       ...removed,
       breaks: [
         {
-          command: "db verify",
+          subject: "db verify",
           kind: "flag-removed",
           at: "--yes",
           reason: "x",
@@ -717,7 +726,7 @@ describe("the record of intended breaks", () => {
       ...removed,
       breaks: [
         {
-          command: "db verify",
+          subject: "db verify",
           kind: "flag-removed",
           at: "--force",
           reason: "x",
@@ -734,10 +743,10 @@ describe("the record of intended breaks", () => {
       new: newSide,
       lastRelease: "8.0.1",
       record: {
-        since: "8.0.0",
+        lastRelease: "8.0.0",
         breaks: [
           {
-            command: "db verify",
+            subject: "db verify",
             kind: "flag-removed",
             at: "--force",
             reason: "x",
@@ -754,10 +763,10 @@ describe("the record of intended breaks", () => {
 describe("parseBreakRecord", () => {
   test("accepts the documented shape", () => {
     const record = {
-      since: "8.0.0-rc.43",
+      lastRelease: "8.0.0-rc.43",
       breaks: [
         {
-          command: "deploy",
+          subject: "deploy",
           kind: "flag-removed",
           at: "--stage",
           reason: "renamed to --environment",
@@ -768,63 +777,45 @@ describe("parseBreakRecord", () => {
   });
 
   test("accepts an empty record", () => {
-    expect(parseBreakRecord({ since: "8.0.0", breaks: [] })).toEqual({
-      record: { since: "8.0.0", breaks: [] },
+    expect(parseBreakRecord({ lastRelease: "8.0.0", breaks: [] })).toEqual({
+      record: { lastRelease: "8.0.0", breaks: [] },
     });
   });
 
   test.each([
     ["not an object", []],
-    ["no since", { breaks: [] }],
-    ["no breaks", { since: "8.0.0" }],
+    ["no lastRelease", { breaks: [] }],
+    ["no breaks", { lastRelease: "8.0.0" }],
     [
       "an entry without a reason",
-      { since: "8.0.0", breaks: [{ command: "x", kind: "flag-removed" }] },
+      {
+        lastRelease: "8.0.0",
+        breaks: [{ subject: "x", kind: "flag-removed" }],
+      },
     ],
     [
       "an empty reason",
       {
-        since: "8.0.0",
-        breaks: [{ command: "x", kind: "flag-removed", reason: " " }],
+        lastRelease: "8.0.0",
+        breaks: [{ subject: "x", kind: "flag-removed", reason: " " }],
       },
     ],
     [
       "an unknown kind",
       {
-        since: "8.0.0",
-        breaks: [{ command: "x", kind: "flag-gone", reason: "y" }],
+        lastRelease: "8.0.0",
+        breaks: [{ subject: "x", kind: "flag-gone", reason: "y" }],
       },
     ],
     [
       "a kind that never breaks",
       {
-        since: "8.0.0",
-        breaks: [{ command: "x", kind: "flag-added", reason: "y" }],
+        lastRelease: "8.0.0",
+        breaks: [{ subject: "x", kind: "flag-added", reason: "y" }],
       },
     ],
   ])("refuses %s", (_name, value) => {
     expect(parseBreakRecord(value)).toHaveProperty("error");
-  });
-});
-
-describe("highestRelease", () => {
-  test("takes the higher of latest and next", () => {
-    expect(
-      highestRelease({ latest: "7.10.1", next: "8.0.0-rc.43", dev: "9.0.0" }),
-    ).toBe("8.0.0-rc.43");
-  });
-
-  test("orders pre-releases numerically, and a release above its pre-releases", () => {
-    expect(highestRelease({ latest: "8.0.0-rc.9", next: "8.0.0-rc.10" })).toBe(
-      "8.0.0-rc.10",
-    );
-    expect(highestRelease({ latest: "8.0.0", next: "8.0.0-rc.10" })).toBe(
-      "8.0.0",
-    );
-  });
-
-  test("is undefined when neither tag exists", () => {
-    expect(highestRelease({ dev: "1.0.0" })).toBeUndefined();
   });
 });
 
@@ -841,5 +832,167 @@ describe("renderCompat", () => {
     expect(text).toContain('"a"');
     expect(text).toContain('"b"');
     expect(text).toContain("1 breaking");
+  });
+});
+
+describe("review round 1", () => {
+  const SCHEMA = "@prisma/x/cli/verify-output.schema.json";
+  const schemas = (oldDoc: JsonSchema, newDoc: JsonSchema) =>
+    summary(
+      side([command({ outputSchema: SCHEMA })], {
+        outputSchemas: { [SCHEMA]: oldDoc },
+      }),
+      side([command({ outputSchema: SCHEMA })], {
+        outputSchemas: { [SCHEMA]: newDoc },
+      }),
+    );
+  const obj = (
+    properties: Record<string, JsonSchema>,
+    required: string[] = Object.keys(properties),
+  ) => ({ type: "object", properties, required });
+
+  test("a $ref used in two places and inlined in both is compared in both", () => {
+    const shared = obj({ x: { type: "string" }, y: { type: "string" } });
+    const oldDoc = {
+      $defs: { d: shared },
+      ...obj({ a: { $ref: "#/$defs/d" }, b: { $ref: "#/$defs/d" } }),
+    };
+    const newDoc = obj({ a: shared, b: obj({ y: { type: "string" } }) });
+    expect(schemas(oldDoc, newDoc)).toEqual([
+      "breaking schema-property-removed $.b.x",
+    ]);
+  });
+
+  test("a keyword it does not handle is compared through its $refs", () => {
+    const doc = (props: Record<string, JsonSchema>) => ({
+      $defs: { base: obj(props) },
+      allOf: [{ $ref: "#/$defs/base" }],
+    });
+    expect(schemas(doc({ a: { type: "string" } }), doc({}))).toEqual([
+      "needs-manual-check schema-needs-manual-check $",
+    ]);
+  });
+
+  test("keywords beside anyOf are compared", () => {
+    const variants = [{ type: "string" }, { type: "object" }];
+    expect(
+      schemas(
+        { anyOf: variants, ...obj({ a: { type: "string" } }) },
+        { anyOf: variants, ...obj({}) },
+      ),
+    ).toEqual(["breaking schema-property-removed $.a"]);
+    expect(
+      schemas(
+        { anyOf: variants, pattern: "a" },
+        { anyOf: variants, pattern: "b" },
+      ),
+    ).toEqual(["needs-manual-check schema-needs-manual-check $"]);
+  });
+
+  test("a new event kind, which the open event already allowed, is compatible", () => {
+    const known = (kinds: string[]) =>
+      kinds.map((kind) =>
+        obj({ kind: { const: kind }, data: { type: "string" } }),
+      );
+    const other = (kinds: string[]) =>
+      obj({
+        kind: { type: "string", pattern: `^(?!(?:${kinds.join("|")})$)` },
+      });
+    expect(
+      schemas(
+        { anyOf: [...known(["start"]), other(["start"])] },
+        {
+          anyOf: [
+            ...known(["start", "progress"]),
+            other(["start", "progress"]),
+          ],
+        },
+      ),
+    ).toEqual(['compatible schema-variant-split-out $(kind="progress")']);
+  });
+
+  test("a new variant no old variant allowed still breaks", () => {
+    const v = (kind: string) => obj({ kind: { const: kind } });
+    expect(
+      schemas({ anyOf: [v("start")] }, { anyOf: [v("start"), v("progress")] }),
+    ).toEqual(['breaking schema-variant-added $(kind="progress")']);
+  });
+
+  test("a pattern that excludes more known values is compatible", () => {
+    expect(
+      schemas(
+        obj({ k: { type: "string", pattern: "^(?!(?:a|b)$)" } }),
+        obj({ k: { type: "string", pattern: "^(?!(?:a|b|c)$)" } }),
+      ),
+    ).toEqual([]);
+    expect(
+      schemas(
+        obj({ k: { type: "string", pattern: "^(?!(?:a|b)$)" } }),
+        obj({ k: { type: "string", pattern: "^(?!(?:a)$)" } }),
+      ),
+    ).toEqual(["needs-manual-check schema-needs-manual-check $.k"]);
+  });
+
+  test("a new flag on a command below GA is below GA", () => {
+    expect(
+      one(
+        command({ maturity: "preview" }),
+        command({ maturity: "preview", flags: [flag({ optional: false })] }),
+      ),
+    ).toEqual(["below-ga flag-added-required --force"]);
+  });
+
+  test("a positional that stops being variadic breaks", () => {
+    const pos = (variadic: boolean) => ({
+      name: "a",
+      type: "string",
+      optional: false,
+      variadic,
+    });
+    expect(
+      one(
+        command({ positionals: [pos(true)] }),
+        command({ positionals: [pos(false)] }),
+      ),
+    ).toEqual(["breaking positional-no-longer-variadic a"]);
+  });
+
+  test("a missing or unknown level counts as GA", () => {
+    const unknown = { maturity: "beta" as Maturity };
+    expect(summary(side([command(unknown)]), side([]))).toEqual([
+      "breaking command-removed",
+    ]);
+    const missing = { maturity: undefined as unknown as Maturity };
+    expect(
+      one(command({ ...missing, flags: [flag(missing)] }), command()),
+    ).toEqual(["breaking flag-removed --force"]);
+  });
+
+  test("an entry matches only the old and new values it names", () => {
+    const f = flag({ type: "string", default: "a" });
+    const oldSide = side([command({ flags: [f] })]);
+    const entry = {
+      subject: "db verify",
+      kind: "flag-default-changed" as const,
+      at: "--force",
+      old: "a",
+      new: "b",
+      reason: "b is safer",
+    };
+    const record = { lastRelease: "8.0.0", breaks: [entry] };
+    expect(
+      summary(
+        oldSide,
+        side([command({ flags: [{ ...f, default: "b" }] })]),
+        record,
+      ),
+    ).toEqual(["recorded flag-default-changed --force"]);
+    expect(
+      summary(
+        oldSide,
+        side([command({ flags: [{ ...f, default: "c" }] })]),
+        record,
+      ),
+    ).toEqual(["breaking flag-default-changed --force"]);
   });
 });
