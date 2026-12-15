@@ -33,8 +33,3 @@ minimumReleaseAgeExclude:
   - '@prisma/orm-postgres'
   - '@prisma/orm-family-sql'
   - '@prisma/orm-target-postgres'
-  - '@distilled.cloud/aws4signer@1.0.0-rc.24'
-  - '@distilled.cloud/core@1.0.0-rc.24'
-  - '@distilled.cloud/prisma@1.0.0-rc.24'
-  - '@distilled.cloud/s3@1.0.0-rc.24'
-  - '@distilled.cloud/upload@1.0.0-rc.24'
