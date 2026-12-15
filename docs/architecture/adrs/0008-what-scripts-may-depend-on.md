@@ -1,0 +1,149 @@
+# ADR 0008 - What a script may depend on in `prisma`, and the one set of rules every command's output follows
+
+## Status
+
+Proposed (2026-12-15). Amends [ADR 0003](0003-structured-output-and-errors.md). Where this record and [output conventions](../../product/output-conventions.md), [error conventions](../../product/error-conventions.md) or prisma/orm's CLI Style Guide disagree, this record wins and those documents are corrected.
+
+## Context
+
+Scripts, CI jobs and agents call `prisma` commands and read what they print. From 8.0 the versioning policy promises that such a reader keeps working across every 8.x release. Nobody has written down what that reader may rely on, and the outputs were never designed together: each command's JSON is whatever was chosen when it was written.
+
+A survey of all 91 commands (23 from Prisma ORM, 6 from Composer, 62 of the tool's own) found 21 problems. Four show the kind:
+
+- `prisma db verify --json` can report `"ok": true` in the envelope around a result whose own `"ok"` is `false`.
+- `migration plan` calls a migration's hash `migrationHash`; `migration list` calls it `hash`.
+- `--json` prints a stream of event lines ending in a result line, and `--quiet` changes which lines appear, while the ORM's CLI Style Guide, its README and the `prisma-8` skill say it prints one object.
+- Every document that describes the JSON error shows a flat `{ "ok": false, "code": … }`. The engine nests the error in an envelope, inside a result line.
+
+One reader has already broken this way. create-prisma reads `failure.code` from the report `prisma deploy --report` writes, and accepted only format `1`. When the report moved to format `2`, telemetry lost the code with no error and no failing test, because create-prisma's tests used hand-written reports.
+
+Every command's output passes through `@prisma/cli-engine`, which wraps it, renders it and sets the exit code. So most rules below are kept by the engine once, for every command. Each command's own result document is checked per command.
+
+## Decision
+
+### What a script may depend on
+
+A command's promise is:
+
+- its path (`prisma db verify`), its flags with their values and defaults, and its positional arguments;
+- its exit codes and what each means;
+- its JSON output, as its published schema describes it;
+- its data lines: what it prints on stdout in human format for a pipe, as [output conventions](../../product/output-conventions.md#data-lines) defines them;
+- the parts of its Markdown output named under "Markdown" below;
+- any file it writes for a program to read, such as the deploy report.
+
+Not promised: text written for people, wherever it appears. That covers human output on stderr, a diagnostic's `summary` and `why`, and a next action's `label`.
+
+### How each kind of command prints JSON
+
+The engine defines commands of three kinds, and a result command may also start a child process.
+
+| Kind | Examples | Under `--json` |
+| --- | --- | --- |
+| Result command (`defineCommand`) | `migration status`, `project list`, `orm init` | One envelope on stdout, nothing else |
+| Result command that streams | `deploy` | One event per line, ending in a `result` event that holds the envelope. A command declares that it streams in its definition |
+| Session command (`defineSessionCommand`), or any command that runs until stopped | `studio`, `service logs`, Composer's `dev` without `--detach` | Streams, as above. Being stopped by SIGINT or SIGTERM is its normal end, so the envelope says `ok: true` and the exit code is 130 or 143. Composer's `dev` is built as a result command today; it follows this row |
+| Server command (`defineServerCommand`) | `lsp` | Speaks its own protocol on stdio, such as the Language Server Protocol. Its flags are promised. It does not take `--json`; passing it is a usage error, exit 2 |
+| Result command that starts a child (`maySpawn`) | Composer's `deploy` | One envelope, or a stream if it declares one. The child's output goes to stderr. When the child fails, the error is `CLI.CHILD_PROCESS_FAILED`, and the exit code is the child's |
+
+A command that returns one result printing one object is what [output conventions](../../product/output-conventions.md) records for non-streaming commands, and what Terraform does (`terraform show -json` prints one document, `terraform apply -json` streams), as do `gh` and `kubectl -o json`. The engine today wraps every command's output as a stream. That changes before 8.0, and it breaks readers of the wrapper: a reader that took the last line and read `.envelope.result` reads `.result` instead. create-prisma already accepts a bare envelope. The documents that describe the wrapper for every command (output conventions' JSON examples and its "Delegated child processes" section, and the ORM's CLI Style Guide) are corrected.
+
+`--quiet` and `--verbose` change human output only, never JSON.
+
+Data a command reports only in events today, such as an `artifact` or `endpoint` event, moves into its result, because a result command no longer prints events.
+
+### The envelope
+
+```json
+{
+  "formatVersion": 1,
+  "ok": true,
+  "commandId": "db.verify",
+  "exitCode": 4,
+  "result": { "outcome": "drift", "spaces": [] },
+  "diagnostics": [],
+  "nextActions": []
+}
+```
+
+- `formatVersion` is in every envelope. It is the version of the envelope, event and diagnostic shapes, starts at 1 in 8.0, and changes only in a major release.
+- `ok: true` means the command did its job and `result` holds its answer. `ok: false` means it could not; `result` is absent and `error` holds one diagnostic.
+- `exitCode` is in both, and is the process's exit code.
+- A finding the command exists to report is part of its answer. `db verify` that finds drift has done its job: `ok` is `true`, `result.outcome` names what it found, and it exits with the code it declares for that finding. A command whose job is a check reports its finding in a field named `outcome`, with named values. Results have no `ok` of their own.
+- A result is always an object. A command with nothing to report returns `{}`.
+- A stream's `result` event keeps the key `envelope`. Every event has `kind`, `commandId` and `timestamp`. The first event is `start` and carries `formatVersion`, so a reader of a long stream can check the format before reading on. Promised: those fields, the `result` event, and the shape of each kind of event. Not promised: which events appear, how many, or in what order, because that follows how the command is built inside.
+
+### Rules for every result
+
+These are checked per command.
+
+1. **A result is an object**, never a bare array, string or `null`, so it can gain a field.
+2. **A result holds data, not sentences.** Text for people goes in human output or a diagnostic. A result does not repeat the input it was given, except to say what the command resolved it to, such as the migration a reference named.
+3. **One concept has one name** in every command that reports it. The names are listed in [output names](../../reference/output-names.md), one list for all three repositories, kept in this repository. A name is taken from the type in the code that owns the concept; a command adding a new concept adds it to the list in the same change, and a clash is settled there.
+4. **A field holds one kind of value.** A field that can hold a short database name or a package name is two fields.
+5. **An absent value is left out; `null` is not used.** An empty collection that was computed is `[]`; one that was not computed is left out. Where a reader needs to know why a value is absent (unknown, or not applicable), a field with named values says so. This also covers files a command writes: the deploy report moves to a version that follows it. Output conventions' "missing values should be `null`" and the documented `null` values (`auth` user fields, `usageBlocked`, `orm init`'s `script`) change before 8.0.
+6. **A set of fixed values is a documented set of strings, closed unless its schema marks it open.** Adding a value to a closed set is breaking. Open sets, which a reader must expect to grow: diagnostic `code`, `NextAction.kind`, and event `kind`. A command may mark a set of its own open.
+7. **One command has one result type.** A flag may add fields or narrow what is listed (paging, filters); it may not swap the result for a different type. Where a flag does that today (`db verify --schema-only`, `db migrate --show`), the variant becomes its own command or the result gains a field saying which variant it is.
+8. **Findings go in the envelope's `diagnostics`**, in the engine's diagnostic shape, never in a second shape inside the result.
+
+**What is compatible.** A release may add a field to a result, a value to an open set, a new event kind, a new command, a new optional flag, and a new exit code for a situation that did not exist before. A reader must ignore fields it does not know. Breaking: removing or renaming a field, changing its type or meaning, making an optional field required or a required one optional, adding a value to a closed set, and changing the exit code an existing situation gives.
+
+**Schemas.** Each command exports its result's schema from the package that owns the command, under a `cli/<command>-output` entrypoint, as `@prisma/orm-toolchain/cli/init-output` does today. The engine publishes the envelope, the events and the diagnostic as JSON Schema. The deploy report gets one. `CliErrorEnvelope`, a flat error type that nothing writes, is removed from `@prisma/cli-engine/protocol`.
+
+### Errors and exit codes
+
+The error is the envelope's `error`, in the diagnostic shape [error conventions](../../product/error-conventions.md) describes: a stable `code`, `severity`, `summary`, and optionally `why`, `where`, `meta`, `nextActions` and `docsUrl`. Every document that shows the flat shape is corrected. A file a command writes reports a failure in the same shape: the deploy report's `failure` carries the diagnostic, not only a message.
+
+| Code | Meaning |
+| --- | --- |
+| 0 | The command did its job, with or without warnings |
+| 1 | An internal error: a bug in Prisma |
+| 2 | The command could not do its job: bad usage, bad config, a refusal, an error from a database or service |
+| 3 | A prompt was cancelled |
+| 4 to 99 | An outcome the command declares. It may be a finding (`ok: true`, such as `db verify` finding drift) or a failure of its own (`ok: false`, such as `orm init` failing to install packages) |
+| 130, 143 | Stopped by SIGINT or SIGTERM. For a command that runs until stopped this is its normal end (`ok: true`); any other command stopped this way reports `ok: false` with `CLI.ABORTED` |
+| the child's code | A command that starts a child and the child fails: `CLI.CHILD_PROCESS_FAILED`, with the child's status in `error.meta`. The child's code can be any number, so this table does not apply to it. What is promised is the error code `CLI.CHILD_PROCESS_FAILED`, and a reader branches on it |
+
+A failure gets a code of its own from 4 to 99 only when a script would act on it differently from other failures, for example by retrying an install; any other failure exits 2. A command declares its codes from 4 to 99 in its definition's `exitCodes`, the one place they are declared; the command list shows them. A package may export them as constants for its tests and readers. A diagnostic of severity `error` always comes with a non-zero exit code. A command asked to write a file, such as `deploy --report`, fails when it cannot write it. This replaces error conventions' exit-code list and the CLI Style Guide's requirement of an exported exit-code module per command.
+
+`docsUrl` points at the error reference of the product that raised the error, on `https://www.prisma.io/docs/`, with the code as the anchor. The ORM's links, which point at `docs.prisma.io` today, change to it, and every code a command can raise has an entry there.
+
+### Data lines
+
+The rules in [output conventions](../../product/output-conventions.md#data-lines) stand. The engine, not each command, escapes tab, newline, carriage return and backslash in every field. A command that prints a document raw, such as `contract print`, declares that in its definition. Every result command either prints data lines or says why not, Composer's `dev` included.
+
+### Markdown
+
+`--format markdown` is the human output as Markdown, for an agent reading text. Promised: that an error starts with a line `[error] CODE: summary`, and the headings `### Next` and `### Diagnostics`. The rest is human text and may change; a reader that needs fields uses `--json`. Everything goes to stdout, notices included.
+
+### The command list and maturity
+
+`prisma --help --json` prints one envelope whose result lists commands as data: each command's path, kind, flags with values and defaults, positional arguments, declared exit codes, whether it streams or starts a child, its result schema's entrypoint, and its maturity level. Run on a group or a command (`prisma db --help --json`), it lists only that part. It is the input to the compatibility check, and it lets an agent find flags without reading help text.
+
+The engine gets a maturity field for commands and for flags. Help states the level when it is below GA. A flag states its level the same way a command does, in help and in the command list, not in its name.
+
+### Files and environment
+
+The files `prisma` keeps for itself (`.prisma/local.json`, `.prisma/skills.json`, and `auth.json` and `config.json` in the user's config folder) are internal and may change in any release. Passing `PRISMA_SERVICE_TOKEN` and `PRISMA_WORKSPACE_ID` to a child process is promised.
+
+A Prisma 7 command path that today stops with a redirect error may become a command in an 8.x release. That is compatible, because the path only ever failed.
+
+### The check
+
+A CI job compares the command list and every schema with those of the last release, and fails on any change this record calls breaking. It runs in this repository over the assembled `prisma`, so it covers every product's commands. The ORM and Composer may run it over their own commands too.
+
+Readers we maintain test against the published schemas, not hand-written documents: create-prisma's `--json` readers and its deploy-report reader, and the `prisma-8` skill's examples.
+
+## Consequences
+
+- Every command is brought in line before 8.0, in three repositories: the engine and the tool's own commands here, the ORM's in prisma/orm, Composer's in `@prisma/composer-cli`. These are breaking changes for today's readers, made before 8.0 because a shape cannot change after it. The `db verify` example: a script that read `result.ok` reads `result.outcome` or the exit code.
+- Which commands are GA at 8.0 is decided separately. A command below GA follows the same rules and states its level.
+- New documents: [output names](../../reference/output-names.md), and the JSON Schemas. Corrected: output conventions, error conventions, the ORM's CLI Style Guide and README, and the `prisma-8` skill.
+
+## Alternatives considered
+
+- **Every command streams under `--json`, with a promise on the last line only.** It is what the engine does today and needs no change for readers of the wrapper. Rejected: a reader of a command that returns one answer has to pick it out of a stream, and the recorded conventions and comparable tools print one document for such a command.
+- **Keep the stream wrapper, but print only the result line for result commands.** No reader of `.envelope` breaks. Rejected: it keeps a wrapper that carries nothing for these commands, and the break costs little before 8.0.
+- **Mark a flag's level in its name (`--preview-foo`).** A reader sees the level wherever the flag is written. Rejected: commands state their level only in help, one form is easier to learn and check, and renaming a flag when it reaches GA breaks every script that used it.
+- **Promise the Markdown output in full.** Rejected: it is the human output, and freezing it would freeze every wording change.
+- **Version each command's result.** Rejected: within a major release a result changes only compatibly, so its version would never move; the envelope's version covers the shared shapes.
