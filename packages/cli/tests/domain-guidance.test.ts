@@ -41,14 +41,11 @@ function input(overrides: Partial<GuidanceInput>): GuidanceInput {
   };
 }
 
-const COMMANDS = {
-  wait: "prisma service domain wait shop.acme.com --service svc_1 --project proj_1 --branch main",
-  retry:
-    "prisma service domain retry shop.acme.com --service svc_1 --project proj_1 --branch main",
-};
+const WAIT =
+  "prisma service domain wait shop.acme.com --service svc_1 --project proj_1 --branch main";
 
 function guidance(domain: GuidanceInput) {
-  return domainStateGuidance(domain, COMMANDS);
+  return domainStateGuidance(domain, WAIT);
 }
 
 describe("domainStateGuidance", () => {
@@ -244,24 +241,13 @@ describe("domainStateGuidance", () => {
     );
   });
 
-  it("reports a certificate failure without a reason as a failure we cannot explain, and asks to check a CAA record before retrying", () => {
+  it("reports a certificate failure without a reason as a failure we cannot explain", () => {
     expect(guidance(input({ state: "certificate_failed" }))).toEqual({
       failed: true,
       waitingOn:
         "Provisioning failed for reasons we are not sure about. You can try again, or contact support.",
-      fix: "If the domain has a CAA record, change it to allow the certificate authority Prisma uses before you run prisma service domain retry shop.acme.com --service svc_1 --project proj_1 --branch main. Until it does, every retry fails and uses one of the workspace's 10 certificate orders per hour.",
+      fix: null,
     });
-  });
-
-  it("asks to check a CAA record when a failed certificate has no reason of its own, though the platform reported on the DNS", () => {
-    expect(
-      guidance(
-        input({
-          state: "certificate_failed",
-          dnsDetail: "the CNAME points at switchboard.cdg.prisma.build",
-        }),
-      )?.fix,
-    ).toContain("If the domain has a CAA record");
   });
 
   it("asks nothing while the platform updates the hostname", () => {

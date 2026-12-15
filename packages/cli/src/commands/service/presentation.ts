@@ -1,6 +1,7 @@
 import type { Block, Presentations } from "@prisma/cli-engine";
 import { noDataLines } from "@prisma/cli-engine";
 import type { NextAction } from "@prisma/cli-engine/protocol";
+import { CLI_NAME } from "../../cli-name";
 import {
   cannotBecomeActive,
   domainStateGuidance,
@@ -8,7 +9,6 @@ import {
 import { fieldLines } from "../../output/data-lines";
 import {
   adviceAction,
-  domainGuidanceCommands,
   domainRecoveryCommand,
   runCommandAction,
 } from "./errors";
@@ -92,7 +92,7 @@ function domainGuidance(
 ) {
   return domainStateGuidance(
     domain,
-    domainGuidanceCommands(domain.hostname, target),
+    `${CLI_NAME} ${domainRecoveryCommand("wait", domain.hostname, target)}`,
   );
 }
 

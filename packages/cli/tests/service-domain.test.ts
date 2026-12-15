@@ -1110,25 +1110,6 @@ describe("prisma service domain show", () => {
       ],
     },
     {
-      name: "a certificate failure the API gives no reason for, with a check of the CAA record before a retry",
-      domain: certificateFailedRecord(null),
-      failure:
-        "Provisioning failed for reasons we are not sure about. You can try again, or contact support.",
-      next: [
-        {
-          kind: "user-choice",
-          label:
-            "If the domain has a CAA record, change it to allow the certificate authority Prisma uses before you run prisma service domain retry shop.acme.com --service svc_1 --project proj_1 --branch main. Until it does, every retry fails and uses one of the workspace's 10 certificate orders per hour.",
-        },
-        {
-          kind: "run-command",
-          label: "Retry the certificate",
-          command:
-            "prisma service domain retry shop.acme.com --service svc_1 --project proj_1 --branch main",
-        },
-      ],
-    },
-    {
       name: "a failure it cannot explain when the platform's update failed, without the platform's error",
       domain: platformWorkRecord({
         state: "update_failed",
