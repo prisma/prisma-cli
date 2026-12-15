@@ -15,6 +15,7 @@ import {
 
 const outDir = path.resolve(process.argv[2] ?? "dist");
 const schemas = generateResultSchemas();
+const writes: Promise<void>[] = [];
 for (const [command, schema] of schemas) {
   const unknown = [...schemaKeywords(schema)].filter(
     (keyword) => !UNDERSTOOD_KEYWORDS.has(keyword),
@@ -25,7 +26,11 @@ for (const [command, schema] of schemas) {
     );
   }
   const file = path.join(outDir, schemaFileFor(command));
-  await mkdir(path.dirname(file), { recursive: true });
-  await writeFile(file, `${JSON.stringify(schema, null, 2)}\n`);
+  writes.push(
+    mkdir(path.dirname(file), { recursive: true }).then(() =>
+      writeFile(file, `${JSON.stringify(schema, null, 2)}\n`),
+    ),
+  );
 }
+await Promise.all(writes);
 process.stdout.write(`wrote ${schemas.size} result schemas to ${outDir}/cli\n`);

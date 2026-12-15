@@ -8,6 +8,7 @@
   },
   "exports": {
     "./package.json": "./package.json",
+    "./cli/*": "./dist/cli/*",
     "./src/bin": "./src/bin.ts"
   },
   "files": [
@@ -39,7 +40,7 @@
   },
   "license": "Apache-2.0",
   "scripts": {
-    "build": "tsdown && node scripts/build-studio-assets.mjs",
+    "build": "tsdown && node scripts/build-studio-assets.mjs && tsx scripts/write-result-schemas.ts dist",
     "prepack": "pnpm run build",
     "check:grammar": "vitest run tests/mount-coverage.test.ts",
     "typecheck": "tsc --noEmit",

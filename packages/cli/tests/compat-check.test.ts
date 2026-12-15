@@ -4,6 +4,8 @@
  * it cannot run, and its exit codes. The command list is the real one,
  * printed in process by the shell.
  */
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import {
   commandListSchema,
   diagnosticSchema,
@@ -72,6 +74,24 @@ beforeAll(async () => {
   realList = list as CommandList;
 });
 
+const SCHEMA_PACKAGE_PREFIX = /^prisma\//;
+
+/** Each command's result schema, as the built package publishes it:
+ *  `prisma/cli/<file>` is `dist/cli/<file>` here. */
+function builtOutputSchemas(list: CommandList): Record<string, JsonSchema> {
+  const schemas: Record<string, JsonSchema> = {};
+  for (const command of list.commands) {
+    if (command.outputSchema === undefined) continue;
+    const file = path.resolve(
+      import.meta.dirname,
+      "../dist",
+      command.outputSchema.replace(SCHEMA_PACKAGE_PREFIX, ""),
+    );
+    schemas[command.outputSchema] = JSON.parse(readFileSync(file, "utf8"));
+  }
+  return schemas;
+}
+
 function envelopeOf(list: unknown): string {
   return `${JSON.stringify({
     formatVersion: 1,
@@ -109,7 +129,7 @@ function source(
       const prefix = "@prisma/cli-engine/schemas/";
       return specifier.startsWith(prefix)
         ? engine[specifier.slice(prefix.length)]
-        : overrides.outputs?.[specifier];
+        : (overrides.outputs ?? builtOutputSchemas(realList))[specifier];
     },
   };
 }
@@ -165,8 +185,9 @@ describe("the current build compared with itself", () => {
     const side = {
       commandList: realList,
       engineSchemas: ENGINE,
-      outputSchemas: {},
+      outputSchemas: builtOutputSchemas(realList),
     };
+    expect(Object.keys(side.outputSchemas).length).toBeGreaterThan(50);
     const report = compareCli({
       old: side,
       new: side,
@@ -314,11 +335,14 @@ describe("a saved baseline", () => {
       version: "8.0.0-rc.50",
       commandList: withCommand(realList, "gone thing"),
       engineSchemas: ENGINE,
-      outputSchemas: {},
+      outputSchemas: builtOutputSchemas(realList),
     };
     const fake = io({ baseline: () => saved });
     expect(await runCompatCheck(fake)).toBe(1);
     expect(fake.installed).toEqual([]);
+    // The one break is the command the saved side had; the result
+    // schemas match.
+    expect(fake.stdout.join("")).toContain("1 breaking, 0 to check by hand");
   });
 });
 

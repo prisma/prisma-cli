@@ -20,6 +20,8 @@ import {
 
 type Schema = Record<string, unknown>;
 
+const NOT_PROMISED = /Not promised/;
+
 let schemas: Map<ResultCommandPath, Schema>;
 
 beforeAll(() => {
@@ -69,12 +71,7 @@ describe("the generated result schemas", () => {
   });
 
   it("keep sets the Management API owns as plain strings", () => {
-    const state = propertyAt(
-      schemas.get("build list"),
-      "items",
-      "[]",
-      "state",
-    );
+    const state = propertyAt(schemas.get("build list"), "items", "[]", "state");
     expect(state).toMatchObject({ type: "string" });
     expect(state).not.toHaveProperty("enum");
     const status = propertyAt(
@@ -99,7 +96,7 @@ describe("the generated result schemas", () => {
       ),
     ];
     for (const field of fields) {
-      expect(field.description).toMatch(/Not promised/);
+      expect(field.description).toMatch(NOT_PROMISED);
     }
   });
 
@@ -112,11 +109,20 @@ describe("the generated result schemas", () => {
 
   it("use only field names docs/reference/output-names.md lists", async () => {
     const names = await readFile(
-      path.resolve(import.meta.dirname, "../../../docs/reference/output-names.md"),
+      path.resolve(
+        import.meta.dirname,
+        "../../../docs/reference/output-names.md",
+      ),
       "utf8",
     );
+    // Every name inside a code span: `link`, and the fields a row spells
+    // out, such as `repository{owner, name, fullName, url}`.
     const listed = new Set(
-      [...names.matchAll(/`([A-Za-z][A-Za-z0-9]*)`/g)].map((match) => match[1]),
+      [...names.matchAll(/`([^`]+)`/g)].flatMap((match) =>
+        [...(match[1] ?? "").matchAll(/[A-Za-z][A-Za-z0-9]*/g)].map(
+          (word) => word[0],
+        ),
+      ),
     );
     const unlisted = new Map<string, string[]>();
     for (const [command, schema] of schemas) {
@@ -131,25 +137,24 @@ describe("the generated result schemas", () => {
 });
 
 /** Every property name a schema declares, at any depth. */
-function propertyNames(schema: unknown): Set<string> {
-  const found = new Set<string>();
-  const visit = (node: unknown): void => {
-    if (Array.isArray(node)) {
-      node.forEach(visit);
-      return;
-    }
-    if (typeof node !== "object" || node === null) return;
-    const properties = (node as Schema).properties;
-    if (typeof properties === "object" && properties !== null) {
-      for (const [name, child] of Object.entries(properties)) {
+function propertyNames(
+  schema: unknown,
+  found = new Set<string>(),
+): Set<string> {
+  if (Array.isArray(schema)) {
+    for (const item of schema) propertyNames(item, found);
+    return found;
+  }
+  if (typeof schema !== "object" || schema === null) return found;
+  for (const [key, child] of Object.entries(schema)) {
+    if (key === "properties") {
+      for (const [name, property] of Object.entries(child as Schema)) {
         found.add(name);
-        visit(child);
+        propertyNames(property, found);
       }
+    } else {
+      propertyNames(child, found);
     }
-    for (const [key, child] of Object.entries(node)) {
-      if (key !== "properties") visit(child);
-    }
-  };
-  visit(schema);
+  }
   return found;
 }
