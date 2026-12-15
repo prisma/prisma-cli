@@ -12,35 +12,30 @@
  * absent field; their tests name the paths in `allowNull`.
  */
 import Ajv2020, { type ValidateFunction } from "ajv/dist/2020";
-import { expect, TestRunner } from "vitest";
-import {
-  closedSchema,
-  generateResultSchemas,
-} from "../../scripts/result-schemas-lib";
+import { expect, inject, TestRunner } from "vitest";
 import {
   RESULT_TYPES,
   type ResultCommandPath,
   schemaFileFor,
 } from "../../src/result-schemas";
+import type {} from "./closed-result-schemas.setup";
 import type { CheckedResultsMeta } from "./printed-result-coverage";
 
 const ajv = new Ajv2020({ strict: false, allErrors: true });
-let validators: Map<ResultCommandPath, ValidateFunction> | undefined;
+const validators = new Map<ResultCommandPath, ValidateFunction>();
 
-/** A closed copy of each command's schema, generated from the current
- *  types once per test worker, so a single test file checks against the
- *  code as it is, and a field the type does not declare fails. */
+/** The validator for a closed copy of the command's schema, which the
+ *  global setup generated from the current types: a field the type does
+ *  not declare fails. */
 function validatorFor(command: ResultCommandPath): ValidateFunction {
-  validators ??= new Map(
-    [...generateResultSchemas()].map(([path, schema]) => [
-      path,
-      ajv.compile(closedSchema(schema) as Record<string, unknown>),
-    ]),
-  );
-  const validate = validators.get(command);
-  if (validate === undefined) {
+  const cached = validators.get(command);
+  if (cached !== undefined) return cached;
+  const schema = inject("closedResultSchemas")[command];
+  if (schema === undefined) {
     throw new Error(`no schema was generated for "${command}"`);
   }
+  const validate = ajv.compile(schema);
+  validators.set(command, validate);
   return validate;
 }
 

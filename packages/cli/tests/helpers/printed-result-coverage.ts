@@ -33,12 +33,19 @@ export function coverageProblems(checked: ReadonlySet<string>): string[] {
 }
 
 const TESTS_DIR = path.resolve(import.meta.dirname, "..");
+/** The helper's own tests validate made-up output, which checks no
+ *  command. */
+const HELPER_TESTS = path.join(TESTS_DIR, "printed-result.test.ts");
 
 function filesCallingPrintedResult(): string[] {
   return readdirSync(TESTS_DIR)
     .filter((file) => file.endsWith(".test.ts"))
     .map((file) => path.join(TESTS_DIR, file))
-    .filter((file) => readFileSync(file, "utf8").includes("printedResult("));
+    .filter(
+      (file) =>
+        file !== HELPER_TESTS &&
+        readFileSync(file, "utf8").includes("printedResult("),
+    );
 }
 
 export default class PrintedResultCoverage implements Reporter {
@@ -54,6 +61,7 @@ export default class PrintedResultCoverage implements Reporter {
     if (!filesCallingPrintedResult().every((file) => ran.has(file))) return;
     const checked = new Set<string>();
     for (const module of testModules) {
+      if (module.moduleId === HELPER_TESTS) continue;
       for (const test of module.children.allTests()) {
         const meta = test.meta() as CheckedResultsMeta;
         for (const command of meta.checkedResults ?? []) checked.add(command);
