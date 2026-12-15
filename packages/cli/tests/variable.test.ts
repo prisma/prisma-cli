@@ -2585,3 +2585,19 @@ describe("suggested commands", () => {
     expect(JSON.stringify(result.envelope)).not.toContain("--group production");
   });
 });
+
+describe("help", () => {
+  it("shows the add example that reads a value from the shell with the bin name once", async () => {
+    const result = await makeCli(variableClient()).run([
+      "project",
+      "variable",
+      "add",
+      "--help",
+    ]);
+
+    expect(result.stdout).toContain(
+      "$ API_URL=https://api.example prisma-test project variable add API_URL --group production",
+    );
+    expect(result.stdout).not.toContain("prisma-test API_URL=");
+  });
+});
