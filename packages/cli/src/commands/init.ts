@@ -1168,7 +1168,14 @@ function initPresentations(
   skills: Step<InitSkillsReport>,
 ): Presentations {
   return {
-    json: () => withoutNulls(result),
+    // `skills` names a skills report's list of skills, so the step is
+    // `skillsSync` here.
+    json: () =>
+      withoutNulls({
+        postinstall: result.postinstall,
+        config: result.config,
+        skillsSync: result.skills,
+      }),
     next: () => postinstall.next ?? [],
     stdout: noDataLines(
       "init writes files into the project; the card names them, and no value is left to pass on.",

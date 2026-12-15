@@ -169,6 +169,7 @@ Every field 3b renamed or removed in a `--json` result, compared with `main` bef
 
 ### `auth`
 
+- `auth logout`: `endedCount`, `workspaceIds` → `workspaces: [{id}]` (the list's length is the count).
 - `auth login`: `workspace.name`, `user` and `user.{id, email, name}` left out when unknown.
 - `auth workspace use` (**create-prisma** reads `workspace{id, name}`): `workspace.name` is still `null` when unknown, unchanged, until create-prisma accepts an absent field. `user` left out when unknown. `previousWorkspaceId` → `previousWorkspace{id, name}`.
 - `auth workspace logout`: `workspace.name` and `user` left out when unknown. `wasSelected` → `wasCurrent`.
@@ -231,7 +232,8 @@ Every field 3b renamed or removed in a `--json` result, compared with `main` bef
 
 ### Others
 
-- `init`, `skills sync`, `skills list`: null fields left out (`script`, `agents`, `sync`, `library`, `syncedVersion`).
+- `init`: the skills step `skills` → `skillsSync` (`skills` is a skills report's list of skills); null `script`, `agents`, `sync` left out.
+- `skills sync`, `skills list`: null `library`, `syncedVersion` left out.
 - `feedback`: `context` → `client`; null `id`, `email` left out.
 - `git connect`, `git disconnect`: unchanged.
 

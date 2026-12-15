@@ -2,6 +2,37 @@
 
 Architect pass of `/drive-code-review`, § 3 only.
 
+## Round 2 (`6526ab94`)
+
+I read `git diff 8856a0e9..HEAD` again, with the updated `output-names.md`, `audit.md`, `deferred.md` and the ADR amendment.
+
+### Resolved
+
+- A1: `scope` is `{kind, role}`, `{kind, branch{id, name, role}}` or `{kind}`. The env list's `target` and `envMap` are gone.
+- A2: one `link{path, status, changed}` replaces `localPin` and `localBinding`.
+- A3: `context` holds parents and filters only. `feedback`'s field is now `client`.
+- A4: promote and rollback report `changed`.
+- A5: projects keep `defaultRegion`, and `region` means where a resource runs.
+- A6: builds report `trigger`. Every use of `source`, compounds included, is listed.
+- A7: the deploy report keeps `version`. Readers of formats 1 and 2 already dispatch on it, which is a real constraint, and the row records it and how it differs from `version{id}`. I accept this.
+- A8: the list shape is scoped to lists of one kind of resource. Reports and Composer's `nodes` and `emulators` are named as exceptions.
+- A10: ADR rule 2 is amended with the exception and its reason.
+- A11: the rule is stated: a result names the parents the command resolved, up to the project. A command addressed by the resource's own id names only what it found. That explains promote against rollback and `connection rotate`, and it is a better rule than mine (a project the command never resolved would need an extra API call to report).
+- A12: the branch rule is stated, and `kind`/`BranchKind` are gone.
+- A14 and A15: `deferred.md` records `deploy`'s start command and build output, and that the `domain wait` exit code must land before 8.0 or never. `audit.md` withdraws the `skills list` exit code, with its reason.
+- A16 and A17: `outcome` has a row, and the list now covers the results' names. `build` uses `state`, and `build logs` uses `errorLines`.
+- Test strategy: `tests/helpers/printed-result.ts` fails any test that reads a printed result holding a `null`, apart from paths the test names.
+
+### Still open
+
+- **R1 (was A13). One named type per command's JSON result.** Not addressed, and not recorded. The shapes still come from serializers with inferred return types. `withoutNulls` still returns the recursive `WithoutNulls<T>`. `*Result` still names working types that are not what the command prints, and `*Output` still names both whole results and single items. 3c generates each schema "from the TypeScript result type", so 3c will hit this first. Suggestion: if it is 3c's work, add it to the 3c part of the spec, or to `deferred.md`, so it is planned rather than discovered.
+- **R2. `auth logout`'s `workspaceIds` is a bare list of ids.** The new rule says "a reference to another resource is its object with at least `id`". So this would be `workspaces: [{id}]`, which can gain `name` later without a break. `endedCount` also counts differently from `versionsDeleted` (verb then `Count`, against noun then verb). Pick one pattern; `count` beside the list would also do.
+- **R3. The parents rule says "up to and including the project", but two families also name `workspace`.** The `service domain` commands (`domainTarget` in `commands/service/output.ts`) and the `project` commands name `workspace`; `service` and `postgres` commands do not. For `project` commands the workspace is the parent, so that fits. For `domain` commands it is above the project. Either the rule says "and the workspace where the command resolved it", or the `domain` commands drop `workspace`.
+- **R4 (small). `skills` has two meanings in the names table:** `init`'s skills step (`{outcome, reason, sync}`) and the skills report's list of skills. Both rows list it. Either rename `init`'s step (for example `skillsSync`), or say in the row that the field is the step object in `init` and the list in the report.
+- **R5 (small, was part of A9). Credentials in Composer's database `url` are still unsettled.** Whether that `url` carries credentials is not recorded. If it does, it is `connectionString`'s concept under another name. Also, Composer's `url` row still says "its S3 endpoint followed by `/<bucket>`", while this repository now defines `endpoint` as the S3 API endpoint. "The bucket's address" would avoid suggesting they are one value.
+
+## Round 1
+
 - Branch: `pippi-32/results-follow-adr-0008`, range `origin/main...HEAD` (8 commits, `8856a0e9` to `b375ca8e`), no pull request yet.
 - Expectations: `../spec.md` (decisions 1 part 3b, 3, 4, 5, 6, 7), `../audit.md` and its "Changed fields (3b)" section, ADR 0008 (`docs/architecture/adrs/0008-what-scripts-may-depend-on.md`) rules 1 to 8, and `docs/reference/output-names.md`.
 - Also read: the Management API SDK's types (`node_modules/@prisma/management-api-sdk/dist/index.d.ts`) for its field names, and `.drive/projects/project-toolchain/deferred.md`. The repository has no `.drive/CODE-REVIEW.md`.

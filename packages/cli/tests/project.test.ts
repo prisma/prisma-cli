@@ -304,6 +304,7 @@ describe("prisma project list", () => {
       { cwd },
     );
 
+    printedResult(result.stdout);
     const frame = result.envelope;
     expect(frame).toMatchObject({
       ok: true,

@@ -296,6 +296,9 @@ describe("init", () => {
 
     expect(run.exitCode).toBe(0);
     const printed = printedResult(run.stdout);
+    // The skills step is `skillsSync`: `skills` is a skills report's list.
+    expect(printed).toHaveProperty("skillsSync");
+    expect(printed).not.toHaveProperty("skills");
     expect(printed.postinstall).toEqual({
       outcome: "kept",
       dependency: "skipped",

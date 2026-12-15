@@ -1,118 +1,55 @@
 # Slice 3b code review: results follow ADR 0008
 
-Principal-engineer pass of `/drive-code-review` (§ 4 only).
+Principal-engineer pass of `/drive-code-review` (§ 4 only). Round 2.
 
-- Branch: `pippi-32/results-follow-adr-0008`, range `origin/main...HEAD` (fetched 2026-12-15; the branch is one commit behind `origin/main`, #453, which does not touch these files).
-- Commits: 58108cbf, 6101d133, b375ca8e (code), plus docs and Drive commits.
-- Expectation sources: `../spec.md` (decisions 1 to 7, 3b's paragraph), `../audit.md` (its "Changed fields (3b)" section), ADR 0008 (`docs/architecture/adrs/0008-what-scripts-may-depend-on.md`), `docs/reference/output-names.md`, `AGENTS.md`.
-- Test files run (each alone, under the machine lock): `without-nulls`, `auth`, `service-domain-wait`, `service-delete`, `service-version-promote`. All pass.
+- Branch: `pippi-32/results-follow-adr-0008`, range `origin/main...HEAD`, HEAD 6526ab94 (fetched 2026-12-15).
+- Round 1 reviewed up to b375ca8e. Round 2 read `git diff b375ca8e..HEAD` (the fixes and the design pass's renames) and re-checked the whole range against the acceptance criteria.
+- Expectation sources: `../spec.md` (decisions 1 to 7, 3b's paragraph), `../audit.md` ("Changed fields (3b)"), ADR 0008 (`docs/architecture/adrs/0008-what-scripts-may-depend-on.md`, rule 2 amended in this branch), `docs/reference/output-names.md`, `AGENTS.md`.
+- Test files run in round 2, each alone under the machine lock: `printed-result`, `without-nulls`, `project`, `service-version-rollback`, `service-version-promote`, `service-domain`, `auth`, `build`, `feedback`, `git`, `service-delete`, `bucket`, `postgres`, `service-create`, `service-list`. All pass (550 tests).
 
 ## Summary
 
-The branch moves every `--json` result of this repository's commands to the list and single-resource shapes in output names, leaves out absent values, and moves `liveUrl`, `versionsDeleted`, `domain.id` and `waitedMs` from events into results. The work is sound and the engine is untouched. Two things need fixing before merge: `auth workspace use` now leaves out `workspace.name`, which create-prisma's parser requires, while the changed-fields list says that field is unchanged; and the `project env` results still name a branch with flat `branchName`/`branchId`/`branchRole` fields and an `envMap`, against rule 3.
+Every round-1 finding is fixed, and the design pass's renames (`link`, `client`, `trigger`, `errorLines`, `defaultRegion`, the branch object with `role`, the `project env` scope) are applied in the code, in the tests, in output names and in the changed-fields list. One small gap remains: three commands' `--json` tests do not go through the new check that the printed result holds no `null`.
 
 ## What looks solid
 
-- **The JSON boundary is explicit.** Commands keep their working types (with `null` for "not known") and convert in one serializer per command family (`service/output.ts`, `presenters/database.ts`, `presenters/bucket.ts`, `presenters/app-env.ts`, `presenters/project.ts`). Human output and data lines keep reading the working types, so a rename in JSON cannot silently change a human card. The internal renames that do reach human code (`projectId` → `project`) are type-checked.
-- **`withoutNulls` is small and its type follows the runtime.** It makes every nullable field optional at any depth and keeps `null` items in arrays, which are values. Its tests check both the runtime and the type.
-- **Engine untouched.** `git diff --name-only origin/main...HEAD` lists nothing under `packages/cli-engine`; decision 6 holds. The exit code for `service domain wait` timing out is recorded in `deferred.md` as needing the next engine change, with the interim (`error.code`).
-- **`versionsDeleted` is correct against the real SDK.** compute-sdk 0.53.0 `destroyApp` calls `onDeploymentDeleted` once per deployment whose delete succeeded, and returns an error before the app delete if any failed, so the count on success equals the versions removed.
-- **`waitedMs`** uses the same `start` the timeout uses (`domain-wait.ts` line 188), so it cannot exceed the timeout by more than one poll.
-- **`auth whoami` and `project show` keep their `null`s as decided.** `whoami.ts` is not in the diff; `serializeProjectShow` writes `project: null` when unlinked, and output names records both exceptions.
-- **Tests were moved to the new shapes, not weakened.** Where a test used to assert `null`, it now parses stdout and asserts the field is absent (`auth`, `feedback`, `postgres usage`, `service create`, `service list`). Delete tests gained `not.toHaveProperty("deleted")`. New tests cover `project show`'s one shape, `build list`/`build logs`, `domain wait`'s `domain.id` and `waitedMs`, `init` and `skills list` without `null`.
+- **The JSON boundary is explicit.** Commands keep their working types and convert in one serializer per command family. Human output and data lines read the working types, so a JSON rename cannot change a human card. Where the branch's type changed for human code too (`branch: string` → `ServiceBranch`), every human use reads `.name`, and the type checker would catch a miss.
+- **Values come from the SDK's return values.** `removeApp` returns `versionsDeleted` from `destroyApp`'s `deletedDeploymentIds`; `promoteDeployment` returns `liveUrl` from `promote`'s `appEndpointDomain`, which compute-sdk 0.53.0 types as a non-null string. The progress callbacks only report events again.
+- **`printedResult`** parses stdout as a script does, handles both one envelope and a stream, and fails on any `null` the test does not name. It has its own tests, and the three recorded exceptions (`auth whoami`, `project show`'s `project`, `auth workspace use`'s `workspace.name`) are written in output names and in the helper's comment.
+- **create-prisma's readers.** `auth workspace use` writes `workspace.name: null` when unknown, which create-prisma's `PrismaWorkspaceSchema` requires; `whoami` is untouched; `project show` keeps `project: null`. The renames create-prisma will meet (`auth workspace list`) are listed for slice 6.
+- **The branch-scope role.** `envScopeOutput` writes `role: "preview"` for a branch scope; `controllers/app-env.ts` refuses a production branch for branch scope (`PROJECT.ENV_BRANCH_SCOPE_IS_PRODUCTION`), so the constant is true.
+- **Engine untouched.** No file under `packages/cli-engine` in the range.
 
 ## Findings
 
-### F01 — `auth workspace use` breaks create-prisma, and the changed-fields list says it does not
+### F13 — Three commands' `--json` tests skip the no-`null` check
 
-- **Location:** `packages/cli/src/commands/auth/session-ref.ts` lines 61–91 (`sessionWorkspace`); `packages/cli/src/commands/auth/workspace-use.ts` lines 141–146; `audit.md` "Changed fields", the `auth workspace use` line.
-- **Issue:** `workspace.name` is now left out when the session does not know it (`credential-manager.ts` sets `workspaceName: undefined` in several paths, and `auth.test.ts`'s login test has such a session). create-prisma (`origin/main`, `src/tasks/composer/auth.ts`) decodes `auth workspace use` with `PrismaWorkspaceSchema`, whose `name` is `Schema.NullOr(Schema.String)`: a required key. An absent `name` fails its decode with "Prisma CLI returned an invalid result". This is the exact failure decision 3 kept `whoami`'s and `project show`'s `null`s to avoid. The changed-fields list states the change on one line ("`workspace.name` … left out when unknown") and on the next says create-prisma "reads `workspace`, which is unchanged". Slice 6 works from that list, so it would miss this break.
-- **Suggestion:** Pick one, and make the list say it. Either keep `workspace.name: null` in `auth workspace use` until create-prisma accepts an absent field (the same exception as `whoami` and `project show`, added to output names' exception sentence), or keep it absent and correct the list: "`workspace.name` left out when unknown: create-prisma's `PrismaWorkspaceSchema` requires the key". The first is cheaper for users: `auth workspace list` already breaks create-prisma by rename (accepted under decision 3), but `workspace use` would otherwise break for the subset of sessions with no stored name, which is harder to notice.
-
-### F02 — `project env` results still name a branch with flat fields and `envMap`
-
-- **Location:** `packages/cli/src/types/app-env.ts` lines 10–22 (`EnvScopeDescriptor`, `EnvListTarget`); reached by `presenters/app-env.ts` `serializeEnvList` (`context.scope`, `context.target`, each item's `scope`) and `serializeEnvWrite` (`scope`), and `env-delete.ts` (`variable.scope`).
-- **Issue:** Rule 3 and output names say a branch is `branch{name, id, role}` in every command. The `project env` results write it as `scope.branchName`/`scope.branchId` and `target.branchName`/`target.branchId`/`target.branchRole`/`target.branchExists`. `target.envMap` is the concept 3b removed from `branch list` because it always equals the role. `context.target` was a display string before this branch; 3b is the change that exposes this object, so its names become promised here. Output names has no entry for `scope`, `target`, `envMap` or `branchExists`, so `output-names.md` does not list every name the results use (the slice's "Done when").
-- **Suggestion:** Serialize the scope and target through output names' vocabulary, for example `scope: {kind: "branch", branch: {id, name}}` and `target: {source, branch?: {id, name, role}, branchExists?}`, and drop `envMap` (it is `scope.role` or the branch's role). Add `scope` and `target` (and `branchExists` if kept) to output names. Update the changed-fields list.
-
-### F03 — `git connect` and `git disconnect` result fields made optional with no change in output
-
-- **Location:** `packages/cli/src/types/project.ts` lines 131–159 (`GitRepositoryConnection`); producer `controllers/project.ts` `toRepositoryConnection`.
-- **Issue:** `id`, `repoId`, `defaultBranch`, `isPrivate`, `installation.id`, `connectedAt` and `updatedAt` went from `T | null` to optional. The producer's input type (`SourceRepositoryResponse`) has every one of these as a required, non-null field, so they were never `null` and are never absent. The new doc comment on `id` ("Left out before the Management API has recorded the connection") describes a case no code produces. 3c generates the published schema from this type, so these fields would be published as optional: a reader is told to handle an absence that cannot happen, and ADR 0008 counts a later move back to required as breaking.
-- **Suggestion:** Make them required (`id: string`, …) and drop the comment on `id`. Keep `status: string` (decision 5).
-
-### F04 — `liveUrl` and `versionsDeleted` are read from untyped progress callbacks instead of the SDK's return values
-
-- **Location:** `packages/cli/src/commands/service/release.ts` lines 54–90 and 111–160; `version-promote.ts` line 63; `version-rollback.ts` line 138; `service/delete.ts` lines 70–91; `lib/app/app-provider.ts` `removeApp` (lines 386–411) and `promoteDeployment` (lines 496–510).
-- **Issue:** The SDK returns both values: `promote` returns `appEndpointDomain`, `destroyApp` returns `deletedDeploymentIds`. The provider throws them away, and the commands instead fill an out-parameter from the progress callbacks, which the provider passes as `progress: options.progress as never` (and `removeApp` types it `unknown`). A renamed or dropped callback in a later SDK still compiles; `versionsDeleted` would then report `0` with exit 0, and `liveUrl` would silently fall back to the service's stored URL. The tests pass because the fake provider calls the callbacks, so they would not catch it either.
-- **Suggestion:** Return the values from the provider: `removeApp` returns `{ id, name, versionsDeleted: destroyResult.value.deletedDeploymentIds.length }`, `promoteDeployment` returns `{ liveUrl: toAbsoluteUrl(promoteResult.value.appEndpointDomain) }`. The commands read those, and `PromoteOutcome`/`DestroyOutcome` and the extra reporter parameters go away.
-
-### F05 — Already-live `promote` and `rollback` report `liveUrl` with no test
-
-- **Location:** `version-promote.ts` line 63, `version-rollback.ts` line 138; `tests/service-version-promote.test.ts`, `tests/service-version-rollback.test.ts`.
-- **Issue:** When the version is already live, no promotion runs and `liveUrl` comes from the stored service (`service.liveUrl` / `deploymentsResult.app.liveUrl`). That path is the one most likely to be wrong (for example if the stored URL were `null` for a live service, the field would vanish), and only the promoted path is asserted.
-- **Suggestion:** Add one `--json` test per command for the already-live case asserting `liveUrl` and the existing diagnostic.
-
-### F06 — No test that a command's printed JSON holds no `null`
-
-- **Location:** tests across the diff; ADR 0008 rule 5.
-- **Issue:** Rule 5 is checked command by command, mostly through `toMatchObject` on the in-memory envelope, which ignores extra fields and cannot see a stray `null`. Only `init`, `skills list` and a few fields elsewhere assert on stdout. A field added later as `T | null` to a working type and passed through a serializer that spreads it (`backupOutput` spreads `...backup`; `serializeEnvList` passes `variables` and `target` as they are; `items: result.keys`, `items: result.projects`) would print `null` with every test green.
-- **Suggestion:** One test that walks the JSON printed by each command's existing happy-path fixture and fails on any `null`, with `auth whoami` and `project show` listed as the two exceptions. It belongs in this slice because it is the evidence for rule 5. (3c's schema validation will also catch it once schemas exist, but only for the shapes the schemas forbid.)
-
-### F07 — The changed-fields list is incomplete
-
-- **Location:** `audit.md`, "Changed fields (3b)".
-- **Issue:** Compared with the diff, these renames and removals are not listed:
-  - `bucket create`: `bucket.branchId` → `bucket.branch{id}` (listed only for `bucket list`).
-  - `service create`: `service.liveVersionId` → `service.liveVersion{id}`, and null `region`/`liveUrl` left out (listed only for `service list`).
-  - `service version show`: `service` left out when not resolved.
-  - `postgres backup list`: `retentionDays` and each backup's `size` left out when unknown; `items[]` are now the backups, not `{name, id, status}`.
-  - `postgres connection rotate`: `database` left out when unknown.
-  - Connection objects (`postgres show`, `connection list`, `create`): null `createdAt` left out.
-  - `service domain` (all): `project` is now `{id, name}` only; it used to carry the project's `url` and `defaultRegion` when the resolver had them.
-  - `bucket key list`: `items[]` are now the keys (`id`, `name`, `role`, `valueHint`, `createdAt`), not `{name, id, status}`.
-  Plus F01's mislabel and, once fixed, F02 and F03.
-- **Suggestion:** Add these lines. The list is what slice 6 and the eventual `cli-breaks.json` entries are written from, so it must be complete.
-
-### F08 — `bucket key create` keeps the credentials flat, against the audit's proposal, with no recorded reason
-
-- **Location:** `presenters/bucket.ts` `serializeBucketKeyCreate`; `audit.md` table row for `bucket key create` and the "Kept, under rule 2" paragraph.
-- **Issue:** The audit proposed `credentials{accessKeyId, secretAccessKey, endpoint}`. The branch keeps them at the top level. That may be the better choice (one level less for the most-read fields), but neither the "Kept" paragraph nor output names records it, so a reader of the audit cannot tell a decision from an omission.
-- **Suggestion:** Either group them, or add a sentence to the "Kept" paragraph saying they stay flat and why, and list `accessKeyId`, `secretAccessKey` and `endpoint` in output names.
-
-### F09 — Some sets the Management API owns are still closed string unions in what `--json` prints
-
-- **Location:** `types/bucket.ts` `BucketKeySummary.role` (`"read" | "read_write"`, printed by `bucket key list`/`create`); `service/results.ts` `ServiceDomainDnsRecord.condition` and `type` (printed in `domain.dnsRecords`); `types/project.ts` `GitRepositoryConnection.builder` and `installation.status`.
-- **Issue:** Decision 5: a value set the Management API owns is typed `string` in the result type, because 3c generates a closed `enum` from a literal union and the compatibility check then treats a new API value as a break. These four were missed. (Branch `role` is closed on purpose; output names says so.)
-- **Suggestion:** Type them `string` in what is printed, with the known values in the doc comment, as the branch already does for `status` and `state`.
-
-### F10 — `withoutNulls` turns any non-plain object into `{}`
-
-- **Location:** `packages/cli/src/output/without-nulls.ts` lines 47–58.
-- **Issue:** `strip` rebuilds every object with `Object.entries`. A `Date`, `URL` or class instance in a result would print as `{}` instead of what `JSON.stringify` writes today. None of the three result types it is applied to (`init`, `skills sync`/`list`, `feedback`) holds one now, so nothing is wrong today; but the helper is the documented way to meet rule 5 and will be reused.
-- **Suggestion:** Recurse only into arrays and plain objects (`Object.getPrototypeOf(value) === Object.prototype || === null`), and return anything else unchanged. One test case with a `Date`.
-
-### F11 — Two function doc comments now describe the wrong declaration
-
-- **Location:** `packages/cli/src/commands/service/release.ts` lines 48–57 and 105–115.
-- **Issue:** `PromoteOutcome` and `DestroyOutcome` were inserted between `promoteProgressReporter`'s and `destroyProgressReporter`'s doc comments and the functions, so each interface now carries two doc blocks and the functions none. Editors and the 3c generator read the nearest block.
-- **Suggestion:** Moot if F04 removes the interfaces; otherwise move each interface above its function's doc comment.
-
-### F12 — Doc comments on working types still say `null` where the printed result leaves the field out
-
-- **Location:** `commands/init.ts` lines 61–65 (`script`), 96–99 (`agents`), 89 (`sync`); `commands/skills/results.ts` (`syncedVersion`, `library`).
-- **Issue:** These say "null when …", but `--json` now leaves the field out. If 3c generates schemas from `WithoutNulls<InitResult>`, the descriptions it carries over would tell readers to expect `null`.
-- **Suggestion:** Reword to "left out of `--json` when …" or "absent when …".
+- **Location:** `packages/cli/tests/project.test.ts` ("serializes the legacy list envelope in json mode", `project list`); `packages/cli/tests/service-show.test.ts` (the `--json` test reading `frame.result`); `packages/cli/tests/skills-sync.test.ts` line 484 (`skills sync --json`).
+- **Issue:** F06's fix runs `printedResult` in the `--json` test of nearly every command, but not these three. `service show` is the one most likely to print a `null`: its working type carries `liveVersion` and `liveUrl` as `null` before the first promotion, and only its serializer's `present(...)` keeps them out. `project list`'s `link` and `skills sync`'s `library` are the same kind of field.
+- **Suggestion:** Call `printedResult(result.stdout)` in those three tests, as the others do. For `service show`, use a fixture with no live version so the nullable fields are exercised.
 
 ## Deferred (out of scope)
 
-- **Exit code for `service domain wait` timing out.** Spec 3b asks for declared exit codes where a script would act differently. Engine 0.11.0 gives every failure exit 2, and adding failure codes is an engine change, which decision 6 holds for the next engine release. Recorded in `deferred.md`.
-- **Named result types for 3c.** Many serializers return inferred object types (`serializeServiceList`, `serializeDatabaseShow`, …), and some fields carry their doc comment inside the object literal (`changed` in `serializeServiceCreate`, `serializeRunState`, `serializeDomainAdd`). A schema generator that reads type declarations may not see those comments. That is 3c's work (it chooses the generator and the type each command exports); noted here so 3c does not rediscover it.
-- **Recording breaks in `cli-breaks.json`.** `cli-breaks.json` on `main` measures from `8.0.0-rc.43`, which predates engine 0.11.0 and so prints no command list; and no command declares an `outputSchema` until 3c. The check has nothing to compare these changes against yet, so there is nothing to record in 3b. The changed-fields list (F07) is the input for when there is.
+- **Exit code for `service domain wait` timing out.** Engine 0.11.0 gives every failure exit 2; adding failure codes is an engine change, held for the next engine release by decision 6. Recorded in `deferred.md`.
+- **Named result types for 3c.** Many serializers return inferred object types, and some fields carry their doc comment inside the object literal (`changed` in `serializeServiceCreate`, `serializeRunState`, `serializeDomainAdd`). A schema generator that reads type declarations may not see them. 3c chooses the generator and the type each command exports.
+- **Recording breaks in `cli-breaks.json`.** It measures from `8.0.0-rc.43`, which prints no command list, and no command declares an `outputSchema` until 3c, so the check has nothing to compare yet. The changed-fields list is the input for when it does.
 
 ## Already addressed
 
-None: this is the first code review of 3b.
+| Finding | What was wrong | Fixed in |
+| --- | --- | --- |
+| F01 | `auth workspace use` left out `workspace.name`, breaking create-prisma; the list called it unchanged | 6526ab94: `name: null` kept, recorded as the third exception in output names and the list |
+| F02 | `project env` named a branch with flat fields and kept `envMap` | 6526ab94: scope is `{kind: "branch", branch{id, name, role}}` in `scope` and each variable; `target` removed; tested on stdout |
+| F03 | `git connect`/`disconnect` fields made optional with no change in output | 6526ab94: required again; the list says unchanged |
+| F04 | `liveUrl`, `versionsDeleted` read from untyped progress callbacks | 6526ab94: from the provider's return values |
+| F05 | Already-live `promote`/`rollback` `liveUrl` untested | 6526ab94: one `--json` test each, asserting `liveUrl`, `changed: false` and the diagnostic |
+| F06 | No test that printed JSON holds no `null` | 6526ab94: `printedResult` in nearly every `--json` test (three left: F13) |
+| F07 | Changed-fields list incomplete | 6526ab94: rewritten as the net change per command; checked against the diff, complete |
+| F08 | Flat credentials with no recorded reason | 6526ab94: reason in the list's "Decisions kept"; names in output names |
+| F09 | API-owned sets as closed unions | 6526ab94: key `role`, DNS record `condition`/`type`, git `builder`/`installation.status` typed `string` with known values |
+| F10 | `withoutNulls` turned a `Date` into `{}` | 6526ab94: walks only arrays and plain objects; tested with `Date` and `URL` |
+| F11 | Misplaced doc comments in `release.ts` | 6526ab94: the interfaces are gone |
+| F12 | Doc comments said `null` where `--json` leaves the field out | 6526ab94: reworded in `init`, `skills` status and sync types |
 
 ## Acceptance-criteria verification
 
@@ -120,27 +57,27 @@ The spec's 3b acceptance: every `--json` result follows ADR 0008 rules 1 to 8, w
 
 | AC | Verdict | Detail |
 | --- | --- | --- |
-| Rule 1: a result is an object | **PASS** | Every changed `json:` returns an object literal or a serializer that does. Lists that were bare arrays in a field are wrapped in `{context, items, count}`. Asserted by the shape tests in `branch`, `bucket`, `postgres`, `project`, `service-list`, `service-version-list`, `build`. |
-| Rule 2: no sentences; no echo of input | **PASS** | `recoveryCommands` (sentences duplicating `nextActions`) removed from `project show` and asserted absent. `project env list` items no longer carry `"KEY (source)"`. `build list` `errorMessage`, the domain's `failureReason`/`dnsDetail`/`heldBy.message` are kept and documented as not promised, as decision 7 asks; `feedback` `context` and `project rename` `previousName` recorded as data. |
-| Rule 3: one concept, one name, listed in output names | **FAIL** | Most families follow output names (`project`, `branch{name}`, `liveVersion{id}`, `liveUrl`, `changed`, `wasCurrent`, `restoredFrom`, `branch.role`), and tests assert the new names. But the `project env` results name a branch as `branchName`/`branchId`/`branchRole` and keep `envMap`, and `scope`/`target` are not in output names (F02). |
-| Rule 4: one kind of value per field | **PASS** | `postgres list` `status: "default"` became `isDefault` (asserted in `postgres.test.ts`); `project env list`'s overloaded `status` is gone; `context.workspace`, `context.project`, `context.bucket` are objects, not sometimes-name, sometimes-id strings. |
-| Rule 5: no `null` (except `whoami`, `project show`) | **WEAK** | Serializers map every nullable working field to `undefined`, and `withoutNulls` covers `init`, `skills`, `feedback`. Stdout is checked for absence in `auth`, `feedback`, `init`, `skills list`, `postgres usage`, `service create`, `service list`. Most other tests use `toMatchObject` on the in-memory envelope, which cannot see an extra `null`; no test walks all printed results (F06). The exceptions hold: `whoami` unchanged, `project show` writes `project: null` (asserted). F01 is a rule-5 change that breaks a reader. |
-| Rule 6: fixed sets are named, open where the API owns them (decision 5) | **WEAK** | `existing`/`alreadyInState` became `changed`; API-owned `status`/`state` sets are typed `string` with known values in doc comments. Four API-owned sets are still literal unions (F09). No test can assert openness until 3c's schemas. |
-| Rule 7: one result type per command | **PASS** | `project env add`/`update` print `variables[]` with or without `--file`, `file` only with `--file`; asserted in `project.test.ts` (single-write tests now expect `variables: [...]`). `project show` has one shape with `setup` only when unlinked; asserted by the new test for both cases. |
-| Rule 8: findings in `diagnostics` | **PASS** | No result carries a second findings shape. `promote`/`rollback` already-live notices stay diagnostics. `build logs` `errors[]` are log lines (data), not findings. `deploy`'s `message` warnings are Composer's and recorded in `deferred.md`. |
-| Data from events moves into results | **PASS** with a gap | `liveUrl` on `promote` and `rollback` (asserted, promoted path only: F05); `versionsDeleted` on `service delete` (asserted `2`, matches the SDK's per-deployment callback); `domain.id` and `waitedMs` on `domain wait` (asserted present and typed). F04 is about how these values are obtained. |
-| Declared exit codes where a script acts differently | **NOT VERIFIED** (deferred) | Not possible on engine 0.11.0; recorded in `deferred.md` under decision 6. |
-| Decision 3: create-prisma's readers | **FAIL** | `auth workspace list` and `project list` renames are listed for slice 6 as decided. `auth workspace use` now omits `workspace.name` when unknown, which create-prisma's parser rejects, and the list calls that field unchanged (F01). |
-| Decision 6: engine untouched | **PASS** | No file under `packages/cli-engine` in the diff. |
-| Decision 7: review notes | **PASS** | `existing`/`alreadyInState` settled as `changed` with `action` kept separate; `context.project` for lists and `project` for single resources, written in output names; `errorMessage`, `feedback` `context`, `previousName` decided under rule 2 in the audit; `source` one concept in output names. |
-| `output-names.md` lists every name used | **FAIL** | Missing `scope`, `target`, `envMap`, `branchExists` (F02), `accessKeyId`, `secretAccessKey`, `endpoint` (F08), and `localPin`, `directory`, `resolution`, `recentVersions`, `opened`, `period`, `metrics`, `retentionDays`, `dnsRecords`, `conditions`, `lines`, `truncated`, `errors`, `job` among others. Whether the list is meant to be complete in 3b or 3c is not stated; the spec's "Done when" applies to the slice. |
-| Changed-fields list complete and true | **FAIL** | One false statement (F01) and the omissions in F07. |
+| Rule 1: a result is an object | **PASS** | Every `json:` returns an object; lists are `{context, items, count}`. Asserted by the shape tests in `branch`, `bucket`, `postgres`, `project`, `service-list`, `service-version-list`, `build`. |
+| Rule 2: no sentences; no echo of input | **PASS** | `recoveryCommands` removed from `project show` and asserted absent; `project env list` items carry the variable, not `"KEY (source)"`. The platform's text for people (`errorMessage`, `failureReason`, `dnsDetail`, `heldBy.message`) stays under rule 2 as amended in this branch, marked not promised. `build logs` `errorLines` and `feedback` `client` are recorded as data. |
+| Rule 3: one concept, one name, listed in output names | **PASS** | A branch is `branch{id, name, role}` in `service` commands (including `domain`) and in the `project env` scope (asserted in `project.test.ts` on stdout and in `service-domain.test.ts`). Each name the results use has an entry in output names, including `scope`, `link`, `trigger`, `errorLines`, `client`, `defaultRegion`, `changed` for promote and rollback. |
+| Rule 4: one kind of value per field | **PASS** | `isDefault` replaces `status: "default"` (asserted); `context.*` are always objects; `region` (where a resource runs) and `defaultRegion` (a project's default) are distinct names. |
+| Rule 5: no `null`, except the three recorded | **PASS** | Serializers map nullable fields to absent; `withoutNulls` covers `init`, `skills`, `feedback`. `printedResult` fails on any unnamed `null` in the printed result and runs in the `--json` tests of all commands but three (F13, a test gap, not a defect found). The exceptions are asserted with `allowNull` (`project show`) or by `whoami`'s unchanged tests. |
+| Rule 6: fixed sets named; API-owned sets open (decision 5) | **PASS** | `changed` replaces `existing`/`alreadyInState`; API-owned sets are `string` with known values in doc comments. Closed sets left are this CLI's own (`link.status`, scope `kind`, branch `role` as output names records). Openness in schemas is 3c's to check. |
+| Rule 7: one result type per command | **PASS** | `project env add`/`update` print `variables[]` with or without `--file` (asserted); `project show` has one shape, `setup` only when unlinked (asserted both ways); `project delete`/`transfer` print one `link` shape for every outcome (asserted). |
+| Rule 8: findings in `diagnostics` | **PASS** | Already-live `promote`/`rollback` report `SERVICE.VERSION_ALREADY_LIVE` as a diagnostic, asserted in the new tests; `build logs` `errorLines` are log content, recorded as such. |
+| Data from events moves into results | **PASS** | `liveUrl` on `promote` and `rollback`, both paths asserted; `versionsDeleted` from `destroyApp`'s return (asserted `2`); `domain.id` and `waitedMs` on `domain wait` (asserted). |
+| Declared exit codes where a script acts differently | **NOT VERIFIED** (deferred) | Not possible on engine 0.11.0; recorded in `deferred.md`. `skills list`'s proposed code withdrawn, with the reason, in the list's "Decisions kept". |
+| Decision 3: create-prisma's readers | **PASS** | Checked against create-prisma `origin/main` (d69a101): `whoami`, `project show` and `auth workspace use` keep the `null`s its parser requires; `project list` keeps `items[].id`/`name`; `auth workspace list`'s renames are marked **create-prisma** in the list for slice 6. |
+| Decision 6: engine untouched | **PASS** | No file under `packages/cli-engine` in the range. |
+| Decision 7: review notes | **PASS** | `changed` settled with `action` separate; `context.project` for lists and `project` for single resources, in output names; `errorMessage`, `feedback` `client`, `previousName` decided under rule 2; `source` one concept with per-command values. |
+| `output-names.md` lists every name used | **PASS** | Compared each serializer's fields with the "Command results" table; every name is listed, with the commands that use it. |
+| Changed-fields list complete and true | **PASS** | Compared with `git diff origin/main...HEAD` per command; every rename, removal and newly absent field appears, and the create-prisma marks match create-prisma's parsers. |
 
 ### Summary
 
 | Result | Count | ACs |
 | --- | --- | --- |
-| PASS | 8 | Rules 1, 2, 4, 7, 8; decisions 6, 7; events into results (with F05's gap) |
-| FAIL | 4 | Rule 3, decision 3, output names complete, changed-fields list |
-| WEAK | 2 | Rule 5, rule 6 |
+| PASS | 14 | Rules 1 to 8; events into results; decisions 3, 6, 7; output names; changed-fields list |
+| FAIL | 0 | — |
 | NOT VERIFIED | 1 | Declared exit codes (deferred to the engine) |
+| WEAK | 0 | — |

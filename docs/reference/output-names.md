@@ -147,7 +147,7 @@ The `result` a command prints. A concept with a name here keeps that name in eve
 
 - **A list of resources** is `{ context, items, count }`. `items` holds the listed resources, each with all its fields: `id`, `name` where it has one, and the rest. `count` is the number of items. Fields about the list as a whole, such as `hasMore` or `retentionDays`, sit beside them. This shape is for results that list resources of one kind. A result that reports on a set of things of several kinds, such as `skills list` (the project's agents, packages and skills, and the state of each skill in each agent's directory), is a report, not a list, and has its own fields. Composer's `nodes` and `emulators` are Composer's own (see below).
 - **`context` is what a list is of**: the parents that hold the listed resources and the filters that chose them, each as an object (`context.project{id, name}`, `context.database{id, name}`, `context.service{id, name}`, `context.bucket{id}`, `context.branch`, `context.scope`). A list with neither has `context: {}`. Anything else about the list sits beside `items`.
-- **A result about one resource names its parents** at the top level beside it, the same objects as a list's `context`: the parents the command resolved to find the resource, up to and including the project, each as `{id, name}`, and the branch where it resolved one. A command addressed by the resource's own id (`service version promote dep_1`, `postgres connection rotate con_1`) resolves no project, and names only the parents it found on the way, such as the version's service.
+- **A result about one resource names its parents** at the top level beside it, the same objects as a list's `context`: the parents the command resolved to find the resource, each as `{id, name}`: the project, the branch where it resolved one, and the workspace where it resolved that too (the `project` commands and the `service domain` commands do). A command addressed by the resource's own id (`service version promote dep_1`, `postgres connection rotate con_1`) resolves no project, and names only the parents it found on the way, such as the version's service.
 - **A reference to another resource** is its object with at least `id`, such as `liveVersion{id}`; where the command has more of the resource, the object carries more of its fields.
 - **A branch** is `branch{id, name}`, with `role` where the command knows it. `id` is left out when the branch does not exist yet, and `name` when the Management API reported only the id.
 - **A delete names what it deleted** as an object (`database{id, name}`, `domain{hostname}`) beside its parents, and nothing more. Its exit code is its result, so it has no `deleted` field.
@@ -172,11 +172,11 @@ The `result` a command prints. A concept with a name here keeps that name in eve
 | `user` | The signed-in user: `id`, `email`, `name`, each when known | `auth` commands |
 | `authenticated`, `verified` | Whether a credential is in force, and whether the API accepted it this run | `auth whoami` |
 | `expiresAt` | When a credential expires | `auth whoami`, `auth workspace list` items |
-| `endedCount`, `workspaceIds` | How many workspace sessions `auth logout` ended, and their workspaces' ids | `auth logout` |
+| `workspaces` | The workspaces whose sessions `auth logout` ended, each `{id}`; the list's length is how many | `auth logout` |
 | `project` | A project: `id`, `name`, and `defaultRegion` and `url` where shown | Every command that names one |
 | `defaultRegion` | Where a project creates resources unless told otherwise: the Management API's name | Projects |
 | `region` | Where a resource runs, such as `eu-central-1` | Databases, services |
-| `url` | The address of the thing itself: a version's or project's own address, a job's page. In Composer's results also a database's `postgres://…` address or a bucket's address | Versions, projects, `build logs` `job`; Composer's entities and `dev url` |
+| `url` | Where the thing itself answers: a version's or project's own address, a job's page. In Composer's results, where a node answers, whatever its kind (see Composer's rows) | Versions, projects, `build logs` `job`; Composer's entities and `dev url` |
 | `link` | This directory's link to a project: `path` (the file that holds it), `status` (`linked`, `not-linked` or `invalid`) and `changed` (whether this command wrote or removed it) | `project list`, `create`, `link`, `delete`, `transfer` |
 | `directory` | The directory a setup command linked | `project create`, `project link` |
 | `action` | What a setup command did: `created` or `linked` | `project create`, `project link` |
@@ -228,7 +228,7 @@ The `result` a command prints. A concept with a name here keeps that name in eve
 | `status` | A resource's state: a string the Management API owns, unless the command's schema closes it | Resources |
 | `client` | The client the feedback was sent from: `cliVersion`, `runtime{name, version}`, `platform`, `arch` | `feedback` |
 | `id`, `email` | The feedback's id, and the email given with it | `feedback` |
-| `postinstall`, `config`, `skills` | `init`'s steps: the postinstall hook (`outcome`, `reason`, `script`, `dependency`), the config scaffold (`outcome`, `agents`), the skills sync (`outcome`, `reason`, `sync`) | `init` |
+| `postinstall`, `config`, `skillsSync` | `init`'s steps: the postinstall hook (`outcome`, `reason`, `script`, `dependency`), the config scaffold (`outcome`, `agents`), the skills sync (`outcome`, `reason`, `sync`). Not `skills`, which is a skills report's list | `init` |
 | `projectRoot`, `agents`, `packages`, `skills`, `checkDisabled`, `upToDate` | A skills report: the project root, the agents covered, the installed packages (`package`, `version`, `conflictingVersions`), the skills, whether the install-time check is off, and whether every copy is current | `skills sync`, `skills list` |
 | `synced`, `pruned`, `refused`, `orphaned` | Skills a sync wrote, removed, left alone (unmanaged), or that nothing wants any more: each `skill`, `library`, `version` where known, `dirs` | `skills sync`, `skills list` |
 | `targets` | A skill's copy in each agent's directory: `dir`, `syncedVersion`, `state` | `skills list` |
@@ -246,7 +246,7 @@ Names in the results of Composer's commands (`deploy`, `deploy list`, `dev url`,
 | `address` | A node's address: its path from the app name, joined by dots, such as `shop.catalog.database` | Every Composer command |
 | `kind` | On a node: what it is, such as `project`, `service`, `database`, `bucket` or `module`. On an entity: what it became, such as `compute-service`, `postgres-database`, `public-url` or `bucket`. Open sets the target names | Nodes, entities |
 | `entities` | What a node became on the platform: `kind`, `id`, and `url` and `details` (a map of strings) when there are any. `[]` for a node with nothing on the platform | `deploy`, `deploy list`, the deploy report |
-| `url` | As above: for a database entity, its `postgres://…` URI; for a bucket, its S3 endpoint followed by `/<bucket>` | Entities, `dev url` |
+| `url` | Where a node answers, whatever its kind. For a database, its `postgres://…` address: a local database's (from `prisma dev`) may hold credentials, and it is still this `url`, not `connectionString`, which is a Prisma Postgres database's credentials on the platform. For a bucket, one value: the bucket's address, made of the S3 endpoint followed by `/<bucket>`; it is not `bucket key create`'s `endpoint`, which is the S3 API endpoint alone | Entities, `dev url` |
 | `status` | A node's or instance's running state, as the emulator reports it | `dev url`, `emulator list` instances |
 | `runs` | What a service runs under `dev`: `artifact` or `dev-server` | `dev url` |
 | `stopped` | The nodes the command stopped | `dev stop` |

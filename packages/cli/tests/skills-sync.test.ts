@@ -187,6 +187,22 @@ describe("skills sync", () => {
     );
   });
 
+  it("prints no null in --json, where a pruned copy names no package", async () => {
+    const root = await makeProjectRoot();
+    await installPackage(root, {
+      name: "@prisma/orm-postgres",
+      version: "8.2.0",
+      skills: ["prisma-8"],
+    });
+
+    const run = await makeCli().run(["skills", "sync", "--json"], {
+      cwd: root,
+    });
+
+    expect(run.exitCode).toBe(0);
+    expect(printedResult(run.stdout).synced).not.toHaveLength(0);
+  });
+
   it("resolves a package pnpm installed as a link into its store", async () => {
     const root = await makeProjectRoot();
     await installPackage(root, {

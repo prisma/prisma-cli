@@ -319,8 +319,7 @@ describe("auth logout", () => {
     expect(result.exitCode).toBe(0);
     printedResult(result.stdout);
     expect(resultOf(result)).toEqual({
-      endedCount: 2,
-      workspaceIds: ["ws_1", "ws_2"],
+      workspaces: [{ id: "ws_1" }, { id: "ws_2" }],
     });
     expect(cli.credentialManager?.state()).toEqual({
       sessions: [],
@@ -333,7 +332,7 @@ describe("auth logout", () => {
 
     expect(result.exitCode).toBe(0);
     printedResult(result.stdout);
-    expect(resultOf(result)).toEqual({ endedCount: 0, workspaceIds: [] });
+    expect(resultOf(result)).toEqual({ workspaces: [] });
   });
 
   /** Design §11.7 and §11.10 test 8. */
@@ -365,7 +364,7 @@ describe("auth logout", () => {
 
     expect(result.exitCode).toBe(0);
     printedResult(result.stdout);
-    expect(resultOf(result)).toEqual({ endedCount: 0, workspaceIds: [] });
+    expect(resultOf(result)).toEqual({ workspaces: [] });
   });
 });
 
