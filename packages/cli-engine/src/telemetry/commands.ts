@@ -5,11 +5,7 @@
  */
 import type { MountedTree } from "../command-family";
 import { defineCommand } from "../commands";
-import {
-  type DataField,
-  noDataLines,
-  type Presentations,
-} from "../presentation";
+import { noDataLines, type Presentations } from "../presentation";
 import { CliStructuredError, notOk, ok } from "../protocol";
 import { resolveGating, type TelemetryStatusReason } from "./gating";
 import { readUserConfig, userConfigPath, writeUserConfig } from "./user-config";
@@ -80,12 +76,12 @@ export function statusSummaryLine(status: TelemetryStatus): string {
  *  `stored-opt-out`, which is what a script compares against. */
 export function formatTelemetryStatusLines(
   status: TelemetryStatus,
-): readonly (readonly DataField[])[] {
+): readonly string[] {
   return [
-    ["enabled", status.enabled],
-    ["reason", status.reason],
-    ["config file", status.configPath],
-    ["installation id stored", status.installationIdStored],
+    `enabled\t${status.enabled}`,
+    `reason\t${status.reason}`,
+    `config file\t${status.configPath}`,
+    `installation id stored\t${status.installationIdStored}`,
   ];
 }
 
