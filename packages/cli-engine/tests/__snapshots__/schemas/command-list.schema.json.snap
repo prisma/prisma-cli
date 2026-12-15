@@ -1,0 +1,290 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "commands": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "exitCodes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "number"
+                },
+                "meaning": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "code",
+                "meaning"
+              ]
+            }
+          },
+          "flags": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "brief": {
+                  "type": "string",
+                  "description": "Help text, written for people. Not promised: it may change in any release."
+                },
+                "maturity": {
+                  "enum": [
+                    "ea",
+                    "ga",
+                    "preview",
+                    "rc"
+                  ]
+                },
+                "name": {
+                  "type": "string"
+                },
+                "negatable": {
+                  "type": "boolean"
+                },
+                "optional": {
+                  "type": "boolean"
+                },
+                "repeated": {
+                  "type": "boolean"
+                },
+                "type": {
+                  "enum": [
+                    "boolean",
+                    "enum",
+                    "number",
+                    "statement",
+                    "string"
+                  ]
+                },
+                "alias": {
+                  "type": "string"
+                },
+                "arity": {
+                  "type": "number"
+                },
+                "default": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "boolean"
+                    }
+                  ]
+                },
+                "values": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "brief",
+                "maturity",
+                "name",
+                "negatable",
+                "optional",
+                "repeated",
+                "type"
+              ]
+            }
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "result",
+              "server",
+              "session"
+            ]
+          },
+          "maturity": {
+            "enum": [
+              "ea",
+              "ga",
+              "preview",
+              "rc"
+            ]
+          },
+          "maySpawn": {
+            "type": "boolean"
+          },
+          "path": {
+            "type": "string"
+          },
+          "positionals": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "optional": {
+                  "type": "boolean"
+                },
+                "type": {
+                  "const": "string"
+                },
+                "variadic": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "name",
+                "optional",
+                "type",
+                "variadic"
+              ]
+            }
+          },
+          "printsDocument": {
+            "type": "boolean"
+          },
+          "runsUntilStopped": {
+            "type": "boolean"
+          },
+          "streams": {
+            "type": "boolean"
+          },
+          "summary": {
+            "type": "string",
+            "description": "Help text, written for people. Not promised: it may change in any release."
+          },
+          "takesSharedFlags": {
+            "type": "boolean"
+          },
+          "outputSchema": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "exitCodes",
+          "flags",
+          "id",
+          "kind",
+          "maturity",
+          "maySpawn",
+          "path",
+          "positionals",
+          "printsDocument",
+          "runsUntilStopped",
+          "streams",
+          "summary",
+          "takesSharedFlags"
+        ]
+      }
+    },
+    "groups": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "brief": {
+            "type": "string",
+            "description": "Help text, written for people. Not promised: it may change in any release."
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "brief",
+          "path"
+        ]
+      }
+    },
+    "sharedFlags": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "brief": {
+            "type": "string",
+            "description": "Help text, written for people. Not promised: it may change in any release."
+          },
+          "maturity": {
+            "enum": [
+              "ea",
+              "ga",
+              "preview",
+              "rc"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "negatable": {
+            "type": "boolean"
+          },
+          "optional": {
+            "type": "boolean"
+          },
+          "repeated": {
+            "type": "boolean"
+          },
+          "type": {
+            "enum": [
+              "boolean",
+              "enum",
+              "number",
+              "statement",
+              "string"
+            ]
+          },
+          "alias": {
+            "type": "string"
+          },
+          "arity": {
+            "type": "number"
+          },
+          "default": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "boolean"
+              }
+            ]
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "brief",
+          "maturity",
+          "name",
+          "negatable",
+          "optional",
+          "repeated",
+          "type"
+        ]
+      }
+    }
+  },
+  "required": [
+    "commands",
+    "groups",
+    "sharedFlags"
+  ]
+}

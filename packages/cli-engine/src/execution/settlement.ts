@@ -1,5 +1,6 @@
 import { kebabCase } from "../args";
 import type { CommandRedirect } from "../command-family";
+import type { CommandList } from "../command-list";
 import {
   type AnyCommand,
   type CompletedEnvelope,
@@ -507,6 +508,25 @@ export function settleVersion(
       commandId: "version",
       exitCode: 0,
       result: { version: spec.version },
+      diagnostics: [],
+      nextActions: [],
+    }),
+  );
+  return 0;
+}
+
+/** `--help --json` prints the command list as the run's one envelope. */
+export function settleCommandList(
+  invocation: Invocation,
+  list: CommandList,
+): number {
+  invocation.state.settledExitCode = 0;
+  emitEnvelope(
+    invocation,
+    completedEnvelope({
+      commandId: "help",
+      exitCode: 0,
+      result: list,
       diagnostics: [],
       nextActions: [],
     }),

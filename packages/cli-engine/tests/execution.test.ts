@@ -1268,13 +1268,14 @@ describe("help examples", () => {
     expect(result.stdout).not.toContain("{bin}");
   });
 
-  test("json mode --help keeps stdout frame-clean: help prose goes to stderr", async () => {
+  test("json mode --help prints the command list, not help prose", async () => {
     const cli = createTestCli({ commands: { greet: greet }, now: EPOCH });
     const result = await cli.run(["greet", "--help", "--json"]);
 
     expect(result.exitCode).toBe(0);
-    expect(result.stdout).toBe("");
-    expect(result.stderr).toContain("Usage");
+    expect(result.stderr).toBe("");
+    expect(result.json).toEqual([result.envelope]);
+    expect(result.envelope).toMatchObject({ ok: true, commandId: "help" });
   });
 });
 

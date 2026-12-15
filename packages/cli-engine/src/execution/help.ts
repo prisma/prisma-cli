@@ -127,6 +127,15 @@ function resolveTarget(
   return { target: { kind: "node", node }, path };
 }
 
+/** The command path help answers for: as far as argv's leading words
+ *  name a group or a command. */
+export function helpTargetPath(
+  root: CommandTreeNode,
+  argv: readonly string[],
+): readonly string[] {
+  return resolveTarget(root, helpPath(withoutFormatFlags(argv))).path;
+}
+
 /** A BARE group invocation (`prisma-cli project`, or no argv at all)
  *  is a help request; anything carrying flags or extra tokens is not —
  *  `cli --unknown` and `cli project --frobnicate` must reach routing

@@ -27,6 +27,14 @@ export {
   type MountedTree,
   type RedirectSpec,
 } from "../command-family";
+export type {
+  CommandList,
+  CommandListEntry,
+  CommandListExitCode,
+  CommandListFlag,
+  CommandListGroup,
+  CommandListPositional,
+} from "../command-list";
 export {
   type AnyCommand,
   type CommandDefinition,

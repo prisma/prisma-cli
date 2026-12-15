@@ -29,6 +29,7 @@ import {
   type TelemetryDeclaration,
 } from "../telemetry/report";
 import { type CommandCapabilities, makeContext } from "./command-context";
+import { buildCommandList } from "./command-list";
 import { buildCommandSnapshot } from "./command-snapshot";
 import {
   buildCommandTree,
@@ -42,6 +43,7 @@ import {
 import {
   bareGroupInvocation,
   helpFlagGiven,
+  helpTargetPath,
   preParseColorEnabled,
   renderHelp,
 } from "./help";
@@ -57,6 +59,7 @@ import {
   commandSegments,
   settleBug,
   settleChildStatus,
+  settleCommandList,
   settleCommandMoved,
   settleCompleted,
   settleErrored,
@@ -457,23 +460,22 @@ export class EngineImpl implements Engine {
     }
     if (helpFlagGiven(argv) || bareGroupInvocation(this.tree, argv)) {
       unsubscribe();
-      /** Help prose follows stricli's channel rule: stdout in human
-       *  mode, stderr in json mode so stdout stays a clean frame
-       *  stream. Never fires telemetry, like --version. */
-      const stream = format === "json" ? runtime.stderr : runtime.stdout;
+      if (format === "json") {
+        return settleCommandList(
+          invocation,
+          buildCommandList(this.spec, helpTargetPath(this.tree, argv)),
+        );
+      }
+      /** Never fires telemetry, like --version. */
       renderHelp(
         this.spec,
         this.tree,
         argv,
         {
           format,
-          colorEnabled: preParseColorEnabled(
-            argv,
-            runtime,
-            format === "json" ? "stderr" : "stdout",
-          ),
+          colorEnabled: preParseColorEnabled(argv, runtime, "stdout"),
         },
-        stream,
+        runtime.stdout,
       );
       return 0;
     }

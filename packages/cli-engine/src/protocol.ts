@@ -41,11 +41,6 @@ export interface NextAction {
   readonly reason?: string;
 }
 
-/**
- * The serialized form of a CliStructuredError.
- */
-export type CliErrorEnvelope = { readonly ok: false } & Diagnostic;
-
 function ifDefined<K extends string, V>(
   key: K,
   value: V | undefined,
@@ -117,9 +112,11 @@ export class CliStructuredError extends Error {
   }
 
   /**
-   * Converts this error to an error envelope for output formatting.
+   * The error as data: its diagnostic, with `ok: false`. This is how the
+   * engine reads an error built by another copy of this package, whose
+   * class it cannot see, so every copy keeps this method and its shape.
    */
-  toEnvelope(): CliErrorEnvelope {
+  toEnvelope(): { readonly ok: false } & Diagnostic {
     return {
       ok: false,
       code: this.code,
