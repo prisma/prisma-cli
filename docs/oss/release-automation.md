@@ -68,6 +68,43 @@ The change therefore lands as one pull request that mounts the command and moves
 2. When every product it needs has released, run `node scripts/update-product-versions.mjs --channel release` and `pnpm bump-version` on the branch, push, and mark it ready. First check with `npm view` that the pinned Composer release names, as its peers, the ORM version the branch now pins; otherwise the install carries two copies of the ORM. Title it `Release <version>: ...`, not `Bump to version ...`: the `update-product-versions.yml` workflow closes open pull requests with that title.
 3. The workflow's own `product-versions/...` pull request, opened when the product published, fails `check:grammar`. Close it once this one merges; the next run then finds nothing to change.
 
+## Breaking what a script relies on: `cli-breaks.json`
+
+The required `CLI Compatibility` check in [`pr-quality.yml`](../../.github/workflows/pr-quality.yml) builds `prisma` from the pull request and compares what it promises scripts (the command list from `prisma --help --json`, the engine's JSON Schemas, and each command's result schema) with the last release: the newest published `prisma` that is not a dev build and is at or below the version in the root `package.json`. The comparison runs over the assembled `prisma`, so it covers the ORM's and Composer's commands as well as this repository's. [ADR 0008](../architecture/adrs/0008-what-scripts-may-depend-on.md) says which changes break a script. The check fails on any such change unless [`packages/cli/cli-breaks.json`](../../packages/cli/cli-breaks.json) records it. Run it locally with `pnpm check:compat` after `pnpm exec turbo run build --filter=prisma`.
+
+To make a break on purpose, add an entry to the record in the same pull request. When the check fails it prints the entries that would record its findings, with an empty `reason`:
+
+```json
+{
+  "lastRelease": "8.0.0-rc.43",
+  "breaks": [
+    {
+      "subject": "deploy",
+      "kind": "flag-default-changed",
+      "at": "--environment",
+      "old": "preview",
+      "new": "production",
+      "reason": "a deploy with no environment named now goes to production"
+    }
+  ]
+}
+```
+
+- `lastRelease` is the release the breaks are measured from: the last release, which the check prints.
+- `subject`, `kind`, `at`, `old` and `new` are copied from the check's output. `subject` is the command path, `(shared flags)`, or an engine schema's file name. `at` is the flag, argument, exit code, event kind or place in a schema. `at`, `old` and `new` are left out when the finding shows none.
+- An entry covers exactly the break it names. If the same flag's default changes again before the next release, that is a new break and needs its own entry.
+- `reason` says why the break is made, for the reviewer.
+
+A command or flag whose declared level in the last release was below GA may change in any way. The check reports those changes without failing, and they need no entry.
+
+**Breaks in the ORM and Composer.** A product's command changes reach `prisma` when this repository moves its pin on the product: in the product-version pull request that `update-product-versions.yml` opens, or in a release pull request that moves pins. That pull request fails the check on any break in the product's commands. Whoever handles it records each break in `cli-breaks.json`, with the reason taken from the product's release notes, and pushes the entries to the pull request's branch.
+
+**Releasing.** Once a release is out, the check compares with it, and the recorded breaks are part of what it shipped. The record does not need emptying by the release pull request: the check applies the entries only while `lastRelease` names the last release. That keeps the release pull request itself passing, since it still compares with the release before it. After the release, the old entries no longer apply. The next pull request that makes a break sets `lastRelease` to the new release and replaces the entries.
+
+**When `main` fails the check after a release.** A pull request that recorded a break passed its check against the release before. If a release is published before that pull request merges, the break reaches `main` without being in that release, and its entry names the old release, so it no longer applies. Every later pull request then fails the check on a break its author did not make. To fix it, open a pull request that sets `lastRelease` to the new release and records the break again, with the same reason. The check's output shows the entry to add.
+
+**The first release with a command list.** A release whose `@prisma/cli-engine` is older than 0.11.0 prints no command list. Until a release with a newer engine is out, the check reports that there is nothing to compare, and passes.
+
 ## The shared secret: `DEPLOY_GITHUB_TOKEN`
 
 One fine-grained personal access token, stored under the same secret name in all three repositories.
