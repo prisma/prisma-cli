@@ -19,3 +19,10 @@ Since engine 0.11.0 a result command prints no event lines under `--json`. These
 - **`deploy`'s start command and build output are only in `message` events.** For one Service, the shell chooses a start command (`start.value.command` or a static folder, and where it came from) and a kind of build output (`traced server`, `standalone output`, a folder), and reports them only as `message` events, whose text ADR 0008 does not promise. The audit proposed `service{startCommand | staticDir, from}` and `buildOutput{kind}` in the result. The result is Composer's deploy result, which the shell cannot add to yet. Settle with slice 5, or a later pass once the shell can add fields to Composer's result.
 - **Session commands publish no result schema yet.** Engine 0.11.0 takes `outputSchema` on result commands only, so `studio` and `service logs` name no schema. Goes in the next engine change. Their schemas must accept `{}`: a command that runs until stopped reports `{}` when a stop ends it (ADR 0008, "Schemas").
 - **`deploy` names no `outputSchema` yet.** The pinned Composer ships no `@prisma/composer-cli/cli/deploy-output.schema.json`, and the compatibility check stops when a declared schema cannot be read. The pull request that pins the Composer release with that schema adds `outputSchema` to the wrapper in `packages/cli/src/commands/deploy/command.ts`.
+
+## Found while building slice 4 (the ORM's commands; recorded here because the ORM keeps no deferred list)
+
+- **Framework-layer errors name the space differently.** `CONTRACT.SIGNATURE_ROW_CORRUPT` and `MIGRATION.CONCURRENT_CHANGE` put the space in `meta.space`, and `MIGRATION.POLICY_MISMATCH` uses `refName`, where the CLI's own errors use `meta.spaceId`. Fixing it changes the ORM's framework layer, so it waits on a decision with Will.
+- **`migration graph --dot` declares `printsDocument`** once the engine lets a flag do that (see the engine item above).
+- **`db migrate` reports why it picked a path as structured data**, not only as text.
+- **Each `orm init` warning gets its own diagnostic code**, instead of one shared code.
