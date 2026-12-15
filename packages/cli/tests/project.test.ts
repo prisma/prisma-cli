@@ -3210,3 +3210,46 @@ describe("project commands given an address", () => {
     });
   });
 });
+
+/** Data lines are fields the engine escapes, so a value holding a tab or
+ *  a newline stays one field on one line. */
+describe("data lines escape tabs and newlines", () => {
+  const AWKWARD = "Bill\ting\nCo\\";
+  const ESCAPED = "Bill\\ting\\nCo\\\\";
+
+  it("in a list", async () => {
+    const cwd = await tempCwd();
+    const result = await makeCli(
+      fakeClient({
+        projects: [{ ...API_PROJECTS[0], name: AWKWARD }],
+      }),
+    ).run(["project", "list"], { cwd });
+    expect(result.presented?.presentation.stdout).toEqual([
+      `${ESCAPED}\tproj_1\tus-east-1`,
+    ]);
+  });
+
+  it("in a show", async () => {
+    const cwd = await tempCwd({ workspaceId: "ws_1", projectId: "proj_1" });
+    const result = await makeCli(
+      fakeClient({
+        projects: [{ ...API_PROJECTS[0], name: AWKWARD }],
+      }),
+    ).run(["project", "show"], { cwd, env: { HOME: "/nowhere" } });
+    expect(result.presented?.presentation.stdout).toContain(
+      `project\t${ESCAPED}`,
+    );
+  });
+
+  it("in a one-value line", async () => {
+    const cwd = await tempCwd();
+    const result = await makeCli(
+      fakeClient({
+        post: () => ({
+          data: { data: { id: AWKWARD, name: "my-app", defaultRegion: null } },
+        }),
+      }),
+    ).run(["project", "create", "my-app"], { cwd });
+    expect(result.presented?.presentation.stdout).toEqual([ESCAPED]);
+  });
+});

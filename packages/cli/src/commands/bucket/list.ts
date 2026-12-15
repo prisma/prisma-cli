@@ -44,7 +44,7 @@ function listPresentations(result: BucketListResult): Presentations {
             },
           ]),
     ],
-    stdout: () => stdoutRows.map((row) => row.join("\t")),
+    stdout: () => stdoutRows,
     json: () => serializeBucketList(result),
   };
 }

@@ -146,6 +146,112 @@ function reasonOf(call: ts.CallExpression): string | undefined {
     : undefined;
 }
 
+/** An expression that makes one line a single string. A property read
+ *  such as `result.url` is the old one-value line; a one-value line is
+ *  now `[result.url]`. */
+function isStringLine(expression: ts.Expression): boolean {
+  const inner = withoutWrappers(expression);
+  if (
+    ts.isStringLiteralLike(inner) ||
+    ts.isPropertyAccessExpression(inner) ||
+    ts.isTemplateExpression(inner) ||
+    (ts.isBinaryExpression(inner) &&
+      inner.operatorToken.kind === ts.SyntaxKind.PlusToken)
+  ) {
+    return true;
+  }
+  if (ts.isConditionalExpression(inner)) {
+    return isStringLine(inner.whenTrue) || isStringLine(inner.whenFalse);
+  }
+  if (ts.isCallExpression(inner)) {
+    const callee = inner.expression;
+    return (
+      (ts.isIdentifier(callee) && callee.text === "String") ||
+      (ts.isPropertyAccessExpression(callee) && callee.name.text === "join")
+    );
+  }
+  return false;
+}
+
+/** Whether an expression for a list of lines holds a string line. */
+function holdsStringLines(expression: ts.Expression): boolean {
+  const inner = withoutWrappers(expression);
+  if (ts.isArrayLiteralExpression(inner)) {
+    return inner.elements.some((element) =>
+      ts.isSpreadElement(element)
+        ? holdsStringLines(element.expression)
+        : isStringLine(element),
+    );
+  }
+  if (ts.isConditionalExpression(inner)) {
+    return (
+      holdsStringLines(inner.whenTrue) || holdsStringLines(inner.whenFalse)
+    );
+  }
+  if (
+    ts.isCallExpression(inner) &&
+    ts.isPropertyAccessExpression(inner.expression) &&
+    inner.expression.name.text === "map"
+  ) {
+    const [callback] = inner.arguments;
+    return (
+      callback !== undefined &&
+      (ts.isArrowFunction(callback) || ts.isFunctionExpression(callback)) &&
+      returnedExpressions(callback).some(isStringLine)
+    );
+  }
+  return false;
+}
+
+function returnedExpressions(fn: ts.SignatureDeclaration): ts.Expression[] {
+  const body = (fn as ts.FunctionLikeDeclarationBase).body;
+  if (body === undefined) {
+    return [];
+  }
+  if (!ts.isBlock(body)) {
+    return [body];
+  }
+  const found: ts.Expression[] = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isFunctionLike(node)) {
+      return;
+    }
+    if (ts.isReturnStatement(node) && node.expression !== undefined) {
+      found.push(node.expression);
+    }
+    ts.forEachChild(node, visit);
+  };
+  ts.forEachChild(body, visit);
+  return found;
+}
+
+/** A file that defines a command declaring `printsDocument: true`,
+ *  whose lines are strings written as they are. */
+function declaresDocument(file: ts.SourceFile): boolean {
+  let found = false;
+  const visit = (node: ts.Node): void => {
+    if (
+      ts.isPropertyAssignment(node) &&
+      ts.isIdentifier(node.name) &&
+      node.name.text === "printsDocument" &&
+      node.initializer.kind === ts.SyntaxKind.TrueKeyword
+    ) {
+      found = true;
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  return found;
+}
+
+function isStdoutMethod(node: ts.Node): node is ts.MethodDeclaration {
+  return (
+    ts.isMethodDeclaration(node) &&
+    ts.isIdentifier(node.name) &&
+    node.name.text === "stdout"
+  );
+}
+
 /** The function a stdout value is or names. */
 function functionOf(
   file: ts.SourceFile,
@@ -165,6 +271,8 @@ function functionOf(
 function inspect(file: ts.SourceFile, label: string) {
   const silent: Finding[] = [];
   const reasons: Finding[] = [];
+  const stringLines: Finding[] = [];
+  const document = declaresDocument(file);
   const where = (node: ts.Node): string =>
     `${label}:${file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1}`;
   const check = (node: ts.Node, value: ts.Expression | undefined): void => {
@@ -180,6 +288,21 @@ function inspect(file: ts.SourceFile, label: string) {
     if (fn !== undefined && returnsEmptyArray(fn)) {
       silent.push({ where: where(node) });
     }
+    if (
+      !document &&
+      fn !== undefined &&
+      returnedExpressions(fn).some(holdsStringLines)
+    ) {
+      stringLines.push({ where: where(node) });
+    }
+  };
+  const checkMethod = (node: ts.MethodDeclaration): void => {
+    if (returnsEmptyArray(node)) {
+      silent.push({ where: where(node) });
+    }
+    if (!document && returnedExpressions(node).some(holdsStringLines)) {
+      stringLines.push({ where: where(node) });
+    }
   };
   const visit = (node: ts.Node): void => {
     if (
@@ -192,18 +315,13 @@ function inspect(file: ts.SourceFile, label: string) {
     if (ts.isShorthandPropertyAssignment(node) && node.name.text === "stdout") {
       check(node, node.name);
     }
-    if (
-      ts.isMethodDeclaration(node) &&
-      ts.isIdentifier(node.name) &&
-      node.name.text === "stdout" &&
-      returnsEmptyArray(node)
-    ) {
-      silent.push({ where: where(node) });
+    if (isStdoutMethod(node)) {
+      checkMethod(node);
     }
     ts.forEachChild(node, visit);
   };
   visit(file);
-  return { silent, reasons };
+  return { silent, reasons, stringLines };
 }
 
 async function inspectSources() {
@@ -224,6 +342,7 @@ async function inspectSources() {
   return {
     silent: results.flatMap((result) => result.silent),
     reasons: results.flatMap((result) => result.reasons),
+    stringLines: results.flatMap((result) => result.stringLines),
   };
 }
 
@@ -274,6 +393,60 @@ describe("stdout data lines", () => {
     expect(inspect(allowed, "probe.ts")).toEqual({
       silent: [],
       reasons: [{ where: "probe.ts:1", reason: "A delete has no data." }],
+      stringLines: [],
     });
+  });
+});
+
+/** Source text for a template literal that substitutes `name`. */
+function template(name: string): string {
+  return `\`$\{${name}}\``;
+}
+
+describe("data lines are fields", () => {
+  it("no presentation outside a document returns a line as one string", async () => {
+    const { stringLines } = await inspectSources();
+
+    expect(
+      stringLines.map((finding) => finding.where),
+      "Return each line as an array of fields, which the engine escapes; only a command that declares printsDocument writes string lines",
+    ).toEqual([]);
+  });
+
+  it("finds a string line in every form a presentation can write it", () => {
+    const forms = [
+      `const a = { stdout: () => [${template("x")}] };`,
+      'const b = { stdout: () => ["x"] };',
+      "const c = { stdout() { return [x + y]; } };",
+      'const d = { stdout: () => rows.map((row) => row.join("\\t")) };',
+      `const e = { stdout: () => [...rows.map((row) => ${template("row")})] };`,
+      'function lines() { return [x.join("\\t")]; }\nconst f = { stdout: lines };',
+      `const g = { stdout: () => (x ? [${template("x")}] : [[y]]) };`,
+      "const m = { stdout: () => [result.url] };",
+    ];
+    for (const form of forms) {
+      const file = ts.createSourceFile(
+        "probe.ts",
+        form,
+        ts.ScriptTarget.Latest,
+        true,
+      );
+      expect(inspect(file, "probe.ts").stringLines, form).toHaveLength(1);
+    }
+    const allowed = [
+      "const h = { stdout: () => [[x, y]] };",
+      "const i = { stdout: () => rows };",
+      "const j = { stdout: () => fieldLines(rows) };",
+      `const k = defineCommand({ printsDocument: true });\nconst l = { stdout: () => [${template("x")}] };`,
+    ];
+    for (const form of allowed) {
+      const file = ts.createSourceFile(
+        "probe.ts",
+        form,
+        ts.ScriptTarget.Latest,
+        true,
+      );
+      expect(inspect(file, "probe.ts").stringLines, form).toEqual([]);
+    }
   });
 });

@@ -153,8 +153,7 @@ export function fileWritePresentations(
 ): Presentations {
   const rows = variableRows(input.variables);
   return {
-    stdout: () =>
-      variableStdoutRows(input.variables).map((row) => row.join("\t")),
+    stdout: () => variableStdoutRows(input.variables),
     json: () => result,
     next: () => [],
     human: (): Block[] => [

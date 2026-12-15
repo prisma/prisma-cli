@@ -52,7 +52,7 @@ export const bucketCreateCommand = defineCommand({
               text: `Created bucket "${bucket.name}" in ${bucketTargetLabel(projectName, bucket.branchId)}.`,
             },
           ],
-          stdout: () => [bucket.id],
+          stdout: () => [[bucket.id]],
           json: () => result,
           next: () => [],
         },

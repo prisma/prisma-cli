@@ -85,7 +85,7 @@ function usePresentations(
           ]
         : []),
     ],
-    stdout: () => [spec.session.workspaceId],
+    stdout: () => [[spec.session.workspaceId]],
     next: () => [
       {
         kind: "run-command",

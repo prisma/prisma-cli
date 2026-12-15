@@ -40,7 +40,7 @@ function listPresentations(result: BucketKeyListResult): Presentations {
             },
           ]),
     ],
-    stdout: () => rows.map((row) => row.join("\t")),
+    stdout: () => rows,
     json: () => serializeBucketKeyList(result),
   };
 }

@@ -1,8 +1,10 @@
+import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { ManagementApiClient } from "@prisma/cli-engine";
 import { createTestCli, mintTestJwt } from "@prisma/cli-engine/testing";
+import { parse as parseDotenv } from "dotenv";
 import { describe, expect, it } from "vitest";
 
 import { bucketCreateCommand } from "../src/commands/bucket/create";
@@ -1097,5 +1099,75 @@ describe("bucket commands given an address", () => {
       ok: false,
       error: { code: "ADDRESS.NOT_FOUND", meta: { expected: "bucket" } },
     });
+  });
+});
+
+/**
+ * The S3_* lines are a dotenv document a user appends to `.env` or
+ * sources in a shell. A value either reader would misread is written in
+ * single quotes, which both read literally, so it round-trips: a
+ * backslash, a tab and a newline included.
+ */
+describe("bucket key create's dotenv lines", () => {
+  const AWKWARD = "s3\\cr\t3t\nend";
+
+  async function lines(secret: string) {
+    const result = await makeCli(
+      bucketClient({
+        routes: {
+          "POST /v1/buckets/{bucketId}/keys": () => ({
+            data: { data: { ...CREATED_KEY, secretAccessKey: secret } },
+          }),
+        },
+      }),
+    ).run(["bucket", "key", "create", "bkt_1"]);
+    return result.presented?.presentation.stdout ?? [];
+  }
+
+  it("quotes a value a reader would misread, and leaves plain values bare", async () => {
+    expect(await lines(AWKWARD)).toEqual([
+      "S3_ENDPOINT=https://s3.prisma.io",
+      "S3_ACCESS_KEY_ID=AKIAEXAMPLE",
+      `S3_SECRET_ACCESS_KEY='${AWKWARD}'`,
+      "S3_BUCKET=assets",
+    ]);
+  });
+
+  it("round-trips through a dotenv parser", async () => {
+    const text = `${(await lines(AWKWARD)).join("\n")}\n`;
+    expect(parseDotenv(text).S3_SECRET_ACCESS_KEY).toBe(AWKWARD);
+  });
+
+  /**
+   * No quoting reads back the same in both readers once a value holds a
+   * single quote and also a backslash, `$`, `"` or backquote. The line
+   * is written for a shell; a dotenv parser keeps the escaping
+   * backslashes and reads `\n` as a newline. Pinned here so that any
+   * change to it is a decision.
+   */
+  it.each([
+    ["it's", "it's"],
+    ["a'b\\c$d", "a'b\\\\c\\$d"],
+    ["a'b\\nc", "a'b\\\nc"],
+  ])("a dotenv parser reads %j back as %j", async (secret, read) => {
+    const text = `${(await lines(secret)).join("\n")}\n`;
+    expect(parseDotenv(text).S3_SECRET_ACCESS_KEY).toBe(read);
+  });
+
+  it.each([
+    AWKWARD,
+    "it's",
+    "a'b\\c$d",
+    "a'b\\nc",
+  ])("round-trips %j through a shell's source", async (secret) => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "bucket-dotenv-"));
+    const file = path.join(dir, ".env");
+    await writeFile(file, `${(await lines(secret)).join("\n")}\n`);
+    const read = execFileSync(
+      "sh",
+      ["-c", '. "$0"; printf %s "$S3_SECRET_ACCESS_KEY"', file],
+      { encoding: "utf8" },
+    );
+    expect(read).toBe(secret);
   });
 });

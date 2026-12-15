@@ -107,10 +107,6 @@ takes, with no labels, colour, or prose. Choose by what the command returns:
 - **One value:** a command whose result is one value prints it bare, on its
   own line: a URL, a connection string, the id of a created resource. This
   follows `docker port` and `encore db conn-uri`.
-- **A set of credentials:** a create that hands over several secrets that are
-  used together prints them as dotenv lines, `NAME=value`, so the output can
-  be appended to a `.env` file. `bucket key create` prints its four `S3_*`
-  lines this way.
 - **No data:** a command whose only result is that it succeeded (logout, a
   delete, a stop) writes nothing to stdout. Its exit code is the result. Its
   presentation says why with `noDataLines(reason)`.
@@ -119,7 +115,17 @@ Values are written as plain text: a boolean is `true` or `false`, a time is the 
 
 A command gives each data line to the engine as a list of fields, and the engine writes it. In each field it escapes a backslash as `\\`, a tab as `\t`, a newline as `\n` and a carriage return as `\r`, so a value can never split a field or a line. It writes an absent field (`undefined` or `null`) as an empty field, and joins the fields with tabs. A line given as one string is written unchanged: commands from Prisma ORM and Composer return strings they have already escaped with their own helpers, and the engine must not escape them twice. Every command moves to fields before 8.0, and a later engine then refuses string lines.
 
-A command that prints a document raw, such as `contract print`, declares `printsDocument` in its definition. Its lines are strings and are written as they are; a line of fields from such a command is an engine error (`CLI.INTERNAL_ERROR`). Every other command prints data lines, or prints nothing with `noDataLines(reason)` saying why.
+Every command prints data lines, prints a document (below), or prints nothing with `noDataLines(reason)` saying why.
+
+### Documents
+
+A document is text in a format of its own, which the command writes exactly as it is, with no escaping. A command that prints one declares `printsDocument` in its definition. Its lines are strings; a line of fields from such a command is an engine error (`CLI.INTERNAL_ERROR`). Examples:
+
+- `contract print` prints the contract.
+- `build logs` prints the build's log lines.
+- `bucket key create` prints a dotenv block: its four `S3_*` credentials as `NAME=value` lines, so the output can be appended to a `.env` file or read with a shell's `source`.
+
+The dotenv block writes a value bare when both a dotenv parser and a shell read it unchanged (letters, digits and `_@%+=:,./-`). Any other value goes in single quotes, which both read literally, including a backslash, a tab or a newline. A single quote cannot appear inside single quotes, so a value holding one goes in double quotes, escaped for a shell. A shell reads that value correctly. A dotenv parser does too, unless the value also holds a backslash, `"`, `$` or a backquote: then it keeps the escaping backslashes and reads `\n` as a newline. S3 credentials hold none of these characters.
 
 A single secret the command exists to hand over is a one-value result (see
 [One-Time Secret Output](#one-time-secret-output)). List and show commands
@@ -324,9 +330,7 @@ Rules:
 - show the bare secret in the human card on stderr
 - write exactly one raw secret value per successful create command to stdout
 - do not wrap the stdout secret in labels such as `DATABASE_URL=`
-- the exception is a set of credentials used together, such as a bucket
-  key's access key id, secret and endpoint: write them as dotenv lines,
-  `NAME=value` (see [Data Lines](#data-lines))
+- the exception is a set of credentials used together, such as a bucket key's access key id, secret and endpoint: write them as a dotenv document (see [Documents](#documents))
 - use `--verbose` for human metadata such as resource ids; keep generated names and opaque ids out of default human output unless they are the user-selected target
 - `--quiet` suppresses successful human stderr output and still writes the raw secret to stdout
 - list and show commands must never print or return secret values

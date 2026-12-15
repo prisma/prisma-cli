@@ -194,14 +194,12 @@ export function listPresentations(result: ServiceListResult): Presentations {
     /** The machine rows leave an absent region and an undeployed service
      *  empty, rather than repeating the words the human table shows. */
     stdout: () =>
-      result.services.map((service) =>
-        [
-          service.name,
-          service.id,
-          service.region ?? "",
-          service.liveUrl ?? "",
-        ].join("\t"),
-      ),
+      result.services.map((service) => [
+        service.name,
+        service.id,
+        service.region ?? "",
+        service.liveUrl ?? "",
+      ]),
     next: () => {
       const first = result.services[0];
       return first
@@ -223,7 +221,7 @@ export function createPresentations(
   result: ServiceCreateResult,
 ): Presentations {
   return {
-    stdout: () => [result.service.id],
+    stdout: () => [[result.service.id]],
     json: () => result,
     human: () => [
       result.existing
@@ -308,14 +306,12 @@ export function versionListPresentations(
 ): Presentations {
   return {
     stdout: () =>
-      result.versions.map((version) =>
-        [
-          version.id,
-          version.status,
-          version.createdAt,
-          version.live === null ? "" : String(version.live),
-        ].join("\t"),
-      ),
+      result.versions.map((version) => [
+        version.id,
+        version.status,
+        version.createdAt,
+        version.live === null ? "" : String(version.live),
+      ]),
     json: () => result,
     human: () => [
       title(`Listing versions of service ${result.service.name}.`),
@@ -408,7 +404,7 @@ export function openPresentations(
         { label: "opened", value: result.opened ? "yes" : "no" },
       ]),
     ],
-    stdout: () => [result.url],
+    stdout: () => [[result.url]],
     next: () => [
       runCommandAction(
         "Inspect the service",
@@ -598,9 +594,7 @@ export function domainAddPresentations(
 ): Presentations {
   return {
     stdout: () =>
-      result.domain.dnsRecords.map((record) =>
-        dnsRecordFields(record).join("\t"),
-      ),
+      result.domain.dnsRecords.map((record) => dnsRecordFields(record)),
     json: () => result,
     human: () => [
       result.existing
@@ -641,9 +635,10 @@ export function domainShowPresentations(
         { label: "cert expires", value: result.domain.certExpiresAt ?? "" },
         { label: "created", value: result.domain.createdAt },
       ]),
-      ...result.domain.dnsRecords.map((record) =>
-        ["dns", ...dnsRecordFields(record)].join("\t"),
-      ),
+      ...result.domain.dnsRecords.map((record) => [
+        "dns",
+        ...dnsRecordFields(record),
+      ]),
     ],
     json: () => result,
     human: () => [
@@ -727,7 +722,7 @@ export function domainWaitPresentations(
   result: ServiceDomainWaitResult,
 ): Presentations {
   return {
-    stdout: () => [result.liveUrl],
+    stdout: () => [[result.liveUrl]],
     json: () => result,
     next: () => [],
     human: () => [

@@ -65,7 +65,7 @@ export const postgresConnectionCreateCommand = defineCommand({
               `Added a connection to "${database.name}" in ${postgresTargetLabel(projectName, database.branchName)}.`,
               result.connectionString,
             ),
-          stdout: () => [result.connectionString],
+          stdout: () => [[result.connectionString]],
           json: () => result,
           next: () => [],
         },

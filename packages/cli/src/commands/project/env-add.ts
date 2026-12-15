@@ -38,7 +38,7 @@ const TITLE = "Setting a new environment variable.";
 
 function singlePresentations(result: EnvSingleWriteResult): Presentations {
   return {
-    stdout: () => [result.variable.id],
+    stdout: () => [[result.variable.id]],
     json: () => result,
     next: () => [],
     human: (): Block[] => [
