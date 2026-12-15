@@ -2738,3 +2738,23 @@ describe("rule values", () => {
     expect(result.exitCode).toBe(0);
   });
 });
+
+describe("list --json", () => {
+  it("reports the API's isManagedBySystem for a COMPOSER_ key, and marks it managed by Prisma only for people", async () => {
+    const client = variableClient({ keys: { production: ["COMPOSER_APP"] } });
+    const json = await makeCli(client).run(
+      ["project", "variable", "list", "--group", "production", "--json"],
+      { cwd: await pinnedCwd() },
+    );
+    const human = await makeCli(client).run(
+      ["project", "variable", "list", "--group", "production"],
+      { cwd: await pinnedCwd() },
+    );
+
+    expect(json.exitCode).toBe(0);
+    expect(JSON.stringify(json.envelope)).toContain(
+      '"key":"COMPOSER_APP","updatedAt":"2024-01-01T00:00:00Z","isManagedBySystem":false',
+    );
+    expect(human.stderr).toContain("Managed by Prisma");
+  });
+});

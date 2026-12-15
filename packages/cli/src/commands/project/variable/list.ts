@@ -28,6 +28,9 @@ import { projectFlag, requireGroup, serviceFlag } from "./shared";
 const MANAGED_NOTE = "Managed by Prisma";
 const OVERRIDE_NOTE = "Override";
 
+/** Whether the human output marks a key "Managed by Prisma": the API's
+ *  `isManagedBySystem`, or a `COMPOSER_` key, which Composer sets. The
+ *  JSON keeps the API's value. */
 function isManaged(
   isManagedBySystem: boolean | undefined,
   key: string,
@@ -436,7 +439,7 @@ export const projectVariableListCommand = defineCommand({
           .map((row) => ({
             key: row.key,
             updatedAt: row.updatedAt,
-            isManagedBySystem: isManaged(row.isManagedBySystem, row.key),
+            isManagedBySystem: row.isManagedBySystem,
           }))
           .sort((a, b) => a.key.localeCompare(b.key)),
       });
