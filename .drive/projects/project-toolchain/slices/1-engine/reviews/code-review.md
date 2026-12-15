@@ -2,7 +2,14 @@
 
 Lens: principal engineer (failure modes, operability, blast radius). Range: `origin/main...HEAD`, branch `lovelace-53/interface-design`, no pull request yet. Spec: `../spec.md`. Design record: `docs/architecture/adrs/0008-what-scripts-may-depend-on.md`. Also read: `AGENTS.md`, `packages/cli-engine/AGENTS.md`, ADR 0004. The repository has no `.drive/CODE-REVIEW.md`.
 
-**Round 2** reviews `3a747411`. It read `git diff 32371d25..HEAD` (commits `95e8bb68`, `0657f80b`, `4965d700`, `3a747411`) as new work, and checked the whole range's acceptance criteria again. Round 1 reviewed `32371d25`.
+**Round 3** reviews `0cd5c9d6`. It read `git diff 3a747411..HEAD` (commits `a0847143`, `47dcf632`, `75203c77`, `0cd5c9d6`) as new work.
+
+- `47dcf632` on its own left the command list inconsistent: the code left out `promisedEvents` when a command promised none, while its tests and its schema snapshot required the field. `0cd5c9d6` makes the field always present (`[]` when empty), and code, tests, schema and output names now agree.
+- I ran these test files on the tip through the lock, on Node 26: `tests/schemas.test.ts`, `tests/command-list.test.ts` and `tests/data-lines-maturity.test.ts` in the engine (50 passed), and `tests/auth.test.ts` and `tests/git.test.ts` in the CLI (75 passed).
+- I ran the engine package's own `tsc --noEmit` (exit 0). This is what checks `schemas.type-test.ts` and `protocol.type-test.ts`. Vitest's type check only includes `*.test-d.ts` files, so round 1 was wrong to say vitest runs these type tests. The package's `test` script runs `typecheck`, so CI still covers them.
+- `dist/` had been rebuilt after the last source change. Its `schemas.js` contains no `import` and no `require`.
+
+**Round 2** reviewed `3a747411`. It read `git diff 32371d25..HEAD` (commits `95e8bb68`, `0657f80b`, `4965d700`, `3a747411`) as new work, and checked the whole range's acceptance criteria again. Round 1 reviewed `32371d25`.
 
 Checks run (single files, through the machine lock, on Node 26):
 
@@ -18,7 +25,10 @@ The round 1 fixes do what we decided, and each has a test that asserts the behav
 - **Boolean flags:** plain boolean flags refuse `--no-`, and a test checks that the parser and the command list agree.
 - **Schemas:** they ship as JSON files, and real output is validated against those files with Ajv (draft 2020-12).
 
-Two items are open. F04 waits for the pull request text. F08 is new and minor: the `./schemas` JavaScript values are still computed from whichever arktype version the reader has installed, so they can differ from the shipped files.
+After round 3, the only open item is F04, which goes in the pull request text. F08 is fixed: the build writes the `./schemas` module as plain data, from the same documents as the JSON files, so the two cannot differ and importing the subpath loads no code. Round 3's new behaviour is checked and adds no finding:
+
+- **`promisedEvents`:** a command that does not stream cannot declare it (this is a construction error). The command list always prints it, and `auth login` and `git connect` declare `["endpoint"]`.
+- **Help wording:** each maturity level now has its own line on the command's card.
 
 ## What looks solid
 
@@ -51,7 +61,9 @@ Two items are open. F04 waits for the pull request text. F08 is new and minor: t
 
 **Suggestion:** In the pull request's consequences, next to the release refusal, say this about dev builds. Also name Composer's `dev` declaring `runsUntilStopped: true` as part of the Composer release that removes the exception.
 
-### F08 (new): the `./schemas` JavaScript values can differ from the shipped JSON files in a reader's install
+### F08 (fixed in round 3; see Already addressed): the `./schemas` JavaScript values could differ from the shipped JSON files in a reader's install
+
+Kept as found in round 2:
 
 **Location:** `packages/cli-engine/src/exports/schemas.ts`; `packages/cli-engine/scripts/write-schema-files.mjs`; `packages/cli-engine/package.json` (`"arktype": "^2.2.7"`).
 
@@ -82,6 +94,7 @@ Two items are open. F04 waits for the pull request text. F08 is new and minor: t
 | F05: the published JSON Schema documents were never checked against real output; schema text depended on the reader's arktype | The schemas ship as JSON files built from the locked arktype. Real output is validated against the files with Ajv 2020. The rest of this finding (the JavaScript values) is now F08. | `95e8bb68` |
 | F06: no test checked envelope `exitCode` equals the process's code on non-zero paths other than 2 | Tests for a failing child (7), a cancelled prompt (3), an internal error (1) and a declared code (4), plus the signal tests above. | `95e8bb68` |
 | F07: a second signal ends the run with no envelope, undocumented | Documented in ADR 0008's stream rules, error conventions and output conventions. | `4965d700` |
+| F08: the `./schemas` values could differ from the shipped JSON files | `write-schema-files.mjs` builds the arktype-generated schemas once, at build time (from `src/schema-source.ts`). It writes them as the four `.schema.json` files and as `dist/schemas.js`, a module of the same data. It then deletes the arktype build. The subpath's types are the hand-written `src/exports/schemas.d.ts`. Tests check that the subpath module contains no `import` and that each file equals the exported value. | `47dcf632` |
 | F04: dev-build behaviour of Composer's `dev` | Not yet. It goes in the pull request text, which is not open. | (open) |
 
 New in the round 2 commits, checked and with no finding:
@@ -104,9 +117,9 @@ No code in `packages/cli` or the e2e tests reads the renamed fields.
 | 5: signals | **PASS** | Round 1's tests, plus round 2's tests that settle failures after a signal (all three kinds of command; structured, `notOk` and plain throws), and the force-exit code matching the envelope. |
 | 6: `--json`/`--format` on a server command is a usage error on stderr | **PASS** | No change. |
 | 7: data lines as fields, escaped; strings unchanged; `printsDocument` | **PASS** | No change. Escaping matches the products' helpers exactly. |
-| 8: maturity on commands and flags, stated in help | **PASS** | The card text is now "may change or be removed in any release". The tests were updated (`data-lines-maturity.test.ts`). |
-| 9: `--help --json` command list | **PASS** | The fields are renamed (`commandPath`, `commandId`, `groupPath`), and the tests assert the new names and full entries. `negatable` now matches the parser (F03 test). Every field the AC lists is present. |
-| 10: JSON Schemas from arktype, held equal by a type test | **PASS** | The type test now compares against wire types with open `kind`/`type`, and still fails on a missing field. Schemas ship as files and are validated against real output with Ajv. F08 is about the JavaScript values only. |
+| 8: maturity on commands and flags, stated in help | **PASS** | Since round 3, each level has its own line on the card: Early Access and Preview "may change or be removed in any release", and Release Candidate "no breaking change is expected, but one is still possible before this command is GA". The help standard's table states the same lines, and `data-lines-maturity.test.ts` tests the Release Candidate line. |
+| 9: `--help --json` command list | **PASS** | The fields are renamed (`commandPath`, `commandId`, `groupPath`), and the tests assert the new names and full entries. `negatable` now matches the parser (F03 test). Every field the AC lists is present. Round 3 adds `promisedEvents`, which is always present and tested, including `[]` when a command promises none. |
+| 10: JSON Schemas from arktype, held equal by a type test | **PASS** | The type test now compares against wire types with open `kind`/`type`, and still fails on a missing field. Schemas ship as files and are validated against real output with Ajv. Since round 3, the `./schemas` values are written from the same documents (F08 fixed). The type test is checked by the package's `tsc --noEmit`, which passes. |
 | 11: `CliErrorEnvelope` removed; `toEnvelope()` kept | **PASS** | `toEnvelope()` is kept and deprecated. `toDiagnostic()` is added. Settlement reads either, with a test for each. |
 | 12: `createTestCli` exposes the envelope | **PASS** | No change. |
 | Documents: output conventions | **PASS** | Updated for signals, the second signal, why a command streams, open sets, schema files and renamed fields. |

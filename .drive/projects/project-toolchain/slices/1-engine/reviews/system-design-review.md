@@ -4,6 +4,7 @@ Branch `lovelace-53/interface-design`, no pull request yet. Architect pass of `/
 
 - Round 1: range `origin/main...HEAD` at head `32371d25`.
 - Round 2: `32371d25..3a747411` (commits `95e8bb68`, `0657f80b`, `4965d700`, `3a747411`), read as a fresh change. For round 2 I also read the policy page in prisma/web (`apps/docs/content/docs/(index)/versioning-and-support.mdx`, section "Maturity levels" and "Prisma CLI"), because the fix for S04 defers to it.
+- Round 3: `3a747411..75203c77` (commits `a0847143`, `47dcf632`, `75203c77`), read as a fresh change.
 
 Read for this pass: the slice spec (`.drive/projects/project-toolchain/slices/1-engine/spec.md`), the project plan and deferred list, ADR 0008 in full with its amendments since the first draft, ADRs 0003, 0004 and 0007, `docs/product/output-conventions.md` (JSON sections), `docs/product/error-conventions.md` (diff), `docs/reference/output-names.md`, and the engine source the slice changed (`commands.ts`, `args.ts`, `events.ts`, `presentation.ts`, `protocol.ts`, `command-list.ts`, `schemas.ts`, `exports/*`, `execution/engine.ts`, `execution/settlement.ts`, `execution/reporting.ts`, `execution/command-list.ts`, `execution/help.ts`, `execution/command-context.ts`, `testing.ts`). Because the design asks things of the ORM, I also read prisma/orm on `origin/main`: `docs/oss/versioning.md`, ADR 330 (maturity levels), and the `init-output` entrypoint that ADR 0008 cites as the model for result schemas. There is no `.drive/CODE-REVIEW.md` in this repository.
 
@@ -55,6 +56,8 @@ Recommendation: add to the breaking list in ADR 0008: changing whether a command
 
 **Round 2:** Partly addressed in 4965d700: the ADR states when a command streams and promises the event it streams for. Remaining: see R2.
 
+**Round 3:** Addressed with R2.
+
 `auth login` and `git connect` now stream so that "a script without a browser" can read the URL while the command waits (`endpoint` event for `auth login`). ADR 0008 says of streams: promised are the fields, the `result` event, and the shape of each event; "not promised: which events appear, how many, or in what order". So the one thing these commands stream for, that an `endpoint` event with the URL appears before the command finishes, is outside the promise. A later release may drop it without breaking any stated rule.
 
 Separately, the deferred list states a criterion for when a command streams ("commands whose events carry something a person must act on while they wait declare `streams: true`"), but ADR 0008 does not. Its only stated rule is that event-only data moves into the result.
@@ -64,6 +67,8 @@ Recommendation: in ADR 0008, (a) state when a command streams: when a reader nee
 ### S04. Maturity is a second scale beside the ORM's, and the record does not reconcile them
 
 **Round 2:** Partly addressed in 4965d700 and 95e8bb68: the ADR cites ADR 330 and the policy, and a command's level can be no higher than its package's. Remaining: see R1.
+
+**Round 3:** Addressed with R1.
 
 prisma/orm ADR 330 defines one maturity scale for Prisma 8 (Early Access, Preview, Release Candidate, GA) and says a user reads a level from two places only: a package's version and the start of a function's name (`preview_search`). It also says there are no feature flags. ADR 0008 adds a third place, help text and the command list, and rejects the name prefix for flags. That may well be right for a CLI, but:
 
@@ -137,6 +142,8 @@ Recommendation: in `output-names.md`, say that `commandId` on an envelope whose 
 
 ### R1. The help sentence and the ADR's reasoning do not match the policy they now defer to
 
+**Round 3:** Addressed. 47dcf632 gives each level its own line on the command's card, and the Release Candidate line follows the policy ("no breaking change is expected, but one is still possible before this command is GA"). a0847143 restates the rejected alternative's reason correctly (a promoted prefixed flag leaves two names until the next major version) and states each level's promise in ADR 0008. 75203c77 puts the policy page update in slice 8 of the plan.
+
 ADR 0008 now says the levels are the ORM's, and that the policy says what each level promises. The policy page in prisma/web says:
 
 - Release Candidate: "we consider it finished and expect no breaking change, but one is still possible before it becomes GA". Preview and Early Access: "any release may break it".
@@ -150,6 +157,8 @@ Against that:
 3. ADR 0008 now lets a command or flag sit below its package's level. The policy page says commands have their package's level and the CLI's own commands have none. That is a change to the policy, not only to the engine, and nothing on this branch or in the plan records that the policy page must change. Fix: add the policy page update to slice 8 in the plan (it is where levels are set), so the page and the command list cannot disagree once levels are declared.
 
 ### R2. The promised event is promised only in prose
+
+**Round 3:** Addressed in 47dcf632 and a0847143: `promisedEvents` is a declaration on result and session commands, typed to the engine's event kinds, refused on a command that does not stream, reported in the command list and its schema, and declared as `["endpoint"]` on `auth login` and `git connect`. ADR 0008 lists removing a kind as breaking, so slice 2's check can hold it. Remaining detail: see R3.
 
 ADR 0008 now promises "the event a command streams for", and says "the command says which in its documentation". Which documentation is not named: help text is not promised, and the only places that name `auth login`'s `endpoint` event are ADR 0008 and output conventions, as examples. The command list does not carry it, so slice 2's check cannot see it: a release could drop the `endpoint` event from `auth login` and pass the check.
 
@@ -165,6 +174,20 @@ I prefer the first: it puts the promise where the other output-form promises alr
 - **A second signal ends the run with no envelope.** ADR 0008 and output conventions now say so. It is an honest exception to "every run prints an envelope" and is stated where a reader looks.
 - **A command that runs until stopped and fails while shutting down exits 130 or 143, even for an internal error.** The exit code then says only that a signal ended the run, and `error.code` says what went wrong. That matches the ADR's table and is consistent.
 - **Plain boolean flags lose their `--no-` form** (`withNegated: false`), reversing the rule in `command-principles.md` that boolean negation uses `--no-<flag>`. It matches what the command list reports as `negatable`, and it is allowed before 8.0. It is a change to every command's flags, so the pull request description should say so, so that Will sees it.
+
+## Round 3 findings
+
+### R3. `promisedEvents` is left out when empty, unlike the command list's other collections
+
+The command list reports `promisedEvents` only when a command promises something, and leaves it out otherwise (`execution/command-list.ts`, schema `"promisedEvents?"`). ADR 0008 rule 5 says "an empty collection that was computed is `[]`; one that was not computed is left out". The engine computes this list for every command; the definition normalises it to `[]`. The command list's other collections follow the rule: `flags`, `positionals` and `exitCodes` are always present, `[]` when empty. So one field breaks the rule that the record asks every command's result to follow, in the engine's own result.
+
+It also matters for slice 2's check: with the field optional, "promises nothing" and "a definition built by an older engine that cannot say" look the same, and a reader has to treat absence and `[]` as one case.
+
+Fix: always print `promisedEvents`, `[]` when the command promises nothing (server commands included, as for `exitCodes`), and make it required in the schema. The list is new in this slice, so nothing reads it yet.
+
+### New in round 3, with no finding
+
+- **The `./schemas` subpath is now data.** The build writes `dist/schemas.js` from the same generated documents as the `.schema.json` files, with handwritten types in `src/exports/schemas.d.ts`, and removes the arktype build. Importing the subpath loads nothing, and the module and the files cannot differ. This is a cleaner result than round 2's.
 
 ## ADR 0008's reasoning
 
