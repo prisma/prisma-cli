@@ -90,7 +90,7 @@ export const projectVariableGroupCreateCommand = defineCommand({
   help: {
     summary: "Create a custom variable group with a branch-matching rule",
     description:
-      "Creates a new custom group for the project. Supply exactly one of --equals or --starts-with to define which branches receive this group's variables. Branches whose git name equals the value or starts with the prefix will source this group instead of the preview group.",
+      "Creates a custom group for the project. Pass exactly one of --equals or --starts-with: a preview branch whose git name equals the value, or starts with the prefix, receives this group's variables instead of the preview group's. Custom groups never apply to the production branch, which always receives the production group. When several groups match a branch, an --equals rule wins over a --starts-with rule, and of two prefixes the longest wins. A rule's value uses letters, digits, and . _ - / only.",
     examples: [
       "project variable group create staging --equals staging",
       "project variable group create features --starts-with feat/",

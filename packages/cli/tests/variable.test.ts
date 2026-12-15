@@ -2645,6 +2645,24 @@ describe("help", () => {
     );
     expect(result.stdout).not.toContain("prisma-test API_URL=");
   });
+
+  it("says in group create's help that custom groups never apply to production, and which rule wins", async () => {
+    const result = await makeCli(variableClient()).run([
+      "project",
+      "variable",
+      "group",
+      "create",
+      "--help",
+    ]);
+    const text = result.stdout.replace(/\s+│?\s*/g, " ");
+
+    expect(text).toContain(
+      "Custom groups never apply to the production branch, which always receives the production group.",
+    );
+    expect(text).toContain(
+      "an --equals rule wins over a --starts-with rule, and of two prefixes the longest wins.",
+    );
+  });
 });
 
 describe("rule values", () => {
