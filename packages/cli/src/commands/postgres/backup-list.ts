@@ -26,6 +26,7 @@ const PITR_DOCS_URL =
 
 /** The point-in-time recovery row: the window, or why there is none. */
 function pitrValue(pitr: DatabaseBackupListResult["pitr"]): string | null {
+  if (pitr.readFailed) return "unknown; the window could not be read";
   if (pitr.availableOnPlan === null) return null;
   if (!pitr.availableOnPlan) return "not included in this plan";
   return pitr.window
@@ -36,14 +37,24 @@ function pitrValue(pitr: DatabaseBackupListResult["pitr"]): string | null {
 /** How to use point-in-time recovery, said wherever the plan includes it,
  *  so a reader who finds no backups is not left thinking nothing can be
  *  restored. */
+function pitrLead(result: DatabaseBackupListResult): string[] {
+  if (result.pitr.window === null) {
+    return [
+      "The point-in-time recovery window opens once this database's first backup completes.",
+    ];
+  }
+  if (result.backups.length === 0) {
+    return [
+      "No daily backups does not mean nothing can be restored: point-in-time recovery restores this database's data as of any time in the window above.",
+    ];
+  }
+  return [];
+}
+
 function pitrGuidance(result: DatabaseBackupListResult): string[] {
   if (result.pitr.availableOnPlan !== true) return [];
   return [
-    ...(result.backups.length === 0
-      ? [
-          "No daily backups does not mean nothing can be restored: point-in-time recovery restores this database's data as of any time in the window above.",
-        ]
-      : []),
+    ...pitrLead(result),
     'A point-in-time restore creates a new database and leaves this one unchanged. Start it from the database\'s "Point in time" page in the Console, with the MCP tool create_prisma_postgres_recovery, or with the Management API: POST /v1/projects/{projectId}/databases with a source of type "pitr", the databaseId and a targetTime inside the window.',
     `Point-in-time recovery: ${PITR_DOCS_URL}`,
   ];
@@ -141,9 +152,18 @@ export const postgresBackupListCommand = defineCommand({
       limit,
       signal: ctx.signal,
     });
-    const pitr = await provider.getPitrWindow(database.id, {
-      signal: ctx.signal,
-    });
+    // The daily backups are listed even when the point-in-time recovery
+    // window cannot be read; the window is then reported as unknown.
+    let pitr: DatabaseBackupListResult["pitr"];
+    try {
+      pitr = {
+        ...(await provider.getPitrWindow(database.id, { signal: ctx.signal })),
+        readFailed: false,
+      };
+    } catch (error) {
+      if (ctx.signal?.aborted) throw error;
+      pitr = { availableOnPlan: null, window: null, readFailed: true };
+    }
 
     const result: DatabaseBackupListResult = {
       projectId,

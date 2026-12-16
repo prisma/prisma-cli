@@ -1960,6 +1960,66 @@ describe("prisma postgres backup list", () => {
     });
   });
 
+  it("does not point at a window that has not opened yet", async () => {
+    const result = await makeCli(
+      postgresClient({
+        routes: {
+          "GET /v1/databases/{databaseId}/backups": () => ({
+            data: { data: [], meta: {}, pagination: { hasMore: false } },
+          }),
+          "GET /v1/databases/{databaseId}/backups/pitr": () => ({
+            data: { ...PITR_BODY, data: { window: null } },
+          }),
+        },
+      }),
+    ).run(["postgres", "backup", "list", "db_1"], {
+      cwd: await pinnedCwd(),
+      isTty: { stdout: true },
+    });
+
+    expect(result.exitCode).toBe(0);
+    const items =
+      (
+        blocks(result.presented).find((block) => block.kind === "list") as
+          | { items: string[] }
+          | undefined
+      )?.items ?? [];
+    expect(items[0]).toContain("opens once this database's first backup");
+    expect(items.join("\n")).not.toContain("window above");
+    expect(items.join("\n")).toContain("creates a new database");
+  });
+
+  it("still lists backups when the window cannot be read", async () => {
+    const result = await makeCli(
+      postgresClient({
+        routes: {
+          "GET /v1/databases/{databaseId}/backups": () => ({
+            data: BACKUP_BODY,
+          }),
+          "GET /v1/databases/{databaseId}/backups/pitr": () => apiFailure(500),
+        },
+      }),
+    ).run(["postgres", "backup", "list", "db_1"], {
+      cwd: await pinnedCwd(),
+      isTty: { stdout: true },
+    });
+
+    expect(result.exitCode).toBe(0);
+    expect(
+      blocks(result.presented).some((block) => block.kind === "table"),
+    ).toBe(true);
+    expect(
+      blocks(result.presented).find((block) => block.kind === "fields"),
+    ).toMatchObject({
+      rows: expect.arrayContaining([
+        {
+          label: "point-in-time recovery",
+          value: "unknown; the window could not be read",
+        },
+      ]),
+    });
+  });
+
   it("gives no point-in-time recovery guidance when the plan has none", async () => {
     const result = await makeCli(
       postgresClient({

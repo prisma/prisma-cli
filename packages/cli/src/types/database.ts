@@ -115,6 +115,8 @@ export interface DatabaseBackupListResult {
   pitr: {
     availableOnPlan: boolean | null;
     window: { oldest: string; newest: string } | null;
+    /** True when the window could not be read; it is then unknown. */
+    readFailed: boolean;
   };
 }
 
