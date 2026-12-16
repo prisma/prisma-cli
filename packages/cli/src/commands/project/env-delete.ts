@@ -65,11 +65,11 @@ export const projectEnvDeleteCommand = defineCommand({
     summary:
       "Delete an environment variable from one scope: production, preview, or one branch",
     description:
-      "Removes the variable from the named scope only; the same key in other scopes is untouched. Services lose the value on their next deploy.",
+      "Removes the variable from the named scope only; the same key in other scopes is untouched. Services lose the value on their next deploy. The key is the consent token; pass it with --confirm to run non-interactively.",
     examples: [
-      "project env delete STRIPE_KEY --role production",
-      "project env delete STRIPE_KEY --role preview",
-      "project env delete DATABASE_URL --branch feature/foo",
+      "project env delete STRIPE_KEY --role production --confirm STRIPE_KEY",
+      "project env delete STRIPE_KEY --role preview --confirm STRIPE_KEY",
+      "project env delete DATABASE_URL --branch feature/foo --confirm DATABASE_URL",
     ],
   },
   needs: { credentials: true },
@@ -106,6 +106,11 @@ export const projectEnvDeleteCommand = defineCommand({
         },
       );
     }
+
+    await ctx.prompt.consent(
+      `Deleting ${key} from ${formatScopeLabel(scope)} removes its value there for good.`,
+      { token: key },
+    );
 
     const { error, response } = await ctx.api.DELETE(
       "/v1/environment-variables/{envVarId}",

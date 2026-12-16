@@ -884,7 +884,7 @@ describe("prisma bucket key delete", () => {
   it("deletes the access key", async () => {
     const calls: Call[] = [];
     const result = await makeCli(bucketClient({ calls })).run(
-      ["bucket", "key", "delete", "bkt_1", "bkey_1"],
+      ["bucket", "key", "delete", "bkt_1", "bkey_1", "--confirm", "bkey_1"],
       { isTty: { stdout: true } },
     );
 
@@ -938,7 +938,19 @@ describe("prisma bucket key delete", () => {
             apiFailure(404, { error: { code: "notFound" } }),
         },
       }),
-    ).run(["bucket", "key", "delete", "bkt_1", "bkey_1", "--json"], {});
+    ).run(
+      [
+        "bucket",
+        "key",
+        "delete",
+        "bkt_1",
+        "bkey_1",
+        "--confirm",
+        "bkey_1",
+        "--json",
+      ],
+      {},
+    );
 
     expect(result.exitCode).toBe(2);
     expect(result.envelope).toMatchObject({
@@ -951,9 +963,33 @@ describe("prisma bucket key delete", () => {
     });
   });
 
+  it("refuses to delete a key without consent in a non-interactive run", async () => {
+    const calls: Call[] = [];
+    const result = await makeCli(bucketClient({ calls })).run(
+      ["bucket", "key", "delete", "bkt_1", "bkey_1", "--json"],
+      {},
+    );
+
+    expect(result.exitCode).toBe(2);
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      error: { code: "CLI.CONSENT_REQUIRED" },
+    });
+    expect(calls.some((call) => call.method === "DELETE")).toBe(false);
+  });
+
   it("returns the deleted key id in json mode", async () => {
     const result = await makeCli(bucketClient()).run(
-      ["bucket", "key", "delete", "bkt_1", "bkey_1", "--json"],
+      [
+        "bucket",
+        "key",
+        "delete",
+        "bkt_1",
+        "bkey_1",
+        "--confirm",
+        "bkey_1",
+        "--json",
+      ],
       {},
     );
 
