@@ -492,7 +492,7 @@ The URL given to `prisma git connect` (or read from the local `origin` remote) d
 
 ### INIT.CONFIG_KEPT
 
-A warn diagnostic from `prisma init`: a `prisma.config.ts` already exists that does not configure `skills.agents`, and init never edits an existing config, so it was left untouched. The nextAction carries the exact `skills: { agents: [...] }` snippet to add to the `definePrismaConfig` call; a config that already sets `skills.agents` produces no diagnostic at all. Inside a workspace member the same code reports that `--skills` named other agents than the workspace root's config: init synced the root config's agents, removed nothing, and left that file alone, and the nextAction carries the snippet to add to the root's `prisma.config.ts`. Meta: none.
+A warn diagnostic from `prisma init`: a `prisma.config.ts` already exists that does not configure `skills.agents`, and init never edits an existing config, so it was left untouched. The nextAction carries the exact `skills: { agents: [...] }` snippet to add to the `definePrismaConfig` call; a config that already sets `skills.agents` produces no diagnostic at all, and neither does a run without `--skills`, because a config without `skills.agents` already means the default set. Inside a workspace member the same code reports that `--skills` named other agents than the workspace root's config: init synced the root config's agents, removed nothing, and left that file alone, and the nextAction carries the snippet to add to the root's `prisma.config.ts`. Meta: none.
 
 ### INIT.CONFIG_UNWRITABLE
 
@@ -516,7 +516,7 @@ A warn diagnostic from `prisma init`: the manifest edit was prepared but writing
 
 ### INIT.POSTINSTALL_KEPT
 
-A warn diagnostic from `prisma init`: package.json already has a postinstall script that is not the CLI's own, and init never overwrites a user's script, so it was left alone. The nextAction is to append `prisma skills sync || exit 0` to the existing script yourself so skills resync on every install. Meta: none.
+A warn diagnostic from `prisma init`: package.json already has a postinstall script that is not the CLI's own, and init never overwrites a user's script, so it was left alone. The `prisma` dev dependency is still added when no dependency field declares it. The nextAction is to append `prisma skills sync || exit 0` to the existing script yourself so skills resync on every install. Meta: none.
 
 ### INIT.SCRIPTS_NOT_AN_OBJECT
 

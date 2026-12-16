@@ -114,6 +114,35 @@ describe("project resolution", () => {
     expect(listProjects).toHaveBeenCalledTimes(1);
   });
 
+  it("resolves a link made above a directory whose .prisma/ holds only a deploy copy and the skills opt-out", async () => {
+    const root = await createTempCwd();
+    await writeLocalPin(root, {
+      workspaceId: "ws_123",
+      projectId: "proj_root",
+    });
+    const app = path.join(root, "apps", "web");
+    await mkdir(path.join(app, ".prisma", "deploy"), { recursive: true });
+    await writeFile(path.join(app, ".prisma", "skills.json"), "{}", "utf8");
+    const { context } = await createTestCommandContext({ cwd: app });
+
+    const result = await resolveProjectTarget({
+      context,
+      workspace: { id: "ws_123", name: "Acme Inc" },
+      listProjects: async () => [
+        {
+          id: "proj_root",
+          name: "Root Project",
+          workspace: { id: "ws_123", name: "Acme Inc" },
+        },
+      ],
+      commandName: "service list",
+    });
+
+    const resolved = expectOk(result);
+    expect(resolved.project.id).toBe("proj_root");
+    expect(resolved.resolution.projectSource).not.toBe("explicit");
+  });
+
   it("returns LOCAL_STATE_STALE for invalid local pin JSON before listing projects", async () => {
     const cwd = await createTempCwd();
     await writeLocalPinContent(cwd, "{ nope");

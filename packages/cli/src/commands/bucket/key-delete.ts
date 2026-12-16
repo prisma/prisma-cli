@@ -42,8 +42,8 @@ export const bucketKeyDeleteCommand = defineCommand({
   help: {
     summary: "Revoke and delete a bucket access key",
     description:
-      "The key's credentials stop working immediately; anything still using them loses access to the bucket. The bucket and its other keys are untouched.",
-    examples: ["bucket key delete bkt_123 bkey_456"],
+      "The key's credentials stop working immediately; anything still using them loses access to the bucket. The bucket and its other keys are untouched. The key id is the consent token; pass it with --confirm to run non-interactively.",
+    examples: ["bucket key delete bkt_123 bkey_456 --confirm bkey_456"],
   },
   needs: { credentials: true },
   handler: async (args, ctx) => {
@@ -68,6 +68,11 @@ export const bucketKeyDeleteCommand = defineCommand({
       );
     }
     const { id: bucketId } = await resolveBucket(ctx, bucketRef);
+
+    await ctx.prompt.consent(
+      `Deleting access key ${keyId} stops its credentials working at once.`,
+      { token: keyId },
+    );
 
     await resolveBucketProviderOnly(ctx).deleteKey(bucketId, keyId, {
       signal: ctx.signal,

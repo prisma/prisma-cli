@@ -163,7 +163,7 @@ describe("init", () => {
     );
   });
 
-  it("never touches a postinstall script the user wrote", async () => {
+  it("keeps a postinstall script the user wrote and still adds the dev dependency", async () => {
     const root = await makeProjectRoot("init-");
     await writeFile(
       path.join(root, "package.json"),
@@ -177,7 +177,6 @@ describe("init", () => {
       )}\n`,
       "utf8",
     );
-    const before = await readFile(path.join(root, "package.json"), "utf8");
 
     const { exitCode, result, diagnosticCodes, adviceFor } =
       await runInit(root);
@@ -186,13 +185,108 @@ describe("init", () => {
     expect(result.postinstall).toEqual({
       outcome: "kept",
       script: "husky install",
-      dependency: "skipped",
+      dependency: "added",
     });
     expect(diagnosticCodes).toContain("INIT.POSTINSTALL_KEPT");
-    expect(adviceFor("INIT.POSTINSTALL_KEPT")).toContain(ADD_DEPENDENCY_ADVICE);
-    expect(await readFile(path.join(root, "package.json"), "utf8")).toBe(
-      before,
+    expect(adviceFor("INIT.POSTINSTALL_KEPT")).not.toContain(
+      ADD_DEPENDENCY_ADVICE,
     );
+    const manifest = await readManifest(root);
+    expect(manifest.scripts).toEqual({ postinstall: "husky install" });
+    expect(manifest.devDependencies).toEqual({ prisma: getCliVersion() });
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "keeps the user's postinstall and reports the dependency skipped when package.json is unwritable",
+    async () => {
+      const root = await makeProjectRoot("init-");
+      const manifestPath = path.join(root, "package.json");
+      await writeFile(
+        manifestPath,
+        `${JSON.stringify(
+          {
+            name: "fixture-project",
+            scripts: { postinstall: "husky install" },
+          },
+          null,
+          2,
+        )}\n`,
+        "utf8",
+      );
+      const before = await readFile(manifestPath, "utf8");
+      await chmod(manifestPath, 0o444);
+
+      const { exitCode, result, diagnosticCodes, adviceFor } =
+        await runInit(root);
+      await chmod(manifestPath, 0o644);
+
+      expect(exitCode).toBe(0);
+      expect(result.postinstall).toEqual({
+        outcome: "kept",
+        script: "husky install",
+        dependency: "skipped",
+      });
+      expect(diagnosticCodes).toContain("INIT.POSTINSTALL_KEPT");
+      expect(adviceFor("INIT.PACKAGE_JSON_UNWRITABLE")).toContain(
+        ADD_DEPENDENCY_ADVICE,
+      );
+      expect(await readFile(manifestPath, "utf8")).toBe(before);
+    },
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "keeps package.json's permissions when it rewrites the file",
+    async () => {
+      const root = await makeProjectRoot("init-");
+      const manifestPath = path.join(root, "package.json");
+      await chmod(manifestPath, 0o664);
+
+      const previousUmask = process.umask(0o022);
+      let outcome: string;
+      try {
+        outcome = (await runInit(root)).result.postinstall.outcome;
+      } finally {
+        process.umask(previousUmask);
+      }
+
+      expect(outcome).toBe("added");
+      expect((await stat(manifestPath)).mode & 0o777).toBe(0o664);
+    },
+  );
+
+  it("keeps the user's postinstall and a devDependencies field that is not an object", async () => {
+    const root = await makeProjectRoot("init-");
+    const manifestPath = path.join(root, "package.json");
+    await writeFile(
+      manifestPath,
+      `${JSON.stringify(
+        {
+          name: "fixture-project",
+          scripts: { postinstall: "husky install" },
+          devDependencies: "oops",
+        },
+        null,
+        2,
+      )}\n`,
+      "utf8",
+    );
+    const before = await readFile(manifestPath, "utf8");
+
+    const { exitCode, result, diagnosticCodes } = await runInit(root);
+
+    expect(exitCode).toBe(0);
+    expect(result.postinstall).toEqual({
+      outcome: "kept",
+      script: "husky install",
+      dependency: "skipped",
+    });
+    expect(diagnosticCodes).toEqual(
+      expect.arrayContaining([
+        "INIT.POSTINSTALL_KEPT",
+        "INIT.DEV_DEPENDENCIES_NOT_AN_OBJECT",
+      ]),
+    );
+    expect(await readFile(manifestPath, "utf8")).toBe(before);
   });
 
   // chmod bits do not deny writes on Windows the way they do on POSIX.
@@ -701,13 +795,44 @@ describe("init", () => {
       "utf8",
     );
 
-    const { exitCode, result, diagnosticCodes } = await runInit(root, [], {
-      skills: { check: false },
-    });
+    const { exitCode, result, diagnosticCodes } = await runInit(
+      root,
+      ["--skills=claude"],
+      { skills: { check: false } },
+    );
 
     expect(exitCode).toBe(0);
     expect(result.config).toEqual({ outcome: "exists", agents: null });
     expect(diagnosticCodes).toContain("INIT.CONFIG_KEPT");
+  });
+
+  it("advises the snippet when --skills names every agent, because a written list does not grow", async () => {
+    const root = await makeProjectRoot("init-");
+    await writeFile(
+      path.join(root, "prisma.config.ts"),
+      "export default { $prismaConfig: 1 };\n",
+      "utf8",
+    );
+
+    const { diagnosticCodes } = await runInit(root, [
+      "--skills=claude,cursor,agents,devin",
+    ]);
+
+    expect(diagnosticCodes).toContain("INIT.CONFIG_KEPT");
+  });
+
+  it("stays quiet without --skills, because the config already means the default set", async () => {
+    const root = await makeProjectRoot("init-");
+    const configPath = path.join(root, "prisma.config.ts");
+    const before = "export default { $prismaConfig: 1 };\n";
+    await writeFile(configPath, before, "utf8");
+
+    const { exitCode, result, diagnosticCodes } = await runInit(root);
+
+    expect(exitCode).toBe(0);
+    expect(result.config).toEqual({ outcome: "exists", agents: null });
+    expect(diagnosticCodes).not.toContain("INIT.CONFIG_KEPT");
+    expect(await readFile(configPath, "utf8")).toBe(before);
   });
 
   it("stays quiet for a config that sets skills.agents in a spelling no text match sees", async () => {

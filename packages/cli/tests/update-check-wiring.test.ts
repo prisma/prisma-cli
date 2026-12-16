@@ -202,6 +202,35 @@ describe("main update-check wiring", () => {
     expect(proc.stderrText).not.toContain("Update available");
   });
 
+  it.each([
+    { CI: "true" },
+    { CI: "1" },
+    { GITHUB_ACTIONS: "true" },
+    { BUILDKITE: "true" },
+  ])("stays silent in CI (%o)", async (ciEnv) => {
+    const updateCheckDir = await makeUpdateCheckDir();
+    await seedStaleUpdate(updateCheckDir);
+    const proc = makeProcess({
+      env: { ...updateCheckEnv(updateCheckDir), ...ciEnv },
+    });
+
+    await main(proc, stubCli);
+
+    expect(proc.stderrText).not.toContain("Update available");
+  });
+
+  it("notifies when CI=false, which says this run is not CI", async () => {
+    const updateCheckDir = await makeUpdateCheckDir();
+    await seedStaleUpdate(updateCheckDir);
+    const proc = makeProcess({
+      env: { ...updateCheckEnv(updateCheckDir), CI: "false" },
+    });
+
+    await main(proc, stubCli);
+
+    expect(proc.stderrText).toContain("Update available");
+  });
+
   it("spawns the detached refresh worker with the worker env contract", async () => {
     const updateCheckDir = await makeUpdateCheckDir();
     const proc = makeProcess({

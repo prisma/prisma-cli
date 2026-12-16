@@ -125,6 +125,8 @@ const INIT_FLAGS: Readonly<Record<string, readonly NextAction[]>> = {
   output: ORM_INIT,
   url: ORM_INIT,
   "with-model": ORM_INIT,
+  prompt: ORM_INIT,
+  vibe: ORM_INIT,
   "no-skills": [
     step("Use the replacement", "prisma init --skills=none"),
     help("init"),
@@ -162,6 +164,9 @@ const PATH_WHY: Readonly<Record<string, string>> = {
 const INIT_SCHEMA_WHY =
   "`init` prepares this repository for Prisma: it writes prisma.config.ts, adds prisma as a dev dependency and installs the AI-agent skills. It sets up no database schema or client; `orm init` does that.";
 
+const PROMPT_WHY =
+  "Prisma 8 does not write a schema from a prompt. `orm init` sets up Prisma ORM with a data model you edit, and a coding agent with the AI-agent skills can write it from your description.";
+
 const INIT_FLAG_WHY: Readonly<Record<string, string>> = {
   db:
     "`init` creates no database. `postgres create` creates a Prisma Postgres database in the Project this directory is linked to." +
@@ -175,6 +180,8 @@ const INIT_FLAG_WHY: Readonly<Record<string, string>> = {
   output: INIT_SCHEMA_WHY + install("init --output <path>"),
   url: INIT_SCHEMA_WHY + install("init --url <url>"),
   "with-model": INIT_SCHEMA_WHY + install("init --with-model"),
+  prompt: PROMPT_WHY + install("init --prompt <prompt>"),
+  vibe: PROMPT_WHY + install("init --vibe <prompt>"),
   "no-skills":
     "`--skills=none` skips installing the AI-agent skills and records in prisma.config.ts that none are wanted, so later installs do not add them." +
     install("init --no-skills"),

@@ -123,6 +123,15 @@ export const v7CommandFamily: CommandFamily = defineCommandFamily({
       reason:
         "`init` creates no database. `postgres create` creates a Prisma Postgres database in the Project this directory is linked to.",
     }),
+    ...["prompt", "vibe"].map((flag) =>
+      v7Flag("init", flag, {
+        replacement: "{bin} orm init",
+        help: "orm init",
+        reason:
+          "Prisma 8 does not write a schema from a prompt. `orm init` sets up Prisma ORM with a data model you edit, and a coding agent with the AI-agent skills can write it from your description.",
+        placeholder: "<prompt>",
+      }),
+    ),
     v7Flag("init", "noSkills", {
       replacement: "{bin} init --skills=none",
       help: "init",
