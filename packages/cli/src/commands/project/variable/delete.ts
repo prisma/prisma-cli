@@ -103,8 +103,16 @@ export const projectVariableDeleteCommand = defineCommand({
       args.flags.project,
     );
 
-    const notFound = (): CliStructuredError =>
-      new CliStructuredError(
+    // The key routes answer 404 for a group deleted since it was read, too.
+    const notFound = async (): Promise<CliStructuredError> => {
+      await requireGroup(
+        ctx,
+        projectId,
+        group.id,
+        `Failed to delete ${key}`,
+        args.flags.project,
+      );
+      return new CliStructuredError(
         "VARIABLE.NOT_FOUND",
         `Variable "${key}" not found in group "${group.name}"`,
         {
@@ -117,6 +125,7 @@ export const projectVariableDeleteCommand = defineCommand({
           ],
         },
       );
+    };
 
     // Read the key first, so the prompt never asks about a key that does
     // not exist.
@@ -135,7 +144,7 @@ export const projectVariableDeleteCommand = defineCommand({
       );
     }
     if (existing.value === null) {
-      throw notFound();
+      throw await notFound();
     }
 
     const granted = await ctx.prompt.consent(
@@ -166,7 +175,7 @@ export const projectVariableDeleteCommand = defineCommand({
       );
     }
     if (!deleteResult.value) {
-      throw notFound();
+      throw await notFound();
     }
 
     const result: VariableDeleteJson = {

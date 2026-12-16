@@ -54,7 +54,7 @@ interface GroupFixture {
   readonly projectId: string;
   readonly name: string;
   readonly builtIn: boolean;
-  readonly rule: { type: "equals" | "startsWith"; value: string } | null;
+  readonly rule: { type: string; value: string } | null;
   readonly matchedBranchIds: string[];
   readonly createdAt: string | null;
   readonly updatedAt: string | null;
@@ -646,6 +646,7 @@ describe("project variable update", () => {
     expect(groupRequests(calls)).toEqual([
       `GET ${GROUP_ROUTE}`,
       `GET ${KEY_ROUTE}`,
+      `GET ${GROUP_ROUTE}`,
     ]);
   });
 
@@ -813,6 +814,7 @@ describe("project variable delete", () => {
     expect(groupRequests(calls)).toEqual([
       `GET ${GROUP_ROUTE}`,
       `GET ${KEY_ROUTE}`,
+      `GET ${GROUP_ROUTE}`,
     ]);
   });
 
@@ -2568,6 +2570,13 @@ function putRoute(key: string, onKey: () => unknown): Responder {
   };
 }
 
+/** The keys the import sent a PUT for, in order. */
+function putKeys(calls: readonly Call[]): unknown[] {
+  return calls
+    .filter((call) => call.method === "PUT")
+    .map((call) => call.init.params?.path?.key);
+}
+
 async function importFile(
   client: ManagementApiClient,
   options: { json?: boolean; abort?: AbortSignal } = {},
@@ -2591,9 +2600,11 @@ async function importFile(
 
 describe("--file imports that stop part way", () => {
   it("keeps a cancelled import's report in the --json envelope, and names the key in flight", async () => {
+    const calls: Call[] = [];
     const controller = new AbortController();
     const result = await importFile(
       variableClient({
+        calls,
         routes: {
           [`PUT ${KEY_ROUTE}`]: putRoute("B", () => {
             controller.abort();
@@ -2616,6 +2627,7 @@ describe("--file imports that stop part way", () => {
         },
       ],
     });
+    expect(putKeys(calls)).toEqual(["A", "B"]);
   });
 
   it("names the written keys, and the key in flight as maybe written, in human output", async () => {
@@ -2639,9 +2651,11 @@ describe("--file imports that stop part way", () => {
   });
 
   it("reports a key whose write finished after the cancellation as written", async () => {
+    const calls: Call[] = [];
     const controller = new AbortController();
     const result = await importFile(
       variableClient({
+        calls,
         routes: {
           [`PUT ${KEY_ROUTE}`]: putRoute("B", () => {
             controller.abort();
@@ -2665,11 +2679,14 @@ describe("--file imports that stop part way", () => {
     expect(result.envelope?.diagnostics[0]?.meta).not.toHaveProperty(
       "unconfirmedKey",
     );
+    expect(putKeys(calls)).toEqual(["A", "B"]);
   });
 
   it("keeps the API client's structured error when a write fails, and reports the keys written before it", async () => {
+    const calls: Call[] = [];
     const result = await importFile(
       variableClient({
+        calls,
         routes: {
           [`PUT ${KEY_ROUTE}`]: putRoute("B", () => {
             throw new CliStructuredError(
@@ -2705,11 +2722,14 @@ describe("--file imports that stop part way", () => {
         },
       ],
     });
+    expect(putKeys(calls)).toEqual(["A", "B"]);
   });
 
   it("keeps a failed write's API error code, and reports the keys written before it", async () => {
+    const calls: Call[] = [];
     const result = await importFile(
       variableClient({
+        calls,
         routes: {
           [`PUT ${KEY_ROUTE}`]: putRoute("B", () => ({
             error: { error: { message: "boom" } },
@@ -2733,11 +2753,14 @@ describe("--file imports that stop part way", () => {
         },
       ],
     });
+    expect(putKeys(calls)).toEqual(["A", "B"]);
   });
 
   it("reports a write failure with no response as VARIABLE.FILE_APPLY_FAILED, and the key as maybe written", async () => {
+    const calls: Call[] = [];
     const result = await importFile(
       variableClient({
+        calls,
         routes: {
           [`PUT ${KEY_ROUTE}`]: putRoute("B", () => {
             throw new TypeError("fetch failed");
@@ -2770,6 +2793,7 @@ describe("--file imports that stop part way", () => {
         },
       ],
     });
+    expect(putKeys(calls)).toEqual(["A", "B"]);
   });
 
   it("passes a structured error from the API client through a single write unchanged", async () => {
@@ -3306,9 +3330,11 @@ describe("list --branch with an unknown branch", () => {
 
 describe("a --file import cancelled while a write does not answer", () => {
   it("stops at once and reports the keys written, and the key in flight", async () => {
+    const calls: Call[] = [];
     const controller = new AbortController();
     const result = await importFile(
       variableClient({
+        calls,
         routes: {
           [`PUT ${KEY_ROUTE}`]: putRoute("B", () => {
             setTimeout(() => controller.abort(), 0);
@@ -3330,6 +3356,7 @@ describe("a --file import cancelled while a write does not answer", () => {
         },
       ],
     });
+    expect(putKeys(calls)).toEqual(["A", "B"]);
   });
 });
 
@@ -3382,5 +3409,156 @@ describe("--group with a custom group's id", () => {
       id: "vgrp_custom",
       name: "staging",
     });
+  });
+});
+
+describe("a rule type the CLI does not know", () => {
+  it("shows the rule's type and value in group list", async () => {
+    const result = await makeCli(
+      variableClient({
+        groups: [
+          ...BUILT_IN_GROUPS,
+          { ...CUSTOM_GROUP, rule: { type: "matches", value: "release-*" } },
+        ],
+      }),
+    ).run(["project", "variable", "group", "list"], {
+      cwd: await pinnedCwd(),
+    });
+
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain("staging\tcustom\tmatches release-*\t1\n");
+  });
+});
+
+describe("list --branch lookups", () => {
+  it("names the selected service, with its id, in the human fields", async () => {
+    const result = await makeCli(
+      variableClient({
+        routes: {
+          [`GET ${BRANCHES_ROUTE}`]: branchesRoute(MAIN_BRANCH),
+          "GET /v1/services": () => page([{ id: "cps_api", name: "api" }]),
+        },
+      }),
+    ).run(
+      ["project", "variable", "list", "--branch", "main", "--service", "api"],
+      { cwd: await pinnedCwd() },
+    );
+
+    expect(result.exitCode).toBe(0);
+    expect(humanBlocks(result)).toContainEqual({
+      kind: "fields",
+      rows: [
+        { label: "project", value: "Billing" },
+        { label: "branch", value: "main" },
+        { label: "project variable group", value: "production" },
+        { label: "service", value: "api (cps_api)" },
+      ],
+    });
+  });
+
+  it("asks for the branch by its git name, and reports a 401 as VARIABLE.AUTH_ERROR with prisma auth login", async () => {
+    const calls: Call[] = [];
+    const result = await makeCli(
+      variableClient({
+        calls,
+        routes: {
+          [`GET ${BRANCHES_ROUTE}`]: () =>
+            apiFailure(401, "unauthorized", "Unauthorized"),
+        },
+      }),
+    ).run(["project", "variable", "list", "--branch", "main", "--json"], {
+      cwd: await pinnedCwd(),
+    });
+
+    expect(calls.find((c) => c.path === BRANCHES_ROUTE)?.init.params).toEqual({
+      path: { projectId: "proj_1" },
+      query: { gitName: "main" },
+    });
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      error: {
+        code: "VARIABLE.AUTH_ERROR",
+        nextActions: [{ kind: "run-command", command: "prisma auth login" }],
+      },
+    });
+  });
+
+  it("reads a group's keys by the group's id", async () => {
+    const calls: Call[] = [];
+    const result = await makeCli(
+      variableClient({ calls, groups: ALL_GROUPS, keys: { staging: ["A"] } }),
+    ).run(["project", "variable", "list", "--group", "staging", "--json"], {
+      cwd: await pinnedCwd(),
+    });
+
+    expect(result.exitCode).toBe(0);
+    expect(calls.find((c) => c.path === KEYS_ROUTE)?.init.params?.path).toEqual(
+      { projectId: "proj_1", groupName: "vgrp_custom" },
+    );
+  });
+});
+
+/** A group route that answers the custom group once, then 404, as after
+ *  another run deletes the group. */
+function groupGoneAfterFirstRead(): Responder {
+  let reads = 0;
+  return (call) => {
+    reads += 1;
+    return reads === 1
+      ? { data: { data: CUSTOM_GROUP } }
+      : notFound("variable_group", call.init.params?.path?.groupName);
+  };
+}
+
+describe("a group deleted after the command read it", () => {
+  it.each([
+    ["update", ["update", "API_URL=x"]],
+    ["delete", ["delete", "API_URL", "--confirm", "API_URL"]],
+  ])("%s reports VARIABLE.GROUP_NOT_FOUND, not a missing key", async (_name, args) => {
+    const result = await makeCli(
+      variableClient({
+        groups: ALL_GROUPS,
+        routes: { [`GET ${GROUP_ROUTE}`]: groupGoneAfterFirstRead() },
+      }),
+    ).run(["project", "variable", ...args, "--group", "staging", "--json"], {
+      cwd: await pinnedCwd(),
+    });
+
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      error: { code: "VARIABLE.GROUP_NOT_FOUND" },
+    });
+  });
+});
+
+describe("a --file import whose write a gateway answers with 504", () => {
+  it("keeps VARIABLE.API_ERROR, and reports the key as maybe written", async () => {
+    const calls: Call[] = [];
+    const result = await importFile(
+      variableClient({
+        calls,
+        routes: {
+          [`PUT ${KEY_ROUTE}`]: putRoute("B", () => ({
+            error: { error: { message: "Gateway Timeout" } },
+            response: new Response(null, { status: 504 }),
+          })),
+        },
+      }),
+    );
+
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      error: { code: "VARIABLE.API_ERROR", meta: { status: 504 } },
+      diagnostics: [
+        {
+          code: "VARIABLE.FILE_IMPORT_STOPPED",
+          meta: { file: ".env", writtenKeys: ["A"], unconfirmedKey: "B" },
+        },
+      ],
+    });
+    expect(result.envelope?.diagnostics[0]?.meta).not.toHaveProperty(
+      "failedKey",
+    );
+    expect(putKeys(calls)).toEqual(["A", "B"]);
   });
 });

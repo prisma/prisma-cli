@@ -2602,7 +2602,7 @@ describe("prisma project env delete", () => {
           {
             kind: "user-choice",
             label:
-              "Run prisma project env list with the same scope to see the available variables.",
+              "List the variables in the same scope with the command below.",
           },
           {
             kind: "run-command",
@@ -3939,6 +3939,79 @@ describe("prisma project env on a branch in a custom variable group", () => {
     );
     expect(JSON.stringify(result.presented?.diagnostics)).not.toContain(
       "group create",
+    );
+  });
+
+  it("env delete --branch points a missing key to project variable list, which can list the branch", async () => {
+    const result = await makeCli(
+      envClient({ branches: [stagingBranch], variables: [] }),
+    ).run(
+      [
+        "project",
+        "env",
+        "delete",
+        "GHOST",
+        "--branch",
+        "staging",
+        "--project",
+        "Billing",
+        "--json",
+      ],
+      { cwd: await pinnedCwd() },
+    );
+
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      error: {
+        code: "PROJECT.ENV_VARIABLE_NOT_FOUND",
+        nextActions: [
+          { kind: "user-choice" },
+          {
+            kind: "run-command",
+            command:
+              "prisma project variable list --branch staging --project Billing",
+          },
+        ],
+      },
+    });
+  });
+
+  it("env add --file --branch points a failed import to project variable list", async () => {
+    const cwd = await pinnedCwd();
+    await writeFile(path.join(cwd, ".env"), "A=1\nB=2\n", "utf8");
+    const result = await makeCli(
+      envClient({
+        branches: [stagingBranch],
+        variables: [],
+        failWriteFor: "B",
+      }),
+    ).run(
+      [
+        "project",
+        "env",
+        "add",
+        "--file",
+        ".env",
+        "--branch",
+        "staging",
+        "--json",
+      ],
+      { cwd },
+    );
+
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      error: {
+        code: "PROJECT.ENV_FILE_APPLY_FAILED",
+        nextActions: expect.arrayContaining([
+          expect.objectContaining({
+            command: "prisma project variable list --branch staging",
+          }),
+        ]),
+      },
+    });
+    expect(JSON.stringify(result.envelope)).not.toContain(
+      "prisma project env list --branch staging",
     );
   });
 

@@ -8,7 +8,7 @@ import {
   positional,
 } from "@prisma/cli-engine";
 import { CliStructuredError, ok } from "@prisma/cli-engine/protocol";
-import { formatScopeFlag } from "../../controllers/app-env";
+import { listScopeCommand } from "../../controllers/app-env";
 import {
   apiCallError,
   findVariableByNaturalKey,
@@ -102,9 +102,15 @@ export const projectEnvDeleteCommand = defineCommand({
           why: "No variable with this key exists in the targeted scope, so there is nothing to delete.",
           nextActions: [
             userChoice(
-              "Run prisma project env list with the same scope to see the available variables.",
+              "List the variables in the same scope with the command below.",
             ),
-            runCommand(`prisma project env list ${formatScopeFlag(scope)}`),
+            runCommand(
+              listScopeCommand(
+                scope,
+                resolved.variableGroup,
+                args.flags.project,
+              ),
+            ),
           ],
         },
       );

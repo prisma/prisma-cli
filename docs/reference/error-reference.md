@@ -877,7 +877,7 @@ A write in `prisma project variable add --file` or `update --file` failed with a
 
 ### VARIABLE.FILE_IMPORT_STOPPED
 
-Not an error: a warn diagnostic on a `prisma project variable add --file` or `update --file` that stopped before it wrote every key, because a write failed or the command was cancelled. It is reported beside the failure's own error, or beside `CLI.ABORTED` after a cancellation, so it is in the `--json` envelope too. The summary names the keys already written. After a cancellation, or a write whose request got no answer, it also names the key that was being written, which may have been written too. A cancellation stops the import at once, even while a write has not answered. The fix depends on the command. After `add`, remove the keys the group now has from the file, fix the cause of a failure, and run the command again. After `update`, run the command again with the same file: every key in it already existed, and writing a key again sets the same value. Meta: `file`, `writtenKeys`, and `failedKey` (the key whose write failed with an error of its own) or `unconfirmedKey` (the key that was being written when the command was cancelled, or whose request got no answer).
+Not an error: a warn diagnostic on a `prisma project variable add --file` or `update --file` that stopped before it wrote every key, because a write failed or the command was cancelled. It is reported beside the failure's own error, or beside `CLI.ABORTED` after a cancellation, so it is in the `--json` envelope too. The summary names the keys already written. After a cancellation, a write whose request got no answer, or a write a gateway answered with 502 or 504, it also names the key that was being written, which may have been written too. A cancellation stops the import at once, even while a write has not answered. The fix depends on the command. After `add`, remove the keys the group now has from the file, fix the cause of a failure, and run the command again. After `update`, run the command again with the same file: every key in it already existed, and writing a key again sets the same value. Meta: `file`, `writtenKeys`, and `failedKey` (the key whose write failed with an error of its own) or `unconfirmedKey` (the key that was being written when the command was cancelled, or whose request got no answer or a gateway's 502 or 504).
 
 ### VARIABLE.FORBIDDEN
 
@@ -885,7 +885,7 @@ A Management API call returned HTTP 403. The API rejected the request as forbidd
 
 ### VARIABLE.GROUP_ALREADY_EXISTS
 
-`prisma project variable group create` or `update --name` named a group whose name is already taken in the project. The API answers 409 with the code `name-taken`. Any other 409 except `quota-exceeded` maps here too, which includes a rule clash from an API that does not say which part clashed. The `why` is the API's message when it has one. The fix is to choose a different name or rule, or delete the conflicting group first. Meta: none.
+`prisma project variable group create` or `update --name` named a group whose name is already taken in the project. The API answers 409 with the code `name-taken`. Any other 409 except `quota-exceeded` and `rule-taken` maps here too, which includes a rule clash from an API that does not say which part clashed. The `why` is the API's message when it has one. The fix is to choose a different name or rule, or delete the conflicting group first. Meta: none.
 
 ### VARIABLE.GROUP_INVALID_NAME
 

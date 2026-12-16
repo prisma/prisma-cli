@@ -2,6 +2,7 @@
 
 import { CliStructuredError } from "@prisma/cli-engine/protocol";
 import type { ManagementApiClient } from "@prisma/management-api-sdk";
+import { formatCommandArgument, projectArgument } from "../command-arguments";
 import {
   type EnvScope,
   type EnvVarRole,
@@ -254,6 +255,19 @@ export function formatScopeFlag(scope: EnvScope): string {
     return `--role ${scope.role}`;
   }
   return `--branch ${scope.branchName}`;
+}
+
+/** The command that lists a scope's variables. `prisma project env list`
+ *  refuses a branch that receives a custom group, so such a branch gets
+ *  `prisma project variable list --branch` instead. */
+export function listScopeCommand(
+  scope: EnvScope,
+  variableGroup: { readonly class: string } | undefined,
+  project?: string,
+): string {
+  return scope.kind === "branch" && variableGroup?.class === "custom"
+    ? `prisma project variable list --branch ${formatCommandArgument(scope.branchName)}${projectArgument(project)}`
+    : `prisma project env list ${formatScopeFlag(scope)}`;
 }
 
 async function listBranchesByName(

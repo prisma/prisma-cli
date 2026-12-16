@@ -10,9 +10,9 @@ import {
   formatCommandArgument,
   projectArgument,
 } from "../../../command-arguments";
-import { listBranches } from "../../../controllers/branch";
 import {
   type BranchVariable,
+  getBranchByGitName,
   groupType,
   listBranchServices,
   listGroupVariables,
@@ -176,6 +176,14 @@ function branchPresentations(
           { label: "project", value: result.context.project.name },
           { label: "branch", value: branch.branchName },
           { label: "project variable group", value: branch.groupName },
+          ...(result.context.service === undefined
+            ? []
+            : [
+                {
+                  label: "service",
+                  value: `${result.context.service.name} (${result.context.service.id})`,
+                },
+              ]),
         ],
       },
       rows.length === 0
@@ -335,9 +343,21 @@ export const projectVariableListCommand = defineCommand({
 
     if (args.flags.branch !== undefined) {
       const branchName = args.flags.branch;
-      const branches = await listBranches(ctx.api, projectId, ctx.signal);
-      const branch = branches.find((b) => b.gitName === branchName);
-      if (!branch) {
+      const branchResult = await getBranchByGitName(
+        ctx.api,
+        projectId,
+        branchName,
+        ctx.signal,
+      );
+      if (branchResult.isErr()) {
+        throw variableErrorToStructured(
+          `Failed to look up branch "${branchName}"`,
+          branchResult.error,
+          args.flags.project,
+        );
+      }
+      const branch = branchResult.value;
+      if (branch === null) {
         const branchList = `prisma branch list${projectArgument(args.flags.project)}`;
         throw new CliStructuredError(
           "VARIABLE.BRANCH_NOT_FOUND",
@@ -504,7 +524,7 @@ export const projectVariableListCommand = defineCommand({
       const rowsResult = await listGroupVariables(
         ctx.api,
         projectId,
-        group.name,
+        group.id,
         ctx.signal,
       );
       if (rowsResult.isErr()) {

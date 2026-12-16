@@ -183,6 +183,16 @@ export const projectVariableUpdateCommand = defineCommand({
     );
     const missing = keys.filter((key) => !existing.has(key));
     if (missing.length > 0) {
+      if (args.flags.file === undefined) {
+        // The key read answers 404 for a group deleted since it was read, too.
+        await requireGroup(
+          ctx,
+          projectId,
+          group.id,
+          `Failed to update ${missing[0]}`,
+          args.flags.project,
+        );
+      }
       throw new CliStructuredError(
         "VARIABLE.NOT_FOUND",
         missing.length === 1

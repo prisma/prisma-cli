@@ -305,7 +305,7 @@ function fileImportStopped(
       ...(stop.unconfirmedKey === undefined
         ? {}
         : {
-            why: `${stop.unconfirmedKey} was being written when ${cause === "cancellation" ? "the command was cancelled" : "the request failed without an answer"}, so the CLI cannot tell whether that write finished.`,
+            why: `${stop.unconfirmedKey} was being written when ${cause === "cancellation" ? "the command was cancelled" : "the request failed without an answer from the API"}, so the CLI cannot tell whether that write finished.`,
           }),
       meta: { file, writtenKeys: [...writtenKeys], ...stop },
       nextActions: [{ kind: "user-choice", label: nextStep }],
@@ -340,12 +340,17 @@ function retryAdvice(
     : "Fix the cause and run the command again.";
 }
 
+/** The statuses a gateway answers with when the API gave it no answer, or
+ *  a broken one: the API may still have written the key. */
+const GATEWAY_STATUSES: ReadonlySet<number> = new Set([502, 504]);
+
 /** The error a failed write stopped the import with, plus the warning
- *  that names the keys written before it. A structured error answers the
- *  write, so it keeps its code and next actions, such as
- *  CLI.CREDENTIALS_REQUIRED and its `prisma auth login`. Any other error,
- *  such as a network failure, has no code of its own and no answer, so it
- *  becomes VARIABLE.FILE_APPLY_FAILED and leaves the key unconfirmed. */
+ *  that names the keys written before it. A structured error keeps its
+ *  code and next actions, such as CLI.CREDENTIALS_REQUIRED and its
+ *  `prisma auth login`. It answers the write, except a gateway's 502 or 504,
+ *  which leaves the key unconfirmed. Any other error, such as a network
+ *  failure, has no code of its own and no answer, so it becomes
+ *  VARIABLE.FILE_APPLY_FAILED and leaves the key unconfirmed. */
 function withFileImportStopped(
   error: unknown,
   command: "add" | "update",
@@ -354,9 +359,16 @@ function withFileImportStopped(
   failedKey: string,
 ): CliStructuredError {
   if (CliStructuredError.is(error)) {
-    const stopped = fileImportStopped(command, file, writtenKeys, "failure", {
-      failedKey,
-    }).toDiagnostic();
+    const status = error.meta?.status;
+    const stopped = fileImportStopped(
+      command,
+      file,
+      writtenKeys,
+      "failure",
+      typeof status === "number" && GATEWAY_STATUSES.has(status)
+        ? { unconfirmedKey: failedKey }
+        : { failedKey },
+    ).toDiagnostic();
     return new CliStructuredError(error.code, error.message, {
       severity: error.severity,
       why: error.why,

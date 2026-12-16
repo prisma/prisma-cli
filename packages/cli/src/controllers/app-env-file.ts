@@ -15,6 +15,7 @@ import type {
   EnvVariableMetadata,
 } from "../types/app-env";
 import { projectRef } from "../types/project";
+import { listScopeCommand } from "./app-env";
 import {
   apiCallError,
   findVariableByNaturalKey,
@@ -116,6 +117,7 @@ export async function runEnvAddFile(
         "add",
         filePath,
         resolved.scope,
+        resolved.variableGroup,
         assignment.key,
         variables,
         error,
@@ -209,6 +211,7 @@ export async function runEnvUpdateFile(
         "update",
         filePath,
         resolved.scope,
+        resolved.variableGroup,
         assignment.key,
         variables,
         error,
@@ -307,6 +310,7 @@ function envFileApplyFailedError(
   command: "add" | "update",
   filePath: string,
   scope: EnvScope,
+  variableGroup: { readonly class: string } | undefined,
   failedKey: string,
   writtenVariables: EnvVariableMetadata[],
   error: unknown,
@@ -332,7 +336,7 @@ function envFileApplyFailedError(
         userChoice(
           "Inspect the target scope, then retry the remaining keys once the API issue is resolved.",
         ),
-        runCommand(`prisma project env list ${formatScopeFlag(scope)}`),
+        runCommand(listScopeCommand(scope, variableGroup)),
         runCommand(
           retryStepForApplyFailure(command, filePath, scope, writtenKeys),
         ),

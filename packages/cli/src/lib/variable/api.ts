@@ -10,6 +10,7 @@ import {
   type UnhandledException,
 } from "better-result";
 import { projectArgument } from "../../command-arguments";
+import type { BranchRecord } from "../branch/list";
 import { type ApiErrorBody, apiErrorDetail } from "../management-api-error";
 
 // ---------------------------------------------------------------------------
@@ -500,7 +501,8 @@ export function formatGroupRule(group: VariableGroup): string {
   if (group.rule?.type === "startsWith") {
     return `starts-with ${group.rule.value}`;
   }
-  return "";
+  // The API owns the set of rule types, so a new one shows as it comes.
+  return group.rule === null ? "" : `${group.rule.type} ${group.rule.value}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -651,6 +653,47 @@ export function deleteGroupVariable(
       return Result.err(apiError(response, error));
     }
     return Result.ok(true);
+  });
+}
+
+/** The project's branch with this git name, or null when it has none. Its
+ *  failures map as every other variable call's do, so a 401 is
+ *  VARIABLE.AUTH_ERROR here too. */
+export function getBranchByGitName(
+  client: ManagementApiClient,
+  projectId: string,
+  gitName: string,
+  signal: AbortSignal,
+): Promise<
+  Result<
+    BranchRecord | null,
+    VariableApiGroupsNotEnabled | VariableApiError | UnhandledException
+  >
+> {
+  return Result.gen(async function* () {
+    const { data, error, response } = yield* Result.await(
+      Result.tryPromise(() =>
+        client.GET("/v1/projects/{projectId}/branches", {
+          params: { path: { projectId }, query: { gitName } },
+          signal,
+        }),
+      ),
+    );
+    if (error || !data) {
+      return Result.err(apiError(response, error));
+    }
+    const branch = data.data.find((b) => b.gitName === gitName);
+    return Result.ok(
+      branch === undefined
+        ? null
+        : {
+            id: branch.id,
+            gitName: branch.gitName,
+            isDefault: branch.isDefault,
+            role: branch.role,
+            variableGroup: branch.variableGroup,
+          },
+    );
   });
 }
 
