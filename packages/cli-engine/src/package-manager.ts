@@ -35,7 +35,9 @@ export interface PackageOperations {
    * specifiers to the manager's `add`, which saves each with the
    * manager's own range prefix. In a member of a workspace, the
    * manager installs the whole workspace, as it does when a person runs
-   * the same command there.
+   * the same command there. It updates the lockfile to match, also in
+   * CI and in a project that freezes it, because the caller has just
+   * changed package.json and a frozen install could only fail.
    */
   installDependencies(request?: {
     /** Defaults to ctx.cwd. */
@@ -64,8 +66,6 @@ export interface PackageOperations {
 export interface PackageManagerCommand {
   readonly file: string;
   readonly args: readonly string[];
-  /** Variables the child needs beside the host's own environment. */
-  readonly env?: Readonly<Record<string, string>>;
   readonly line: string;
 }
 
@@ -73,8 +73,6 @@ export interface PackageManagerCommand {
 export interface PackageManagerRunRequest {
   readonly file: string;
   readonly args: readonly string[];
-  /** Set on the child on top of the host's own environment. */
-  readonly env?: Readonly<Record<string, string>>;
   readonly cwd: string;
   readonly signal: AbortSignal;
   /** Called with each chunk as the child writes it, so the engine can
@@ -187,20 +185,8 @@ function shellQuote(entry: string): string {
   return `'${entry.replaceAll("'", String.raw`'\''`)}'`;
 }
 
-function spell(
-  file: string,
-  args: readonly string[],
-  env?: Readonly<Record<string, string>>,
-): PackageManagerCommand {
-  const assignments = Object.entries(env ?? {}).map(
-    ([name, value]) => `${name}=${shellQuote(value)}`,
-  );
-  return {
-    file,
-    args,
-    ...(env === undefined ? {} : { env }),
-    line: [...assignments, ...[file, ...args].map(shellQuote)].join(" "),
-  };
+function spell(file: string, args: readonly string[]): PackageManagerCommand {
+  return { file, args, line: [file, ...args].map(shellQuote).join(" ") };
 }
 
 function addSpelling(file: string): Spelling["install"] {
@@ -227,12 +213,10 @@ const SPELLINGS: Readonly<Record<PackageManagerId, Spelling>> = {
   },
   yarn: {
     install: addSpelling("yarn"),
-    // The same refusal in Yarn 2 and later. Yarn 1 does not lock in CI,
-    // and rejects their --no-immutable flag, so the setting goes in the
-    // environment, which Yarn 1 ignores.
-    installDependencies: spell("yarn", ["install"], {
-      YARN_ENABLE_IMMUTABLE_INSTALLS: "false",
-    }),
+    // Yarn 2 and later refuse the same way, and take --no-immutable;
+    // Yarn 1 does not lock in CI and does not know that flag. See
+    // installDependenciesCommand.
+    installDependencies: spell("yarn", ["install"]),
     run: (packageName, args) => spell("yarn", ["dlx", packageName, ...args]),
   },
   bun: {
@@ -253,11 +237,22 @@ export function installCommand(
   return SPELLINGS[manager].install(request.packages, request.dev ?? false);
 }
 
-/** Installs what package.json already lists. */
+/** Installs what package.json already lists, allowing the lockfile to
+ *  change. `yarnBerry` says the project uses Yarn 2 or later. */
 export function installDependenciesCommand(
   manager: PackageManagerId,
+  options: { readonly yarnBerry?: boolean } = {},
 ): PackageManagerCommand {
+  if (manager === "yarn" && options.yarnBerry === true) {
+    return spell("yarn", ["install", "--no-immutable"]);
+  }
   return SPELLINGS[manager].installDependencies;
+}
+
+/** Whether the project at `cwd` uses Yarn 2 or later, from its
+ *  `packageManager` field, `.yarnrc.yml` or lockfile. */
+export async function usesYarnBerry(cwd: string): Promise<boolean> {
+  return (await detect({ cwd }))?.agent === "yarn@berry";
 }
 
 /** Runs a package's bin once, without adding a dependency. */

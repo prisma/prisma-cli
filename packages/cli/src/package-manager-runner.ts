@@ -99,7 +99,6 @@ function forward(
 export const runPackageManager: PackageManagerRunner = async ({
   file,
   args,
-  env,
   cwd,
   signal,
   onOutput,
@@ -107,7 +106,6 @@ export const runPackageManager: PackageManagerRunner = async ({
   const tail = boundedTail(STDERR_TAIL_BYTES);
   const subprocess = execa(file, [...args], {
     cwd,
-    ...(env === undefined ? {} : { env }),
     cancelSignal: signal,
     stdin: "ignore",
     buffer: false,

@@ -1,3 +1,6 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 /**
  * D3: the installsPackages capability — ctx.packages, the structured
  * failure, redaction, and the events both operations frame. Every run
@@ -180,7 +183,6 @@ describe("redactSecrets", () => {
 interface SeenRun {
   readonly file: string;
   readonly args: readonly string[];
-  readonly env?: Readonly<Record<string, string>>;
   readonly cwd: string;
 }
 
@@ -190,13 +192,8 @@ function recorder(
   const runs: SeenRun[] = [];
   return {
     runs,
-    runner: async ({ file, args, env, cwd }) => {
-      runs.push({
-        file,
-        args: [...args],
-        ...(env === undefined ? {} : { env }),
-        cwd,
-      });
+    runner: async ({ file, args, cwd }) => {
+      runs.push({ file, args: [...args], cwd });
       return result;
     },
   };
@@ -491,8 +488,8 @@ describe("the events an operation frames", () => {
 
 describe("ctx.packages.installDependencies", () => {
   // Each may change the lockfile, because the caller just changed
-  // package.json: pnpm, and Yarn 2 and later, refuse to when CI is set
-  // unless told.
+  // package.json: pnpm refuses to when CI is set unless told. Yarn 1
+  // does not lock in CI; Yarn 2 and later, below.
   test.each([
     ["npm", { file: "npm", args: ["install"] }, "npm install"],
     [
@@ -500,15 +497,7 @@ describe("ctx.packages.installDependencies", () => {
       { file: "pnpm", args: ["install", "--no-frozen-lockfile"] },
       "pnpm install --no-frozen-lockfile",
     ],
-    [
-      "yarn",
-      {
-        file: "yarn",
-        args: ["install"],
-        env: { YARN_ENABLE_IMMUTABLE_INSTALLS: "false" },
-      },
-      "YARN_ENABLE_IMMUTABLE_INSTALLS=false yarn install",
-    ],
+    ["yarn", { file: "yarn", args: ["install"] }, "yarn install"],
     ["bun", { file: "bun", args: ["install"] }, "bun install"],
   ] as const)("%s installs what package.json lists, naming no package and allowing the lockfile to change", async (manager, spawned, line) => {
     const { runs, runner } = recorder();
@@ -555,6 +544,39 @@ describe("ctx.packages.installDependencies", () => {
         outcome: "ok",
       },
     ]);
+  });
+
+  test("Yarn 2 and later get --no-immutable, which Yarn 1 does not know", async () => {
+    const project = await mkdtemp(join(tmpdir(), "yarn-berry-"));
+    try {
+      await writeFile(
+        join(project, "package.json"),
+        JSON.stringify({ name: "app", packageManager: "yarn@4.5.0" }),
+      );
+      const { runs, runner } = recorder({ exitCode: 1, stderr: "YN0028" });
+      const cli = createTestCli({
+        commands: {
+          toy: installer((packages) => packages.installDependencies()),
+        },
+        packageManager: "yarn",
+        packageManagerRunner: runner,
+      });
+
+      const { envelope } = await cli.run(["toy", "--json"], { cwd: project });
+
+      expect(runs).toEqual([
+        { file: "yarn", args: ["install", "--no-immutable"], cwd: project },
+      ]);
+      expect(envelope).toMatchObject({
+        error: {
+          code: "CLI.PACKAGE_MANAGER_FAILED",
+          meta: { command: "yarn install --no-immutable" },
+          nextActions: [{ command: "yarn install --no-immutable" }],
+        },
+      });
+    } finally {
+      await rm(project, { recursive: true, force: true });
+    }
   });
 
   test("runs alone: an install begun while it runs is a caller bug", async () => {
