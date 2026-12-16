@@ -549,7 +549,7 @@ describe("a product command in a project with a second copy", () => {
         {
           kind: "user-choice",
           label:
-            "Install prisma in the project, then run the project's own prisma from the project's directory. If that one is refused too, its error names the versions to change.",
+            "Install prisma in the project, listed with the same kind of version range as the project's database package, such as @prisma/orm-postgres, so that the two move together. Then run the project's own prisma from the project's directory. If that one is refused too, its error names the versions to change.",
         },
       ],
     });
@@ -836,7 +836,12 @@ describe("what the error says", () => {
       {
         kind: "user-choice",
         label:
-          "Change the project's @prisma/orm-toolchain to 8.0.0-rc.26, the version the project's own prisma uses, then run the command again.",
+          "Update prisma and the project's Prisma packages together. List prisma in package.json with the same kind of version range as the project's database package, such as @prisma/orm-postgres: a caret (^) for a GA database, a tilde (~) below GA. Then update them together, so that both move to releases that match.",
+      },
+      {
+        kind: "user-choice",
+        label:
+          "Or change the project's @prisma/orm-toolchain to 8.0.0-rc.26, the version the project's own prisma uses, then run the command again.",
       },
       {
         kind: "user-choice",
@@ -891,8 +896,8 @@ describe("what the error says", () => {
     expect(
       (error.meta?.packages as { name: string }[]).map((copy) => copy.name),
     ).toEqual([TOOLCHAIN, FRAMEWORK]);
-    expect(error.nextActions[0]?.label).toBe(
-      "Change the project's @prisma/orm-toolchain to 8.0.0-rc.25 and @prisma/orm-framework to 8.0.0-rc.25, the versions this prisma uses, then run the command again.",
+    expect(error.nextActions[1]?.label).toBe(
+      "Or change the project's @prisma/orm-toolchain to 8.0.0-rc.25 and @prisma/orm-framework to 8.0.0-rc.25, the versions this prisma uses, then run the command again.",
     );
   });
 

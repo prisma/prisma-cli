@@ -403,7 +403,7 @@ function nextActions(
       return [
         {
           kind: "user-choice",
-          label: `Install ${CLI_NAME} in the project, then run the project's own ${CLI_NAME} from the project's directory. If that one is refused too, its error names the versions to change.`,
+          label: `Install ${CLI_NAME} in the project, listed with the same kind of version range as the project's database package, such as @prisma/orm-postgres, so that the two move together. Then run the project's own ${CLI_NAME} from the project's directory. If that one is refused too, its error names the versions to change.`,
         },
       ];
     case "align-versions":
@@ -440,7 +440,11 @@ function alignActions(recovery: {
   return [
     {
       kind: "user-choice",
-      label: `Change the project's ${toCli}, the ${differing.length === 1 ? "version" : "versions"} ${whose} uses, then run the command again.`,
+      label: `Update ${CLI_NAME} and the project's Prisma packages together. List ${CLI_NAME} in package.json with the same kind of version range as the project's database package, such as @prisma/orm-postgres: a caret (^) for a GA database, a tilde (~) below GA. Then update them together, so that both move to releases that match.`,
+    },
+    {
+      kind: "user-choice",
+      label: `Or change the project's ${toCli}, the ${differing.length === 1 ? "version" : "versions"} ${whose} uses, then run the command again.`,
     },
     {
       kind: "user-choice",

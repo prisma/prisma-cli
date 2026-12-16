@@ -48,7 +48,7 @@ This is a workaround for a missing engine hook. The engine checks a command's pr
 
 ## Consequences
 
-- A user who updates `prisma` past their project's ORM or Composer packages can no longer run those product commands in that project with it. They run the project's own `prisma`, or change the project's packages to the version their `prisma` uses. The error says which, with the versions.
+- A user who updates `prisma` past their project's ORM or Composer packages can no longer run those product commands in that project with it. They run the project's own `prisma`, or change the project's packages to the version their `prisma` uses. The error says which, with the versions. Since 2026-12-16 the error first advises updating `prisma` and the project's Prisma packages together, with `prisma` listed with the same kind of range as the project's database package (see the last item).
 - A global `prisma` works in a project for platform commands, and for product commands only while the project has no copy of the product.
 - The mismatch is reported once, with versions and paths, in place of a failure deep inside the product.
 - A project that installs `prisma` beside its ORM and Composer packages at the versions that `prisma` uses gets one copy of each from npm, pnpm, Yarn (node-modules linker) and Bun (checked with real installs of `prisma` 8.0.0-rc.36 on 2026-11-30), so its own `prisma` is never refused.
@@ -60,7 +60,7 @@ This is a workaround for a missing engine hook. The engine checks a command's pr
   - a project that does not list the packages itself under pnpm, where they are not reachable from the project's directory (applications list them since prisma/orm ADR 329);
   - Yarn Plug'n'Play, which has no `node_modules` folders;
   - a package folder the check cannot read. Any file-system error counts as "not found", because the check must never break a command that would otherwise work.
-- What a user is promised when they update is still unwritten: which `prisma` release uses which ORM and Composer versions, how to find the `prisma` that matches a project, and whether `prisma` may move those versions in a patch release. That needs a compatibility policy, as the ORM has.
+- What a user is promised when they update was left unwritten here. Decided on 2026-12-15: `prisma` keeps pinning the ORM and Composer packages exactly ([ADR 0004](0004-engine-version-pinning.md)); an application lists `prisma` with the same kind of range as its database package, `^` for a GA database and `~` below GA, so that the ORM and `prisma` are updated together; and every ORM or Composer release has a `prisma` release carrying it, published at the same time. Until that `prisma` release is out, an update that moves the ORM is refused with this error. A range inside `prisma` was rejected: `~` does not help GA applications, which use `^` and move across minors, and `^` would let `prisma` run an ORM newer than it was built with. How the three are released together is being designed in `.drive/projects/project-toolchain/`.
 
 ## Alternatives considered
 

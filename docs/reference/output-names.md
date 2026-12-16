@@ -298,6 +298,7 @@ Names in the results of the ORM's commands (`contract`, `db`, `migration` and `o
 | `permitted`, `removedNamespaces`, `addedNamespaces` | Whether the change was permitted, and the namespaces removed and added | `db update`, `migration plan` |
 | `changedStorageEntities{plane, namespaceId, entityKind, entityName}` | What changed in storage | `db update`, `migration plan` |
 | `noOp`, `path`, `baselinePath`, `emittedExtensionDirs`, `baselineOperations`, `pendingPlaceholders`, `placeholderPaths`, `fromDefaulted` | What `migration plan` wrote: the migration's path, the baseline's, and the placeholders'; and whether `from` was defaulted. `dirName` is a migration folder's name; these hold paths | `migration plan` |
+| `dbRefOutsideGraph` | `true` when the `db` ref points at a contract that no migration ends at, this plan's included; absent otherwise. The next step is then `db update`, not `db migrate` | `migration plan` |
 | `files{json, dts}`, `pinnedFiles` | The contract files written, and the pinned files | `contract` commands |
 | `rewrittenSnapshot{path, previousProfileHash, profileHash}` | A snapshot the command rewrote | `contract` commands |
 | `psl` | `path` or `text` of the schema | `contract` commands |
