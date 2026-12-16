@@ -978,6 +978,26 @@ describe("prisma bucket key delete", () => {
     expect(calls.some((call) => call.method === "DELETE")).toBe(false);
   });
 
+  it("refuses a --confirm that names another key", async () => {
+    const calls: Call[] = [];
+    const result = await makeCli(bucketClient({ calls })).run(
+      [
+        "bucket",
+        "key",
+        "delete",
+        "bkt_1",
+        "bkey_1",
+        "--confirm",
+        "bkey_2",
+        "--json",
+      ],
+      {},
+    );
+
+    expect(result.exitCode).toBe(2);
+    expect(calls.some((call) => call.method === "DELETE")).toBe(false);
+  });
+
   it("returns the deleted key id in json mode", async () => {
     const result = await makeCli(bucketClient()).run(
       [

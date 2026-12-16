@@ -2385,6 +2385,29 @@ describe("prisma project env delete", () => {
     expect(writes).toEqual([]);
   });
 
+  it("refuses a --confirm that names another key", async () => {
+    const writes: unknown[] = [];
+    const result = await makeCli(
+      envClient({ writes, variables: [envRow()] }),
+    ).run(
+      [
+        "project",
+        "env",
+        "delete",
+        "STRIPE_KEY",
+        "--role",
+        "production",
+        "--confirm",
+        "STRIPE_KEYS",
+        "--json",
+      ],
+      { cwd: await pinnedCwd() },
+    );
+
+    expect(result.exitCode).toBe(2);
+    expect(writes).toEqual([]);
+  });
+
   it("returns the stripped result in json mode", async () => {
     const result = await makeCli(envClient({ variables: [envRow()] })).run(
       [
