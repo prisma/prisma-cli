@@ -258,7 +258,7 @@ Names in the results of Composer's commands (`deploy`, `deploy list`, `dev url`,
 
 ### The ORM's results
 
-Names in the results of the ORM's commands (`contract`, `db`, `migration` and `orm init`), contributed by `@prisma/orm-toolchain`. The ORM owns these names. They match the schemas the ORM publishes for each command as `@prisma/orm-toolchain/cli/<command path>-output.schema.json`, as of prisma/orm#31446. The unit tests here check only this repository's names, above.
+Names in the results of the ORM's commands (`contract`, `db`, `migration` and `orm init`), contributed by `@prisma/orm-toolchain`. The ORM owns these names. They match the result schemas of prisma/orm#31446, which the ORM exports as `@prisma/orm-toolchain/cli/<command path, joined by hyphens>-output.schema.json`, such as `migration-ref-policy-set-output.schema.json`. The first ORM release after 8.0.0-rc.28 is the first to ship them. The unit tests here check only this repository's names, above.
 
 | Name | Meaning | Where |
 | --- | --- | --- |
@@ -266,8 +266,8 @@ Names in the results of the ORM's commands (`contract`, `db`, `migration` and `o
 | `spaceId` | A contract space; also in a diagnostic's `meta`. Flat, not `space{id}`: a contract space appears only as its id | Every command that reports per space |
 | `migrations` | Migrations: in each space (`migration status`, `migration list`, `migration graph`), or those `db migrate` ran or would run | `migration status`, `migration list`, `migration graph`, `db migrate` |
 | `migration` | The one migration `migration show` shows | `migration show` |
-| `dirName`, `migrationHash` | A migration's folder name, not a path, and its hash | `migration` commands, `db migrate` |
-| `from`, `to` | Two meanings. The storage hashes a migration or plan goes from and to; `from` is absent for a baseline. Also a renamed file's old and new path in `filesRenamed`, and a `status` event's old and new state | `migration` commands, `db init`, `db update`, `db migrate`, `orm init`, stream events |
+| `dirName`, `migrationHash` | A migration's folder name, not a path, and its hash | `migration status`, `migration list`, `migration graph`, `migration log`, `migration show`, `db migrate`; `dirName` also in `migration plan`'s `emittedExtensionMigrations` |
+| `from`, `to` | Two meanings. The storage hashes a migration or plan goes from and to; `from` is absent for a baseline. Also a renamed file's old and new path in `filesRenamed`, and a `status` event's old and new state | `migration status`, `migration list`, `migration graph`, `migration log`, `migration show`, `migration new`, `migration plan`, `db init`, `db update`, `db migrate`, `orm init`, stream events |
 | `providedInvariants` | The invariants a migration provides | `migration status`, `migration list`, `db migrate` |
 | `operationCount`, `operationsExecuted` | How many operations a migration holds, and how many ran | `migration status`, `migration list`, `migration log`, `db migrate` |
 | `createdAt`, `appliedAt` | When a migration was created, and applied | `migration status`, `migration list`, `migration show`, `migration log` |
@@ -285,10 +285,10 @@ Names in the results of the ORM's commands (`contract`, `db`, `migration` and `o
 | `policies{change, dataProtection{dataLoss, accessWidening}}` | A ref's policies; each undeclared one left out | `migration ref` commands |
 | `changes{setting, before, after, effect}` | Policy changes; `effect` is `tightens`, `loosens` or `unchanged` | `migration ref policy set`, `migration ref policy delete` |
 | `mode` | `plan` (`--dry-run`: nothing applied) or `apply`; in `db verify`, `full`, `signature-only` or `schema-only` | `db init`, `db update`, `db migrate`, `db verify` |
-| `outcome` | `db verify`: `match`, `signature-mismatch`, `schema-drift`. `migration check`: `passed`, `failed`. Each `db sign` space: an open set; today `created`, `updated` or `unchanged`. Each of `orm init`'s `requiredPeers`: `already-listed`, `installed`, `left-at-another-version`, `to-install` | `db verify`, `migration check`, `db sign`, `orm init` |
+| `outcome` | `db verify`: `match`, `signature-mismatch`, `schema-drift`. `migration check`: `passed`, `failed`. Each `db sign` space: `created`, `updated` or `unchanged`. Each of `orm init`'s `requiredPeers`: `already-listed`, `installed`, `left-at-another-version`, `to-install` | `db verify`, `migration check`, `db sign`, `orm init` |
 | `schemaVerification`, `strict`, `issues`, `warnings`, `unclaimed`, `missingCodecs`, `codecCoverageSkipped` | Whether the schema was verified (`performed` or `skipped`), the strict setting, each space's issues and warnings, what no space claims, codecs missing, and whether codec coverage was skipped | `db verify` |
 | `path`, `expected`, `actual`, `dependsOn`, `explanation{cause, notProvided}` | A schema issue: where (an array of names), what was expected and found, what it depends on, and why | `db verify` |
-| `signature{storageHash, profileHash}` | A database's signature after a run, or as `db verify` found it; `profileHash` when present | `db init`, `db update`, `db migrate` (and each of `perSpace`), `db verify` |
+| `signature{storageHash, profileHash}` | A database's signature after a run, or as `db verify` found it; `profileHash` when present. In `db verify` both fields may be absent, and `signature` is absent under `--schema-only` or when the database has none | `db init`, `db update`, `db migrate` (and each of `perSpace`), `db verify` |
 | `contract{storageHash, profileHash, executionHash}`, `previous{storageHash, profileHash}` | A contract's hashes; `executionHash` from `contract emit` only. `previous` is the signature `db sign` replaced | `contract emit`, `db sign`, `db verify` |
 | `operations{id, label, operationClass}` | Operations; `label` is text for people, not promised; `operationClass` is an open set | `db init`, `db update`, `db migrate` (in `perSpace`), `migration plan`, `migration show` |
 | `preview{statements{body, language}}` | The statements a plan runs; `language` is the database family's own name | `db init`, `db update`, `migration plan`, `migration show` |
@@ -298,10 +298,10 @@ Names in the results of the ORM's commands (`contract`, `db`, `migration` and `o
 | `appliedStatements{operationIndexes, statement}` | The statements given to the plan. `statement` has `kind`, and as the kind needs `entity`, `coordinate`, `fromCoordinate`, `toCoordinate` or `subject` | `db update`, `migration plan` |
 | `coordinate`, `fromCoordinate`, `toCoordinate` | A place in the contract: `namespaceId`, `model`, `field`, `enum`, `member`, `valueObject`, as many as it needs | `db update`, `migration plan` |
 | `temporaryValues{field, value}` | Values used to fill a column for the change | `db update`, `migration plan` |
-| `dataLoss`, `accessChanges` | Changes that need consent: `operationIndex`, `subject{kind, …coordinate, name}`, `argument` (the subject as `--delete` or `--allow` takes it), `answered`, `answeredBy{verb, argument}`, `loss`, `removedNamespace` | `db update` |
-| `permitted`, `removedNamespaces`, `addedNamespaces` | Whether the change was permitted, and the namespaces removed and added | `db update` |
-| `changedStorageEntities{plane, namespaceId, entityKind, entityName}` | What changed in storage | `db update`, `migration plan` |
-| `noOp`, `path`, `baselinePath`, `baselineOperations`, `placeholderPaths`, `fromDefaulted` | What `migration plan` wrote: the migration's folder, the baseline's, and those with unfilled placeholders, as paths from the working directory; and whether `from` was defaulted because there was no `db` ref. `migration new` gives `path` too | `migration plan`, `migration new` |
+| `dataLoss`, `accessChanges` | Changes that need consent: `operationIndex`, `subject{kind, …coordinate, name}`, `argument` (the subject as `--delete` or `--allow` takes it), `answered`, `answeredBy{verb, argument}` (`verb` is `allow` or `delete`), `loss` (an open set: `drop`, `typeChange`), `removedNamespace` | `db update` |
+| `permitted`, `removedNamespaces{namespaceId, answeredBy{verb, argument}}`, `addedNamespaces` | The kinds of change the run was allowed to make (`dataLoss`, `accessWidening`); the namespaces removed, each with the consent that allowed it; and the namespaces added, by name | `db update` |
+| `changedStorageEntities{plane, namespaceId, entityKind, entityName}` | What changed in storage; `plane` is `domain` or `storage` | `db update`, `migration plan` |
+| `noOp`, `path`, `baselinePath`, `baselineOperations`, `placeholderPaths`, `fromDefaulted` | What `migration plan` wrote. `noOp` is `true` when the plan starts and ends at the same contract, so nothing was written. `path`, `baselinePath` and `placeholderPaths` are the migration's folder, the baseline's, and those with unfilled placeholders, as paths from the working directory; `baselineOperations` are the baseline's operations. `fromDefaulted` is `true` when no `--from` was given and there was no `db` ref, so the plan starts from an empty contract. `migration new` gives `path` too | `migration plan`, `migration new` |
 | `emittedExtensionMigrations{spaceId, dirName}` | The extension spaces' migrations a plan wrote beside the application's | `migration plan` |
 | `dbRefOutsideGraph` | `true` when the `db` ref points at a contract that no migration ends at, this plan's included; absent otherwise | `migration plan` |
 | `files{json, dts}`, `pinnedFiles{spaceId, path}` | The contract files written, and the pinned files | `contract emit` |
