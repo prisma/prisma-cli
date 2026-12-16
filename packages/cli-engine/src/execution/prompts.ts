@@ -466,7 +466,7 @@ function consentUnavailable(
       },
     );
   }
-  return new CliStructuredError("CLI.CONSENT_REQUIRED", consentMissing(state), {
+  return new CliStructuredError("CLI.CONSENT_REQUIRED", tokenNotGiven(state), {
     why: question,
     nextActions: [
       {
@@ -476,6 +476,18 @@ function consentUnavailable(
     ],
     meta: { consentToken: token },
   });
+}
+
+/** Why a consent with a token was not granted: the `--confirm` values
+ *  given do not match it, or none was given. */
+function tokenNotGiven(state: RunState): string {
+  if (state.confirmValues.length === 0) {
+    return consentMissing(state);
+  }
+  const given = state.confirmValues.map((value) =>
+    flagForm("confirm", [value]),
+  );
+  return `${given.join(" and ")} ${given.length === 1 ? "does" : "do"} not match, so consent was not given.`;
 }
 
 function promptInvalid(question: string, raw: string): CliStructuredError {
