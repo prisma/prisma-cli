@@ -2,7 +2,10 @@
  *  `project env *` commands. */
 import { type Block, flag, type Presentations } from "@prisma/cli-engine";
 import type { Diagnostic } from "@prisma/cli-engine/protocol";
-import { formatCommandArgument } from "../../command-arguments";
+import {
+  formatCommandArgument,
+  projectArgument,
+} from "../../command-arguments";
 import { resolveScopeToApi } from "../../controllers/app-env";
 import type { ResolvedEnvFileScope } from "../../controllers/app-env-file";
 import { type EnvScope, resolveEnvScope } from "../../lib/app/env-config";
@@ -21,6 +24,7 @@ import type {
 } from "../../types/app-env";
 import { resolveActiveWorkspace } from "../resources-shared/workspace";
 import { type ProjectCommandContext, resolvePinnedProject } from "./context";
+import { isValidRuleValue } from "./variable/shared";
 
 export const roleFlag = flag.enum({
   brief:
@@ -206,16 +210,31 @@ export function previewDefaultDiagnostics(
  *  so that warning points to branch variables and service variables instead.
  *  The suggested commands repeat the run's `--project` and quote every
  *  value for the shell. An override's replacements need values only the
- *  user has, so they are named in text, not as commands to run. */
+ *  user has, so they are named in text, not as commands to run. A group of
+ *  its own is offered only for a branch name a group rule can hold. */
 export function envDeprecationDiagnostic(
   command: "add" | "update" | "delete" | "list",
   scope: EnvScope | null,
   project: string | undefined,
 ): Diagnostic {
-  const projectArg =
-    project === undefined ? "" : ` --project ${formatCommandArgument(project)}`;
+  const projectArg = projectArgument(project);
 
   if (scope?.kind === "branch" && command !== "list") {
+    const branch = formatCommandArgument(scope.branchName);
+    const branchList = `prisma project variable list --branch ${branch}${projectArg}`;
+    const addVariable = `prisma project variable add KEY=<value> --group <group-name>${projectArg}`;
+    const groupActions = isValidRuleValue(scope.branchName)
+      ? [
+          userChoice(
+            `Give this branch its own variable group: \`prisma project variable group create <group-name> --equals ${branch}${projectArg}\`. The branch then receives only that group's variables, not the ones it receives now, so add every key it needs: \`${branchList}\` lists them.`,
+          ),
+          userChoice(`Add a branch variable to the group: \`${addVariable}\`.`),
+        ]
+      : [
+          userChoice(
+            `A group rule cannot name this branch: its name has characters a rule does not allow. To give it a branch variable, add the key to the group it receives, which every other branch in that group gets too: \`${branchList}\` shows the group, and \`${addVariable}\` adds the key.`,
+          ),
+        ];
     return {
       code: "PROJECT.ENV_OVERRIDE_SOON_DEPRECATED",
       severity: "warn",
@@ -223,12 +242,7 @@ export function envDeprecationDiagnostic(
         "Branch overrides and `prisma project env` will soon be deprecated. Use a branch variable or a service variable instead.",
       why: "A branch variable is stored in a variable group, and every branch that receives the group gets it. A service variable is stored on one service, and wins over branch variables for that service only.",
       nextActions: [
-        userChoice(
-          `Give this branch its own variable group: \`prisma project variable group create <group-name> --equals ${formatCommandArgument(scope.branchName)}${projectArg}\`.`,
-        ),
-        userChoice(
-          `Add a branch variable to the group: \`prisma project variable add KEY=<value> --group <group-name>${projectArg}\`.`,
-        ),
+        ...groupActions,
         userChoice(
           "For a value that only one service reads, set a service variable on the service's Variables page in Console.",
         ),

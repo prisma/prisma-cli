@@ -153,6 +153,7 @@ export const projectVariableGroupCreateCommand = defineCommand({
       throw variableErrorToStructured(
         "Failed to create variable group",
         groupResult.error,
+        args.flags.project,
       );
     }
     const group = groupResult.value;

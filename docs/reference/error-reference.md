@@ -615,7 +615,7 @@ A `prisma project env` command's `--branch` flag resolved to the project's produ
 
 ### PROJECT.ENV_OVERRIDE_SOON_DEPRECATED
 
-Not an error: a warn diagnostic on a successful `prisma project env add`, `update` or `delete` that names a branch scope (`--branch <git-name>`), so it changes a branch override. Branch overrides and `prisma project env` will soon be deprecated. The `why` describes the two replacements: a branch variable, stored in a variable group, and a service variable, stored on one service. The next actions are `user-choice` actions, because the commands they name need a group name and a value only the user has: create a variable group for the branch with `prisma project variable group create <group-name> --equals <git-name>`, add a branch variable to it, and, for a value that only one service reads, set a service variable on the service's Variables page in Console. Every value in the suggested commands is quoted for the shell, and `--project` is repeated when the run had it. The command still runs as before. Meta: none.
+Not an error: a warn diagnostic on a successful `prisma project env add`, `update` or `delete` that names a branch scope (`--branch <git-name>`), so it changes a branch override. Branch overrides and `prisma project env` will soon be deprecated. The `why` describes the two replacements: a branch variable, stored in a variable group, and a service variable, stored on one service. The next actions are `user-choice` actions, because the commands they name need a group name and a value only the user has: create a variable group for the branch with `prisma project variable group create <group-name> --equals <git-name>`, add a branch variable to it, and, for a value that only one service reads, set a service variable on the service's Variables page in Console. The first action says that the branch then receives only the new group's variables, and names `prisma project variable list --branch <git-name>` to list the keys it receives now. It is offered only for a branch name that a group rule can hold; for another name, the actions name the group the branch receives instead. Every value in the suggested commands is quoted for the shell, and `--project` is repeated when the run had it. The command still runs as before. Meta: none.
 
 ### PROJECT.ENV_PREVIEW_DEFAULT_MISSING
 
@@ -849,7 +849,7 @@ The connection string is not one Studio opens: PostgreSQL (`postgres://` or `pos
 
 ### VARIABLE.API_ERROR
 
-A Management API call made by the `prisma project variable` commands (listing groups, reading, writing, or deleting variables, or reading what a branch receives) failed. The summary names the call that failed, for example "Failed to add STRIPE_KEY". Meta: `status`, `apiCode` (the API's own error code, when the response supplied one).
+A Management API call made by the `prisma project variable` commands (listing groups, reading, writing, or deleting variables, listing a branch's services for `list --service`, or reading what a branch receives) failed. The summary names the call that failed, for example "Failed to add STRIPE_KEY". Meta: `status`, `apiCode` (the API's own error code, when the response supplied one).
 
 ### VARIABLE.AUTH_ERROR
 
@@ -877,7 +877,7 @@ A write in `prisma project variable add --file` or `update --file` failed with a
 
 ### VARIABLE.FILE_IMPORT_STOPPED
 
-Not an error: a warn diagnostic on a `prisma project variable add --file` or `update --file` that stopped before it wrote every key, because a write failed or the command was cancelled. It is reported beside the failure's own error, or beside `CLI.ABORTED` after a cancellation, so it is in the `--json` envelope too. The summary names the keys already written. After a cancellation it also names the key that was being written, which may have been written too. The fix is to remove the keys the group now has from the file and run the command again. Meta: `file`, `writtenKeys`, and `failedKey` (the key whose write failed) or `unconfirmedKey` (the key that was being written when the command was cancelled).
+Not an error: a warn diagnostic on a `prisma project variable add --file` or `update --file` that stopped before it wrote every key, because a write failed or the command was cancelled. It is reported beside the failure's own error, or beside `CLI.ABORTED` after a cancellation, so it is in the `--json` envelope too. The summary names the keys already written. After a cancellation it also names the key that was being written, which may have been written too. The fix depends on the command. After `add`, remove the keys the group now has from the file and run the command again. After `update`, run the command again with the same file: every key in it already existed, and writing a key again sets the same value. Meta: `file`, `writtenKeys`, and `failedKey` (the key whose write failed) or `unconfirmedKey` (the key that was being written when the command was cancelled).
 
 ### VARIABLE.FORBIDDEN
 
@@ -897,7 +897,7 @@ A Management API call returned HTTP 403. The API rejected the request as forbidd
 
 ### VARIABLE.GROUP_NOT_FOUND
 
-A `prisma project variable` command named a group that does not exist in the project. The fix is to run `prisma project variable group list` and use one of the listed names. Meta: none.
+A `prisma project variable` command named a group that does not exist in the project. The fix is to run `prisma project variable group list`, with the command's `--project` when it had one, and use one of the listed names. Meta: none.
 
 ### VARIABLE.GROUP_NOTHING_TO_UPDATE
 

@@ -6,6 +6,7 @@ import { CliStructuredError } from "@prisma/cli-engine/protocol";
 import { createTestCli, mintTestJwt } from "@prisma/cli-engine/testing";
 import { describe, expect, it, onTestFinished } from "vitest";
 
+import { cliGroups } from "../src/cli";
 import { projectVariableAddCommand } from "../src/commands/project/variable/add";
 import { projectVariableDeleteCommand } from "../src/commands/project/variable/delete";
 import { projectVariableGroupCreateCommand } from "../src/commands/project/variable/group-create";
@@ -2851,5 +2852,218 @@ describe("list --json", () => {
       }),
     ]);
     expect(human.stderr).toContain("Managed by Prisma");
+  });
+});
+
+describe("read commands suggested after a failure", () => {
+  const branchServices = (
+    services: ReadonlyArray<{ id: string; name: string }>,
+  ) => ({
+    [`GET ${BRANCHES_ROUTE}`]: branchesRoute(MAIN_BRANCH),
+    "GET /v1/services": () => page([...services]),
+  });
+
+  it.each([
+    {
+      name: "an unknown --branch",
+      routes: {},
+      args: ["list", "--branch", "ghost"],
+      command: "prisma branch list --project Billing",
+    },
+    {
+      name: "an unknown --service",
+      routes: branchServices([{ id: "cps_other", name: "other" }]),
+      args: ["list", "--branch", "main", "--service", "api"],
+      command: "prisma service list --project Billing --branch main",
+    },
+    {
+      name: "an ambiguous --service",
+      routes: branchServices([
+        { id: "cps_api1", name: "api" },
+        { id: "cps_api2", name: "api" },
+      ]),
+      args: ["list", "--branch", "main", "--service", "api"],
+      command: "prisma service list --project Billing --branch main",
+    },
+    {
+      name: "an unknown --group",
+      routes: {},
+      args: ["list", "--group", "ghost"],
+      command: "prisma project variable group list --project Billing",
+    },
+  ])("$name: the suggested command reads the same project", async ({
+    routes,
+    args,
+    command,
+  }) => {
+    const result = await makeCli(variableClient({ routes })).run(
+      ["project", "variable", ...args, "--project", "Billing", "--json"],
+      { cwd: await pinnedCwd() },
+    );
+
+    expect(result.envelope?.ok).toBe(false);
+    expect(result.envelope?.nextActions).toContainEqual(
+      expect.objectContaining({ kind: "run-command", command }),
+    );
+  });
+
+  it.each([
+    [
+      "a name or rule another group has",
+      "conflict",
+      "prisma project variable group list --project Billing",
+    ],
+    [
+      "the group limit",
+      "quota-exceeded",
+      "prisma project variable group delete <name> --project Billing",
+    ],
+  ])("group create refused for %s names the same project", async (_name, code, command) => {
+    const result = await makeCli(
+      variableClient({
+        routes: {
+          [`POST ${GROUPS_ROUTE}`]: () => apiFailure(409, code, "refused"),
+        },
+      }),
+    ).run(
+      [
+        "project",
+        "variable",
+        "group",
+        "create",
+        "staging",
+        "--equals",
+        "staging",
+        "--project",
+        "Billing",
+        "--json",
+      ],
+      { cwd: await pinnedCwd() },
+    );
+
+    expect(JSON.stringify(result.envelope?.nextActions)).toContain(command);
+  });
+
+  it.each([
+    ["delete", ["production", "--confirm", "production"]],
+    ["update", ["production", "--name", "live"]],
+  ])("group %s of a built-in group names the same project", async (command, args) => {
+    const result = await makeCli(variableClient()).run(
+      [
+        "project",
+        "variable",
+        "group",
+        command,
+        ...args,
+        "--project",
+        "Billing",
+        "--json",
+      ],
+      { cwd: await pinnedCwd() },
+    );
+
+    expect(JSON.stringify(result.envelope?.nextActions)).toContain(
+      "prisma project variable group list --project Billing",
+    );
+  });
+});
+
+describe("the service lookup of list --service", () => {
+  it("maps a 401 to VARIABLE.AUTH_ERROR, as every other variable request does", async () => {
+    const result = await makeCli(
+      variableClient({
+        routes: {
+          [`GET ${BRANCHES_ROUTE}`]: branchesRoute(MAIN_BRANCH),
+          "GET /v1/services": () => apiFailure(401, "unauthorized", "no"),
+        },
+      }),
+    ).run(
+      [
+        "project",
+        "variable",
+        "list",
+        "--branch",
+        "main",
+        "--service",
+        "api",
+        "--json",
+      ],
+      { cwd: await pinnedCwd() },
+    );
+
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      error: {
+        code: "VARIABLE.AUTH_ERROR",
+        summary: 'Failed to list services on branch "main"',
+      },
+    });
+  });
+});
+
+describe("the advice after a cancelled --file import", () => {
+  it.each([
+    [
+      "add",
+      {},
+      "Remove the keys the group now has from the file, and run the command again.",
+    ],
+    [
+      "update",
+      { production: ["A", "B", "C"] },
+      "Run the command again with the same file: writing a key again sets the same value.",
+    ],
+  ])("%s: says what to run again", async (command, keys, label) => {
+    const controller = new AbortController();
+    const cwd = await pinnedCwd();
+    await writeFile(path.join(cwd, ".env"), "A=1\nB=2\nC=3\n", "utf8");
+    const result = await makeCli(
+      variableClient({
+        keys,
+        routes: {
+          [`PUT ${KEY_ROUTE}`]: putRoute("B", () => {
+            controller.abort();
+            throw new DOMException("The operation was aborted.", "AbortError");
+          }),
+        },
+      }),
+    ).run(
+      [
+        "project",
+        "variable",
+        command,
+        "--file",
+        ".env",
+        "--group",
+        "production",
+        "--json",
+      ],
+      { cwd, abort: controller.signal },
+    );
+
+    expect(result.envelope?.diagnostics).toEqual([
+      expect.objectContaining({
+        code: "VARIABLE.FILE_IMPORT_STOPPED",
+        nextActions: [{ kind: "user-choice", label }],
+      }),
+    ]);
+  });
+});
+
+describe("the group help", () => {
+  it("says that custom groups apply only to preview branches, and which group wins", () => {
+    const variable = cliGroups["project variable"]?.description ?? "";
+    const group = cliGroups["project variable group"]?.description ?? "";
+
+    expect(variable).toContain(
+      "The production branch always receives production.",
+    );
+    expect(variable).toContain(
+      "and preview only when no custom group picks it",
+    );
+    expect(group).toContain(
+      "Custom groups apply only to preview branches: the production branch always receives production.",
+    );
+    expect(group).toContain("of two prefixes the longest wins");
   });
 });

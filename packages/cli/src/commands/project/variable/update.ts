@@ -170,6 +170,7 @@ export const projectVariableUpdateCommand = defineCommand({
       groupName,
       keys,
       args.flags.file,
+      args.flags.project,
     );
     const missing = keys.filter((key) => !existing.has(key));
     if (missing.length > 0) {
@@ -180,6 +181,7 @@ export const projectVariableUpdateCommand = defineCommand({
           projectId,
           groupName,
           `Failed to update ${missing[0]}`,
+          args.flags.project,
         );
       }
       throw new CliStructuredError(
@@ -222,6 +224,7 @@ export const projectVariableUpdateCommand = defineCommand({
         throw variableErrorToStructured(
           `Failed to update ${key}`,
           result.error,
+          args.flags.project,
         );
       }
       return variableOutput(result.value);

@@ -99,12 +99,19 @@ export const projectVariableDeleteCommand = defineCommand({
       throw variableErrorToStructured(
         `Failed to delete ${key}`,
         deleteResult.error,
+        args.flags.project,
       );
     }
 
     if (!deleteResult.value) {
       // The delete answers 404 for a missing group too.
-      await requireGroup(ctx, projectId, groupName, `Failed to delete ${key}`);
+      await requireGroup(
+        ctx,
+        projectId,
+        groupName,
+        `Failed to delete ${key}`,
+        args.flags.project,
+      );
       throw new CliStructuredError(
         "VARIABLE.NOT_FOUND",
         `Variable "${key}" not found in group "${groupName}"`,

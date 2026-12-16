@@ -7,6 +7,7 @@ import {
   positional,
 } from "@prisma/cli-engine";
 import { CliStructuredError, ok } from "@prisma/cli-engine/protocol";
+import { projectArgument } from "../../../command-arguments";
 import {
   deleteVariableGroup,
   variableErrorToStructured,
@@ -75,8 +76,7 @@ export const projectVariableGroupDeleteCommand = defineCommand({
           nextActions: [
             {
               kind: "user-choice",
-              label:
-                "Create a custom group with `prisma project variable group create`, or run `prisma project variable group list` to see the custom groups.",
+              label: `Create a custom group with \`prisma project variable group create\`, or run \`prisma project variable group list${projectArgument(args.flags.project)}\` to see the custom groups.`,
             },
           ],
         },
@@ -99,6 +99,7 @@ export const projectVariableGroupDeleteCommand = defineCommand({
       projectId,
       groupName,
       "Failed to delete variable group",
+      args.flags.project,
     );
 
     const granted = await ctx.prompt.consent(
@@ -125,6 +126,7 @@ export const projectVariableGroupDeleteCommand = defineCommand({
       throw variableErrorToStructured(
         "Failed to delete variable group",
         deleteResult.error,
+        args.flags.project,
       );
     }
 

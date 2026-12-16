@@ -10,7 +10,10 @@ import {
   type NextAction,
 } from "@prisma/cli-engine/protocol";
 import { parse as parseDotenv } from "dotenv";
-import { formatCommandArgument } from "../../command-arguments";
+import {
+  formatCommandArgument,
+  projectArgument,
+} from "../../command-arguments";
 
 export interface VariableAssignment {
   readonly key: string;
@@ -29,11 +32,7 @@ export interface VariableTarget {
 /** The target's `--group`, and its `--project` when the user gave one,
  *  quoted for the shell. */
 export function targetFlags(target: VariableTarget): string {
-  const project =
-    target.project === undefined
-      ? ""
-      : ` --project ${formatCommandArgument(target.project)}`;
-  return `--group ${formatCommandArgument(target.group)}${project}`;
+  return `--group ${formatCommandArgument(target.group)}${projectArgument(target.project)}`;
 }
 
 const KEY_SHAPE = /^[A-Z_][A-Z0-9_]*$/;

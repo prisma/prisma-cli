@@ -76,14 +76,20 @@ export function requireValidGroupName(name: string): void {
 const RULE_VALUE_RE = /^[A-Za-z0-9._\-/]+$/;
 const MAX_RULE_VALUE_LENGTH = 255;
 
-/** Fails with VARIABLE.GROUP_RULE_INVALID unless `value` can be the value
- *  of a group's rule. The API applies the same rule. */
-export function requireValidRuleValue(value: string): void {
-  if (
+/** Whether `value` can be the value of a group's rule. The API applies
+ *  the same rule. */
+export function isValidRuleValue(value: string): boolean {
+  return (
     RULE_VALUE_RE.test(value) &&
     !value.includes("..") &&
     value.length <= MAX_RULE_VALUE_LENGTH
-  ) {
+  );
+}
+
+/** Fails with VARIABLE.GROUP_RULE_INVALID unless `value` can be the value
+ *  of a group's rule. */
+export function requireValidRuleValue(value: string): void {
+  if (isValidRuleValue(value)) {
     return;
   }
 
@@ -129,12 +135,14 @@ export function requireGroupName(
 }
 
 /** Reads the group by its name, and fails with VARIABLE.GROUP_NOT_FOUND when
- *  the project has no group with that name. */
+ *  the project has no group with that name. `project` is the user's
+ *  `--project`, which a suggested command repeats. */
 export async function requireGroup(
   ctx: Pick<ProjectCommandContext, "api" | "signal">,
   projectId: string,
   groupName: string,
   summary: string,
+  project: string | undefined,
 ): Promise<VariableGroup> {
   const result = await getVariableGroup(
     ctx.api,
@@ -143,7 +151,7 @@ export async function requireGroup(
     ctx.signal,
   );
   if (result.isErr()) {
-    throw variableErrorToStructured(summary, result.error);
+    throw variableErrorToStructured(summary, result.error, project);
   }
   return result.value;
 }
@@ -160,6 +168,7 @@ export async function findExistingKeys(
   groupName: string,
   keys: readonly string[],
   file: string | undefined,
+  project: string | undefined,
 ): Promise<Set<string>> {
   if (file === undefined) {
     const [key] = keys;
@@ -171,7 +180,11 @@ export async function findExistingKeys(
       ctx.signal,
     );
     if (result.isErr()) {
-      throw variableErrorToStructured(`Failed to look up ${key}`, result.error);
+      throw variableErrorToStructured(
+        `Failed to look up ${key}`,
+        result.error,
+        project,
+      );
     }
     return new Set(result.value === null ? [] : [key]);
   }
@@ -186,6 +199,7 @@ export async function findExistingKeys(
     throw variableErrorToStructured(
       `Failed to list the variables in group "${groupName}"`,
       result.error,
+      project,
     );
   }
   return new Set(result.value.map((variable) => variable.key));
@@ -215,7 +229,7 @@ export async function writeFileAssignments<T>(
       writtenKeys.push(assignment.key);
     } catch (error) {
       if (ctx.signal.aborted) {
-        throw fileImportStopped(filePath, writtenKeys, {
+        throw fileImportStopped(command, filePath, writtenKeys, {
           unconfirmedKey: assignment.key,
         });
       }
@@ -231,15 +245,18 @@ export async function writeFileAssignments<T>(
   // A write can finish after the cancellation; the engine then reports
   // only the cancellation, so the written keys must travel with it.
   if (ctx.signal.aborted) {
-    throw fileImportStopped(filePath, writtenKeys, {});
+    throw fileImportStopped(command, filePath, writtenKeys, {});
   }
   return written;
 }
 
 /** The warning that names what a stopped `--file` import wrote. A
  *  cancellation throws it, and the engine reports it beside CLI.ABORTED;
- *  a failure carries it beside the failure's own error. */
+ *  a failure carries it beside the failure's own error. An `update` can
+ *  run again with the same file, because every key in it already existed
+ *  and writing a key again sets the same value. */
 function fileImportStopped(
+  command: "add" | "update",
   file: string,
   writtenKeys: readonly string[],
   stop: { readonly failedKey?: string; readonly unconfirmedKey?: string },
@@ -256,7 +273,12 @@ function fileImportStopped(
   const somethingWritten =
     writtenKeys.length > 0 || stop.unconfirmedKey !== undefined;
   let nextStep: string;
-  if (cause === "failure") {
+  if (command === "update") {
+    nextStep =
+      cause === "failure"
+        ? "Fix the cause, then run the command again with the same file: writing a key again sets the same value."
+        : "Run the command again with the same file: writing a key again sets the same value.";
+  } else if (cause === "failure") {
     nextStep = somethingWritten
       ? "Remove the written keys from the file, fix the cause, and run the command again."
       : "Fix the cause and run the command again.";
@@ -294,7 +316,7 @@ function withFileImportStopped(
   writtenKeys: readonly string[],
   failedKey: string,
 ): CliStructuredError {
-  const stopped = fileImportStopped(file, writtenKeys, {
+  const stopped = fileImportStopped(command, file, writtenKeys, {
     failedKey,
   }).toDiagnostic();
   if (CliStructuredError.is(error)) {

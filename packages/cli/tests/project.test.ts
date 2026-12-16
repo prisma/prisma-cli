@@ -2776,7 +2776,7 @@ describe("prisma project env deprecation warnings", () => {
           {
             kind: "user-choice",
             label:
-              "Give this branch its own variable group: `prisma project variable group create <group-name> --equals feature/foo`.",
+              "Give this branch its own variable group: `prisma project variable group create <group-name> --equals feature/foo`. The branch then receives only that group's variables, not the ones it receives now, so add every key it needs: `prisma project variable list --branch feature/foo` lists them.",
           },
           {
             kind: "user-choice",
@@ -2854,7 +2854,7 @@ describe("prisma project env deprecation warnings", () => {
         .at(-1)
         ?.nextActions.map((action) => action.label),
     ).toEqual([
-      "Give this branch its own variable group: `prisma project variable group create <group-name> --equals feature/foo --project proj_1`.",
+      "Give this branch its own variable group: `prisma project variable group create <group-name> --equals feature/foo --project proj_1`. The branch then receives only that group's variables, not the ones it receives now, so add every key it needs: `prisma project variable list --branch feature/foo --project proj_1` lists them.",
       "Add a branch variable to the group: `prisma project variable add KEY=<value> --group <group-name> --project proj_1`.",
       "For a value that only one service reads, set a service variable on the service's Variables page in Console.",
     ]);
@@ -3824,31 +3824,53 @@ describe("the commands the env deprecation warnings suggest", () => {
     expect(envDeprecationDiagnostic("list", branch, "My App").summary).toBe(
       "`prisma project env` will soon be deprecated. Use `prisma project variable list --branch 'feature/$USER' --project 'My App'` instead.",
     );
-    expect(
-      JSON.stringify(envDeprecationDiagnostic("add", branch, "My App")),
-    ).toContain("--equals 'feature/$USER' --project 'My App'");
   });
 
-  it("suggest the override replacements as text, because they need values only the user has", () => {
+  it("suggest a group for the branch, and warn that it then receives only that group's variables", () => {
     const diagnostic = envDeprecationDiagnostic(
       "add",
       { kind: "branch", branchName: "feature/foo" },
       undefined,
     );
 
-    expect(diagnostic.nextActions.map((action) => action.kind)).toEqual([
-      "user-choice",
-      "user-choice",
-      "user-choice",
+    expect(diagnostic.nextActions).toEqual([
+      {
+        kind: "user-choice",
+        label:
+          "Give this branch its own variable group: `prisma project variable group create <group-name> --equals feature/foo`. The branch then receives only that group's variables, not the ones it receives now, so add every key it needs: `prisma project variable list --branch feature/foo` lists them.",
+      },
+      {
+        kind: "user-choice",
+        label:
+          "Add a branch variable to the group: `prisma project variable add KEY=<value> --group <group-name>`.",
+      },
+      {
+        kind: "user-choice",
+        label:
+          "For a value that only one service reads, set a service variable on the service's Variables page in Console.",
+      },
     ]);
-    expect(diagnostic.nextActions.map((action) => action.label)).toEqual([
-      expect.stringContaining(
-        "prisma project variable group create <group-name> --equals feature/foo",
-      ),
-      expect.stringContaining(
-        "prisma project variable add KEY=<value> --group <group-name>",
-      ),
-      "For a value that only one service reads, set a service variable on the service's Variables page in Console.",
+  });
+
+  it("suggest no group for a branch whose name a group rule cannot hold", () => {
+    const diagnostic = envDeprecationDiagnostic(
+      "add",
+      { kind: "branch", branchName: "feature/$USER" },
+      "My App",
+    );
+
+    expect(JSON.stringify(diagnostic)).not.toContain("group create");
+    expect(diagnostic.nextActions).toEqual([
+      {
+        kind: "user-choice",
+        label:
+          "A group rule cannot name this branch: its name has characters a rule does not allow. To give it a branch variable, add the key to the group it receives, which every other branch in that group gets too: `prisma project variable list --branch 'feature/$USER' --project 'My App'` shows the group, and `prisma project variable add KEY=<value> --group <group-name> --project 'My App'` adds the key.",
+      },
+      {
+        kind: "user-choice",
+        label:
+          "For a value that only one service reads, set a service variable on the service's Variables page in Console.",
+      },
     ]);
   });
 });

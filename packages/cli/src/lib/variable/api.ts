@@ -9,6 +9,7 @@ import {
   TaggedError,
   type UnhandledException,
 } from "better-result";
+import { projectArgument } from "../../command-arguments";
 import { type ApiErrorBody, apiErrorDetail } from "../management-api-error";
 
 // ---------------------------------------------------------------------------
@@ -163,7 +164,8 @@ function groupWriteError(
 // Called only at command-handler boundaries, never inside this module.
 // ---------------------------------------------------------------------------
 
-/** Convert a variable API error to a CLI structured error.
+/** Convert a variable API error to a CLI structured error. `project` is
+ *  the user's `--project`, which the suggested commands repeat.
  *  An UnhandledException is not a variable API error, so the value it wraps
  *  is re-thrown as it was thrown: the engine settles a cancellation, a
  *  structured error from the API client, or a bug only by that value.
@@ -171,17 +173,15 @@ function groupWriteError(
 export function variableErrorToStructured(
   summary: string,
   error: VariableApiErrors,
+  project: string | undefined,
 ): CliStructuredError {
+  const groupList = `prisma project variable group list${projectArgument(project)}`;
   return matchError(error, {
     VariableApiGroupNotFound: (e) =>
       new CliStructuredError("VARIABLE.GROUP_NOT_FOUND", summary, {
         why: `The project has no variable group named "${e.groupName}".`,
         nextActions: [
-          {
-            kind: "run-command",
-            label: "prisma project variable group list",
-            command: "prisma project variable group list",
-          },
+          { kind: "run-command", label: groupList, command: groupList },
         ],
       }),
     VariableApiGroupConflict: (e) =>
@@ -192,8 +192,7 @@ export function variableErrorToStructured(
         nextActions: [
           {
             kind: "user-choice",
-            label:
-              "Run `prisma project variable group list` to see existing groups.",
+            label: `Run \`${groupList}\` to see existing groups.`,
           },
         ],
       }),
@@ -205,8 +204,7 @@ export function variableErrorToStructured(
         nextActions: [
           {
             kind: "user-choice",
-            label:
-              "Delete an unused group with `prisma project variable group delete` before creating a new one.",
+            label: `Delete an unused group with \`prisma project variable group delete <name>${projectArgument(project)}\` before creating a new one.`,
           },
         ],
       }),
@@ -626,6 +624,52 @@ export function deleteGroupVariable(
       return Result.err(apiError(response, error));
     }
     return Result.ok(true);
+  });
+}
+
+/** A service on a branch, as `list --service` matches it by id or name. */
+export interface BranchService {
+  id: string;
+  name: string;
+}
+
+/** List every service on a branch, following the cursor through each page. */
+export function listBranchServices(
+  client: ManagementApiClient,
+  projectId: string,
+  branchId: string,
+  signal: AbortSignal,
+): Promise<
+  Result<
+    BranchService[],
+    VariableApiGroupsNotEnabled | VariableApiError | UnhandledException
+  >
+> {
+  return Result.gen(async function* () {
+    const collected: BranchService[] = [];
+    let cursor: string | undefined;
+    do {
+      const query = {
+        projectId,
+        branchId,
+        ...(cursor === undefined ? {} : { cursor }),
+      };
+      const { data, error, response } = yield* Result.await(
+        Result.tryPromise(() =>
+          client.GET("/v1/services", { params: { query }, signal }),
+        ),
+      );
+      if (error || !data) {
+        return Result.err(apiError(response, error));
+      }
+      collected.push(
+        ...data.data.map((service) => ({ id: service.id, name: service.name })),
+      );
+      cursor = data.pagination.hasMore
+        ? (data.pagination.nextCursor ?? undefined)
+        : undefined;
+    } while (cursor !== undefined);
+    return Result.ok(collected);
   });
 }
 

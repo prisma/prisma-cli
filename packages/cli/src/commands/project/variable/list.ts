@@ -6,14 +6,15 @@ import {
   type Presentations,
 } from "@prisma/cli-engine";
 import { CliStructuredError, ok } from "@prisma/cli-engine/protocol";
-import { listBranches } from "../../../controllers/branch";
 import {
-  type ApiErrorBody,
-  apiErrorDetail,
-} from "../../../lib/management-api-error";
+  formatCommandArgument,
+  projectArgument,
+} from "../../../command-arguments";
+import { listBranches } from "../../../controllers/branch";
 import {
   type BranchVariable,
   groupType,
+  listBranchServices,
   listGroupVariables,
   listReceivedVariables,
   listVariableGroups,
@@ -304,17 +305,14 @@ export const projectVariableListCommand = defineCommand({
       const branches = await listBranches(ctx.api, projectId, ctx.signal);
       const branch = branches.find((b) => b.gitName === branchName);
       if (!branch) {
+        const branchList = `prisma branch list${projectArgument(args.flags.project)}`;
         throw new CliStructuredError(
           "VARIABLE.BRANCH_NOT_FOUND",
           `Branch "${branchName}" not found in this project`,
           {
             why: "No branch with this git name exists. A branch exists once it has been deployed.",
             nextActions: [
-              {
-                kind: "run-command",
-                label: "prisma branch list",
-                command: "prisma branch list",
-              },
+              { kind: "run-command", label: branchList, command: branchList },
             ],
           },
         );
@@ -324,54 +322,21 @@ export const projectVariableListCommand = defineCommand({
       let service: { id: string; name: string } | undefined;
       if (serviceId !== undefined) {
         const serviceName = serviceId;
-        const allServices: { id: string; name: string }[] = [];
-        let cursor: string | undefined;
-
-        while (true) {
-          const query: Record<string, string | undefined> = {
-            projectId,
-            branchId: branch.id,
-          };
-          if (cursor !== undefined) {
-            query.cursor = cursor;
-          }
-          // biome-ignore lint/performance/noAwaitInLoops: service pagination must run sequentially.
-          const svcRaw = await ctx.api.GET("/v1/services", {
-            params: { query },
-            signal: ctx.signal,
-          });
-          const svcData = svcRaw.data;
-          const svcErr = svcRaw.error;
-          const svcResponse = svcRaw.response;
-          if (svcErr || !svcData) {
-            const detail = apiErrorDetail(svcErr as ApiErrorBody);
-            throw new CliStructuredError(
-              "VARIABLE.API_ERROR",
-              `Failed to list services on branch "${branchName}"`,
-              {
-                why:
-                  detail.message ??
-                  `The Management API returned status ${svcResponse?.status ?? "unknown"}.`,
-                ...(svcResponse?.status !== undefined
-                  ? { meta: { status: svcResponse.status } }
-                  : {}),
-                nextActions: [
-                  {
-                    kind: "run-command",
-                    label: "prisma service list",
-                    command: "prisma service list",
-                  },
-                ],
-              },
-            );
-          }
-          allServices.push(...svcData.data);
-          if (!svcData.pagination.hasMore || !svcData.pagination.nextCursor) {
-            break;
-          }
-          cursor = svcData.pagination.nextCursor;
+        const serviceList = `prisma service list${projectArgument(args.flags.project)} --branch ${formatCommandArgument(branchName)}`;
+        const servicesResult = await listBranchServices(
+          ctx.api,
+          projectId,
+          branch.id,
+          ctx.signal,
+        );
+        if (servicesResult.isErr()) {
+          throw variableErrorToStructured(
+            `Failed to list services on branch "${branchName}"`,
+            servicesResult.error,
+            args.flags.project,
+          );
         }
-
+        const allServices = servicesResult.value;
         const byId = allServices.find((s) => s.id === serviceName);
         const byName = allServices.filter((s) => s.name === serviceName);
 
@@ -387,8 +352,8 @@ export const projectVariableListCommand = defineCommand({
               nextActions: [
                 {
                   kind: "run-command",
-                  label: "prisma service list",
-                  command: "prisma service list",
+                  label: serviceList,
+                  command: serviceList,
                 },
               ],
             },
@@ -406,8 +371,8 @@ export const projectVariableListCommand = defineCommand({
               nextActions: [
                 {
                   kind: "run-command",
-                  label: "prisma service list",
-                  command: "prisma service list",
+                  label: serviceList,
+                  command: serviceList,
                 },
               ],
             },
@@ -424,6 +389,7 @@ export const projectVariableListCommand = defineCommand({
         throw variableErrorToStructured(
           `Failed to list the variables branch "${branchName}" receives`,
           receivedResult.error,
+          args.flags.project,
         );
       }
       const branchResolved: BranchResolved = {
@@ -475,6 +441,7 @@ export const projectVariableListCommand = defineCommand({
         throw variableErrorToStructured(
           "Failed to list variable groups",
           allGroupsResult.error,
+          args.flags.project,
         );
       }
       targetGroups = allGroupsResult.value;
@@ -485,6 +452,7 @@ export const projectVariableListCommand = defineCommand({
           projectId,
           groupName,
           `Failed to list variables for group "${groupName}"`,
+          args.flags.project,
         ),
       ];
     }
@@ -502,6 +470,7 @@ export const projectVariableListCommand = defineCommand({
         throw variableErrorToStructured(
           `Failed to list variables for group "${group.name}"`,
           rowsResult.error,
+          args.flags.project,
         );
       }
       groups.push({

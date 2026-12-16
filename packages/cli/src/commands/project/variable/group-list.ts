@@ -98,6 +98,7 @@ export const projectVariableGroupListCommand = defineCommand({
       throw variableErrorToStructured(
         "Failed to list variable groups",
         groupsResult.error,
+        args.flags.project,
       );
     }
     const groups = groupsResult.value;

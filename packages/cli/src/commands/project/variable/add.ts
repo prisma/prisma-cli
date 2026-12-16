@@ -160,6 +160,7 @@ export const projectVariableAddCommand = defineCommand({
       groupName,
       keys,
       args.flags.file,
+      args.flags.project,
     );
     const conflicts = keys.filter((key) => existing.has(key));
     if (conflicts.length > 0) {
@@ -200,7 +201,11 @@ export const projectVariableAddCommand = defineCommand({
         ctx.signal,
       );
       if (result.isErr()) {
-        throw variableErrorToStructured(`Failed to add ${key}`, result.error);
+        throw variableErrorToStructured(
+          `Failed to add ${key}`,
+          result.error,
+          args.flags.project,
+        );
       }
       return variableOutput(result.value);
     };

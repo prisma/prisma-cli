@@ -7,6 +7,7 @@ import {
   positional,
 } from "@prisma/cli-engine";
 import { CliStructuredError, ok } from "@prisma/cli-engine/protocol";
+import { projectArgument } from "../../../command-arguments";
 import {
   formatGroupRule,
   groupType,
@@ -150,8 +151,7 @@ export const projectVariableGroupUpdateCommand = defineCommand({
           nextActions: [
             {
               kind: "user-choice",
-              label:
-                "Create a custom group with `prisma project variable group create`, or run `prisma project variable group list` to see the custom groups.",
+              label: `Create a custom group with \`prisma project variable group create\`, or run \`prisma project variable group list${projectArgument(args.flags.project)}\` to see the custom groups.`,
             },
           ],
         },
@@ -190,6 +190,7 @@ export const projectVariableGroupUpdateCommand = defineCommand({
       throw variableErrorToStructured(
         "Failed to update variable group",
         updateResult.error,
+        args.flags.project,
       );
     }
     const updated = updateResult.value;
