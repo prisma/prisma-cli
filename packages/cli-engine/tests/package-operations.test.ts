@@ -1,3 +1,6 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 /**
  * D3: the installsPackages capability — ctx.packages, the structured
  * failure, redaction, and the events both operations frame. Every run
@@ -484,12 +487,19 @@ describe("the events an operation frames", () => {
 });
 
 describe("ctx.packages.installDependencies", () => {
+  // Each may change the lockfile, because the caller just changed
+  // package.json: pnpm refuses to when CI is set unless told. Yarn 1
+  // does not lock in CI; Yarn 2 and later, below.
   test.each([
-    ["npm", "npm"],
-    ["pnpm", "pnpm"],
-    ["yarn", "yarn"],
-    ["bun", "bun"],
-  ] as const)("%s installs what package.json lists, naming no package", async (manager, file) => {
+    ["npm", { file: "npm", args: ["install"] }, "npm install"],
+    [
+      "pnpm",
+      { file: "pnpm", args: ["install", "--no-frozen-lockfile"] },
+      "pnpm install --no-frozen-lockfile",
+    ],
+    ["yarn", { file: "yarn", args: ["install"] }, "yarn install"],
+    ["bun", { file: "bun", args: ["install"] }, "bun install"],
+  ] as const)("%s installs what package.json lists, naming no package and allowing the lockfile to change", async (manager, spawned, line) => {
     const { runs, runner } = recorder();
     const cli = createTestCli({
       commands: {
@@ -499,10 +509,11 @@ describe("ctx.packages.installDependencies", () => {
       packageManagerRunner: runner,
     });
 
-    const { exitCode } = await cli.run(["toy"], { cwd: "/project" });
+    const { exitCode, events } = await cli.run(["toy"], { cwd: "/project" });
 
     expect(exitCode).toBe(0);
-    expect(runs).toEqual([{ file, args: ["install"], cwd: "/project" }]);
+    expect(runs).toEqual([{ ...spawned, cwd: "/project" }]);
+    expect(events[0]).toEqual({ kind: "step-started", step: line });
   });
 
   test("takes no request at all, and announces the plain install as its step", async () => {
@@ -519,12 +530,53 @@ describe("ctx.packages.installDependencies", () => {
 
     expect(exitCode).toBe(0);
     expect(runs).toEqual([
-      { file: "pnpm", args: ["install"], cwd: "/project" },
+      {
+        file: "pnpm",
+        args: ["install", "--no-frozen-lockfile"],
+        cwd: "/project",
+      },
     ]);
     expect(events).toEqual<EngineEvent[]>([
-      { kind: "step-started", step: "pnpm install" },
-      { kind: "step-finished", step: "pnpm install", outcome: "ok" },
+      { kind: "step-started", step: "pnpm install --no-frozen-lockfile" },
+      {
+        kind: "step-finished",
+        step: "pnpm install --no-frozen-lockfile",
+        outcome: "ok",
+      },
     ]);
+  });
+
+  test("Yarn 2 and later get --no-immutable, which Yarn 1 does not know", async () => {
+    const project = await mkdtemp(join(tmpdir(), "yarn-berry-"));
+    try {
+      await writeFile(
+        join(project, "package.json"),
+        JSON.stringify({ name: "app", packageManager: "yarn@4.5.0" }),
+      );
+      const { runs, runner } = recorder({ exitCode: 1, stderr: "YN0028" });
+      const cli = createTestCli({
+        commands: {
+          toy: installer((packages) => packages.installDependencies()),
+        },
+        packageManager: "yarn",
+        packageManagerRunner: runner,
+      });
+
+      const { envelope } = await cli.run(["toy", "--json"], { cwd: project });
+
+      expect(runs).toEqual([
+        { file: "yarn", args: ["install", "--no-immutable"], cwd: project },
+      ]);
+      expect(envelope).toMatchObject({
+        error: {
+          code: "CLI.PACKAGE_MANAGER_FAILED",
+          meta: { command: "yarn install --no-immutable" },
+          nextActions: [{ command: "yarn install --no-immutable" }],
+        },
+      });
+    } finally {
+      await rm(project, { recursive: true, force: true });
+    }
   });
 
   test("runs alone: an install begun while it runs is a caller bug", async () => {

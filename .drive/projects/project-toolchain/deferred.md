@@ -32,3 +32,4 @@ Since engine 0.11.0 a result command prints no event lines under `--json`. These
 ## Found while working on slice 7 (a)
 
 - **`orm init --skip-install` prints `prisma@latest`** in the install command it gives the user, and npm, pnpm, Yarn and Bun save that with a `^` range. Today `orm init` installs `prisma@latest` too. Once slice 7 (a) has `orm init` write the `prisma` line itself, the printed command still will not match it. Printing the line `orm init` would write needs a registry read or an install, which `--skip-install` exists to avoid.
+- **The engine detects a package manager's major line in two places.** `resolvePackageManager` gives only the name, and `usesYarnBerry` (engine 0.12.1) asks again whether Yarn is 2 or later, walking the directories a second time. One resolution that returns the manager with its line would serve both, and would also fix `run`, which spells `yarn dlx` for every Yarn though Yarn 1 has no `dlx`.

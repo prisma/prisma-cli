@@ -7,6 +7,7 @@ import {
   type PackageOperations,
   resolvePackageManager,
   runCommand,
+  usesYarnBerry,
 } from "../package-manager";
 import { packageManagerFailedError } from "../package-manager-errors";
 import {
@@ -45,6 +46,7 @@ interface Placement {
 function spell(
   operation: Operation,
   manager: PackageManagerId,
+  yarnBerry: boolean,
 ): PackageManagerCommand {
   switch (operation.form) {
     case "install":
@@ -53,7 +55,7 @@ function spell(
         dev: operation.dev,
       });
     case "install-dependencies":
-      return installDependenciesCommand(manager);
+      return installDependenciesCommand(manager, { yarnBerry });
     case "run":
       return runCommand(manager, {
         package: operation.package,
@@ -168,8 +170,12 @@ async function execute(
     override: placement.manager,
     host: runtime.packageManager,
   });
+  const yarnBerry =
+    operation.form === "install-dependencies" &&
+    manager === "yarn" &&
+    usesYarnBerry(cwd, runtime.env);
   stopIfCancelled(signal);
-  const command = spell(operation, manager);
+  const command = spell(operation, manager, yarnBerry);
   const runner = runtime.runPackageManager;
   if (runner === undefined) {
     return notOk(
