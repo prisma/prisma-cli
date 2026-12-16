@@ -101,6 +101,16 @@ The release cadence is one PR per release (on the RC line: one PR per `rc.N`). A
 
 If the publish needs to be re-run (transient registry failure, etc.), a maintainer can dispatch the [`Publish to npm`](../../.github/workflows/publish.yml) workflow from `main` with an empty `dist-tag` (or `next`) and `dry-run=false`; the workflow re-publishes the version currently committed at HEAD under `next`, with the same release checks, and because that is the canonical tag it also creates the git tag and the GitHub Release if they are missing. This is the same path used to cut a hand-rolled `beta` (`dist-tag=beta`, no Release).
 
+## Procedure: promote the ORM, Composer and `prisma` together
+
+An application lists `prisma` with the same kind of range as its database package, so a release of the ORM or Composer reaches users safely only when the `prisma` that carries it reaches `latest` at the same time. [`promote-together.yml`](../../.github/workflows/promote-together.yml) does that in one run. Given a `prisma` release, it reads the ORM and Composer versions that release pins from npm, and starts each repository's own `promote.yml` in turn, waiting for each: the ORM, then Composer, then `prisma`. Each keeps its own checks, and the ORM still decides which of its packages go to `latest`. A failure stops the run and names what already moved; running it again moves the rest. A dry run (the default) runs the ORM's and Composer's dry runs. It does not run `prisma`'s, which refuses until the ORM and Composer releases are at `latest`.
+
+The moves come a few minutes apart, one `promote.yml` run each. In that gap a new project installed with `npm install` can get the new ORM with the previous `prisma`, so run it when few people are installing.
+
+Each repository's `promote.yml` still needs its one-day npm token in its own `npm-promote` environment (below). The run needs one more secret.
+
+**One-time setup, by an admin.** Create a fine-grained personal access token on the account that owns `DEPLOY_GITHUB_TOKEN` (not a person's), with resource owner `prisma`, repositories `prisma/orm` and `prisma/composer` only, and repository permission Actions: Read and write (Metadata: Read-only comes with it). It lets this repository start those two repositories' workflows, and nothing else: it cannot push, publish or read secrets. It is separate from `DEPLOY_GITHUB_TOKEN`, so that token's reach does not grow. Create the GitHub environment `product-promote` in this repository, limited to `main`, and add the token there as `PRODUCT_PROMOTE_TOKEN`. Without it the run fails at once, saying so. Record its expiry date where you will see it.
+
 ## Procedure: promote a release to `latest`
 
 [`promote.yml`](../../.github/workflows/promote.yml) is dispatched by hand with the version to promote. It has the same shape as the ORM's (prisma/orm#31329), in three jobs:
