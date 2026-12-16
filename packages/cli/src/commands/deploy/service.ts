@@ -490,7 +490,7 @@ export async function deployService(
           build: settings.build.from,
           start: start.from,
         },
-        notes: resolved.notes,
+        notes: settings.notes,
       },
       args,
       ctx,

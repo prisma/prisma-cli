@@ -614,6 +614,39 @@ describe("deploy: the deploy section a Service is deployed as", () => {
     expect(existsSync(output.dir)).toBe(false);
   });
 
+  it("shows the build's note when it builds a Service here and the build output is the whole Service folder", async () => {
+    const h = await harness({
+      packageJson: {
+        name: "blog",
+        dependencies: { nuxt: "^4.0.0" },
+        scripts: { build: "nuxt build" },
+      },
+    });
+    const note =
+      "The build output is the whole Service folder: the start command runs no file and no bin that can be followed.";
+    sdk.buildService.mockResolvedValue(
+      Result.ok({
+        ...built(h.cwd, {
+          dir: h.cwd,
+          entrypoint: ENTRYPOINT,
+          kind: "whole folder",
+          reason:
+            "the start command runs no file and no bin that can be followed",
+        }),
+        settings: { ...SETTINGS, notes: [note] },
+        start: {
+          value: { kind: "command", command: "bun .output/server/index.mjs" },
+          from: "build output",
+        },
+      }),
+    );
+
+    const result = await h.run(["deploy"]);
+
+    expect(result.exitCode).toBe(0);
+    expect(result.stderr).toContain(note);
+  });
+
   it("gives the Service the port from the Service config", async () => {
     const h = await harness({
       packageJson: SERVER_PACKAGE_JSON,
