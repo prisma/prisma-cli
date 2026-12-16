@@ -23,6 +23,7 @@ import { runEnvUpdateFile } from "../../controllers/app-env-file";
 import { formatScopeLabel } from "../../lib/app/env-config";
 import { runCommand, userChoice } from "../../lib/app/env-errors";
 import { serializeEnvWrite } from "../../presenters/app-env";
+import { outputSchemaFor } from "../../result-schemas";
 import type { EnvUpdateResult } from "../../types/app-env";
 import { projectRef } from "../../types/project";
 import { operationContext } from "./context";
@@ -62,6 +63,7 @@ function singlePresentations(result: EnvUpdateResult): Presentations {
 }
 
 export const projectEnvUpdateCommand = defineCommand({
+  outputSchema: outputSchemaFor("project env update"),
   args: {
     positionals: {
       assignment: positional.optionalString({

@@ -1,6 +1,7 @@
 import { defineCommand } from "@prisma/cli-engine";
 import { ok } from "@prisma/cli-engine/protocol";
 import { DomainApiError, type DomainRecord } from "../../lib/app/app-provider";
+import { outputSchemaFor } from "../../result-schemas";
 import { domainTargetArgs } from "./domain-shared";
 import {
   domainCommandError,
@@ -33,6 +34,7 @@ function holderLast(entries: readonly DomainRecord[]): DomainRecord[] {
 }
 
 export const serviceDomainDeleteCommand = defineCommand({
+  outputSchema: outputSchemaFor("service domain delete"),
   help: {
     summary: "Delete a custom domain from the service",
     description:

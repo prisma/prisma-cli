@@ -16,6 +16,7 @@ import {
 import { formatScopeLabel } from "../../lib/app/env-config";
 import { runCommand, userChoice } from "../../lib/app/env-errors";
 import { scopeLabel, serializeEnvDelete } from "../../presenters/app-env";
+import { outputSchemaFor } from "../../result-schemas";
 import type { EnvRmResult } from "../../types/app-env";
 import { projectRef } from "../../types/project";
 import {
@@ -48,6 +49,7 @@ function deletePresentations(result: EnvRmResult): Presentations {
 }
 
 export const projectEnvDeleteCommand = defineCommand({
+  outputSchema: outputSchemaFor("project env delete"),
   args: {
     positionals: {
       key: positional.string({

@@ -1,6 +1,7 @@
 import { defineCommand, flag } from "@prisma/cli-engine";
 import { ok } from "@prisma/cli-engine/protocol";
 import type { RemovedAppRecord } from "../../lib/app/app-provider";
+import { outputSchemaFor } from "../../result-schemas";
 import { projectRef } from "../../types/project";
 import { deleteFailedError, userCancelledError } from "./errors";
 import { deletePresentations } from "./presentation";
@@ -15,6 +16,7 @@ import {
 } from "./target";
 
 export const serviceDeleteCommand = defineCommand({
+  outputSchema: outputSchemaFor("service delete"),
   help: {
     summary: "Delete a service from one branch",
     description:

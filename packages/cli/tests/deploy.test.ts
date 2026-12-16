@@ -231,6 +231,31 @@ beforeEach(() => {
   sdk.buildService.mockReset();
 });
 
+describe("deploy: exit codes", () => {
+  it("declares Composer's exit codes, so a code Composer's deploy returns is not an internal error", () => {
+    const composerDeploy = createComposerFamily().commands.deploy;
+    const deploy = createDeployCommand(composerDeploy);
+    if (
+      deploy.kind !== "result-command" ||
+      composerDeploy.kind !== "result-command"
+    ) {
+      throw new Error("expected result commands");
+    }
+    expect(deploy.exitCodes).toEqual(composerDeploy.exitCodes);
+
+    const withReportCode = {
+      ...composerDeploy,
+      exitCodes: {
+        4: "The deploy succeeded, but --report could not be written",
+      },
+    };
+    const wrapped = createDeployCommand(withReportCode);
+    expect(wrapped.kind === "result-command" && wrapped.exitCodes).toEqual({
+      4: "The deploy succeeded, but --report could not be written",
+    });
+  });
+});
+
 describe("deploy: which path runs", () => {
   it("runs Composer's deploy unchanged when a config file declares a composer section", async () => {
     const h = await harness({

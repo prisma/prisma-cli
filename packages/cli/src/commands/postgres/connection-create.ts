@@ -4,6 +4,7 @@ import { defineCommand, flag } from "@prisma/cli-engine";
 import { ok } from "@prisma/cli-engine/protocol";
 import { defaultConnectionName } from "../../controllers/database";
 import { serializeDatabaseCreate } from "../../presenters/database";
+import { outputSchemaFor } from "../../result-schemas";
 import type { DatabaseConnectionCreateResult } from "../../types/database";
 import {
   branchFlag,
@@ -14,6 +15,7 @@ import {
 import { postgresTargetLabel, secretBlocks } from "./presentation";
 
 export const postgresConnectionCreateCommand = defineCommand({
+  outputSchema: outputSchemaFor("postgres connection create"),
   args: {
     positionals: { database: databasePositional },
     flags: {

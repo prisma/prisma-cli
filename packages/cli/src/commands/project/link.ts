@@ -1,4 +1,5 @@
 /** The `project link` command. */
+
 import { defineCommand, positional } from "@prisma/cli-engine";
 import { CliStructuredError, ok } from "@prisma/cli-engine/protocol";
 import { formatCommandArgument } from "../../command-arguments";
@@ -15,6 +16,7 @@ import {
   resolveProjectForSetup,
   toProjectSummary,
 } from "../../lib/project/setup";
+import { outputSchemaFor } from "../../result-schemas";
 import type { AuthWorkspace } from "../../types/auth";
 import type { ProjectSetupResult, ProjectSummary } from "../../types/project";
 import { resolveActiveWorkspace } from "../resources-shared/workspace";
@@ -172,6 +174,7 @@ async function linkDirectoryToProject(
 }
 
 export const projectLinkCommand = defineCommand({
+  outputSchema: outputSchemaFor("project link"),
   args: {
     positionals: {
       project: positional.optionalString({

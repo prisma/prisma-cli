@@ -1,4 +1,5 @@
 /** The `postgres list` command. */
+
 import {
   type Block,
   defineCommand,
@@ -7,6 +8,7 @@ import {
 import { ok } from "@prisma/cli-engine/protocol";
 import { sortDatabases } from "../../controllers/database";
 import { serializeDatabaseList } from "../../presenters/database";
+import { outputSchemaFor } from "../../result-schemas";
 import type { DatabaseListResult } from "../../types/database";
 import { branchFlag, projectFlag, resolvePostgresContext } from "./context";
 import { branchLabel, formatStatus, statusValue } from "./presentation";
@@ -73,6 +75,7 @@ function listPresentations(result: DatabaseListResult): Presentations {
 }
 
 export const postgresListCommand = defineCommand({
+  outputSchema: outputSchemaFor("postgres list"),
   args: { flags: { project: projectFlag, branch: branchFlag } },
   help: {
     summary: "List a project's Prisma Postgres databases",

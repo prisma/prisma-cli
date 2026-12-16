@@ -1,4 +1,5 @@
 /** The `postgres backup list` command. */
+
 import {
   type Block,
   defineCommand,
@@ -8,6 +9,7 @@ import {
 import { ok } from "@prisma/cli-engine/protocol";
 import { parseBackupLimit } from "../../controllers/database";
 import { serializeDatabaseBackupList } from "../../presenters/database";
+import { outputSchemaFor } from "../../result-schemas";
 import type { DatabaseBackupListResult } from "../../types/database";
 import {
   branchFlag,
@@ -67,6 +69,7 @@ function backupListPresentations(
 }
 
 export const postgresBackupListCommand = defineCommand({
+  outputSchema: outputSchemaFor("postgres backup list"),
   args: {
     positionals: { database: databasePositional },
     flags: {

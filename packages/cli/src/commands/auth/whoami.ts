@@ -12,6 +12,7 @@ import {
 } from "@prisma/cli-engine/protocol";
 import { CLI_NAME } from "../../cli-name";
 import { fieldLines } from "../../output/data-lines";
+import { outputSchemaFor } from "../../result-schemas";
 import {
   credentialFieldRows,
   ENVIRONMENT_CREDENTIAL_NOTICE,
@@ -25,6 +26,9 @@ const SIGN_IN: NextAction = {
   label: "Sign in",
   command: `${CLI_NAME} auth login`,
 };
+
+/** What the command prints under `--json`. */
+export type AuthWhoamiJson = WhoamiResult;
 
 export interface WhoamiResult {
   readonly authenticated: boolean;
@@ -138,7 +142,7 @@ function presentationsFor(
   const rows = credentialFieldRows(spec);
   const fromEnvironment = spec.credential?.origin.source === "environment";
   return {
-    json: () => result,
+    json: (): AuthWhoamiJson => result,
     human: () => [
       { kind: "summary", status: "info", text: TITLE },
       { kind: "fields", rows },
@@ -167,6 +171,7 @@ function presentationsFor(
 }
 
 export const authWhoamiCommand = defineCommand({
+  outputSchema: outputSchemaFor("auth whoami"),
   help: {
     summary: "Show who is signed in and which workspace commands target",
     description:

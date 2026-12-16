@@ -177,19 +177,19 @@ The `result` a command prints. A concept with a name here keeps that name in eve
 | `defaultRegion` | Where a project creates resources unless told otherwise: the Management API's name | Projects |
 | `region` | Where a resource runs, such as `eu-central-1` | Databases, services |
 | `url` | Where the thing itself answers: a version's or project's own address, a job's page. In Composer's results, where a node answers, whatever its kind (see Composer's rows) | Versions, projects, `build logs` `job`; Composer's entities and `dev url` |
-| `link` | This directory's link to a project: `path` (the file that holds it), `status` (`linked`, `not-linked` or `invalid`) and `changed` (whether this command wrote or removed it) | `project list`, `create`, `link`, `delete`, `transfer` |
+| `link{path, status, changed}` | This directory's link to a project: `path` (the file that holds it), `status` (`linked`, `not-linked` or `invalid`) and `changed` (whether this command wrote or removed it) | `project list`, `create`, `link`, `delete`, `transfer` |
 | `directory` | The directory a setup command linked | `project create`, `project link` |
 | `action` | What a setup command did: `created` or `linked` | `project create`, `project link` |
-| `resolution` | How the command chose the project: `projectSource` (one of `explicit`, `local-pin`, `platform-mapping`, `created`, `prompt`, `unbound`), and `targetName` and `targetNameSource` when it matched a name | `project show`, `git connect`, `git disconnect` |
-| `setup` | What `project create` or `project link` would use when the directory is not linked: `suggestedProjectName`, `suggestedProjectNameSource` (`package-name` or `directory-name`), `candidates` (projects) | `project show` |
+| `resolution{projectSource, targetName, targetNameSource}` | How the command chose the project: `projectSource` (one of `explicit`, `local-pin`, `platform-mapping`, `created`, `prompt`, `unbound`), and `targetName` and `targetNameSource` when it matched a name | `project show`, `git connect`, `git disconnect` |
+| `setup{suggestedProjectName, suggestedProjectNameSource, candidates}` | What `project create` or `project link` would use when the directory is not linked: `suggestedProjectName`, `suggestedProjectNameSource` (`package-name` or `directory-name`), `candidates` (projects) | `project show` |
 | `recipient` | Who receives a transferred project: `workspace` when known, and `source` | `project transfer` |
 | `previousName` | A project's name before a rename | `project rename` |
-| `repositoryConnection` | A project's connected Git repository: `id`, `provider`, `repoId`, `repository{owner, name, fullName, url}`, `defaultBranch`, `isPrivate`, `status`, `builder`, `installation{id, status}`, `automation{branches, pullRequests, comments}`, `connectedAt`, `updatedAt` | `git connect`, `git disconnect` |
+| `repositoryConnection{id, provider, repoId, repository{owner, name, fullName, url}, defaultBranch, isPrivate, status, builder, installation{id, status}, automation{branches, pullRequests, comments}, connectedAt, updatedAt}` | A project's connected Git repository: `id`, `provider`, `repoId`, `repository{owner, name, fullName, url}`, `defaultBranch`, `isPrivate`, `status`, `builder`, `installation{id, status}`, `automation{branches, pullRequests, comments}`, `connectedAt`, `updatedAt` | `git connect`, `git disconnect` |
 | `branch` | A branch: `id`, `name`, and `role` where known | Every command that names one |
 | `role` | A branch's role: `production` or `preview`. A bucket key's role: `read` or `read_write` | Branches; bucket keys |
 | `scope` | Which variables an env command acted on: `{kind: "role", role}`, `{kind: "branch", branch}` or `{kind: "overview"}` (every role's) | `project env` commands; each variable |
-| `variable`, `variables` | An environment variable: `id`, `key`, `scope`, `source`, `isManagedBySystem`, `updatedAt` | `project env` commands |
-| `file` | The dotenv file the variables came from: `path`, `count` | `project env add`, `update` with `--file` |
+| `variable{id, key, scope, source, isManagedBySystem, updatedAt}`, `variables` | An environment variable: `id`, `key`, `scope`, `source`, `isManagedBySystem`, `updatedAt` | `project env` commands |
+| `file{path, count}` | The dotenv file the variables came from: `path`, `count` | `project env add`, `update` with `--file` |
 | `service` | A service: `id`, `name` | Every `service` command |
 | `version` | A version of a service (the Management API calls it a deployment): `id`, `status`, `url`, `createdAt`, `live` | `service version` commands |
 | `live` | Whether a version is the live one | Versions |
@@ -199,39 +199,39 @@ The `result` a command prints. A concept with a name here keeps that name in eve
 | `liveUrl` | The address a service serves on | `service list`, `show`, `open`, `create`, `version promote`, `version rollback`, `domain wait` |
 | `opened` | Whether the command opened the address in a browser | `service open` |
 | `versionsDeleted` | How many versions a service deletion removed with it | `service delete` |
-| `domain` | A custom hostname of a service: `id`, `hostname`, `service`, `status` (`pending` or `active`), `state` (what the hostname is doing now), `conditions` (each `met`, `unmet` or `unknown`), `firstUnmetCondition`, `failureReason`, `dnsDetail`, `certExpiresAt`, `ownershipExpiresAt`, `heldBy`, `setupUrl`, `createdAt`, `updatedAt`, `dnsRecords` | `service domain` commands |
-| `dnsRecords` | DNS records still to publish: `condition`, `type`, `name`, `value`, `ttl` | Domains |
-| `heldBy` | Who holds a hostname another service has: `workspace`, `project`, `service`, and the platform's `message` | Domains |
+| `domain{id, hostname, service, status, state, conditions, firstUnmetCondition, failureReason, dnsDetail, certExpiresAt, ownershipExpiresAt, heldBy, setupUrl, createdAt, updatedAt, dnsRecords}` | A custom hostname of a service: `id`, `hostname`, `service`, `status` (`pending` or `active`), `state` (what the hostname is doing now), `conditions` (each `met`, `unmet` or `unknown`), `firstUnmetCondition`, `failureReason`, `dnsDetail`, `certExpiresAt`, `ownershipExpiresAt`, `heldBy`, `setupUrl`, `createdAt`, `updatedAt`, `dnsRecords` | `service domain` commands |
+| `dnsRecords{condition, type, name, value, ttl}` | DNS records still to publish: `condition`, `type`, `name`, `value`, `ttl` | Domains |
+| `heldBy{workspace, project, service, message}` | Who holds a hostname another service has: `workspace`, `project`, `service`, and the platform's `message` | Domains |
 | `waitedMs` | How long the command waited, in milliseconds | `service domain wait` |
 | `database` | A Postgres database: `id`, `name`, `branch`, `region`, `status`, `isDefault`, `createdAt` | `postgres` commands |
 | `isDefault` | Whether a database is its project's default | Databases |
 | `connection`, `connections` | A database connection: `id`, `name`, `createdAt` | `postgres` commands |
 | `connectionString` | A Prisma Postgres database's credentials, as the URL a client connects with. Shown once | `postgres create`, `connection create`, `connection rotate` |
-| `restoredFrom` | The database and backup a restore read | `postgres backup restore` |
+| `restoredFrom{database{id}, backup{id}}` | The database and backup a restore read: `restoredFrom{database{id}, backup{id}}` | `postgres backup restore` |
 | `backupType`, `size` | A backup's kind (the Management API's set) and its size in bytes | `postgres backup list` items |
 | `retentionDays` | How many days backups are kept | `postgres backup list` |
-| `period`, `metrics`, `generatedAt` | A usage report's window (`start`, `end`), its measurements (`operations` and `storage`, each `used` and `unit`) and when it was made | `postgres usage` |
+| `period{start, end}`, `metrics{operations{used, unit}, storage{used, unit}}`, `generatedAt` | A usage report's window (`start`, `end`), its measurements (`operations` and `storage`, each `used` and `unit`) and when it was made | `postgres usage` |
 | `bucket` | A bucket: `id`, `name`, `status`, `branch`, `createdAt` | `bucket` commands |
-| `key` | A bucket access key: `id`, `name`, `role`, `valueHint`, `createdAt` | `bucket key` commands |
+| `key{id, name, role, valueHint, createdAt}` | A bucket access key: `id`, `name`, `role`, `valueHint`, `createdAt` | `bucket key` commands |
 | `accessKeyId`, `secretAccessKey`, `endpoint` | A new key's credentials: the S3 access key id, its secret (shown once), and the S3 API endpoint they sign against. Flat, beside `key`, under the S3 names a user sets as environment variables | `bucket key create` |
 | `build` | A build: `id`, `state`, `trigger`, `branch`, `commitSha`, `createdAt`, `failingStep`, `errorMessage` | `build` commands |
 | `state` | A build's state, or a domain's: the Management API's name and set. A skill directory's state: `synced`, `stale`, `absent` or `unmanaged` | Builds, domains, `skills list` targets |
 | `trigger` | What started a build: the Management API's `source` | Builds |
 | `commitSha`, `failingStep` | The commit a build built, and the step it failed at | Builds |
 | `errorMessage` | The platform's explanation of a build's failure, for people. Not promised | Builds |
-| `job` | The CI job a build log came from: `name`, `url`, `conclusion` | `build logs` |
+| `job{name, url, conclusion}` | The CI job a build log came from: `name`, `url`, `conclusion` | `build logs` |
 | `lines`, `errorLines`, `truncated` | A build log's lines, the lines the job marked as errors, and whether earlier lines are left out | `build logs` |
 | `changed` | `false` when the command found the state it was asked for already in place, and changed nothing: a service or hostname that existed, a version already running, stopped or live; on `link`, whether the command wrote or removed it | `service create`, `domain add`, `version start`, `stop`, `promote`, `rollback`; `link` |
 | `outcome` | How something ended, or what a check found, as a named value. Each command's schema lists its values: `init`'s steps (such as `added`, `exists`, `skipped`), the run report (`succeeded` or `failed`), and a check's finding (ADR 0008) | `init`; Composer's deploy report |
 | `reason` | Why a step was skipped: `governing-config` or `workspace-member` | `init` steps |
 | `source` | Where something came from. Its values depend on where it appears, and each schema lists them: a credential's (`stored` or `environment`, in `auth whoami`), a variable's class (the Management API's), a transfer recipient's (`workspace-session` or `recipient-token`). The compounds `projectSource`, `targetNameSource` and `suggestedProjectNameSource` say where `project show` found a project or a name | `auth whoami`, variables, `project transfer`, `project show` |
 | `status` | A resource's state: a string the Management API owns, unless the command's schema closes it | Resources |
-| `client` | The client the feedback was sent from: `cliVersion`, `runtime{name, version}`, `platform`, `arch` | `feedback` |
+| `client{cliVersion, runtime{name, version}, platform, arch}` | The client the feedback was sent from: `cliVersion`, `runtime{name, version}`, `platform`, `arch` | `feedback` |
 | `id`, `email` | The feedback's id, and the email given with it | `feedback` |
-| `postinstall`, `config`, `skillsSync` | `init`'s steps: the postinstall hook (`outcome`, `reason`, `script`, `dependency`), the config scaffold (`outcome`, `agents`), the skills sync (`outcome`, `reason`, `sync`). Not `skills`, which is a skills report's list | `init` |
-| `projectRoot`, `agents`, `packages`, `skills`, `checkDisabled`, `upToDate` | A skills report: the project root, the agents covered, the installed packages (`package`, `version`, `conflictingVersions`), the skills, whether the install-time check is off, and whether every copy is current | `skills sync`, `skills list` |
-| `synced`, `pruned`, `refused`, `orphaned` | Skills a sync wrote, removed, left alone (unmanaged), or that nothing wants any more: each `skill`, `library`, `version` where known, `dirs` | `skills sync`, `skills list` |
-| `targets` | A skill's copy in each agent's directory: `dir`, `syncedVersion`, `state` | `skills list` |
+| `postinstall{outcome, reason, script, dependency}`, `config{outcome, agents}`, `skillsSync{outcome, reason, sync}` | `init`'s steps: the postinstall hook (`outcome`, `reason`, `script`, `dependency`), the config scaffold (`outcome`, `agents`), the skills sync (`outcome`, `reason`, `sync`). Not `skills`, which is a skills report's list | `init` |
+| `projectRoot`, `agents`, `packages{package, version, conflictingVersions}`, `skills`, `checkDisabled`, `upToDate` | A skills report: the project root, the agents covered, the installed packages (`package`, `version`, `conflictingVersions`), the skills, whether the install-time check is off, and whether every copy is current | `skills sync`, `skills list` |
+| `synced{skill, library, version, dirs}`, `pruned`, `refused`, `orphaned` | Skills a sync wrote, removed, left alone (unmanaged), or that nothing wants any more: each `skill`, `library`, `version` where known, `dirs` | `skills sync`, `skills list` |
+| `targets{dir, syncedVersion, state}` | A skill's copy in each agent's directory: `dir`, `syncedVersion`, `state` | `skills list` |
 | `createdAt`, `updatedAt` | ISO 8601 times | Resources |
 
 ### Composer's results
@@ -254,6 +254,61 @@ Names in the results of Composer's commands (`deploy`, `deploy list`, `dev url`,
 | `durationMs` | How long the command took, in milliseconds | `deploy` |
 | `version` | The run report's format version, the field readers dispatch on. Distinct from a service's `version{id}` in this repository's results. The report keeps `version`, not the engine's `formatVersion`, because readers of formats 1 and 2 already dispatch on it, so it cannot be renamed | The run report |
 | `outcome`, `failure` | `succeeded` or `failed`; the diagnostic that failed it, in the engine's shape | The run report |
+
+### The ORM's results
+
+Names in the results of the ORM's commands (`contract`, `db`, `migration` and `orm init`), contributed by `@prisma/orm-toolchain`. The ORM owns these names. They are as of the ORM's slice 4 pull request, and may still change in its review. The unit tests here check only this repository's names, above.
+
+| Name | Meaning | Where |
+| --- | --- | --- |
+| `dirName`, `migrationHash` | A migration's folder name and its hash | `migration` commands |
+| `from`, `to` | Two meanings. A migration's two ends, as `migration.json` records them; `from` is absent for a baseline. Also a `status` event's old and new state, and a renamed file's old and new path in `filesRenamed` | `migration` commands, `db migrate`, `orm init`, stream events |
+| `providedInvariants` | The invariants a migration provides | `migration` commands |
+| `operationCount`, `operationsExecuted` | How many operations a migration holds, and how many ran | `migration` commands, `db migrate` |
+| `createdAt`, `appliedAt` | When a migration was created, and applied | `migration list`, `migration status`, `migration log` |
+| `spaceId` | A contract space; also in a diagnostic's `meta`. Flat, not `space{id}`: a contract space appears only as its id | Every command that reports per space |
+| `state` | A space's migration state: `up-to-date`, `pending`, `no-path`, `unsigned`, `unknown`, `signature-not-in-graph` | `migration status` |
+| `currentContract`, `targetContract` | The contract the database has, and the one it is moving to | `migration status` |
+| `status` | A migration's state: `applied` or `pending` | `migration status` |
+| `policyDifferences{setting, declared, inForce}` | A policy whose declared value differs from the one in force | `migration status` |
+| `target{familyId, id}` | The database target | `contract`, `db`, `migration` commands |
+| `ref{name, hash, invariants, policies}` | A ref; `policies` when it has any. Commands that report only the name give `ref{name}` | `db`, `migration` commands |
+| `refs` | An array of refs, or of ref names on a migration or contract | `migration` commands, `migration graph` |
+| `advancedRef{name, hash}`, `plannedAdvanceRef{name, hash}` | The ref a command moved, or would move | `db migrate`, `migration plan` |
+| `advancedRefs{spaceId, name, hash}` | The refs a command moved, one per space | `db migrate` |
+| `policies` | `change`, `dataProtection.dataLoss`, `dataProtection.accessWidening`; each undeclared one left out | `db`, `migration` commands |
+| `changes{setting, before, after, effect}` | Policy changes; `effect` is `tightens`, `loosens` or `unchanged` | `db sign`, `db migrate` |
+| `databasePoliciesUpdated` | Whether the database's policies were updated | `db sign`, `db migrate` |
+| `mode` | `plan` or `apply`; in `db verify`, `full`, `signature-only` or `schema-only` | `db` commands, `db verify` |
+| `outcome` | `db verify`: `match`, `signature-mismatch`, `schema-drift`. `migration check`: `passed`, `failed`. Each `db sign` space: an open set | `db verify`, `migration check`, `db sign` |
+| `schemaVerification`, `strict`, `issues`, `warnings`, `unclaimed`, `missingCodecs`, `codecCoverageSkipped` | Whether the schema was verified (`performed` or `skipped`), the strict setting, each space's issues and warnings, what no space claims, codecs missing, and whether codec coverage was skipped | `db verify` |
+| `path`, `expected`, `actual`, `dependsOn`, `explanation{cause, notProvided}` | A schema issue: where, what was expected and found, what it depends on, and why | `db verify` |
+| `signature{storageHash, profileHash, targetId}` | A database's signature; `profileHash` when present, and in `db verify` `targetId` when it names another target. `targetId` stays flat: a signature's target appears only as its id | `db` commands |
+| `signatureHash`, `previous` | A signature's hash, and the signature before | `db sign`, `migration` commands |
+| `plan{destination, operations, preview}` | What a command would do | `db update`, `db migrate`, `migration plan` |
+| `execution{operationsPlanned, operationsExecuted}` | What it did | `db update`, `db migrate` |
+| `perSpace{spaceId, kind, operations, signature}` | The plan for each space | `db migrate`, `migration plan` |
+| `pathDecision{from, to, alternativeCount, ref, requiredInvariants, satisfiedInvariants, selectedPath}` | How the migration path was chosen; `from` absent from a baseline | `db migrate`, `migration plan` |
+| `operations{id, label, operationClass}` | Operations; `label` is text for people, not promised; `operationClass` is an open set | `db update`, `db migrate`, `migration plan` |
+| `statements{text, language}` | The statements a plan previews, in `preview`; `language` is the database family's own name | `db update`, `db migrate`, `migration plan` |
+| `appliedStatements{verb, statement, operationIndexes}` | Statements applied | `db update`, `migration plan` |
+| `temporaryValues{field, value}` | Values used to fill a column for the change | `db update`, `migration plan` |
+| `dataLoss`, `accessChanges` | `operationIndex`, `subject`, `text`, `answered`, `answeredBy`, `removedNamespace`, `loss` | `db update`, `migration plan` |
+| `permitted`, `removedNamespaces`, `addedNamespaces` | Whether the change was permitted, and the namespaces removed and added | `db update`, `migration plan` |
+| `changedStorageEntities{plane, namespaceId, entityKind, entityName}` | What changed in storage | `db update`, `migration plan` |
+| `noOp`, `path`, `baselinePath`, `emittedExtensionDirs`, `baselineOperations`, `pendingPlaceholders`, `placeholderPaths`, `fromDefaulted` | What `migration plan` wrote: the migration's path, the baseline's, and the placeholders'; and whether `from` was defaulted. `dirName` is a migration folder's name; these hold paths | `migration plan` |
+| `files{json, dts}`, `pinnedFiles` | The contract files written, and the pinned files | `contract` commands |
+| `rewrittenSnapshot{path, previousProfileHash, profileHash}` | A snapshot the command rewrote | `contract` commands |
+| `psl` | `path` or `text` of the schema | `contract` commands |
+| `sourcePaths`, `sourceSettings{defaultControlPolicy}`, `formatted`, `paths` | The files the contract came from (`contract print`), its settings, whether it was formatted, and the paths | `contract` commands |
+| `schema` | The database's schema, as the database family's own tree. Not promised | `db schema` |
+| `targetPackage{name, shortName}`, `authoring`, `schemaPath` | The target package, how the contract is written, and the schema file | `orm init` |
+| `filesWritten`, `filesDeleted`, `filesRenamed{from, to}` | Files `orm init` changed | `orm init` |
+| `packagesInstalled{status, deps, devDeps, requiredPeers}` | Packages installed; `requiredPeers` with `name`, `version`, `outcome` | `orm init` |
+| `contractEmitted` | Whether the contract was emitted | `orm init` |
+| `prisma7{schemaPath, configRenamedTo, scriptsRewritten, packagesMoved}` | What `orm init` changed in a Prisma 7 project | `orm init` |
+| `contracts{storageHash, refs}`, `dot` | The migration graph's contracts, and the graph in DOT | `migration graph` |
+| `records` | The log's records | `migration log` |
 
 ## Data lines
 

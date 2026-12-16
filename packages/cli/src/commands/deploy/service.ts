@@ -47,7 +47,7 @@ export type ComposerDeployHandler = (
     readonly flags: Record<string, unknown>;
     readonly positionals: Record<string, unknown>;
   },
-  ctx: CommandContext<ComposerConfig>,
+  ctx: CommandContext<ComposerConfig, number>,
 ) => Promise<Result<PresentedResult<unknown>, CliStructuredError>>;
 
 /** A name Composer accepts: letters, digits, dashes and underscores, starting with a letter or digit. */
