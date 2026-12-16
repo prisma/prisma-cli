@@ -64,6 +64,8 @@ export interface PackageOperations {
 export interface PackageManagerCommand {
   readonly file: string;
   readonly args: readonly string[];
+  /** Variables the child needs beside the host's own environment. */
+  readonly env?: Readonly<Record<string, string>>;
   readonly line: string;
 }
 
@@ -71,6 +73,8 @@ export interface PackageManagerCommand {
 export interface PackageManagerRunRequest {
   readonly file: string;
   readonly args: readonly string[];
+  /** Set on the child on top of the host's own environment. */
+  readonly env?: Readonly<Record<string, string>>;
   readonly cwd: string;
   readonly signal: AbortSignal;
   /** Called with each chunk as the child writes it, so the engine can
@@ -183,8 +187,20 @@ function shellQuote(entry: string): string {
   return `'${entry.replaceAll("'", String.raw`'\''`)}'`;
 }
 
-function spell(file: string, args: readonly string[]): PackageManagerCommand {
-  return { file, args, line: [file, ...args].map(shellQuote).join(" ") };
+function spell(
+  file: string,
+  args: readonly string[],
+  env?: Readonly<Record<string, string>>,
+): PackageManagerCommand {
+  const assignments = Object.entries(env ?? {}).map(
+    ([name, value]) => `${name}=${shellQuote(value)}`,
+  );
+  return {
+    file,
+    args,
+    ...(env === undefined ? {} : { env }),
+    line: [...assignments, ...[file, ...args].map(shellQuote)].join(" "),
+  };
 }
 
 function addSpelling(file: string): Spelling["install"] {
@@ -204,12 +220,19 @@ const SPELLINGS: Readonly<Record<PackageManagerId, Spelling>> = {
   },
   pnpm: {
     install: addSpelling("pnpm"),
-    installDependencies: spell("pnpm", ["install"]),
+    // With CI set, pnpm refuses to change the lockfile unless told to,
+    // and this runs after the caller changed package.json.
+    installDependencies: spell("pnpm", ["install", "--no-frozen-lockfile"]),
     run: (packageName, args) => spell("pnpm", ["dlx", packageName, ...args]),
   },
   yarn: {
     install: addSpelling("yarn"),
-    installDependencies: spell("yarn", ["install"]),
+    // The same refusal in Yarn 2 and later. Yarn 1 does not lock in CI,
+    // and rejects their --no-immutable flag, so the setting goes in the
+    // environment, which Yarn 1 ignores.
+    installDependencies: spell("yarn", ["install"], {
+      YARN_ENABLE_IMMUTABLE_INSTALLS: "false",
+    }),
     run: (packageName, args) => spell("yarn", ["dlx", packageName, ...args]),
   },
   bun: {

@@ -63,6 +63,24 @@ describe("runPackageManager", () => {
     expect(joined(chunks, "data")).toBe(dir);
   });
 
+  it("sets the composed variables on top of the host's environment", async () => {
+    const { chunks, onOutput } = collect();
+
+    await runPackageManager({
+      file: NODE,
+      args: [
+        "-e",
+        "process.stdout.write(`${process.env.YARN_ENABLE_IMMUTABLE_INSTALLS} ${typeof process.env.PATH}`)",
+      ],
+      env: { YARN_ENABLE_IMMUTABLE_INSTALLS: "false" },
+      cwd: dir,
+      signal: new AbortController().signal,
+      onOutput,
+    });
+
+    expect(joined(chunks, "data")).toBe("false string");
+  });
+
   // stdout and stderr are independent pipes, so which one the event
   // loop reads first when both hold data is not something the runner
   // decides. What it does decide is that each channel arrives in the

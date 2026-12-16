@@ -180,6 +180,7 @@ describe("redactSecrets", () => {
 interface SeenRun {
   readonly file: string;
   readonly args: readonly string[];
+  readonly env?: Readonly<Record<string, string>>;
   readonly cwd: string;
 }
 
@@ -189,8 +190,13 @@ function recorder(
   const runs: SeenRun[] = [];
   return {
     runs,
-    runner: async ({ file, args, cwd }) => {
-      runs.push({ file, args: [...args], cwd });
+    runner: async ({ file, args, env, cwd }) => {
+      runs.push({
+        file,
+        args: [...args],
+        ...(env === undefined ? {} : { env }),
+        cwd,
+      });
       return result;
     },
   };
@@ -484,12 +490,27 @@ describe("the events an operation frames", () => {
 });
 
 describe("ctx.packages.installDependencies", () => {
+  // Each may change the lockfile, because the caller just changed
+  // package.json: pnpm, and Yarn 2 and later, refuse to when CI is set
+  // unless told.
   test.each([
-    ["npm", "npm"],
-    ["pnpm", "pnpm"],
-    ["yarn", "yarn"],
-    ["bun", "bun"],
-  ] as const)("%s installs what package.json lists, naming no package", async (manager, file) => {
+    ["npm", { file: "npm", args: ["install"] }, "npm install"],
+    [
+      "pnpm",
+      { file: "pnpm", args: ["install", "--no-frozen-lockfile"] },
+      "pnpm install --no-frozen-lockfile",
+    ],
+    [
+      "yarn",
+      {
+        file: "yarn",
+        args: ["install"],
+        env: { YARN_ENABLE_IMMUTABLE_INSTALLS: "false" },
+      },
+      "YARN_ENABLE_IMMUTABLE_INSTALLS=false yarn install",
+    ],
+    ["bun", { file: "bun", args: ["install"] }, "bun install"],
+  ] as const)("%s installs what package.json lists, naming no package and allowing the lockfile to change", async (manager, spawned, line) => {
     const { runs, runner } = recorder();
     const cli = createTestCli({
       commands: {
@@ -499,10 +520,11 @@ describe("ctx.packages.installDependencies", () => {
       packageManagerRunner: runner,
     });
 
-    const { exitCode } = await cli.run(["toy"], { cwd: "/project" });
+    const { exitCode, events } = await cli.run(["toy"], { cwd: "/project" });
 
     expect(exitCode).toBe(0);
-    expect(runs).toEqual([{ file, args: ["install"], cwd: "/project" }]);
+    expect(runs).toEqual([{ ...spawned, cwd: "/project" }]);
+    expect(events[0]).toEqual({ kind: "step-started", step: line });
   });
 
   test("takes no request at all, and announces the plain install as its step", async () => {
@@ -519,11 +541,19 @@ describe("ctx.packages.installDependencies", () => {
 
     expect(exitCode).toBe(0);
     expect(runs).toEqual([
-      { file: "pnpm", args: ["install"], cwd: "/project" },
+      {
+        file: "pnpm",
+        args: ["install", "--no-frozen-lockfile"],
+        cwd: "/project",
+      },
     ]);
     expect(events).toEqual<EngineEvent[]>([
-      { kind: "step-started", step: "pnpm install" },
-      { kind: "step-finished", step: "pnpm install", outcome: "ok" },
+      { kind: "step-started", step: "pnpm install --no-frozen-lockfile" },
+      {
+        kind: "step-finished",
+        step: "pnpm install --no-frozen-lockfile",
+        outcome: "ok",
+      },
     ]);
   });
 

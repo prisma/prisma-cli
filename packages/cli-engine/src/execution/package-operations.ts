@@ -189,6 +189,7 @@ async function execute(
     result = await runner({
       file: command.file,
       args: command.args,
+      ...(command.env === undefined ? {} : { env: command.env }),
       cwd,
       signal,
       onOutput: output.push,
