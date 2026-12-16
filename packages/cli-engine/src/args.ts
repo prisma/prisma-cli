@@ -34,6 +34,9 @@ export interface FlagRuntimeSpec {
   readonly default: unknown;
   readonly values: readonly string[] | undefined;
   readonly maturity: Maturity;
+  /** Set on a boolean flag that switches the run to printing a
+   *  document; see OutputDeclarations.printsDocument. */
+  readonly printsDocument: boolean;
 }
 
 export function flagRuntime(spec: FlagSpec<unknown>): FlagRuntimeSpec {
@@ -48,6 +51,7 @@ function brandFlag<T>(spec: {
   readonly default?: unknown;
   readonly values?: readonly string[];
   readonly maturity?: Maturity;
+  readonly printsDocument?: true;
 }): FlagSpec<T> {
   const runtime: FlagRuntimeSpec = {
     type: spec.type,
@@ -57,6 +61,7 @@ function brandFlag<T>(spec: {
     default: spec.default,
     values: spec.values,
     maturity: spec.maturity ?? "ga",
+    printsDocument: spec.printsDocument === true,
   };
   return Object.freeze(runtime) as FlagSpec<T>;
 }
@@ -99,6 +104,13 @@ export const flag = {
     brief: string;
     maturity?: Maturity;
     alias?: A & Char<A>;
+    /**
+     * When the flag is given, the run prints a document rather than
+     * data lines, as a command declaring printsDocument does: for
+     * `migration graph --dot`. Changing it breaks readers, as changing
+     * a command's printsDocument does.
+     */
+    printsDocument?: true;
   }): FlagSpec<boolean> {
     return brandFlag<boolean>({ type: "boolean", ...spec });
   },
