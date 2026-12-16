@@ -167,6 +167,18 @@ const CASES: readonly V7Case[] = [
     form: "keep",
   },
   {
+    invocation: "init --prompt x",
+    code: "CLI.V7_FLAG",
+    prisma7: "init --prompt <prompt>",
+    form: "keep",
+  },
+  {
+    invocation: "init --vibe x",
+    code: "CLI.V7_FLAG",
+    prisma7: "init --vibe <prompt>",
+    form: "keep",
+  },
+  {
     invocation: "init --no-skills",
     code: "CLI.V7_FLAG",
     prisma7: "init --no-skills",

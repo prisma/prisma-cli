@@ -5,6 +5,8 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
+import { detectCI } from "@prisma/cli-engine";
+
 import { compareVersionStrings } from "./lib/semver-order";
 import { getCliName, getCliVersion } from "./lib/version";
 
@@ -179,7 +181,7 @@ function canRunUpdateCheck(runtime: UpdateCheckRuntime): boolean {
     return false;
   }
 
-  if (runtime.env.CI || runtime.env.GITHUB_ACTIONS) {
+  if (detectCI(runtime.env)) {
     return false;
   }
 

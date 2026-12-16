@@ -163,7 +163,7 @@ describe("init", () => {
     );
   });
 
-  it("never touches a postinstall script the user wrote", async () => {
+  it("keeps a postinstall script the user wrote and still adds the dev dependency", async () => {
     const root = await makeProjectRoot("init-");
     await writeFile(
       path.join(root, "package.json"),
@@ -177,7 +177,6 @@ describe("init", () => {
       )}\n`,
       "utf8",
     );
-    const before = await readFile(path.join(root, "package.json"), "utf8");
 
     const { exitCode, result, diagnosticCodes, adviceFor } =
       await runInit(root);
@@ -186,13 +185,15 @@ describe("init", () => {
     expect(result.postinstall).toEqual({
       outcome: "kept",
       script: "husky install",
-      dependency: "skipped",
+      dependency: "added",
     });
     expect(diagnosticCodes).toContain("INIT.POSTINSTALL_KEPT");
-    expect(adviceFor("INIT.POSTINSTALL_KEPT")).toContain(ADD_DEPENDENCY_ADVICE);
-    expect(await readFile(path.join(root, "package.json"), "utf8")).toBe(
-      before,
+    expect(adviceFor("INIT.POSTINSTALL_KEPT")).not.toContain(
+      ADD_DEPENDENCY_ADVICE,
     );
+    const manifest = await readManifest(root);
+    expect(manifest.scripts).toEqual({ postinstall: "husky install" });
+    expect(manifest.devDependencies).toEqual({ prisma: getCliVersion() });
   });
 
   // chmod bits do not deny writes on Windows the way they do on POSIX.
@@ -701,13 +702,29 @@ describe("init", () => {
       "utf8",
     );
 
-    const { exitCode, result, diagnosticCodes } = await runInit(root, [], {
-      skills: { check: false },
-    });
+    const { exitCode, result, diagnosticCodes } = await runInit(
+      root,
+      ["--skills=claude"],
+      { skills: { check: false } },
+    );
 
     expect(exitCode).toBe(0);
     expect(result.config).toEqual({ outcome: "exists", agents: null });
     expect(diagnosticCodes).toContain("INIT.CONFIG_KEPT");
+  });
+
+  it("stays quiet when the agents init would record are the default the config already means", async () => {
+    const root = await makeProjectRoot("init-");
+    const configPath = path.join(root, "prisma.config.ts");
+    const before = "export default { $prismaConfig: 1 };\n";
+    await writeFile(configPath, before, "utf8");
+
+    const { exitCode, result, diagnosticCodes } = await runInit(root);
+
+    expect(exitCode).toBe(0);
+    expect(result.config).toEqual({ outcome: "exists", agents: null });
+    expect(diagnosticCodes).not.toContain("INIT.CONFIG_KEPT");
+    expect(await readFile(configPath, "utf8")).toBe(before);
   });
 
   it("stays quiet for a config that sets skills.agents in a spelling no text match sees", async () => {
