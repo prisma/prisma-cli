@@ -7,7 +7,6 @@ import {
   getVariableGroup,
   listGroupVariables,
   type VariableGroup,
-  type VariableGroupRule,
   variableErrorToStructured,
 } from "../../../lib/variable/api";
 import type { VariableAssignment } from "../../../lib/variable/assignment";
@@ -351,16 +350,23 @@ function withFileImportStopped(
 
 /** A variable group in a `--json` result. An absent value is left out. */
 export interface VariableGroupOutput {
-  readonly id: string;
-  readonly name: string;
-  readonly builtIn: boolean;
+  id: string;
+  name: string;
+  /** Whether the group is one every project has: production or preview. */
+  builtIn: boolean;
   /** A custom group's rule. A built-in group has none. */
-  readonly rule?: VariableGroupRule;
+  rule?: {
+    /** How the rule matches a branch's git name. Known values: equals,
+     *  startsWith. The Management API owns the set: a reader must expect
+     *  new values. */
+    type: string;
+    value: string;
+  };
   /** The branches that receive the group's variables now. */
-  readonly branches: ReadonlyArray<{ readonly id: string }>;
+  branches: { id: string }[];
   /** A custom group's times. A built-in group has none. */
-  readonly createdAt?: string;
-  readonly updatedAt?: string;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export function variableGroupOutput(group: VariableGroup): VariableGroupOutput {
@@ -377,10 +383,11 @@ export function variableGroupOutput(group: VariableGroup): VariableGroupOutput {
 
 /** A branch variable in a `--json` result. Its value is never shown. */
 export interface VariableOutput {
-  readonly key: string;
-  readonly isManagedBySystem: boolean;
-  readonly createdAt: string;
-  readonly updatedAt: string;
+  key: string;
+  /** Whether Prisma sets the variable, as the Management API reports it. */
+  isManagedBySystem: boolean;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export function variableOutput(variable: BranchVariable): VariableOutput {
@@ -392,13 +399,23 @@ export function variableOutput(variable: BranchVariable): VariableOutput {
   };
 }
 
-/** The result of `add` and `update`: one shape with or without
- *  `--file`, which adds `file`. */
-export interface VariableWriteResult {
-  readonly project: ProjectRef;
-  readonly variableGroup: { readonly name: string };
-  readonly variables: readonly VariableOutput[];
-  readonly file?: { readonly path: string; readonly count: number };
+/** What `project variable add` and `update` print under `--json`: one
+ *  shape with or without `--file`. */
+export interface VariableWriteJson {
+  project: ProjectRef;
+  /** The group the variables were written to. */
+  variableGroup: { name: string };
+  /** The variables written: one without `--file`. */
+  variables: VariableOutput[];
+  /** The dotenv file the variables came from; only with `--file`. */
+  file?: { path: string; count: number };
+}
+
+/** What `project variable group create` and `update` print under
+ *  `--json`: the group as it is now. */
+export interface VariableGroupJson {
+  project: ProjectRef;
+  variableGroup: VariableGroupOutput;
 }
 
 export function variableFieldRows(

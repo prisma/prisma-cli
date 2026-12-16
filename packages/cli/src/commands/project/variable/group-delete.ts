@@ -12,18 +12,23 @@ import {
   deleteVariableGroup,
   variableErrorToStructured,
 } from "../../../lib/variable/api";
+import { outputSchemaFor } from "../../../result-schemas";
 import { type ProjectRef, projectRef } from "../../../types/project";
 import { resolveActiveWorkspace } from "../../resources-shared/workspace";
 import { resolvePinnedProject } from "../context";
 import { BUILT_IN_GROUP_NAMES, projectFlag, requireGroup } from "./shared";
 
-function deletePresentations(result: {
+/** What `project variable group delete` prints under `--json`. */
+export interface VariableGroupDeleteJson {
   project: ProjectRef;
+  /** The group deleted, with every variable it held. */
   variableGroup: { id: string; name: string };
-}): Presentations {
+}
+
+function deletePresentations(result: VariableGroupDeleteJson): Presentations {
   return {
     stdout: noDataLines("A delete has no data; its exit code is the result."),
-    json: () => result,
+    json: (): VariableGroupDeleteJson => result,
     next: () => [],
     human: (): Block[] => [
       {
@@ -43,6 +48,7 @@ function deletePresentations(result: {
 }
 
 export const projectVariableGroupDeleteCommand = defineCommand({
+  outputSchema: outputSchemaFor("project variable group delete"),
   args: {
     positionals: {
       name: positional.string({
@@ -130,7 +136,7 @@ export const projectVariableGroupDeleteCommand = defineCommand({
       );
     }
 
-    const result = {
+    const result: VariableGroupDeleteJson = {
       project: projectRef(resolved.project),
       variableGroup: { id: group.id, name: group.name },
     };

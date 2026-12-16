@@ -12,6 +12,7 @@ import {
   variableErrorToStructured,
 } from "../../../lib/variable/api";
 import { targetFlags, validateKey } from "../../../lib/variable/assignment";
+import { outputSchemaFor } from "../../../result-schemas";
 import { type ProjectRef, projectRef } from "../../../types/project";
 import { resolveActiveWorkspace } from "../../resources-shared/workspace";
 import { resolvePinnedProject } from "../context";
@@ -22,14 +23,19 @@ import {
   requireGroupName,
 } from "./shared";
 
-function deletePresentations(result: {
+/** What `project variable delete` prints under `--json`. */
+export interface VariableDeleteJson {
   project: ProjectRef;
+  /** The group the variable was deleted from. */
   variableGroup: { name: string };
+  /** The variable deleted. */
   variable: { key: string };
-}): Presentations {
+}
+
+function deletePresentations(result: VariableDeleteJson): Presentations {
   return {
     stdout: noDataLines("A delete has no data; its exit code is the result."),
-    json: () => result,
+    json: (): VariableDeleteJson => result,
     next: () => [],
     human: (): Block[] => [
       {
@@ -50,6 +56,7 @@ function deletePresentations(result: {
 }
 
 export const projectVariableDeleteCommand = defineCommand({
+  outputSchema: outputSchemaFor("project variable delete"),
   args: {
     positionals: {
       key: positional.string({
@@ -127,7 +134,7 @@ export const projectVariableDeleteCommand = defineCommand({
       );
     }
 
-    const result = {
+    const result: VariableDeleteJson = {
       project: projectRef(resolved.project),
       variableGroup: { name: groupName },
       variable: { key },

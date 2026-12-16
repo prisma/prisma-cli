@@ -16,6 +16,7 @@ import {
   readDotenvFile,
   targetFlags,
 } from "../../../lib/variable/assignment";
+import { outputSchemaFor } from "../../../result-schemas";
 import { projectRef } from "../../../types/project";
 import { resolveActiveWorkspace } from "../../resources-shared/workspace";
 import { resolvePinnedProject } from "../context";
@@ -27,21 +28,21 @@ import {
   requireGroup,
   requireGroupName,
   type VariableOutput,
-  type VariableWriteResult,
+  type VariableWriteJson,
   variableFieldRows,
   variableOutput,
   writeFileAssignments,
 } from "./shared";
 
 function updatePresentations(
-  result: VariableWriteResult,
+  result: VariableWriteJson,
   variable: VariableOutput,
 ): Presentations {
   return {
     stdout: noDataLines(
       "Replacing a value has no data; the variable keeps its key.",
     ),
-    json: () => result,
+    json: (): VariableWriteJson => result,
     next: () => [],
     human: (): Block[] => [
       {
@@ -63,12 +64,12 @@ function updatePresentations(
 }
 
 function updateFilePresentations(
-  result: VariableWriteResult,
+  result: VariableWriteJson,
   filePath: string,
 ): Presentations {
   return {
     stdout: () => result.variables.map((v) => [v.key]),
-    json: () => result,
+    json: (): VariableWriteJson => result,
     next: () => [],
     human: (): Block[] => [
       {
@@ -94,6 +95,7 @@ function updateFilePresentations(
 }
 
 export const projectVariableUpdateCommand = defineCommand({
+  outputSchema: outputSchemaFor("project variable update"),
   args: {
     positionals: {
       assignment: positional.optionalString({
@@ -239,7 +241,7 @@ export const projectVariableUpdateCommand = defineCommand({
         replace,
         ctx,
       );
-      const result: VariableWriteResult = {
+      const result: VariableWriteJson = {
         project,
         variableGroup: { name: groupName },
         variables,
@@ -254,7 +256,7 @@ export const projectVariableUpdateCommand = defineCommand({
     }
 
     const variable = await replace(assignments[0]);
-    const result: VariableWriteResult = {
+    const result: VariableWriteJson = {
       project,
       variableGroup: { name: groupName },
       variables: [variable],

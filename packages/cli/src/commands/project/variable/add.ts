@@ -15,6 +15,7 @@ import {
   readDotenvFile,
   targetFlags,
 } from "../../../lib/variable/assignment";
+import { outputSchemaFor } from "../../../result-schemas";
 import { projectRef } from "../../../types/project";
 import { resolveActiveWorkspace } from "../../resources-shared/workspace";
 import { resolvePinnedProject } from "../context";
@@ -25,19 +26,19 @@ import {
   projectFlag,
   requireGroupName,
   type VariableOutput,
-  type VariableWriteResult,
+  type VariableWriteJson,
   variableFieldRows,
   variableOutput,
   writeFileAssignments,
 } from "./shared";
 
 function addPresentations(
-  result: VariableWriteResult,
+  result: VariableWriteJson,
   variable: VariableOutput,
 ): Presentations {
   return {
     stdout: () => [[variable.key]],
-    json: () => result,
+    json: (): VariableWriteJson => result,
     next: () => [],
     human: (): Block[] => [
       {
@@ -59,12 +60,12 @@ function addPresentations(
 }
 
 function addFilePresentations(
-  result: VariableWriteResult,
+  result: VariableWriteJson,
   filePath: string,
 ): Presentations {
   return {
     stdout: () => result.variables.map((v) => [v.key]),
-    json: () => result,
+    json: (): VariableWriteJson => result,
     next: () => [],
     human: (): Block[] => [
       {
@@ -90,6 +91,7 @@ function addFilePresentations(
 }
 
 export const projectVariableAddCommand = defineCommand({
+  outputSchema: outputSchemaFor("project variable add"),
   args: {
     positionals: {
       assignment: positional.optionalString({
@@ -219,7 +221,7 @@ export const projectVariableAddCommand = defineCommand({
         create,
         ctx,
       );
-      const result: VariableWriteResult = {
+      const result: VariableWriteJson = {
         project,
         variableGroup: { name: groupName },
         variables,
@@ -234,7 +236,7 @@ export const projectVariableAddCommand = defineCommand({
     }
 
     const variable = await create(assignments[0]);
-    const result: VariableWriteResult = {
+    const result: VariableWriteJson = {
       project,
       variableGroup: { name: groupName },
       variables: [variable],

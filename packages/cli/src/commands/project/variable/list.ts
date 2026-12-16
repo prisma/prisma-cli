@@ -23,6 +23,7 @@ import {
   variableErrorToStructured,
 } from "../../../lib/variable/api";
 import { targetFlags } from "../../../lib/variable/assignment";
+import { outputSchemaFor } from "../../../result-schemas";
 import type { BranchRole } from "../../../types/branch";
 import { type ProjectRef, projectRef } from "../../../types/project";
 import { resolveActiveWorkspace } from "../../resources-shared/workspace";
@@ -73,34 +74,44 @@ interface BranchResolved {
 }
 
 /** One key in `list --json`: where its value comes from, and the group or
- *  service that holds it. */
+ *  service that holds it. Its value is never shown. */
 interface ListedVariable {
-  readonly key: string;
-  readonly source: "group" | "override" | "service";
-  readonly variableGroup?: { readonly id?: string; readonly name: string };
-  readonly service?: { readonly id: string };
-  readonly isManagedBySystem: boolean;
-  readonly createdAt?: string;
-  readonly updatedAt: string;
+  key: string;
+  /** Where the value comes from. Known values: group, override (set for
+   *  this one branch with `prisma project env --branch`), service. The
+   *  Management API owns the set: a reader must expect new values. */
+  source: string;
+  /** The group that holds the value, when `source` is group. */
+  variableGroup?: { id?: string; name: string };
+  /** The service that holds the value, when `source` is service. */
+  service?: { id: string };
+  /** Whether Prisma sets the variable, as the Management API reports it. */
+  isManagedBySystem: boolean;
+  createdAt?: string;
+  updatedAt: string;
 }
 
-/** `list --json`: the keys, with what they are a list of. `--group`
- *  narrows it to one group, and `--branch` to what one branch, or with
- *  `--service` one service, receives. */
-interface VariableListResult {
-  readonly context: {
-    readonly project: ProjectRef;
-    readonly variableGroup?: { readonly id: string; readonly name: string };
-    readonly branch?: {
-      readonly id: string;
-      readonly name: string;
-      readonly role: BranchRole;
-      readonly variableGroup?: { readonly id: string; readonly name: string };
+/** What `project variable list` prints under `--json`: the keys, with
+ *  what they are a list of. `--group` narrows it to one group, and
+ *  `--branch` to what one branch, or with `--service` one service,
+ *  receives. */
+export interface VariableListJson {
+  context: {
+    project: ProjectRef;
+    /** The group `--group` named. */
+    variableGroup?: { id: string; name: string };
+    /** The branch `--branch` named, with the group it receives. */
+    branch?: {
+      id: string;
+      name: string;
+      role: BranchRole;
+      variableGroup?: { id: string; name: string };
     };
-    readonly service?: { readonly id: string; readonly name: string };
+    /** The service `--service` named. */
+    service?: { id: string; name: string };
   };
-  readonly items: readonly ListedVariable[];
-  readonly count: number;
+  items: ListedVariable[];
+  count: number;
 }
 
 function receivedOutput(item: ReceivedVariable): ListedVariable {
@@ -119,7 +130,7 @@ function receivedOutput(item: ReceivedVariable): ListedVariable {
 }
 
 function branchPresentations(
-  result: VariableListResult,
+  result: VariableListJson,
   branch: BranchResolved,
 ): Presentations {
   const rows = branch.keys.map((item) => [
@@ -128,7 +139,7 @@ function branchPresentations(
     item.note ?? "",
   ]);
   return {
-    json: () => result,
+    json: (): VariableListJson => result,
     next: () => [],
     stdout: () => rows.map((row) => row.slice(0, 2)),
     human: (): Block[] => [
@@ -157,7 +168,7 @@ function branchPresentations(
 }
 
 function groupsPresentations(
-  result: VariableListResult,
+  result: VariableListJson,
   groups: GroupWithVariables[],
   singleGroup: boolean,
   projectFlagValue: string | undefined,
@@ -207,7 +218,7 @@ function groupsPresentations(
 
   const only = singleGroup ? groups[0] : undefined;
   return {
-    json: () => result,
+    json: (): VariableListJson => result,
     next: () =>
       only !== undefined && only.variables.length === 0
         ? [
@@ -226,6 +237,7 @@ function groupsPresentations(
 }
 
 export const projectVariableListCommand = defineCommand({
+  outputSchema: outputSchemaFor("project variable list"),
   args: {
     flags: {
       group: flag.string({
@@ -398,7 +410,7 @@ export const projectVariableListCommand = defineCommand({
         keys: receivedResult.value.map(toBranchKey),
       };
       const items = receivedResult.value.map(receivedOutput);
-      const result: VariableListResult = {
+      const result: VariableListJson = {
         context: {
           project,
           branch: {
@@ -494,7 +506,7 @@ export const projectVariableListCommand = defineCommand({
       ),
     );
     const only = groupName === undefined ? undefined : targetGroups[0];
-    const result: VariableListResult = {
+    const result: VariableListJson = {
       context: {
         project,
         ...(only === undefined

@@ -12,6 +12,7 @@ import {
   type VariableGroup,
   variableErrorToStructured,
 } from "../../../lib/variable/api";
+import { outputSchemaFor } from "../../../result-schemas";
 import { type ProjectRef, projectRef } from "../../../types/project";
 import { resolveActiveWorkspace } from "../../resources-shared/workspace";
 import { resolvePinnedProject } from "../context";
@@ -21,14 +22,16 @@ import {
   variableGroupOutput,
 } from "./shared";
 
-interface GroupListResult {
-  readonly context: { readonly project: ProjectRef };
-  readonly items: readonly VariableGroupOutput[];
-  readonly count: number;
+/** What `project variable group list` prints under `--json`:
+ *  production and preview, then the custom groups by name. */
+export interface VariableGroupListJson {
+  context: { project: ProjectRef };
+  items: VariableGroupOutput[];
+  count: number;
 }
 
 function listPresentations(
-  result: GroupListResult,
+  result: VariableGroupListJson,
   groups: readonly VariableGroup[],
 ): Presentations {
   const tableRows = groups.map((g) => [
@@ -39,7 +42,7 @@ function listPresentations(
   ]);
 
   return {
-    json: () => result,
+    json: (): VariableGroupListJson => result,
     next: () => [],
     stdout: () => tableRows,
     human: (): Block[] => [
@@ -64,6 +67,7 @@ function listPresentations(
 }
 
 export const projectVariableGroupListCommand = defineCommand({
+  outputSchema: outputSchemaFor("project variable group list"),
   args: {
     flags: {
       project: projectFlag,
@@ -103,7 +107,7 @@ export const projectVariableGroupListCommand = defineCommand({
     }
     const groups = groupsResult.value;
 
-    const data: GroupListResult = {
+    const data: VariableGroupListJson = {
       context: { project: projectRef(resolved.project) },
       items: groups.map(variableGroupOutput),
       count: groups.length,

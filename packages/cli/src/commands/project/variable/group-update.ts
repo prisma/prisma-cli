@@ -16,7 +16,8 @@ import {
   type VariableGroupRule,
   variableErrorToStructured,
 } from "../../../lib/variable/api";
-import { type ProjectRef, projectRef } from "../../../types/project";
+import { outputSchemaFor } from "../../../result-schemas";
+import { projectRef } from "../../../types/project";
 import { resolveActiveWorkspace } from "../../resources-shared/workspace";
 import { resolvePinnedProject } from "../context";
 import {
@@ -24,17 +25,17 @@ import {
   projectFlag,
   requireValidGroupName,
   requireValidRuleValue,
-  type VariableGroupOutput,
+  type VariableGroupJson,
   variableGroupOutput,
 } from "./shared";
 
 function updatePresentations(
-  result: { project: ProjectRef; variableGroup: VariableGroupOutput },
+  result: VariableGroupJson,
   group: VariableGroup,
 ): Presentations {
   return {
     stdout: () => [[group.id]],
-    json: () => result,
+    json: (): VariableGroupJson => result,
     next: () => [],
     human: (): Block[] => [
       {
@@ -57,6 +58,7 @@ function updatePresentations(
 }
 
 export const projectVariableGroupUpdateCommand = defineCommand({
+  outputSchema: outputSchemaFor("project variable group update"),
   args: {
     positionals: {
       currentName: positional.string({
@@ -195,7 +197,7 @@ export const projectVariableGroupUpdateCommand = defineCommand({
     }
     const updated = updateResult.value;
 
-    const data = {
+    const data: VariableGroupJson = {
       project: projectRef(resolved.project),
       variableGroup: variableGroupOutput(updated),
     };
