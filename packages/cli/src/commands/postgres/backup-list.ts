@@ -41,7 +41,7 @@ function pitrValue(pitr: DatabaseBackupListResult["pitr"]): string | null {
 function pitrLead(result: DatabaseBackupListResult): string[] {
   if (result.pitr.window === null) {
     return [
-      "The point-in-time recovery window opens once this database's first backup completes.",
+      "The point-in-time recovery window opens once this database's first backup completes. Some older databases do not support point-in-time recovery; the database's \"Point in time\" page in the Console says so.",
     ];
   }
   if (result.backups.length === 0) {
