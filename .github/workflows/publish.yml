@@ -208,6 +208,7 @@ jobs:
         env:
           PUBLISH_CHANNEL: release
         run: |
+          pnpm check:version
           pnpm check:grammar
           pnpm check:conformance
 
