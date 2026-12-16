@@ -1,4 +1,5 @@
 /** The `auth workspace logout` command: ends one workspace session. */
+
 import {
   defineCommand,
   noDataLines,
@@ -8,6 +9,7 @@ import {
 import { ok } from "@prisma/cli-engine/protocol";
 import { environmentCredentialInForce } from "../../auth/service-token";
 import { CLI_NAME } from "../../cli-name";
+import { outputSchemaFor } from "../../result-schemas";
 import { ENVIRONMENT_CREDENTIAL_NOTICE } from "./credential-card";
 import {
   requireSession,
@@ -18,6 +20,9 @@ import {
   sessionUserLabel,
   sessionWorkspace,
 } from "./session-ref";
+
+/** What the command prints under `--json`. */
+export type WorkspaceLogoutJson = WorkspaceLogoutResult;
 
 export interface WorkspaceLogoutResult {
   readonly workspace: SessionWorkspace;
@@ -41,7 +46,7 @@ function logoutPresentations(
     ...(spec.user === undefined ? [] : [{ label: "user", value: spec.user }]),
   ];
   return {
-    json: () => result,
+    json: (): WorkspaceLogoutJson => result,
     human: () => [
       {
         kind: "summary",
@@ -89,6 +94,7 @@ function logoutPresentations(
 }
 
 export const authWorkspaceLogoutCommand = defineCommand({
+  outputSchema: outputSchemaFor("auth workspace logout"),
   managesCredentials: true,
   args: {
     positionals: {

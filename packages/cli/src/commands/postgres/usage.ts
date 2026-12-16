@@ -13,6 +13,7 @@ import {
 } from "../../controllers/database";
 import { fieldLines } from "../../output/data-lines";
 import { serializeDatabaseUsage } from "../../presenters/database";
+import { outputSchemaFor } from "../../result-schemas";
 import type { DatabaseUsageResult } from "../../types/database";
 import {
   branchFlag,
@@ -81,6 +82,7 @@ function usagePresentations(result: DatabaseUsageResult): Presentations {
 }
 
 export const postgresUsageCommand = defineCommand({
+  outputSchema: outputSchemaFor("postgres usage"),
   args: {
     positionals: { database: databasePositional },
     flags: {

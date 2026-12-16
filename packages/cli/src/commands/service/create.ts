@@ -1,5 +1,6 @@
 import { defineCommand, flag, positional } from "@prisma/cli-engine";
 import { ok } from "@prisma/cli-engine/protocol";
+import { outputSchemaFor } from "../../result-schemas";
 import { projectRef } from "../../types/project";
 import {
   deployFailedError,
@@ -16,6 +17,7 @@ import {
 } from "./target";
 
 export const serviceCreateCommand = defineCommand({
+  outputSchema: outputSchemaFor("service create"),
   help: {
     summary: "Create a service in a project",
     description:

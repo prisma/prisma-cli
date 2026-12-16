@@ -27,6 +27,7 @@ export default defineConfig([
         "@repo/cli-telemetry",
       ],
     },
+    define: { __PRISMA_SCHEMA_PACKAGE__: JSON.stringify("@prisma/cli") },
     outDir: "dist",
   },
 ]);

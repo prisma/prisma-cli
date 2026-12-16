@@ -16,6 +16,7 @@ import {
   toProjectSummary,
 } from "../../lib/project/setup";
 import { serializeProjectDelete } from "../../presenters/project";
+import { outputSchemaFor } from "../../result-schemas";
 import type { ProjectDeleteResult } from "../../types/project";
 import { resolveActiveWorkspace } from "../resources-shared/workspace";
 import {
@@ -63,6 +64,7 @@ function deletePresentations(result: ProjectDeleteResult): Presentations {
 }
 
 export const projectDeleteCommand = defineCommand({
+  outputSchema: outputSchemaFor("project delete"),
   args: {
     positionals: {
       project: positional.string({

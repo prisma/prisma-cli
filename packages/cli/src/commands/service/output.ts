@@ -4,7 +4,9 @@
  * named as docs/reference/output-names.md lists them, with an absent
  * value left out.
  */
+import type { ProjectRef } from "../../types/project";
 import type {
+  ServiceBranch,
   ServiceCreateResult,
   ServiceDeleteResult,
   ServiceDomainAddResult,
@@ -102,6 +104,131 @@ export interface DnsRecordOutput {
   ttl: number;
 }
 
+/** The target every `service domain` command names: where the hostname
+ *  is, up to the workspace. */
+export interface DomainTargetJson {
+  workspace: { id: string; name: string };
+  project: ProjectRef;
+  branch: ServiceBranch;
+  service: ServiceSummary;
+}
+
+export interface ServiceListJson {
+  context: { project: ProjectRef; branch: ServiceBranch };
+  items: ServiceListItem[];
+  count: number;
+}
+
+export interface ServiceCreateJson {
+  project: ProjectRef;
+  branch: ServiceBranch;
+  service: ServiceListItem;
+  /** False when a service of that name already existed on the branch and
+   *  this run returned it. */
+  changed: boolean;
+}
+
+export interface ServiceShowJson {
+  project: ProjectRef;
+  service: ServiceSummary;
+  /** Left out until a version is promoted. */
+  liveVersion?: VersionOutput;
+  /** Left out until a version is promoted. */
+  liveUrl?: string;
+  /** The service's newest versions. */
+  recentVersions: VersionOutput[];
+}
+
+export interface ServiceOpenJson {
+  project: ProjectRef;
+  service: ServiceSummary;
+  liveUrl: string;
+  /** Whether the command opened the address in a browser. */
+  opened: boolean;
+}
+
+export interface VersionListJson {
+  context: { project: ProjectRef; service: ServiceSummary };
+  items: VersionOutput[];
+  count: number;
+}
+
+export interface VersionShowJson {
+  /** Left out when the version's service was not found. */
+  service?: ServiceSummary;
+  version: VersionOutput;
+}
+
+export interface VersionPromoteJson {
+  service: ServiceSummary;
+  version: VersionOutput;
+  /** The address the service now serves on, when known. */
+  liveUrl?: string;
+  /** False when the version was already live, and nothing ran. */
+  changed: boolean;
+}
+
+export interface VersionRollbackJson {
+  project: ProjectRef;
+  branch: ServiceBranch;
+  service: ServiceSummary;
+  version: VersionOutput;
+  /** The version the rollback replaced, when one was live. */
+  previousLiveVersion?: { id: string };
+  /** The address the service now serves on, when known. */
+  liveUrl?: string;
+  /** False when the version was already live, and nothing ran. */
+  changed: boolean;
+}
+
+/** `service version start` and `stop`. */
+export interface VersionRunStateJson {
+  service: ServiceSummary;
+  version: VersionOutput;
+  /** False when the version already had the status asked for. */
+  changed: boolean;
+}
+
+export interface VersionDeleteJson {
+  service: ServiceSummary;
+  version: { id: string };
+}
+
+export interface ServiceDeleteJson {
+  project: ProjectRef;
+  branch: ServiceBranch;
+  service: ServiceSummary;
+  /** How many versions the deletion removed with the service. */
+  versionsDeleted: number;
+}
+
+export interface DomainAddJson extends DomainTargetJson {
+  domain: DomainOutput;
+  /** False when the hostname was already on the service. */
+  changed: boolean;
+}
+
+/** `service domain show` and `retry`. */
+export interface DomainShowJson extends DomainTargetJson {
+  domain: DomainOutput;
+}
+
+export interface DomainDeleteJson extends DomainTargetJson {
+  domain: { hostname: string };
+}
+
+export interface DomainWaitJson extends DomainTargetJson {
+  domain: {
+    id: string;
+    hostname: string;
+    /** `active` once waiting ends. The Management API owns the set. */
+    status: string;
+  };
+  liveUrl: string;
+  /** How long the command waited, in milliseconds. */
+  waitedMs: number;
+}
+
 export function versionOutput(version: ServiceVersionSummary): VersionOutput {
   return {
     id: version.id,
@@ -158,7 +285,7 @@ function ref(id: string | null): { id: string } | undefined {
   return id === null ? undefined : { id };
 }
 
-function domainTarget(target: ServiceDomainTarget) {
+function domainTarget(target: ServiceDomainTarget): DomainTargetJson {
   return {
     workspace: target.workspace,
     project: { id: target.project.id, name: target.project.name },
@@ -167,7 +294,9 @@ function domainTarget(target: ServiceDomainTarget) {
   };
 }
 
-export function serializeServiceList(result: ServiceListResult) {
+export function serializeServiceList(
+  result: ServiceListResult,
+): ServiceListJson {
   return {
     context: {
       project: result.project,
@@ -178,18 +307,20 @@ export function serializeServiceList(result: ServiceListResult) {
   };
 }
 
-export function serializeServiceCreate(result: ServiceCreateResult) {
+export function serializeServiceCreate(
+  result: ServiceCreateResult,
+): ServiceCreateJson {
   return {
     project: result.project,
     branch: result.branch,
     service: serviceListItem(result.service),
-    /** False when a service of that name already existed on the branch
-     *  and this run returned it. */
     changed: !result.existing,
   };
 }
 
-export function serializeServiceShow(result: ServiceShowResult) {
+export function serializeServiceShow(
+  result: ServiceShowResult,
+): ServiceShowJson {
   return {
     project: result.project,
     service: result.service,
@@ -202,7 +333,9 @@ export function serializeServiceShow(result: ServiceShowResult) {
   };
 }
 
-export function serializeServiceOpen(result: ServiceOpenResult) {
+export function serializeServiceOpen(
+  result: ServiceOpenResult,
+): ServiceOpenJson {
   return {
     project: result.project,
     service: result.service,
@@ -211,7 +344,9 @@ export function serializeServiceOpen(result: ServiceOpenResult) {
   };
 }
 
-export function serializeVersionList(result: ServiceVersionListResult) {
+export function serializeVersionList(
+  result: ServiceVersionListResult,
+): VersionListJson {
   return {
     context: { project: result.project, service: result.service },
     items: result.versions.map(versionOutput),
@@ -219,14 +354,18 @@ export function serializeVersionList(result: ServiceVersionListResult) {
   };
 }
 
-export function serializeVersionShow(result: ServiceVersionShowResult) {
+export function serializeVersionShow(
+  result: ServiceVersionShowResult,
+): VersionShowJson {
   return {
     service: present<ServiceSummary>(result.service),
     version: versionOutput(result.version),
   };
 }
 
-export function serializePromote(result: ServicePromoteResult) {
+export function serializePromote(
+  result: ServicePromoteResult,
+): VersionPromoteJson {
   return {
     service: result.service,
     version: versionOutput(result.version),
@@ -235,7 +374,9 @@ export function serializePromote(result: ServicePromoteResult) {
   };
 }
 
-export function serializeRollback(result: ServiceRollbackResult) {
+export function serializeRollback(
+  result: ServiceRollbackResult,
+): VersionRollbackJson {
   return {
     project: result.project,
     branch: result.branch,
@@ -247,23 +388,28 @@ export function serializeRollback(result: ServiceRollbackResult) {
   };
 }
 
-export function serializeRunState(result: ServiceVersionRunStateResult) {
+export function serializeRunState(
+  result: ServiceVersionRunStateResult,
+): VersionRunStateJson {
   return {
     service: result.service,
     version: versionOutput(result.version),
-    /** False when the version already had the status asked for. */
     changed: !result.alreadyInState,
   };
 }
 
-export function serializeVersionDelete(result: ServiceVersionDeleteResult) {
+export function serializeVersionDelete(
+  result: ServiceVersionDeleteResult,
+): VersionDeleteJson {
   return {
     service: result.service,
     version: { id: result.versionId },
   };
 }
 
-export function serializeServiceDelete(result: ServiceDeleteResult) {
+export function serializeServiceDelete(
+  result: ServiceDeleteResult,
+): ServiceDeleteJson {
   return {
     project: result.project,
     branch: result.branch,
@@ -272,29 +418,34 @@ export function serializeServiceDelete(result: ServiceDeleteResult) {
   };
 }
 
-export function serializeDomainAdd(result: ServiceDomainAddResult) {
+export function serializeDomainAdd(
+  result: ServiceDomainAddResult,
+): DomainAddJson {
   return {
     ...domainTarget(result),
     domain: domainOutput(result.domain),
-    /** False when the hostname was already on the service. */
     changed: !result.existing,
   };
 }
 
 export function serializeDomainShow(
   result: ServiceDomainShowResult | ServiceDomainRetryResult,
-) {
+): DomainShowJson {
   return { ...domainTarget(result), domain: domainOutput(result.domain) };
 }
 
-export function serializeDomainDelete(result: ServiceDomainDeleteResult) {
+export function serializeDomainDelete(
+  result: ServiceDomainDeleteResult,
+): DomainDeleteJson {
   return {
     ...domainTarget(result),
     domain: { hostname: result.hostname },
   };
 }
 
-export function serializeDomainWait(result: ServiceDomainWaitResult) {
+export function serializeDomainWait(
+  result: ServiceDomainWaitResult,
+): DomainWaitJson {
   return {
     ...domainTarget(result),
     domain: result.domain,

@@ -26,6 +26,7 @@ import { readSkillsStatus } from "../lib/skills/status";
 import { syncSkills } from "../lib/skills/sync";
 import { getCliVersion } from "../lib/version";
 import { withoutNulls } from "../output/without-nulls";
+import { outputSchemaFor } from "../result-schemas";
 import {
   type AnchoredSkills,
   anchoredSkills,
@@ -33,6 +34,7 @@ import {
   skillsConfigSection,
   skillsConfigUnusableStructuredError,
 } from "./skills/config";
+import type { SkillsSyncJson } from "./skills/json";
 import { memberHookLeftoverDiagnostic } from "./skills/member";
 import { syncPresentations } from "./skills/presentation";
 import type { SkillsSyncResult } from "./skills/results";
@@ -54,6 +56,35 @@ export type InitDependencyOutcome = "added" | "declared" | "skipped";
  *  prisma.config.ts governs the directory. In a member the postinstall
  *  report keeps it when --postinstall adds only the dev dependency. */
 export type InitSkipReason = "governing-config" | "workspace-member";
+
+/** What `init` prints under `--json`: one report per step. */
+export interface InitJson {
+  postinstall: {
+    /** `added`, `exists`, `kept` or `skipped`. */
+    outcome: InitPostinstallOutcome;
+    /** Why the step was skipped, when no flag explains it. */
+    reason?: InitSkipReason;
+    /** The postinstall script init found or wrote; left out when the
+     *  user's is not a string, and on `skipped`. */
+    script?: string;
+    /** `added`, `declared` or `skipped`. */
+    dependency: InitDependencyOutcome;
+  };
+  config: {
+    /** `created`, `exists` or `skipped`. */
+    outcome: InitConfigOutcome;
+    /** The agents the scaffold lists; left out when nothing was written
+     *  or in a workspace member. */
+    agents?: string[];
+  };
+  /** The skills sync. Not `skills`, which is a skills report's list. */
+  skillsSync: {
+    outcome: InitSkillsOutcome;
+    reason?: InitSkipReason;
+    /** What the sync did; left out when it did not run. */
+    sync?: SkillsSyncJson;
+  };
+}
 
 export interface InitPostinstallReport {
   readonly outcome: InitPostinstallOutcome;
@@ -1170,7 +1201,7 @@ function initPresentations(
   return {
     // `skills` names a skills report's list of skills, so the step is
     // `skillsSync` here.
-    json: () =>
+    json: (): InitJson =>
       withoutNulls({
         postinstall: result.postinstall,
         config: result.config,
@@ -1195,6 +1226,7 @@ function initPresentations(
 }
 
 export const initCommand = defineCommand({
+  outputSchema: outputSchemaFor("init"),
   help: {
     summary:
       "Prepare this repository for Prisma: config file, dev dependency, AI-agent skills",

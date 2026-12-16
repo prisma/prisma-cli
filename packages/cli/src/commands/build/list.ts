@@ -6,6 +6,7 @@ import {
 } from "@prisma/cli-engine";
 import { ok } from "@prisma/cli-engine/protocol";
 import { CLI_NAME } from "../../cli-name";
+import { outputSchemaFor } from "../../result-schemas";
 import { resolvePinnedProject } from "../project/context";
 import { resolveActiveWorkspace } from "../resources-shared/workspace";
 import { buildApiError } from "./errors";
@@ -50,7 +51,15 @@ export interface BuildOutput {
   readonly errorMessage?: string;
 }
 
-function serializeBuildList(result: BuildListResult) {
+/** What `build list` prints under `--json`. */
+export interface BuildListJson {
+  context: { project: { id: string; name: string } };
+  items: BuildOutput[];
+  count: number;
+  hasMore: boolean;
+}
+
+function serializeBuildList(result: BuildListResult): BuildListJson {
   return {
     context: { project: { id: result.projectId, name: result.projectName } },
     items: result.builds.map(
@@ -134,6 +143,7 @@ function listPresentations(result: BuildListResult): Presentations {
 }
 
 export const buildListCommand = defineCommand({
+  outputSchema: outputSchemaFor("build list"),
   help: {
     summary: "List a project's recent builds, newest first",
     description:

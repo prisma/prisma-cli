@@ -8,6 +8,7 @@ import {
 import { ok } from "@prisma/cli-engine/protocol";
 import { fieldLines } from "../../output/data-lines";
 import { serializeDatabaseShow } from "../../presenters/database";
+import { outputSchemaFor } from "../../result-schemas";
 import type { DatabaseShowResult } from "../../types/database";
 import {
   branchFlag,
@@ -65,6 +66,7 @@ function showPresentations(result: DatabaseShowResult): Presentations {
 }
 
 export const postgresShowCommand = defineCommand({
+  outputSchema: outputSchemaFor("postgres show"),
   args: {
     positionals: { database: databasePositional },
     flags: { project: projectFlag, branch: branchFlag },
