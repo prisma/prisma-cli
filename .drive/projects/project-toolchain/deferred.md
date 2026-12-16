@@ -27,3 +27,4 @@ Since engine 0.11.0 a result command prints no event lines under `--json`. These
 - **`migration graph --dot` declares `printsDocument`** once the engine lets a flag do that (see the engine item above).
 - **`db migrate` reports its tie-breaks as data.** Slice 4 dropped `tieBreakReasons`, which was prose; `tieBreaks: [{from, candidates}]` needs the ORM's published control-API types `PathDecision` and `MigratePathDecision` to change.
 - **Each `orm init` warning gets its own diagnostic code**, instead of one shared code.
+- **The dev publish's "Verify the dev version resolves" step gives up too early.** On 2026-12-16 the registry took about six minutes to show `@prisma/cli-engine` 0.11.0 after it was published, so the step failed a run that had published everything. Wait longer, or verify by the registry's version document rather than by resolving.
