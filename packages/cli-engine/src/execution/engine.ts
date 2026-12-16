@@ -3,7 +3,7 @@ import {
   run as runStricli,
   type RouteMap as StricliRouteMap,
 } from "@stricli/core";
-import { type PositionalSpec, positionalRuntime } from "../args";
+import { flagRuntime, type PositionalSpec, positionalRuntime } from "../args";
 import type {
   CommandFamily,
   CommandRedirect,
@@ -169,6 +169,9 @@ export interface RunState {
    *  from the command argv routes to, so a reader of a command always
    *  gets one form; false for argv that routes to no command. */
   streams: boolean;
+  /** Whether this run prints a document: its command declares
+   *  printsDocument, or a flag declaring it was given. */
+  printsDocument: boolean;
   /** Whether the stream's `start` event has been written. */
   streamStarted: boolean;
   /** Set when the handler of a command that runs until stopped starts:
@@ -379,6 +382,7 @@ export class EngineImpl implements Engine {
       prefix: [],
       format,
       streams: false,
+      printsDocument: false,
       streamStarted: false,
       runsUntilStopped: false,
       logLevel: "info",
@@ -854,6 +858,7 @@ export class EngineImpl implements Engine {
       flags: declaredFlags(entry.def, rawFlags),
       positionals: distributePositionals(entry.def, values),
     };
+    state.printsDocument = printsDocument(entry.def, args.flags);
     const ctx = makeContext(
       invocation,
       entry.def,
@@ -968,6 +973,19 @@ function streamsOutput(def: AnyCommand): boolean {
     def.kind === "session-command" ||
     def.streams === true ||
     def.runsUntilStopped === true
+  );
+}
+
+function printsDocument(
+  def: AnyCommand,
+  flags: Readonly<Record<string, unknown>>,
+): boolean {
+  return (
+    def.printsDocument === true ||
+    Object.entries(def.args.flags).some(
+      ([key, flagSpec]) =>
+        flagRuntime(flagSpec).printsDocument === true && flags[key] === true,
+    )
   );
 }
 

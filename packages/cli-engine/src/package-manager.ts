@@ -6,10 +6,10 @@ export type PackageManagerId = "npm" | "pnpm" | "yarn" | "bun";
 
 /**
  * ctx.packages: what a command declaring `installsPackages` may do to
- * the user's project. Both operations resolve — a manager that failed
+ * the user's project. Every operation resolves — a manager that failed
  * is a value, not a throw — except under cancellation, which throws the
  * abort reason so the run settles the way Ctrl-C settles everywhere
- * else. Neither may be called while the other is still running.
+ * else. None may be called while another is still running.
  *
  * Success carries nothing back: the command line stays with the engine,
  * which announces it, streams the manager's output under it, and puts
@@ -21,6 +21,23 @@ export interface PackageOperations {
     /** Specifiers as the user would type them, e.g. "prisma@latest". */
     readonly packages: readonly string[];
     readonly dev?: boolean;
+    /** Defaults to ctx.cwd. */
+    readonly cwd?: string;
+    /** Overrides detection, so a caller can retry with another manager. */
+    readonly manager?: PackageManagerId;
+  }): Promise<Result<void, CliStructuredError>>;
+
+  /**
+   * Installs the dependencies package.json already lists, as they are
+   * written: `npm install`, `pnpm install`, `yarn install` or
+   * `bun install`. A command that needs exact lines writes them into
+   * package.json and then calls this, because `install` hands the
+   * specifiers to the manager's `add`, which saves each with the
+   * manager's own range prefix. In a member of a workspace, the
+   * manager installs the whole workspace, as it does when a person runs
+   * the same command there.
+   */
+  installDependencies(request?: {
     /** Defaults to ctx.cwd. */
     readonly cwd?: string;
     /** Overrides detection, so a caller can retry with another manager. */
@@ -136,6 +153,7 @@ interface Spelling {
     packages: readonly string[],
     dev: boolean,
   ) => PackageManagerCommand;
+  readonly installDependencies: PackageManagerCommand;
   readonly run: (
     packageName: string,
     args: readonly string[],
@@ -181,18 +199,22 @@ function addSpelling(file: string): Spelling["install"] {
 const SPELLINGS: Readonly<Record<PackageManagerId, Spelling>> = {
   npm: {
     install: addSpelling("npm"),
+    installDependencies: spell("npm", ["install"]),
     run: (packageName, args) => spell("npx", [packageName, ...args]),
   },
   pnpm: {
     install: addSpelling("pnpm"),
+    installDependencies: spell("pnpm", ["install"]),
     run: (packageName, args) => spell("pnpm", ["dlx", packageName, ...args]),
   },
   yarn: {
     install: addSpelling("yarn"),
+    installDependencies: spell("yarn", ["install"]),
     run: (packageName, args) => spell("yarn", ["dlx", packageName, ...args]),
   },
   bun: {
     install: addSpelling("bun"),
+    installDependencies: spell("bun", ["install"]),
     run: (packageName, args) => spell("bunx", [packageName, ...args]),
   },
 };
@@ -206,6 +228,13 @@ export function installCommand(
   },
 ): PackageManagerCommand {
   return SPELLINGS[manager].install(request.packages, request.dev ?? false);
+}
+
+/** Installs what package.json already lists. */
+export function installDependenciesCommand(
+  manager: PackageManagerId,
+): PackageManagerCommand {
+  return SPELLINGS[manager].installDependencies;
 }
 
 /** Runs a package's bin once, without adding a dependency. */

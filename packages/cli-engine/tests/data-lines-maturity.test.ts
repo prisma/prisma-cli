@@ -128,6 +128,136 @@ describe("a command that prints a document", () => {
   });
 });
 
+function graph(lines: readonly DataLine[]) {
+  return defineCommand({
+    help: { summary: "Prints a graph" },
+    args: {
+      flags: {
+        dot: flag.boolean({ brief: "Print DOT", printsDocument: true }),
+      },
+    },
+    handler: async (_args, ctx) =>
+      ok(
+        ctx.present(
+          { data: {} },
+          {
+            human: () => [],
+            stdout: () => lines,
+            json: () => ({}),
+            next: () => [],
+          },
+        ),
+      ),
+  });
+}
+
+describe("a flag that makes the command print a document", () => {
+  test("a run with the flag is refused a line of fields", async () => {
+    const cli = createTestCli({ commands: { graph: graph([["a", "b"]]) } });
+
+    const result = await cli.run(["graph", "--dot", "--format", "human"]);
+
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toContain("CLI.INTERNAL_ERROR");
+    expect(result.stderr).toContain("'graph'");
+  });
+
+  test("a run without it prints data lines", async () => {
+    const cli = createTestCli({ commands: { graph: graph([["a", "b"]]) } });
+
+    const result = await cli.run(["graph"]);
+
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toBe("a\tb\n");
+  });
+
+  test("a run with it writes its string lines raw", async () => {
+    const cli = createTestCli({
+      commands: { graph: graph(["digraph {", '  "a\tb";', "}"]) },
+    });
+
+    const result = await cli.run(["graph", "--dot"]);
+
+    expect(result.stdout).toBe('digraph {\n  "a\tb";\n}\n');
+  });
+
+  test("a command that already prints a document cannot declare one", () => {
+    expect(() =>
+      defineCommand({
+        help: { summary: "s" },
+        printsDocument: true,
+        args: {
+          flags: { dot: flag.boolean({ brief: "b", printsDocument: true }) },
+        },
+        handler: async () => {
+          throw new Error("unreachable");
+        },
+      }),
+    ).toThrow("flag 'dot' declares printsDocument");
+  });
+
+  test("only a boolean flag can declare one", () => {
+    const untyped = flag.enum as unknown as (spec: object) => unknown;
+    expect(() =>
+      untyped({ brief: "b", values: ["a"], printsDocument: true }),
+    ).toThrow("a enum flag cannot declare printsDocument");
+  });
+
+  test("a flag spec an older engine built, with no such field, prints data lines", async () => {
+    const older = Object.freeze({
+      type: "boolean",
+      brief: "Print DOT",
+      placeholder: undefined,
+      alias: undefined,
+      default: undefined,
+      values: undefined,
+      maturity: "ga",
+    }) as unknown as ReturnType<typeof flag.boolean>;
+    const cmd = defineCommand({
+      help: { summary: "Prints a graph" },
+      args: { flags: { dot: older } },
+      handler: async (_args, ctx) =>
+        ok(
+          ctx.present(
+            { data: {} },
+            {
+              human: () => [],
+              stdout: () => [["a", "b"]],
+              json: () => ({}),
+              next: () => [],
+            },
+          ),
+        ),
+    });
+    const cli = createTestCli({ commands: { graph: cmd } });
+
+    const result = await cli.run(["graph", "--dot"]);
+
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toBe("a\tb\n");
+  });
+
+  test("a session or server command cannot declare one", () => {
+    const flags = {
+      dot: flag.boolean({ brief: "b", printsDocument: true }),
+    };
+    expect(() =>
+      defineSessionCommand({
+        help: { summary: "s" },
+        args: { flags },
+        handler: async () => ok(undefined),
+      }),
+    ).toThrow("a session command prints no data lines");
+    expect(() =>
+      defineServerCommand({
+        help: { summary: "s" },
+        args: { flags },
+        handler: async () => 0,
+      }),
+    ).toThrow("a server command prints no data lines");
+  });
+});
+
 describe("the result schema entrypoint", () => {
   test("is declared on the definition, undefined by default", () => {
     const declared = defineCommand({

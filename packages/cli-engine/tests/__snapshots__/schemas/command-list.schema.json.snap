@@ -57,6 +57,9 @@
                 "optional": {
                   "type": "boolean"
                 },
+                "printsDocument": {
+                  "type": "boolean"
+                },
                 "repeated": {
                   "type": "boolean"
                 },
@@ -96,6 +99,7 @@
                 "name",
                 "negatable",
                 "optional",
+                "printsDocument",
                 "repeated",
                 "type"
               ]
@@ -233,6 +237,9 @@
           "optional": {
             "type": "boolean"
           },
+          "printsDocument": {
+            "type": "boolean"
+          },
           "repeated": {
             "type": "boolean"
           },
@@ -272,6 +279,7 @@
           "name",
           "negatable",
           "optional",
+          "printsDocument",
           "repeated",
           "type"
         ]

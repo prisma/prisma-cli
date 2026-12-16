@@ -121,7 +121,7 @@ The `result` of `prisma --help --json`.
 | `promisedEvents` | The event kinds a streaming command promises to print before it ends, such as `["endpoint"]` for `auth login`. Always present, `[]` when it promises none. Removing a kind is breaking | Command |
 | `runsUntilStopped` | Runs until a signal stops it; being stopped is its normal end | Command |
 | `maySpawn` | May start a child process | Command |
-| `printsDocument` | Prints a document raw on stdout rather than data lines | Command |
+| `printsDocument` | Prints a document raw on stdout rather than data lines; on a flag, giving the flag makes the command print one | Command, flag |
 | `takesSharedFlags` | Takes the `sharedFlags`. `false` for a server command | Command |
 | `outputSchema` | The JSON Schema file of the command's result, as the owning package exports it, such as `@prisma/orm-toolchain/cli/orm-init-output.schema.json`. The file is named after the command's whole path, joined by hyphens, so `orm init` and `db init` cannot clash | Command, when declared |
 | `flags` | The command's own flags | Command |
