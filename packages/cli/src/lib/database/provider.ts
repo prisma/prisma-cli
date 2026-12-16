@@ -69,8 +69,8 @@ export interface DatabaseBackupListRecord {
 /**
  * Point-in-time recovery: the times a database's data can be restored
  * to, into a new database. `availableOnPlan` is null when the API did not
- * say; `window` is null until the first backup completes, or when the
- * plan has no point-in-time recovery.
+ * say; `window` is null until the first backup completes, when the database
+ * does not support it, or when the plan has no point-in-time recovery.
  */
 export interface DatabasePitrRecord {
   availableOnPlan: boolean | null;

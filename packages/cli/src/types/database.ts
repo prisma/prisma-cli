@@ -111,7 +111,7 @@ export interface DatabaseBackupListResult {
   retentionDays: number | null;
   hasMore: boolean;
   /** Point-in-time recovery: whether the plan includes it and the times
-   *  the data can be restored to (null until the first backup completes). */
+   *  the data can be restored to (null until the first backup completes, or when the database does not support it). */
   pitr: {
     availableOnPlan: boolean | null;
     window: { oldest: string; newest: string } | null;

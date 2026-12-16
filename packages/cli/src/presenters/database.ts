@@ -146,7 +146,8 @@ export interface BackupListJson {
   /** Point-in-time recovery (PITR), when the API reports it: whether the
    *  plan includes it, and the oldest and newest times the database's data
    *  can be restored to. A PITR restore creates a new database. `window` is
-   *  left out until the first backup completes, or when the plan has none. */
+   *  left out until the first backup completes, or when the plan or the
+   *  database has none. */
   pointInTimeRecovery?: {
     availableOnPlan: boolean;
     window?: { oldest: string; newest: string };

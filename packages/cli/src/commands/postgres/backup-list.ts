@@ -32,7 +32,7 @@ function pitrValue(pitr: DatabaseBackupListResult["pitr"]): string | null {
   if (!pitr.availableOnPlan) return "not included in this plan";
   return pitr.window
     ? `${pitr.window.oldest} to ${pitr.window.newest}`
-    : "not yet available; the window opens once the first backup completes";
+    : "not yet available; if this database supports it, the window opens once the first backup completes";
 }
 
 /** How to use point-in-time recovery, said wherever the plan includes it,
@@ -41,7 +41,7 @@ function pitrValue(pitr: DatabaseBackupListResult["pitr"]): string | null {
 function pitrLead(result: DatabaseBackupListResult): string[] {
   if (result.pitr.window === null) {
     return [
-      "The point-in-time recovery window opens once this database's first backup completes. Some older databases do not support point-in-time recovery; the database's \"Point in time\" page in the Console says so.",
+      'If this database supports point-in-time recovery, its window opens once the first backup completes. Some older databases do not; the database\'s "Point in time" page in the Console says which applies.',
     ];
   }
   if (result.backups.length === 0) {
@@ -133,7 +133,7 @@ export const postgresBackupListCommand = defineCommand({
     summary:
       "List a database's backups and the times its data can be restored to",
     description:
-      "Daily backups are created automatically by the platform on plans that keep them; restore one in place with 'postgres backup restore' and a listed backup id. The output also shows the point-in-time recovery window: the oldest and newest times this database's data can be restored to, the newest about 10 minutes ago. A point-in-time restore creates a new database from the Console or the Management API; the window opens once the first backup completes.",
+      "Daily backups are created automatically by the platform on plans that keep them; restore one in place with 'postgres backup restore' and a listed backup id. The output also shows the point-in-time recovery window: the oldest and newest times this database's data can be restored to, the newest about 10 minutes ago. A point-in-time restore creates a new database from the Console or the Management API; for a database that supports it, the window opens once the first backup completes; some older databases do not.",
     examples: [
       "postgres backup list db_123",
       "postgres backup list acme-production --limit 50",

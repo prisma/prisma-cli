@@ -1984,7 +1984,9 @@ describe("prisma postgres backup list", () => {
           | { items: string[] }
           | undefined
       )?.items ?? [];
-    expect(items[0]).toContain("opens once this database's first backup");
+    expect(items[0]).toContain(
+      "If this database supports point-in-time recovery, its window opens",
+    );
     expect(items.join("\n")).not.toContain("window above");
     expect(items.join("\n")).toContain("creates a new database");
   });
