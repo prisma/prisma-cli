@@ -2725,7 +2725,7 @@ describe("suggested commands", () => {
 });
 
 describe("help", () => {
-  it("shows the add example that reads a value from the shell with the bin name once", async () => {
+  it("shows reading a value from the shell without putting it on a command line", async () => {
     const result = await makeCli(variableClient()).run([
       "project",
       "variable",
@@ -2734,9 +2734,9 @@ describe("help", () => {
     ]);
 
     expect(result.stdout).toContain(
-      "$ API_URL=https://api.example prisma-test project variable add API_URL --group production",
+      "$ read -rs API_URL && export API_URL && prisma-test project variable add API_URL --group production",
     );
-    expect(result.stdout).not.toContain("prisma-test API_URL=");
+    expect(result.stdout).not.toContain("API_URL=");
   });
 
   it("says in group create's help that custom groups never apply to production, and which rule wins", async () => {

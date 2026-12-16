@@ -3950,7 +3950,7 @@ describe("the commands the env deprecation warnings suggest", () => {
 });
 
 describe("prisma project env add --help", () => {
-  it("shows the example that reads a value from the shell with the bin name once", async () => {
+  it("shows reading a value from the shell without putting it on a command line", async () => {
     const result = await makeCli(envClient()).run([
       "project",
       "env",
@@ -3959,8 +3959,8 @@ describe("prisma project env add --help", () => {
     ]);
 
     expect(result.stdout).toContain(
-      "$ API_URL=https://api.example prisma-test project env add API_URL --project proj_123 --role preview",
+      "$ read -rs API_URL && export API_URL && prisma-test project env add API_URL --project proj_123 --role preview",
     );
-    expect(result.stdout).not.toContain("prisma-test API_URL=");
+    expect(result.stdout).not.toContain("API_URL=");
   });
 });
