@@ -443,8 +443,8 @@ function alignActions(recovery: {
     {
       kind: "user-choice",
       label: differing.some((copy) => copy.name === COMPOSER_PACKAGE)
-        ? `Update ${CLI_NAME} and Composer together. In package.json, list ${COMPOSER_PACKAGE} and ${CLI_NAME} at exact versions, with a ${CLI_NAME} release that uses that ${COMPOSER_PACKAGE}, and the Prisma ORM packages at the exact version that ${COMPOSER_PACKAGE} release names. Then install.`
-        : `Update ${CLI_NAME} and the project's Prisma packages together. In package.json, give the ${CLI_NAME} line the same kind of version range as the line for the project's database package, such as @prisma/orm-postgres: the same ^ or ~, or an exact version if that line has one. Then update them together, so that both move to releases that match.`,
+        ? `Update ${CLI_NAME} and Composer together. In package.json, list ${COMPOSER_PACKAGE} and ${CLI_NAME} at exact versions, choosing a ${CLI_NAME} release whose dependencies name that ${COMPOSER_PACKAGE} version (npm view ${CLI_NAME}@<version> dependencies shows them), and any Prisma ORM packages the project lists at the exact version that ${COMPOSER_PACKAGE} release names. Then install.`
+        : `Update ${CLI_NAME} and the project's Prisma packages together. In package.json, give the ${CLI_NAME} line the same kind of version range as the line for the project's database package, such as @prisma/orm-postgres: the same ^ or ~, or an exact version if that line has one. Then update them together, so that both move to releases that match; exact lines you change by hand, both to the same release.`,
     },
     {
       kind: "user-choice",

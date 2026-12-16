@@ -28,7 +28,7 @@ app
 
 Per edge:
 
-1. **app → CLI**: the user's ordinary semver choice. The CLI is an application: a given CLI version fully determines its tree, so `npx prisma@<v>` is reproducible.
+1. **app → CLI**: a range the user writes, of the same kind as their database package's line, because `prisma` takes the ORM's major and minor version from release 8.0 ([ADR 0007](0007-no-second-copy-of-a-product.md), Consequences). The CLI is an application: a given CLI version fully determines its tree, so `npx prisma@<v>` is reproducible.
 2. **shell → product CLI packages**: exact pins in `dependencies`. A range here would let the CLI's behaviour change on the registry without a shell release.
 3. **product CLI packages → engine**: an **exact `peerDependency`** (plus a `devDependency` at the same version for the package's own tests). The shell supplies the one engine that satisfies every peer. Peers resolve against the ancestor, so exactly one engine exists in any tree shape npm can assemble, and a version conflict is an **install-time error** rather than a silent second copy.
 4. **product libraries**: no engine relationship of any kind. Applications depend on libraries; only the CLI depends on product CLI packages; product CLI packages reach applications only transitively through the CLI.
@@ -57,7 +57,7 @@ The conformance checkers in both publishing repos are the mechanism, evolved fro
 - *App depends on a product library and the CLI*: the library carries no engine, so no duplication is possible through that route. This case was unsolvable under `dependencies` pinning and is the reason peers plus the split were chosen.
 - *Release skew between the component repos*: an unsatisfied exact peer fails at install/publish-check time instead of shipping a duplicated tree; with the engine versioned independently, skew windows open only when the engine actually changes.
 - *Two CLI versions in one monorepo*: nested and isolated; each tree satisfies its own peers.
-- *CLI ↔ library version skew* (the app's `@prisma/composer` vs the CLI's `composer-cli`): explicitly **not** a duplication problem and not addressed here; it is a compatibility-policy question (support floor or runtime detection) that needs its own owner. Since 2026-11-30 the shell detects it at run time and refuses the command ([ADR 0007](0007-no-second-copy-of-a-product.md)); the policy itself is still unwritten.
+- *CLI ↔ library version skew* (the app's `@prisma/composer` vs the CLI's `composer-cli`): explicitly **not** a duplication problem and not addressed here; it is a compatibility-policy question (support floor or runtime detection) that needs its own owner. Since 2026-11-30 the shell detects it at run time and refuses the command ([ADR 0007](0007-no-second-copy-of-a-product.md)); the policy is recorded in ADR 0007's Consequences and in [versioning](../../oss/versioning.md).
 
 ## Alternatives considered
 
