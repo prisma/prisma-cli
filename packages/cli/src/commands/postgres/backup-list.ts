@@ -7,6 +7,7 @@ import {
   type Presentations,
 } from "@prisma/cli-engine";
 import { ok } from "@prisma/cli-engine/protocol";
+import { Result } from "better-result";
 import { parseBackupLimit } from "../../controllers/database";
 import { serializeDatabaseBackupList } from "../../presenters/database";
 import { outputSchemaFor } from "../../result-schemas";
@@ -154,16 +155,13 @@ export const postgresBackupListCommand = defineCommand({
     });
     // The daily backups are listed even when the point-in-time recovery
     // window cannot be read; the window is then reported as unknown.
-    let pitr: DatabaseBackupListResult["pitr"];
-    try {
-      pitr = {
-        ...(await provider.getPitrWindow(database.id, { signal: ctx.signal })),
-        readFailed: false,
-      };
-    } catch (error) {
-      if (ctx.signal?.aborted) throw error;
-      pitr = { availableOnPlan: null, window: null, readFailed: true };
-    }
+    const read = await Result.tryPromise(() =>
+      provider.getPitrWindow(database.id, { signal: ctx.signal }),
+    );
+    if (read.isErr() && ctx.signal?.aborted) throw read.error.cause;
+    const pitr: DatabaseBackupListResult["pitr"] = read.isOk()
+      ? { ...read.value, readFailed: false }
+      : { availableOnPlan: null, window: null, readFailed: true };
 
     const result: DatabaseBackupListResult = {
       projectId,
