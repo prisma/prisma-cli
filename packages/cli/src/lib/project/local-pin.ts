@@ -4,7 +4,7 @@ import path from "node:path";
 
 import { Result, TaggedError, UnhandledException } from "better-result";
 
-import { findNearestPrismaDir } from "./prisma-dir";
+import { findNearestPrismaFile } from "./prisma-dir";
 
 export const LOCAL_RESOLUTION_PIN_RELATIVE_PATH = ".prisma/local.json";
 
@@ -14,7 +14,7 @@ export interface LocalResolutionPin {
 }
 
 /** `directory` is where the pin was found — the nearest ancestor with a
- *  `.prisma/` directory, which may be above cwd. */
+ *  `.prisma/local.json`, which may be above cwd. */
 export type LocalResolutionPinReadResult =
   | { kind: "missing" }
   | { kind: "present"; pin: LocalResolutionPin; directory: string };
@@ -167,9 +167,8 @@ export type LocalResolutionPinGitignoreUpdateError =
   | LocalResolutionPinGitignoreUpdateAbortedError
   | LocalResolutionPinGitignoreUpdateFailedError;
 
-/** Reads the pin at the nearest ancestor with a `.prisma/` directory;
- *  without one anywhere up the tree, reads at cwd and finds nothing.
- *  Writes never walk — only discovery does. */
+/** Reads the pin at the nearest ancestor that has one. Writes never
+ *  walk — only discovery does. */
 export async function readLocalResolutionPin(
   cwd: string,
   signal?: AbortSignal,
@@ -177,7 +176,7 @@ export async function readLocalResolutionPin(
   return Result.gen(async function* () {
     yield* ensureLocalResolutionPinReadNotAborted(signal);
 
-    const directory = (await findNearestPrismaDir(cwd)) ?? cwd;
+    const directory = (await findNearestPrismaFile(cwd, "local.json")) ?? cwd;
     const file = yield* Result.await(
       readLocalResolutionPinFile(directory, signal),
     );

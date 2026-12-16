@@ -105,14 +105,31 @@ describe("readLocalResolutionPin discovery", () => {
     expect(result.unwrap()).toEqual({ kind: "missing" });
   });
 
-  it("stops at a nearer .prisma directory that has no pin file", async () => {
+  it("walks past a nearer .prisma directory that has no pin file", async () => {
     const root = await createTempDir();
     const nested = path.join(root, "apps", "api");
-    await mkdir(path.join(nested, ".prisma"), { recursive: true });
+    await mkdir(path.join(nested, ".prisma", "cli"), { recursive: true });
+    await writeFile(path.join(nested, ".prisma", "skills.json"), "{}", "utf8");
     await writePin(root, { workspaceId: "ws-root", projectId: "prj-root" });
 
     const result = await readLocalResolutionPin(nested);
-    expect(result.unwrap()).toEqual({ kind: "missing" });
+    expect(result.unwrap()).toEqual({
+      kind: "present",
+      pin: { workspaceId: "ws-root", projectId: "prj-root" },
+      directory: root,
+    });
+  });
+
+  it("ignores a local.json that is a directory", async () => {
+    const root = await createTempDir();
+    const nested = path.join(root, "apps", "api");
+    await mkdir(path.join(nested, ".prisma", "local.json"), {
+      recursive: true,
+    });
+    await writePin(root, { workspaceId: "ws-root", projectId: "prj-root" });
+
+    const result = await readLocalResolutionPin(nested);
+    expect(result.unwrap()).toMatchObject({ kind: "present", directory: root });
   });
 });
 

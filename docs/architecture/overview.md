@@ -50,7 +50,7 @@ implementation.
 
 Local state boundaries are also explicit:
 
-- `.prisma/local.json` stores the linked project ID (a gitignored local pin, not a committed config file).
+- `.prisma/local.json` stores the linked project ID (a gitignored local pin, not a committed config file). Commands find it by walking up from the current directory to the nearest `.prisma/local.json`, so a link covers every directory below it; a `.prisma/` directory without that file, such as one holding only CLI state or a deploy copy, does not stop the walk.
 - `.prisma/skills.json` stores whether the agent-skills staleness check is silenced for this project (written by `skills sync --disable`).
 - Active branch and app selection are local CLI state.
 - Secret values must not be printed in human output or structured output.
