@@ -222,6 +222,10 @@ describeCommand("postgres backup list", () => {
     const listed = run.envelope.result as {
       readonly items: readonly unknown[];
       readonly count: number;
+      readonly pointInTimeRecovery?: {
+        readonly availableOnPlan: boolean;
+        readonly window?: { readonly oldest: string; readonly newest: string };
+      };
     };
 
     // A database minutes old has no backups yet, so this asserts the
@@ -229,6 +233,15 @@ describeCommand("postgres backup list", () => {
     // list. The count and the rows still have to agree.
     expect(Array.isArray(listed.items)).toBe(true);
     expect(listed.count).toBe(listed.items.length);
+    // Point-in-time recovery is on every plan. The window opens once the
+    // first backup completes, so a minutes-old database may not have one.
+    expect(listed.pointInTimeRecovery?.availableOnPlan).toBe(true);
+    const window = listed.pointInTimeRecovery?.window;
+    expect(
+      window === undefined ||
+        (typeof window.oldest === "string" &&
+          typeof window.newest === "string"),
+    ).toBe(true);
   });
 });
 

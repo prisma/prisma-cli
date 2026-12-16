@@ -211,6 +211,7 @@ The `result` a command prints. A concept with a name here keeps that name in eve
 | `restoredFrom{database{id}, backup{id}}` | The database and backup a restore read: `restoredFrom{database{id}, backup{id}}` | `postgres backup restore` |
 | `backupType`, `size` | A backup's kind (the Management API's set) and its size in bytes | `postgres backup list` items |
 | `retentionDays` | How many days backups are kept | `postgres backup list` |
+| `pointInTimeRecovery{availableOnPlan, window{oldest, newest}}` | Point-in-time recovery: whether the plan includes it, and the oldest and newest times the database's data can be restored to into a new database. `window` is left out until the first backup completes, or when the database does not support it | `postgres backup list` |
 | `period{start, end}`, `metrics{operations{used, unit}, storage{used, unit}}`, `generatedAt` | A usage report's window (`start`, `end`), its measurements (`operations` and `storage`, each `used` and `unit`) and when it was made | `postgres usage` |
 | `bucket` | A bucket: `id`, `name`, `status`, `branch`, `createdAt` | `bucket` commands |
 | `key{id, name, role, valueHint, createdAt}` | A bucket access key: `id`, `name`, `role`, `valueHint`, `createdAt` | `bucket key` commands |

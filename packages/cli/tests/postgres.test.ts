@@ -1774,6 +1774,16 @@ const BACKUP_BODY = {
   pagination: { hasMore: false },
 };
 
+const PITR_BODY = {
+  data: {
+    window: {
+      oldest: "2026-06-01T00:00:00.000Z",
+      newest: "2026-06-02T11:50:00.000Z",
+    },
+  },
+  meta: { backupRetentionDays: 7, availableOnPlan: true },
+};
+
 describe("prisma postgres backup list", () => {
   it("lists the backups with sizes and retention", async () => {
     const result = await makeCli(
@@ -1844,6 +1854,206 @@ describe("prisma postgres backup list", () => {
       status: "info",
       text: "No backups found.",
     });
+  });
+
+  it("shows the point-in-time recovery window beside the backups", async () => {
+    const result = await makeCli(
+      postgresClient({
+        routes: {
+          "GET /v1/databases/{databaseId}/backups": () => ({
+            data: BACKUP_BODY,
+          }),
+          "GET /v1/databases/{databaseId}/backups/pitr": () => ({
+            data: PITR_BODY,
+          }),
+        },
+      }),
+    ).run(["postgres", "backup", "list", "db_1"], {
+      cwd: await pinnedCwd(),
+      isTty: { stdout: true },
+    });
+
+    expect(result.exitCode).toBe(0);
+    expect(
+      blocks(result.presented).find((block) => block.kind === "fields"),
+    ).toEqual({
+      kind: "fields",
+      rows: [
+        { label: "database", value: "acme-production" },
+        { label: "retention", value: "7 days" },
+        {
+          label: "point-in-time recovery",
+          value: "2026-06-01T00:00:00.000Z to 2026-06-02T11:50:00.000Z",
+        },
+      ],
+    });
+    const guidance = blocks(result.presented).find(
+      (block) => block.kind === "list",
+    ) as { items: string[] } | undefined;
+    expect(guidance?.items[0]).toContain(
+      "A point-in-time restore creates a new database",
+    );
+    expect(guidance?.items.join("\n")).toContain('source of type "pitr"');
+  });
+
+  it("points a plan without daily backups at point-in-time recovery", async () => {
+    const result = await makeCli(
+      postgresClient({
+        routes: {
+          "GET /v1/databases/{databaseId}/backups": () => ({
+            data: {
+              data: [],
+              meta: { backupRetentionDays: 0 },
+              pagination: { hasMore: false },
+            },
+          }),
+          "GET /v1/databases/{databaseId}/backups/pitr": () => ({
+            data: {
+              ...PITR_BODY,
+              meta: { backupRetentionDays: 0, availableOnPlan: true },
+            },
+          }),
+        },
+      }),
+    ).run(["postgres", "backup", "list", "db_1"], {
+      cwd: await pinnedCwd(),
+      isTty: { stdout: true },
+    });
+
+    expect(result.exitCode).toBe(0);
+    const guidance = blocks(result.presented).find(
+      (block) => block.kind === "list",
+    ) as { items: string[] } | undefined;
+    expect(guidance?.items[0]).toContain(
+      "No daily backups does not mean nothing can be restored",
+    );
+    expect(guidance?.items.at(-1)).toContain(
+      "https://www.prisma.io/docs/postgres/database/point-in-time-recovery",
+    );
+  });
+
+  it("says when the point-in-time recovery window has not opened yet", async () => {
+    const result = await makeCli(
+      postgresClient({
+        routes: {
+          "GET /v1/databases/{databaseId}/backups": () => ({
+            data: { data: [], meta: {}, pagination: { hasMore: false } },
+          }),
+          "GET /v1/databases/{databaseId}/backups/pitr": () => ({
+            data: { ...PITR_BODY, data: { window: null } },
+          }),
+        },
+      }),
+    ).run(["postgres", "backup", "list", "db_1", "--json"], {
+      cwd: await pinnedCwd(),
+    });
+
+    expect(result.exitCode).toBe(0);
+    expect(result.envelope).toMatchObject({
+      ok: true,
+      result: { pointInTimeRecovery: { availableOnPlan: true } },
+    });
+    // The printed result leaves the absent window out rather than
+    // writing null, and matches the command's schema.
+    expect(printedResult(result.stdout).pointInTimeRecovery).toEqual({
+      availableOnPlan: true,
+    });
+  });
+
+  it("does not point at a window that has not opened yet", async () => {
+    const result = await makeCli(
+      postgresClient({
+        routes: {
+          "GET /v1/databases/{databaseId}/backups": () => ({
+            data: { data: [], meta: {}, pagination: { hasMore: false } },
+          }),
+          "GET /v1/databases/{databaseId}/backups/pitr": () => ({
+            data: { ...PITR_BODY, data: { window: null } },
+          }),
+        },
+      }),
+    ).run(["postgres", "backup", "list", "db_1"], {
+      cwd: await pinnedCwd(),
+      isTty: { stdout: true },
+    });
+
+    expect(result.exitCode).toBe(0);
+    const items =
+      (
+        blocks(result.presented).find((block) => block.kind === "list") as
+          | { items: string[] }
+          | undefined
+      )?.items ?? [];
+    expect(items[0]).toContain(
+      "If this database supports point-in-time recovery, its window opens",
+    );
+    expect(items.join("\n")).not.toContain("window above");
+    expect(items.join("\n")).toContain("creates a new database");
+  });
+
+  it("still lists backups when the window cannot be read", async () => {
+    const result = await makeCli(
+      postgresClient({
+        routes: {
+          "GET /v1/databases/{databaseId}/backups": () => ({
+            data: BACKUP_BODY,
+          }),
+          "GET /v1/databases/{databaseId}/backups/pitr": () => apiFailure(500),
+        },
+      }),
+    ).run(["postgres", "backup", "list", "db_1"], {
+      cwd: await pinnedCwd(),
+      isTty: { stdout: true },
+    });
+
+    expect(result.exitCode).toBe(0);
+    expect(
+      blocks(result.presented).some((block) => block.kind === "table"),
+    ).toBe(true);
+    expect(
+      blocks(result.presented).find((block) => block.kind === "fields"),
+    ).toMatchObject({
+      rows: expect.arrayContaining([
+        {
+          label: "point-in-time recovery",
+          value: "unknown; the window could not be read",
+        },
+      ]),
+    });
+  });
+
+  it("gives no point-in-time recovery guidance when the plan has none", async () => {
+    const result = await makeCli(
+      postgresClient({
+        routes: {
+          "GET /v1/databases/{databaseId}/backups": () => ({
+            data: { data: [], meta: {}, pagination: { hasMore: false } },
+          }),
+          "GET /v1/databases/{databaseId}/backups/pitr": () => ({
+            data: {
+              data: { window: null },
+              meta: { backupRetentionDays: 0, availableOnPlan: false },
+            },
+          }),
+        },
+      }),
+    ).run(["postgres", "backup", "list", "db_1"], {
+      cwd: await pinnedCwd(),
+      isTty: { stdout: true },
+    });
+
+    expect(
+      blocks(result.presented).find((block) => block.kind === "fields"),
+    ).toEqual({
+      kind: "fields",
+      rows: [
+        { label: "database", value: "acme-production" },
+        { label: "point-in-time recovery", value: "not included in this plan" },
+      ],
+    });
+    expect(
+      blocks(result.presented).some((block) => block.kind === "list"),
+    ).toBe(false);
   });
 
   it("says when more backups exist", async () => {
@@ -1931,6 +2141,9 @@ describe("prisma postgres backup list", () => {
           "GET /v1/databases/{databaseId}/backups": () => ({
             data: BACKUP_BODY,
           }),
+          "GET /v1/databases/{databaseId}/backups/pitr": () => ({
+            data: PITR_BODY,
+          }),
         },
       }),
     ).run(["postgres", "backup", "list", "db_1", "--json"], {
@@ -1953,6 +2166,13 @@ describe("prisma postgres backup list", () => {
         count: 2,
         retentionDays: 7,
         hasMore: false,
+        pointInTimeRecovery: {
+          availableOnPlan: true,
+          window: {
+            oldest: "2026-06-01T00:00:00.000Z",
+            newest: "2026-06-02T11:50:00.000Z",
+          },
+        },
       },
     });
   });
