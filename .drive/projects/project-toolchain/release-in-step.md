@@ -89,4 +89,4 @@ Part 1 was the larger decision: without it, no timing fixes the `^` and Composer
 - prisma-cli: `bump-version` and `update-product-versions.mjs` compute the version from the ORM pin; a release check on major and minor; a promote run for the three; docs.
 - prisma/orm and prisma/composer: their `promote.yml` callable from that run; the ORM's versioning doc and `prisma orm init` write the `prisma` line (slice 7a); Composer's docs say a Composer application lists `prisma` exactly.
 - prisma/web: the versioning policy page.
-- Slice 7c's error advice says the same: prisma/prisma-cli#PRNUM_C.
+- Slice 7c's error advice says the same: prisma/prisma-cli#468.
