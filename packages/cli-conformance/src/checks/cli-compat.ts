@@ -36,6 +36,8 @@ export interface ListedFlag {
   readonly repeated: boolean;
   readonly negatable: boolean;
   readonly maturity: Maturity;
+  /** Absent from command lists of engines before it was listed. */
+  readonly printsDocument?: boolean;
 }
 
 export interface ListedPositional {
@@ -105,6 +107,7 @@ const BREAKING_KINDS = [
   "flag-arity-changed",
   "flag-no-longer-repeatable",
   "flag-no-longer-negatable",
+  "flag-prints-document-changed",
   "positional-removed",
   "positional-moved",
   "positional-made-required",
@@ -643,8 +646,29 @@ function compareFlag(oldFlag: ListedFlag, newFlag: ListedFlag): Change[] {
       summary: `its --no- form was removed`,
     });
   }
+  changes.push(...compareFlagDocument(oldFlag, newFlag));
   changes.push(...compareMaturity(oldFlag.maturity, newFlag.maturity, at));
   return changes;
+}
+
+function compareFlagDocument(
+  oldFlag: ListedFlag,
+  newFlag: ListedFlag,
+): Change[] {
+  const before = oldFlag.printsDocument;
+  const after = newFlag.printsDocument ?? false;
+  if (before === undefined || before === after) {
+    return [];
+  }
+  return [
+    {
+      kind: "flag-prints-document-changed",
+      at: oldFlag.name,
+      summary: "whether giving it prints a document changed",
+      old: before,
+      new: after,
+    },
+  ];
 }
 
 function compareFlagValues(oldFlag: ListedFlag, newFlag: ListedFlag): Change[] {

@@ -121,7 +121,7 @@ The `result` of `prisma --help --json`.
 | `promisedEvents` | The event kinds a streaming command promises to print before it ends, such as `["endpoint"]` for `auth login`. Always present, `[]` when it promises none. Removing a kind is breaking | Command |
 | `runsUntilStopped` | Runs until a signal stops it; being stopped is its normal end | Command |
 | `maySpawn` | May start a child process | Command |
-| `printsDocument` | Prints a document raw on stdout rather than data lines | Command |
+| `printsDocument` | Prints a document raw on stdout rather than data lines; on a flag, giving the flag makes the command print one | Command, flag |
 | `takesSharedFlags` | Takes the `sharedFlags`. `false` for a server command | Command |
 | `outputSchema` | The JSON Schema file of the command's result, as the owning package exports it, such as `@prisma/orm-toolchain/cli/orm-init-output.schema.json`. The file is named after the command's whole path, joined by hyphens, so `orm init` and `db init` cannot clash | Command, when declared |
 | `flags` | The command's own flags | Command |
@@ -215,6 +215,7 @@ The `result` a command prints. A concept with a name here keeps that name in eve
 | `restoredFrom{database{id}, backup{id}}` | The database and backup a restore read: `restoredFrom{database{id}, backup{id}}` | `postgres backup restore` |
 | `backupType`, `size` | A backup's kind (the Management API's set) and its size in bytes | `postgres backup list` items |
 | `retentionDays` | How many days backups are kept | `postgres backup list` |
+| `pointInTimeRecovery{availableOnPlan, window{oldest, newest}}` | Point-in-time recovery: whether the plan includes it, and the oldest and newest times the database's data can be restored to into a new database. `window` is left out until the first backup completes, or when the database does not support it | `postgres backup list` |
 | `period{start, end}`, `metrics{operations{used, unit}, storage{used, unit}}`, `generatedAt` | A usage report's window (`start`, `end`), its measurements (`operations` and `storage`, each `used` and `unit`) and when it was made | `postgres usage` |
 | `bucket` | A bucket: `id`, `name`, `status`, `branch`, `createdAt` | `bucket` commands |
 | `key{id, name, role, valueHint, createdAt}` | A bucket access key: `id`, `name`, `role`, `valueHint`, `createdAt` | `bucket key` commands |

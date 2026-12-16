@@ -316,9 +316,9 @@ export const cliGroups: Readonly<
   },
   "postgres backup": {
     brief:
-      "Inspect and restore database backups. The platform takes them automatically",
+      "Inspect and restore database backups, and see the point-in-time recovery window. The platform takes backups automatically",
     description:
-      "The platform takes backups automatically; there is no backup-create command. Restore replaces a database's current state with a backup's contents after exact confirmation of the database's id, or its address when you name it by one.",
+      "The platform takes backups automatically; there is no backup-create command. There are two ways to recover data. Point-in-time recovery, included in every plan, restores the data as of a chosen time into a new database and leaves the original unchanged; 'backup list' shows the window of times you can choose, and the restore runs from the Console or the Management API. Daily backups, on plans that keep them, restore in place: 'backup restore' replaces a database's current state with a backup's contents after exact confirmation of the database's id, or its address when you name it by one.",
   },
   "postgres connection": {
     brief:

@@ -143,6 +143,15 @@ export interface BackupListJson {
   /** How many days backups are kept, when the API reports it. */
   retentionDays?: number;
   hasMore: boolean;
+  /** Point-in-time recovery (PITR), when the API reports it: whether the
+   *  plan includes it, and the oldest and newest times the database's data
+   *  can be restored to. A PITR restore creates a new database. `window` is
+   *  left out until the first backup completes, or when the plan or the
+   *  database has none. */
+  pointInTimeRecovery?: {
+    availableOnPlan: boolean;
+    window?: { oldest: string; newest: string };
+  };
 }
 
 function present<T>(value: T | null | undefined): T | undefined {
@@ -310,5 +319,12 @@ export function serializeDatabaseBackupList(
     count: result.backups.length,
     retentionDays: present(result.retentionDays),
     hasMore: result.hasMore,
+    pointInTimeRecovery:
+      result.pitr.availableOnPlan === null
+        ? undefined
+        : {
+            availableOnPlan: result.pitr.availableOnPlan,
+            window: present(result.pitr.window),
+          },
   };
 }

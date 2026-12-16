@@ -64,6 +64,7 @@ const print = defineCommand({
 const dev = defineSessionCommand({
   help: { summary: "Run the dev server" },
   maySpawn: true,
+  outputSchema: "@prisma/composer-cli/cli/dev-output.schema.json",
   handler: async () => ok(undefined),
 });
 
@@ -161,6 +162,7 @@ describe("--help --json", () => {
           repeated: false,
           negatable: false,
           maturity: "ga",
+          printsDocument: false,
         },
         {
           name: "--schema",
@@ -170,6 +172,7 @@ describe("--help --json", () => {
           repeated: false,
           negatable: false,
           maturity: "ga",
+          printsDocument: false,
         },
         {
           name: "--mode",
@@ -181,6 +184,7 @@ describe("--help --json", () => {
           repeated: false,
           negatable: false,
           maturity: "preview",
+          printsDocument: false,
         },
         {
           name: "--tag",
@@ -190,6 +194,7 @@ describe("--help --json", () => {
           repeated: true,
           negatable: false,
           maturity: "ga",
+          printsDocument: false,
         },
         {
           name: "--limit",
@@ -200,6 +205,7 @@ describe("--help --json", () => {
           repeated: false,
           negatable: false,
           maturity: "ga",
+          printsDocument: false,
         },
         {
           name: "--prompt",
@@ -209,6 +215,7 @@ describe("--help --json", () => {
           repeated: false,
           negatable: true,
           maturity: "ga",
+          printsDocument: false,
         },
         {
           name: "--delete",
@@ -219,6 +226,7 @@ describe("--help --json", () => {
           repeated: true,
           negatable: false,
           maturity: "ga",
+          printsDocument: false,
         },
       ],
       positionals: [
@@ -252,6 +260,7 @@ describe("--help --json", () => {
       runsUntilStopped: true,
       maySpawn: true,
       takesSharedFlags: true,
+      outputSchema: "@prisma/composer-cli/cli/dev-output.schema.json",
     });
     expect(byId("lsp")).toMatchObject({
       kind: "server",
@@ -428,4 +437,28 @@ describe("promised events", () => {
       promisedEvents: [],
     });
   });
+});
+
+test("a flag that makes the command print a document says so", async () => {
+  const graph = defineCommand({
+    help: { summary: "Show the graph" },
+    args: {
+      flags: {
+        dot: flag.boolean({ brief: "Print DOT", printsDocument: true }),
+      },
+    },
+    handler: async (_args, ctx) => ok(ctx.present({ data: {} }, present)),
+  });
+  const result = list(
+    await createTestCli({ commands: { graph } }).run(["--help", "--json"]),
+  );
+
+  const [command] = result.commands;
+  expect(command?.printsDocument).toBe(false);
+  expect(command?.flags).toEqual([
+    expect.objectContaining({ name: "--dot", printsDocument: true }),
+  ]);
+  expect(
+    result.sharedFlags.every((shared) => shared.printsDocument === false),
+  ).toBe(true);
 });

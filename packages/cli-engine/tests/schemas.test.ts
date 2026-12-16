@@ -257,6 +257,7 @@ describe("open sets", () => {
               repeated: false,
               negatable: false,
               maturity: "ga",
+              printsDocument: false,
             },
           ],
           positionals: [

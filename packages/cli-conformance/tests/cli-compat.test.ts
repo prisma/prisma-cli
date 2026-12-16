@@ -292,6 +292,25 @@ describe("flags", () => {
     ]);
   });
 
+  test("a flag that starts or stops printing a document breaks", () => {
+    expect(
+      flags(
+        [flag({ printsDocument: false })],
+        [flag({ printsDocument: true })],
+      ),
+    ).toEqual(["breaking flag-prints-document-changed --force"]);
+    expect(
+      flags(
+        [flag({ printsDocument: true })],
+        [flag({ printsDocument: false })],
+      ),
+    ).toEqual(["breaking flag-prints-document-changed --force"]);
+  });
+
+  test("a last release that did not list it compares nothing", () => {
+    expect(flags([flag()], [flag({ printsDocument: true })])).toEqual([]);
+  });
+
   test("lowering a GA flag's level breaks", () => {
     expect(flags([flag()], [flag({ maturity: "rc" })])).toEqual([
       "breaking maturity-lowered --force",

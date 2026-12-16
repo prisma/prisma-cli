@@ -35,7 +35,7 @@ export interface CommandListEntry {
    *  promises none. */
   readonly promisedEvents: readonly string[];
   /** The JSON Schema file of the result, as its package exports it,
-   *  when declared. */
+   *  when declared. A server command has none. */
   readonly outputSchema?: string;
   readonly flags: readonly CommandListFlag[];
   readonly positionals: readonly CommandListPositional[];
@@ -60,6 +60,8 @@ export interface CommandListFlag {
   /** Takes a `--no-` form. */
   readonly negatable: boolean;
   readonly maturity: Maturity;
+  /** Giving the flag makes the command print a document. */
+  readonly printsDocument: boolean;
 }
 
 export interface CommandListPositional {

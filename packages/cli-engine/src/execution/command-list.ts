@@ -58,6 +58,8 @@ const KINDS = {
 
 function commandEntry(path: string, def: AnyCommand): CommandListEntry {
   const result = def.kind === "result-command" ? def : undefined;
+  const outputSchema =
+    def.kind === "server-command" ? undefined : def.outputSchema;
   const promised =
     def.kind === "server-command" ? [] : (def.promisedEvents ?? []);
   return {
@@ -76,9 +78,7 @@ function commandEntry(path: string, def: AnyCommand): CommandListEntry {
     printsDocument: def.printsDocument === true,
     takesSharedFlags: def.kind !== "server-command",
     promisedEvents: [...promised],
-    ...(result?.outputSchema === undefined
-      ? {}
-      : { outputSchema: result.outputSchema }),
+    ...(outputSchema === undefined ? {} : { outputSchema }),
     flags: [
       ...Object.entries(def.args.flags).map(([key, flagSpec]) =>
         declaredFlag(key, flagRuntime(flagSpec)),
@@ -93,6 +93,7 @@ function commandEntry(path: string, def: AnyCommand): CommandListEntry {
           repeated: true,
           negatable: false,
           maturity: "ga",
+          printsDocument: false,
         }),
       ),
     ],
@@ -139,6 +140,7 @@ function declaredFlag(key: string, runtime: FlagRuntimeSpec): CommandListFlag {
     repeated: runtime.type === "repeated",
     negatable: runtime.type === "optionalBoolean",
     maturity: runtime.maturity ?? "ga",
+    printsDocument: runtime.printsDocument === true,
   };
 }
 
@@ -192,6 +194,7 @@ function sharedFlags(): readonly CommandListFlag[] {
         negatable:
           parameter.kind === "boolean" && parameter.withNegated === true,
         maturity: "ga",
+        printsDocument: false,
       };
     },
   );
@@ -209,6 +212,7 @@ function sharedFlags(): readonly CommandListFlag[] {
     repeated: false,
     negatable: false,
     maturity: "ga",
+    printsDocument: false,
   });
   return [
     ...declared,
