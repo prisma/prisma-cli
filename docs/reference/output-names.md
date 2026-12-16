@@ -206,7 +206,7 @@ The `result` a command prints. A concept with a name here keeps that name in eve
 | `database` | A Postgres database: `id`, `name`, `branch`, `region`, `status`, `isDefault`, `createdAt` | `postgres` commands |
 | `isDefault` | Whether a database is its project's default | Databases |
 | `connection`, `connections` | A database connection: `id`, `name`, `createdAt` | `postgres` commands |
-| `connectionString` | A Prisma Postgres database's credentials, as the URL a client connects with. Shown once | `postgres create`, `connection create`, `connection rotate` |
+| `connectionString` | A Prisma Postgres database's credentials, as the URL a client connects with: through the connection pooler when the API gives a pooled URL. Shown once | `postgres create`, `connection create`, `connection rotate` |
 | `directConnectionString` | The same credentials as a URL that skips the connection pooler, for tools that need their own session such as `pg_dump` and `pg_restore`. Left out when the API gives no separate direct URL. Shown once | `postgres create`, `connection create`, `connection rotate` |
 | `restoredFrom` | The database and backup a restore read | `postgres backup restore` |
 | `backupType`, `size` | A backup's kind (the Management API's set) and its size in bytes | `postgres backup list` items |

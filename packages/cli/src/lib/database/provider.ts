@@ -37,16 +37,12 @@ export interface DatabaseCreateRecord {
   database: DatabaseSummary;
   connection: DatabaseConnectionSummary;
   connectionString: string;
-  /** The URL that bypasses the connection pooler, when the API gave one
-   *  that differs from `connectionString`. */
   directConnectionString?: string;
 }
 
 export interface DatabaseConnectionCreateRecord {
   connection: DatabaseConnectionSummary;
   connectionString: string;
-  /** The URL that bypasses the connection pooler, when the API gave one
-   *  that differs from `connectionString`. */
   directConnectionString?: string;
 }
 
@@ -82,8 +78,6 @@ export interface DatabaseConnectionRotateRecord {
   connection: DatabaseConnectionSummary;
   database: { id: string; name: string } | null;
   connectionString: string;
-  /** The URL that bypasses the connection pooler, when the API gave one
-   *  that differs from `connectionString`. */
   directConnectionString?: string;
 }
 
@@ -679,12 +673,16 @@ function extractConnectionString(
   );
 }
 
+/** Only beside a pooled URL: the card calls the other URL the pooled one. */
 function extractDirectConnectionString(
   connection: RawDatabaseConnectionRecord,
   connectionString: string,
 ): string | undefined {
   const direct = connection.endpoints?.direct?.connectionString;
-  return direct && direct !== connectionString ? direct : undefined;
+  const pooled = connection.endpoints?.pooled?.connectionString;
+  return pooled === connectionString && direct && direct !== pooled
+    ? direct
+    : undefined;
 }
 
 /** Absence is carried, not filled in. A `0` here reached the card, the

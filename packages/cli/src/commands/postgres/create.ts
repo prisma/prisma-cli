@@ -31,7 +31,7 @@ export const postgresCreateCommand = defineCommand({
     summary:
       "Create a Prisma Postgres database and print its one-time connection URL",
     description:
-      "Creates a database in a Branch of the project and prints its connection URL exactly once; store it now, nothing prints it again. Mint further URLs for other consumers with 'postgres connection create'.",
+      "Creates a database in a Branch of the project and prints its connection URL exactly once; store it now, nothing prints it again. Mint further URLs for other consumers with 'postgres connection create'. stdout gets the pooled URL your app connects with; the human output on stderr and --json (directConnectionString) also give a direct URL that skips the pooler, for pg_dump and pg_restore.",
     examples: [
       "postgres create my-db",
       "postgres create my-db --branch feature/foo --region eu-central-1",

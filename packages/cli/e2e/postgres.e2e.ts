@@ -59,9 +59,15 @@ describeCommand("postgres create", () => {
     const created = run.envelope.result as {
       readonly project: { readonly id: string };
       readonly database: DatabaseRow;
+      readonly connectionString: string;
+      readonly directConnectionString: string;
     };
 
     expect(created.project.id).toBe(scratch.project().id);
+    // Shape only — the values are live credentials and are never printed.
+    expect(created.connectionString).toMatch(POSTGRES_URL);
+    expect(created.directConnectionString).toMatch(POSTGRES_URL);
+    expect(created.directConnectionString).not.toBe(created.connectionString);
     expect(created.database.id).toMatch(DATABASE_ID);
     expect(created.database.name).toBe(name);
     expect(created.database.status).toBe("ready");

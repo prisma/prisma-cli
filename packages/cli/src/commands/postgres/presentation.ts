@@ -110,34 +110,26 @@ export function secretBlocks(
   headline: string,
   secret: { connectionString: string; directConnectionString?: string },
 ): Block[] {
-  const { connectionString, directConnectionString } = secret;
-  if (directConnectionString === undefined) {
-    return [
-      { kind: "summary", status: "ok", text: headline },
-      {
-        kind: "list",
-        items: ["The connection URL below is shown once, so save it now."],
-      },
-      {
-        kind: "fields",
-        rows: [{ label: "connection URL", value: connectionString }],
-      },
-    ];
-  }
+  const { connectionString, directConnectionString: direct } = secret;
   return [
     { kind: "summary", status: "ok", text: headline },
     {
       kind: "list",
-      items: [
-        "The connection URLs below are shown once, so save them now.",
-        "Your app connects through the connection pooler with the first. The direct URL skips the pooler; use it for tools that need their own session, such as pg_dump and pg_restore.",
-      ],
+      items:
+        direct === undefined
+          ? ["The connection URL below is shown once, so save it now."]
+          : [
+              "The connection URLs below are shown once, so save them now.",
+              "Your app connects through the connection pooler with the first. The direct URL skips the pooler; use it for tools that need their own session, such as pg_dump and pg_restore.",
+            ],
     },
     {
       kind: "fields",
       rows: [
         { label: "connection URL", value: connectionString },
-        { label: "direct connection URL", value: directConnectionString },
+        ...(direct === undefined
+          ? []
+          : [{ label: "direct connection URL", value: direct }]),
       ],
     },
   ];

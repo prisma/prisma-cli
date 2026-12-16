@@ -335,6 +335,7 @@ Rules:
 - `--quiet` suppresses successful human stderr output and still writes the raw secret to stdout
 - list and show commands must never print or return secret values
 - in `--json`, include the secret exactly once in the result object
+- when one credential comes as two URLs, such as a Prisma Postgres connection's pooled and direct URLs, stdout gets the one an app connects with, and the card and `--json` show both, each once
 
 ### Shared Patterns
 
