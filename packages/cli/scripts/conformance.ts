@@ -134,6 +134,16 @@ async function tarball(): Promise<readonly Finding[]> {
             "the pull request that pins composer-cli and orm-toolchain releases peering 0.12.0 merges",
         },
         {
+          familyPackage: "@prisma/composer-cli",
+          familyPin: "0.11.0",
+          shellPin: "0.12.0",
+          channel: "dev",
+          reason:
+            "composer-cli's dev builds after prisma/composer#519 peer 0.11.0",
+          removeWhen:
+            "the pull request that pins composer-cli and orm-toolchain releases peering 0.12.0 merges",
+        },
+        {
           familyPackage: "@prisma/orm-toolchain",
           familyPin: "0.10.4",
           shellPin: "0.12.0",
