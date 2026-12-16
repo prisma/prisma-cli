@@ -403,7 +403,7 @@ function nextActions(
       return [
         {
           kind: "user-choice",
-          label: `Install ${CLI_NAME} in the project, listed with the same kind of version range as the project's database package, such as @prisma/orm-postgres, so that the two move together. Then run the project's own ${CLI_NAME} from the project's directory. If that one is refused too, its error names the versions to change.`,
+          label: `Install ${CLI_NAME} in the project, with the same kind of version range (^, ~ or an exact version) as the project's database package, such as @prisma/orm-postgres, so that the two move together. Then run the project's own ${CLI_NAME} from the project's directory. If that one is refused too, its error names the versions to change.`,
         },
       ];
     case "align-versions":
@@ -440,7 +440,7 @@ function alignActions(recovery: {
   return [
     {
       kind: "user-choice",
-      label: `Update ${CLI_NAME} and the project's Prisma packages together. List ${CLI_NAME} in package.json with the same kind of version range as the project's database package, such as @prisma/orm-postgres: a caret (^) for a GA database, a tilde (~) below GA. Then update them together, so that both move to releases that match.`,
+      label: `Update ${CLI_NAME} and the project's Prisma packages together. In package.json, give the ${CLI_NAME} line the same kind of version range as the line for the project's database package, such as @prisma/orm-postgres: the same ^ or ~, or an exact version if that line has one. Then update them together, so that both move to releases that match.`,
     },
     {
       kind: "user-choice",
