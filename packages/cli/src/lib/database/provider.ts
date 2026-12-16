@@ -66,6 +66,17 @@ export interface DatabaseBackupListRecord {
   hasMore: boolean;
 }
 
+/**
+ * Point-in-time recovery: the times a database's data can be restored
+ * to, into a new database. `availableOnPlan` is null when the API did not
+ * say; `window` is null until the first backup completes, or when the
+ * plan has no point-in-time recovery.
+ */
+export interface DatabasePitrRecord {
+  availableOnPlan: boolean | null;
+  window: { oldest: string; newest: string } | null;
+}
+
 export interface DatabaseRestoreInput {
   targetDatabaseId: string;
   sourceDatabaseId: string;
@@ -125,6 +136,10 @@ export interface DatabaseProvider {
       signal?: AbortSignal;
     },
   ): Promise<DatabaseBackupListRecord>;
+  getPitrWindow(
+    databaseId: string,
+    options?: { signal?: AbortSignal },
+  ): Promise<DatabasePitrRecord>;
   restoreDatabase(options: DatabaseRestoreInput): Promise<DatabaseSummary>;
   rotateConnection(
     connectionId: string,
@@ -188,6 +203,13 @@ interface RawDatabaseBackupListBody {
   data?: RawDatabaseBackupRecord[] | null;
   meta?: { backupRetentionDays?: number | null } | null;
   pagination?: { hasMore?: boolean | null } | null;
+}
+
+interface RawDatabasePitrBody {
+  data?: {
+    window?: { oldest?: string | null; newest?: string | null } | null;
+  } | null;
+  meta?: { availableOnPlan?: boolean | null } | null;
 }
 
 interface RawDatabaseRecord {
@@ -472,6 +494,26 @@ export function createManagementDatabaseProvider(
       return normalizeBackupList(result.data as RawDatabaseBackupListBody);
     },
 
+    async getPitrWindow(databaseId, options) {
+      const result = await client.GET(
+        "/v1/databases/{databaseId}/backups/pitr",
+        {
+          params: { path: { databaseId } },
+          signal: options?.signal,
+        },
+      );
+      if (result.error || !result.data) {
+        throw await toDatabaseApiError(
+          "Failed to read the point-in-time recovery window",
+          result.response,
+          result.error,
+          options?.signal,
+        );
+      }
+
+      return normalizePitrWindow(result.data as RawDatabasePitrBody);
+    },
+
     async restoreDatabase(options) {
       const result = await client.POST(
         "/v1/databases/{targetDatabaseId}/restore",
@@ -728,6 +770,22 @@ export function normalizeBackupList(
     })),
     retentionDays: body.meta?.backupRetentionDays ?? null,
     hasMore: body.pagination?.hasMore ?? false,
+  };
+}
+
+export function normalizePitrWindow(
+  body: RawDatabasePitrBody,
+): DatabasePitrRecord {
+  const window = body.data?.window;
+  return {
+    availableOnPlan:
+      typeof body.meta?.availableOnPlan === "boolean"
+        ? body.meta.availableOnPlan
+        : null,
+    window:
+      window?.oldest && window.newest
+        ? { oldest: window.oldest, newest: window.newest }
+        : null,
   };
 }
 

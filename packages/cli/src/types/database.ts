@@ -110,6 +110,12 @@ export interface DatabaseBackupListResult {
   backups: DatabaseBackupSummary[];
   retentionDays: number | null;
   hasMore: boolean;
+  /** Point-in-time recovery: whether the plan includes it and the times
+   *  the data can be restored to (null until the first backup completes). */
+  pitr: {
+    availableOnPlan: boolean | null;
+    window: { oldest: string; newest: string } | null;
+  };
 }
 
 export interface DatabaseRestoreResult {

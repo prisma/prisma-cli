@@ -21,11 +21,41 @@ import { backupRows, backupStdoutRows } from "./presentation";
 
 const TITLE = "Listing platform-created database backups.";
 
+const PITR_DOCS_URL =
+  "https://www.prisma.io/docs/postgres/database/point-in-time-recovery";
+
+/** The point-in-time recovery row: the window, or why there is none. */
+function pitrValue(pitr: DatabaseBackupListResult["pitr"]): string | null {
+  if (pitr.availableOnPlan === null) return null;
+  if (!pitr.availableOnPlan) return "not included in this plan";
+  return pitr.window
+    ? `${pitr.window.oldest} to ${pitr.window.newest}`
+    : "not yet available; the window opens once the first backup completes";
+}
+
+/** How to use point-in-time recovery, said wherever the plan includes it,
+ *  so a reader who finds no backups is not left thinking nothing can be
+ *  restored. */
+function pitrGuidance(result: DatabaseBackupListResult): string[] {
+  if (result.pitr.availableOnPlan !== true) return [];
+  return [
+    ...(result.backups.length === 0
+      ? [
+          "No daily backups does not mean nothing can be restored: point-in-time recovery restores this database's data as of any time in the window above.",
+        ]
+      : []),
+    'A point-in-time restore creates a new database and leaves this one unchanged. Start it from the database\'s "Point in time" page in the Console, with the MCP tool create_prisma_postgres_recovery, or with the Management API: POST /v1/projects/{projectId}/databases with a source of type "pitr", the databaseId and a targetTime inside the window.',
+    `Point-in-time recovery: ${PITR_DOCS_URL}`,
+  ];
+}
+
 function backupListPresentations(
   result: DatabaseBackupListResult,
 ): Presentations {
   const rows = backupRows(result.backups);
   const stdoutRows = backupStdoutRows(result.backups);
+  const pitr = pitrValue(result.pitr);
+  const guidance = pitrGuidance(result);
   return {
     next: () => [],
     human: (): Block[] => [
@@ -36,6 +66,9 @@ function backupListPresentations(
           { label: "database", value: result.database.name },
           ...(result.retentionDays !== null
             ? [{ label: "retention", value: `${result.retentionDays} days` }]
+            : []),
+          ...(pitr !== null
+            ? [{ label: "point-in-time recovery", value: pitr }]
             : []),
         ],
       },
@@ -62,6 +95,9 @@ function backupListPresentations(
             },
           ]
         : []),
+      ...(guidance.length > 0
+        ? [{ kind: "list" as const, items: guidance }]
+        : []),
     ],
     stdout: () => stdoutRows,
     json: () => serializeDatabaseBackupList(result),
@@ -82,9 +118,10 @@ export const postgresBackupListCommand = defineCommand({
     },
   },
   help: {
-    summary: "List backups for a database",
+    summary:
+      "List a database's backups and the times its data can be restored to",
     description:
-      "Backups are created automatically by the platform. Use the listed backup ids with 'postgres backup restore'.",
+      "Daily backups are created automatically by the platform on plans that keep them; restore one in place with 'postgres backup restore' and a listed backup id. The output also shows the point-in-time recovery window: the oldest and newest times this database's data can be restored to, the newest about 10 minutes ago. A point-in-time restore creates a new database from the Console or the Management API; the window opens once the first backup completes.",
     examples: [
       "postgres backup list db_123",
       "postgres backup list acme-production --limit 50",
@@ -104,6 +141,9 @@ export const postgresBackupListCommand = defineCommand({
       limit,
       signal: ctx.signal,
     });
+    const pitr = await provider.getPitrWindow(database.id, {
+      signal: ctx.signal,
+    });
 
     const result: DatabaseBackupListResult = {
       projectId,
@@ -112,6 +152,7 @@ export const postgresBackupListCommand = defineCommand({
       backups: backups.backups,
       retentionDays: backups.retentionDays,
       hasMore: backups.hasMore,
+      pitr,
     };
     return ok(ctx.present({ data: result }, backupListPresentations(result)));
   },
