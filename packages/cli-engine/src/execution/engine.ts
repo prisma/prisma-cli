@@ -984,7 +984,7 @@ function printsDocument(
     def.printsDocument === true ||
     Object.entries(def.args.flags).some(
       ([key, flagSpec]) =>
-        flagRuntime(flagSpec).printsDocument && flags[key] === true,
+        flagRuntime(flagSpec).printsDocument === true && flags[key] === true,
     )
   );
 }

@@ -1,6 +1,6 @@
 import {
   installCommand,
-  installProjectCommand,
+  installDependenciesCommand,
   type PackageManagerCommand,
   type PackageManagerId,
   type PackageManagerRunResult,
@@ -30,7 +30,7 @@ type Operation =
       readonly packages: readonly string[];
       readonly dev: boolean;
     }
-  | { readonly form: "install-project" }
+  | { readonly form: "install-dependencies" }
   | {
       readonly form: "run";
       readonly package: string;
@@ -52,8 +52,8 @@ function spell(
         packages: operation.packages,
         dev: operation.dev,
       });
-    case "install-project":
-      return installProjectCommand(manager);
+    case "install-dependencies":
+      return installDependenciesCommand(manager);
     case "run":
       return runCommand(manager, {
         package: operation.package,
@@ -254,7 +254,8 @@ export function makePackageOperations(
         },
         request,
       ),
-    installProject: (request) => perform({ form: "install-project" }, request),
+    installDependencies: (request) =>
+      perform({ form: "install-dependencies" }, request ?? {}),
     run: (request) =>
       perform(
         { form: "run", package: request.package, args: request.args },

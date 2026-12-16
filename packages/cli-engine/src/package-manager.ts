@@ -33,9 +33,11 @@ export interface PackageOperations {
    * `bun install`. A command that needs exact lines writes them into
    * package.json and then calls this, because `install` hands the
    * specifiers to the manager's `add`, which saves each with the
-   * manager's own range prefix.
+   * manager's own range prefix. In a member of a workspace, the
+   * manager installs the whole workspace, as it does when a person runs
+   * the same command there.
    */
-  installProject(request: {
+  installDependencies(request?: {
     /** Defaults to ctx.cwd. */
     readonly cwd?: string;
     /** Overrides detection, so a caller can retry with another manager. */
@@ -151,7 +153,7 @@ interface Spelling {
     packages: readonly string[],
     dev: boolean,
   ) => PackageManagerCommand;
-  readonly installProject: PackageManagerCommand;
+  readonly installDependencies: PackageManagerCommand;
   readonly run: (
     packageName: string,
     args: readonly string[],
@@ -197,22 +199,22 @@ function addSpelling(file: string): Spelling["install"] {
 const SPELLINGS: Readonly<Record<PackageManagerId, Spelling>> = {
   npm: {
     install: addSpelling("npm"),
-    installProject: spell("npm", ["install"]),
+    installDependencies: spell("npm", ["install"]),
     run: (packageName, args) => spell("npx", [packageName, ...args]),
   },
   pnpm: {
     install: addSpelling("pnpm"),
-    installProject: spell("pnpm", ["install"]),
+    installDependencies: spell("pnpm", ["install"]),
     run: (packageName, args) => spell("pnpm", ["dlx", packageName, ...args]),
   },
   yarn: {
     install: addSpelling("yarn"),
-    installProject: spell("yarn", ["install"]),
+    installDependencies: spell("yarn", ["install"]),
     run: (packageName, args) => spell("yarn", ["dlx", packageName, ...args]),
   },
   bun: {
     install: addSpelling("bun"),
-    installProject: spell("bun", ["install"]),
+    installDependencies: spell("bun", ["install"]),
     run: (packageName, args) => spell("bunx", [packageName, ...args]),
   },
 };
@@ -229,10 +231,10 @@ export function installCommand(
 }
 
 /** Installs what package.json already lists. */
-export function installProjectCommand(
+export function installDependenciesCommand(
   manager: PackageManagerId,
 ): PackageManagerCommand {
-  return SPELLINGS[manager].installProject;
+  return SPELLINGS[manager].installDependencies;
 }
 
 /** Runs a package's bin once, without adding a dependency. */

@@ -126,22 +126,20 @@ async function tarball(): Promise<readonly Finding[]> {
         {
           familyPackage: "@prisma/composer-cli",
           familyPin: "0.10.4",
-          shellPin: "0.11.0",
+          shellPin: "0.12.0",
           channel: "dev",
           reason:
-            "engine 0.11.0 changes the --json output forms (ADR 0008) and drops deno from PackageManagerId; composer-cli still peers 0.10.4",
-          removeWhen:
-            "composer-cli releases peering 0.11.0 and the follow-up bump PR pins that release",
+            "engine 0.12.0 adds ctx.packages.installDependencies and flag-level printsDocument, after 0.11.0 changed the --json output forms (ADR 0008); composer-cli's dev build still peers 0.10.4",
+          removeWhen: "composer-cli's dev build peers 0.12.0",
         },
         {
           familyPackage: "@prisma/orm-toolchain",
-          familyPin: "0.10.4",
-          shellPin: "0.11.0",
+          familyPin: "0.11.0",
+          shellPin: "0.12.0",
           channel: "dev",
           reason:
-            "engine 0.11.0 changes the --json output forms (ADR 0008) and drops deno from PackageManagerId; orm-toolchain still peers 0.10.4",
-          removeWhen:
-            "orm-toolchain releases peering 0.11.0 and the follow-up bump PR pins that release",
+            "engine 0.12.0 adds ctx.packages.installDependencies and flag-level printsDocument; orm-toolchain's dev build still peers 0.11.0",
+          removeWhen: "orm-toolchain's dev build peers 0.12.0",
         },
       ],
       channel: CHANNEL,

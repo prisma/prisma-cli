@@ -196,6 +196,47 @@ describe("a flag that makes the command print a document", () => {
     ).toThrow("flag 'dot' declares printsDocument");
   });
 
+  test("only a boolean flag can declare one", () => {
+    const untyped = flag.enum as unknown as (spec: object) => unknown;
+    expect(() =>
+      untyped({ brief: "b", values: ["a"], printsDocument: true }),
+    ).toThrow("a enum flag cannot declare printsDocument");
+  });
+
+  test("a flag spec an older engine built, with no such field, prints data lines", async () => {
+    const older = Object.freeze({
+      type: "boolean",
+      brief: "Print DOT",
+      placeholder: undefined,
+      alias: undefined,
+      default: undefined,
+      values: undefined,
+      maturity: "ga",
+    }) as unknown as ReturnType<typeof flag.boolean>;
+    const cmd = defineCommand({
+      help: { summary: "Prints a graph" },
+      args: { flags: { dot: older } },
+      handler: async (_args, ctx) =>
+        ok(
+          ctx.present(
+            { data: {} },
+            {
+              human: () => [],
+              stdout: () => [["a", "b"]],
+              json: () => ({}),
+              next: () => [],
+            },
+          ),
+        ),
+    });
+    const cli = createTestCli({ commands: { graph: cmd } });
+
+    const result = await cli.run(["graph", "--dot"]);
+
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toBe("a\tb\n");
+  });
+
   test("a session or server command cannot declare one", () => {
     const flags = {
       dot: flag.boolean({ brief: "b", printsDocument: true }),

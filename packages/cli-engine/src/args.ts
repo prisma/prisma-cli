@@ -35,8 +35,9 @@ export interface FlagRuntimeSpec {
   readonly values: readonly string[] | undefined;
   readonly maturity: Maturity;
   /** Set on a boolean flag that switches the run to printing a
-   *  document; see OutputDeclarations.printsDocument. */
-  readonly printsDocument: boolean;
+   *  document; see OutputDeclarations.printsDocument. Absent from
+   *  specs an older engine built. */
+  readonly printsDocument?: boolean;
 }
 
 export function flagRuntime(spec: FlagSpec<unknown>): FlagRuntimeSpec {
@@ -53,6 +54,11 @@ function brandFlag<T>(spec: {
   readonly maturity?: Maturity;
   readonly printsDocument?: true;
 }): FlagSpec<T> {
+  if (spec.printsDocument === true && spec.type !== "boolean") {
+    throw new Error(
+      `@prisma/cli-engine: a ${spec.type} flag cannot declare printsDocument; only a boolean flag switches a run to printing a document`,
+    );
+  }
   const runtime: FlagRuntimeSpec = {
     type: spec.type,
     brief: spec.brief,

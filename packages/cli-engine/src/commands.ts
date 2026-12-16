@@ -137,7 +137,7 @@ function documentFlagNames(
   spec: { readonly flags?: Record<string, FlagSpec<unknown>> } | undefined,
 ): string[] {
   return Object.entries(spec?.flags ?? {})
-    .filter(([, flagSpec]) => flagRuntime(flagSpec).printsDocument)
+    .filter(([, flagSpec]) => flagRuntime(flagSpec).printsDocument === true)
     .map(([key]) => key);
 }
 
