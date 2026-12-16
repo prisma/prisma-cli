@@ -172,16 +172,17 @@ function movedSoFar(moved, dryRun) {
 }
 
 function promote(step, dryRun, moved) {
-  const before = new Set(
-    listRuns(step.repository, step.token).map(
-      (existing) => existing.databaseId,
-    ),
-  );
   console.log(
     `Promoting ${step.name} ${step.version} in ${step.repository}${dryRun ? " (dry run)" : ""}`,
   );
+  let before;
   let dispatched;
   try {
+    before = new Set(
+      listRuns(step.repository, step.token).map(
+        (existing) => existing.databaseId,
+      ),
+    );
     dispatched = capture(
       "gh",
       [
