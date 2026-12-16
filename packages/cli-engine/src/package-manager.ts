@@ -1,3 +1,5 @@
+import { readFileSync, statSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { detect } from "package-manager-detector/detect";
 import type { CliStructuredError, Result } from "./protocol";
 
@@ -249,10 +251,52 @@ export function installDependenciesCommand(
   return SPELLINGS[manager].installDependencies;
 }
 
-/** Whether the project at `cwd` uses Yarn 2 or later, from its
- *  `packageManager` field, `.yarnrc.yml` or lockfile. */
-export async function usesYarnBerry(cwd: string): Promise<boolean> {
+/**
+ * Whether the Yarn that will run is Yarn 2 or later: the Yarn that
+ * invoked this process says so, or a `.yarnrc.yml` or a Yarn 2+
+ * lockfile (which begins with `__metadata:`) is found walking up from
+ * `cwd`, or the `packageManager` field names one. package-manager-
+ * detector alone reads a `yarn.lock` as Yarn 1 and never reads
+ * `.yarnrc.yml`. Without any of these, Yarn 1: sending Yarn 1 the
+ * flag only Yarn 2+ knows would fail everywhere, while the plain form
+ * fails Yarn 2+ only in CI.
+ */
+export async function usesYarnBerry(
+  cwd: string,
+  env: Readonly<Record<string, string | undefined>>,
+): Promise<boolean> {
+  const invoking = env.npm_config_user_agent?.match(YARN_USER_AGENT);
+  if (invoking) {
+    return Number(invoking[1]) >= 2;
+  }
+  for (let dir = resolve(cwd); ; dir = dirname(dir)) {
+    if (isFile(join(dir, ".yarnrc.yml"))) {
+      return true;
+    }
+    const lockfile = readIfFile(join(dir, "yarn.lock"));
+    if (lockfile !== undefined) {
+      return BERRY_LOCKFILE.test(lockfile);
+    }
+    if (dirname(dir) === dir) {
+      break;
+    }
+  }
   return (await detect({ cwd }))?.agent === "yarn@berry";
+}
+
+const YARN_USER_AGENT = /^yarn\/(\d+)\./;
+const BERRY_LOCKFILE = /^__metadata:/m;
+
+function isFile(path: string): boolean {
+  return statSync(path, { throwIfNoEntry: false })?.isFile() === true;
+}
+
+function readIfFile(path: string): string | undefined {
+  try {
+    return readFileSync(path, "utf8");
+  } catch {
+    return undefined;
+  }
 }
 
 /** Runs a package's bin once, without adding a dependency. */

@@ -173,7 +173,7 @@ async function execute(
   const yarnBerry =
     operation.form === "install-dependencies" &&
     manager === "yarn" &&
-    (await usesYarnBerry(cwd));
+    (await usesYarnBerry(cwd, runtime.env));
   stopIfCancelled(signal);
   const command = spell(operation, manager, yarnBerry);
   const runner = runtime.runPackageManager;
