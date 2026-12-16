@@ -41,24 +41,79 @@ export function computeNextMinor(current: string): string {
 }
 
 /**
- * Computes the next release version from the current base
+ * Computes the next release version from the current base and the
+ * version of `@prisma/orm-toolchain` the release pins
  * (see docs/oss/versioning.md):
  *
- * - `8.0.0-rc.N` -> `8.0.0-rc.N+1` — the RC line advances its counter.
- * - pre-8 stable (`0.17.0`) -> `8.0.0-rc.1` — the one-time transition
- *   onto the Prisma 8 RC line; there are no further pre-8 minors.
- * - stable `>= 8` -> next minor.
+ * - While the ORM is on the RC line (`8.0.0-rc.N`), `prisma` keeps its
+ *   own counter: `8.0.0-rc.N` -> `8.0.0-rc.N+1`, and a pre-8 stable
+ *   base (`0.17.0`) moves onto the line as `8.0.0-rc.1`.
+ * - From release 8.0, `prisma` takes the ORM's major and minor, and its
+ *   patch counts its own releases: the first `prisma` carrying ORM
+ *   8.4.0 is 8.4.0, the next is 8.4.1. The first carrying ORM 8.0.1,
+ *   release 8.0, is 8.0.1.
  */
-export function computeNextReleaseVersion(current: string): string {
+export function computeNextReleaseVersion(
+  current: string,
+  ormVersion: string,
+): string {
   assertCanonicalBase(current);
-  const rcMatch = current.match(RC_BASE_PATTERN);
-  if (rcMatch) {
-    return `8.0.0-rc.${Number(rcMatch[1]) + 1}`;
+  if (RC_BASE_PATTERN.test(ormVersion)) {
+    const rcMatch = current.match(RC_BASE_PATTERN);
+    if (rcMatch) {
+      return `8.0.0-rc.${Number(rcMatch[1]) + 1}`;
+    }
+    if (parseVersion(current).major < 8) {
+      return "8.0.0-rc.1";
+    }
+    throw new Error(
+      `prisma is at ${current}, past the RC line, while the ORM it pins is ${ormVersion}, still on it`,
+    );
   }
-  if (parseVersion(current).major < 8) {
-    return "8.0.0-rc.1";
+  const orm = parseVersion(ormVersion);
+  if ([orm.major, orm.minor, orm.patch].some(Number.isNaN)) {
+    throw new Error(`"${ormVersion}" is not a version of the ORM`);
   }
-  return computeNextMinor(current);
+  if (STABLE_BASE_PATTERN.test(current)) {
+    const prisma = parseVersion(current);
+    if (prisma.major === orm.major && prisma.minor === orm.minor) {
+      return `${prisma.major}.${prisma.minor}.${prisma.patch + 1}`;
+    }
+    if (
+      prisma.major > orm.major ||
+      (prisma.major === orm.major && prisma.minor > orm.minor)
+    ) {
+      throw new Error(
+        `prisma is at ${current}, ahead of the ORM it pins, ${ormVersion}`,
+      );
+    }
+  }
+  return `${orm.major}.${orm.minor}.${orm.patch}`;
+}
+
+/**
+ * Refuses a release whose version does not follow the ORM it pins:
+ * from release 8.0, the same major and minor, and before it, both on
+ * the RC line.
+ */
+export function assertFollowsOrm(prismaVersion: string, ormVersion: string): void {
+  const ormOnRcLine = RC_BASE_PATTERN.test(ormVersion);
+  const prismaOnRcLine = RC_BASE_PATTERN.test(prismaVersion);
+  if (ormOnRcLine || prismaOnRcLine) {
+    if (ormOnRcLine !== prismaOnRcLine) {
+      throw new Error(
+        `prisma ${prismaVersion} and the ORM it pins, ${ormVersion}, must both be on the RC line or both past it`,
+      );
+    }
+    return;
+  }
+  const prisma = parseVersion(prismaVersion);
+  const orm = parseVersion(ormVersion);
+  if (prisma.major !== orm.major || prisma.minor !== orm.minor) {
+    throw new Error(
+      `prisma ${prismaVersion} must have the same major and minor version as the ORM it pins, ${ormVersion}: run \`pnpm bump-version\` after moving the pin`,
+    );
+  }
 }
 
 export interface VersionResult {
