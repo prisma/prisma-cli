@@ -2763,7 +2763,7 @@ describe("prisma project env deprecation warnings", () => {
     },
     {
       command: "delete",
-      args: ["STRIPE_KEY", "--role", "production"],
+      args: ["STRIPE_KEY", "--role", "production", "--confirm", "STRIPE_KEY"],
       variables: [envRow()],
       replacement: "prisma project variable delete --group production",
     },
@@ -2820,7 +2820,13 @@ describe("prisma project env deprecation warnings", () => {
     },
     {
       command: "delete",
-      args: ["STRIPE_KEY", "--branch", "feature/foo"],
+      args: [
+        "STRIPE_KEY",
+        "--branch",
+        "feature/foo",
+        "--confirm",
+        "STRIPE_KEY",
+      ],
       variables: [override],
     },
   ])("project env $command --branch warns that branch overrides will soon be deprecated, and suggests branch and service variables", async ({
