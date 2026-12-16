@@ -6,6 +6,7 @@ import {
 import { type NextAction, ok } from "@prisma/cli-engine/protocol";
 import { environmentCredentialInForce } from "../../auth/service-token";
 import { CLI_NAME } from "../../cli-name";
+import { outputSchemaFor } from "../../result-schemas";
 import { ENVIRONMENT_CREDENTIAL_NOTICE } from "./credential-card";
 
 const SIGN_IN: NextAction = {
@@ -13,6 +14,9 @@ const SIGN_IN: NextAction = {
   label: "Sign in",
   command: `${CLI_NAME} auth login`,
 };
+
+/** What the command prints under `--json`. */
+export type AuthLogoutJson = LogoutResult;
 
 export interface LogoutResult {
   /** The workspaces whose sessions this run ended. */
@@ -29,7 +33,7 @@ function presentationsFor(
       ? "No workspace sessions to end."
       : `Ended ${ended} workspace ${ended === 1 ? "session" : "sessions"}.`;
   return {
-    json: () => result,
+    json: (): AuthLogoutJson => result,
     human: () => [
       { kind: "summary", status: "ok", text: summary },
       ...(environmentInForce
@@ -50,6 +54,7 @@ function presentationsFor(
 }
 
 export const authLogoutCommand = defineCommand({
+  outputSchema: outputSchemaFor("auth logout"),
   managesCredentials: true,
   help: {
     summary: "Clear stored authentication credentials",

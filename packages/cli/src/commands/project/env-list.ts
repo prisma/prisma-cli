@@ -19,6 +19,7 @@ import { toMetadata } from "../../controllers/app-env-api";
 import { resolveEnvScope } from "../../lib/app/env-config";
 import { runCommand } from "../../lib/app/env-errors";
 import { listTargetLabel, serializeEnvList } from "../../presenters/app-env";
+import { outputSchemaFor } from "../../result-schemas";
 import type { EnvListResult } from "../../types/app-env";
 import { projectRef } from "../../types/project";
 import { resolveActiveWorkspace } from "../resources-shared/workspace";
@@ -78,6 +79,7 @@ function listPresentations(
 }
 
 export const projectEnvListCommand = defineCommand({
+  outputSchema: outputSchemaFor("project env list"),
   args: {
     flags: {
       role: roleFlag,

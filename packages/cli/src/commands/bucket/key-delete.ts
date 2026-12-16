@@ -1,4 +1,5 @@
 /** The `bucket key delete` command. */
+
 import {
   type Block,
   defineCommand,
@@ -8,6 +9,8 @@ import {
 } from "@prisma/cli-engine";
 import { CliStructuredError, ok } from "@prisma/cli-engine/protocol";
 import { CLI_NAME } from "../../cli-name";
+import type { BucketKeyDeleteJson } from "../../presenters/bucket";
+import { outputSchemaFor } from "../../result-schemas";
 import type { BucketKeyDeleteResult } from "../../types/bucket";
 import {
   bucketPositional,
@@ -18,7 +21,7 @@ import {
 function deletePresentations(result: BucketKeyDeleteResult): Presentations {
   return {
     stdout: noDataLines("A delete has no data; its exit code is the result."),
-    json: () => result,
+    json: (): BucketKeyDeleteJson => result,
     next: () => [],
     human: (): Block[] => [
       { kind: "summary", status: "ok", text: "Deleting bucket access key." },
@@ -29,6 +32,7 @@ function deletePresentations(result: BucketKeyDeleteResult): Presentations {
 }
 
 export const bucketKeyDeleteCommand = defineCommand({
+  outputSchema: outputSchemaFor("bucket key delete"),
   args: {
     positionals: {
       bucketId: bucketPositional,
@@ -38,8 +42,8 @@ export const bucketKeyDeleteCommand = defineCommand({
   help: {
     summary: "Revoke and delete a bucket access key",
     description:
-      "The key's credentials stop working immediately; anything still using them loses access to the bucket. The bucket and its other keys are untouched.",
-    examples: ["bucket key delete bkt_123 bkey_456"],
+      "The key's credentials stop working immediately; anything still using them loses access to the bucket. The bucket and its other keys are untouched. The key id is the consent token; pass it with --confirm to run non-interactively.",
+    examples: ["bucket key delete bkt_123 bkey_456 --confirm bkey_456"],
   },
   needs: { credentials: true },
   handler: async (args, ctx) => {
@@ -64,6 +68,11 @@ export const bucketKeyDeleteCommand = defineCommand({
       );
     }
     const { id: bucketId } = await resolveBucket(ctx, bucketRef);
+
+    await ctx.prompt.consent(
+      `Deleting access key ${keyId} stops its credentials working at once.`,
+      { token: keyId },
+    );
 
     await resolveBucketProviderOnly(ctx).deleteKey(bucketId, keyId, {
       signal: ctx.signal,

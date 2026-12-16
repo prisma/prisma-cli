@@ -65,6 +65,86 @@ export interface UsageMetricOutput {
   unit?: string;
 }
 
+export interface DatabaseListJson {
+  context: { project: ProjectRef; branch?: { name: string } };
+  items: DatabaseOutput[];
+  count: number;
+}
+
+export interface DatabaseShowJson {
+  project: ProjectRef;
+  database: DatabaseOutput;
+  connections: ConnectionOutput[];
+}
+
+/** `postgres create` and `postgres connection create`. */
+export interface DatabaseCreateJson {
+  project: ProjectRef;
+  database: DatabaseOutput;
+  connection: ConnectionOutput;
+  /** The database's credentials, as the URL a client connects with:
+   *  through the connection pooler when the API gives a pooled URL.
+   *  Shown once. */
+  connectionString: string;
+  /** The same credentials as a URL that skips the connection pooler, for
+   *  tools that need their own session such as pg_dump and pg_restore.
+   *  Left out when the API gives no separate direct URL. Shown once. */
+  directConnectionString?: string;
+}
+
+export interface DatabaseDeleteJson {
+  project: ProjectRef;
+  database: DatabaseRef;
+}
+
+export interface DatabaseUsageJson {
+  project: ProjectRef;
+  database: DatabaseOutput;
+  /** The window the usage covers, when the API reports it. */
+  period: { start?: string; end?: string };
+  metrics: { operations: UsageMetricOutput; storage: UsageMetricOutput };
+  generatedAt?: string;
+}
+
+export interface DatabaseRestoreJson {
+  project: ProjectRef;
+  database: DatabaseOutput;
+  /** The database and backup the restore read. */
+  restoredFrom: { database: { id: string }; backup: { id: string } };
+}
+
+export interface ConnectionListJson {
+  context: { project: ProjectRef; database: DatabaseRef };
+  items: ConnectionOutput[];
+  count: number;
+}
+
+export interface ConnectionRotateJson {
+  connection: ConnectionOutput;
+  /** Left out when the API did not name the database. */
+  database?: DatabaseRef;
+  /** The new credentials, as the URL a client connects with. Shown once. */
+  connectionString: string;
+  /** The same credentials as a URL that skips the connection pooler, for
+   *  tools that need their own session such as pg_dump and pg_restore.
+   *  Left out when the API gives no separate direct URL. Shown once. */
+  directConnectionString?: string;
+}
+
+/** `postgres connection delete`. */
+export interface ConnectionDeleteJson {
+  connection: { id: string };
+}
+
+export interface BackupListJson {
+  context: { project: ProjectRef; database: DatabaseRef };
+  items: BackupOutput[];
+  count: number;
+  /** How many days backups are kept, when the API reports it. */
+  retentionDays?: number;
+  hasMore: boolean;
+}
+
 function present<T>(value: T | null | undefined): T | undefined {
   return value ?? undefined;
 }
@@ -117,7 +197,9 @@ function usageMetric(metric: DatabaseUsageMetric): UsageMetricOutput {
   return { used: present(metric.used), unit: present(metric.unit) };
 }
 
-export function serializeDatabaseList(result: DatabaseListResult) {
+export function serializeDatabaseList(
+  result: DatabaseListResult,
+): DatabaseListJson {
   return {
     context: {
       project: project(result),
@@ -129,7 +211,9 @@ export function serializeDatabaseList(result: DatabaseListResult) {
   };
 }
 
-export function serializeDatabaseShow(result: DatabaseShowResult) {
+export function serializeDatabaseShow(
+  result: DatabaseShowResult,
+): DatabaseShowJson {
   return {
     project: project(result),
     database: databaseOutput(result.database),
@@ -139,24 +223,29 @@ export function serializeDatabaseShow(result: DatabaseShowResult) {
 
 export function serializeDatabaseCreate(
   result: DatabaseCreateResult | DatabaseConnectionCreateResult,
-) {
+): DatabaseCreateJson {
   return {
     project: project(result),
     database: databaseOutput(result.database),
     connection: connectionOutput(result.connection),
     connectionString: result.connectionString,
+    directConnectionString: result.directConnectionString,
   };
 }
 
 /** A delete names what it deleted and where it was. */
-export function serializeDatabaseDelete(result: DatabaseDeleteResult) {
+export function serializeDatabaseDelete(
+  result: DatabaseDeleteResult,
+): DatabaseDeleteJson {
   return {
     project: project(result),
     database: databaseRef(result.database),
   };
 }
 
-export function serializeDatabaseUsage(result: DatabaseUsageResult) {
+export function serializeDatabaseUsage(
+  result: DatabaseUsageResult,
+): DatabaseUsageJson {
   return {
     project: project(result),
     database: databaseOutput(result.database),
@@ -172,7 +261,9 @@ export function serializeDatabaseUsage(result: DatabaseUsageResult) {
   };
 }
 
-export function serializeDatabaseRestore(result: DatabaseRestoreResult) {
+export function serializeDatabaseRestore(
+  result: DatabaseRestoreResult,
+): DatabaseRestoreJson {
   return {
     project: project(result),
     database: databaseOutput(result.database),
@@ -185,7 +276,7 @@ export function serializeDatabaseRestore(result: DatabaseRestoreResult) {
 
 export function serializeDatabaseConnectionList(
   result: DatabaseConnectionListResult,
-) {
+): ConnectionListJson {
   return {
     context: {
       project: project(result),
@@ -198,15 +289,18 @@ export function serializeDatabaseConnectionList(
 
 export function serializeDatabaseConnectionRotate(
   result: DatabaseConnectionRotateResult,
-) {
+): ConnectionRotateJson {
   return {
     connection: connectionOutput(result.connection),
     database: present(result.database),
     connectionString: result.connectionString,
+    directConnectionString: result.directConnectionString,
   };
 }
 
-export function serializeDatabaseBackupList(result: DatabaseBackupListResult) {
+export function serializeDatabaseBackupList(
+  result: DatabaseBackupListResult,
+): BackupListJson {
   return {
     context: {
       project: project(result),

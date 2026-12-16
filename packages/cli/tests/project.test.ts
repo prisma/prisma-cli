@@ -2488,10 +2488,19 @@ describe("prisma project env delete", () => {
     const writes: unknown[] = [];
     const result = await makeCli(
       envClient({ writes, variables: [envRow()] }),
-    ).run(["project", "env", "delete", "STRIPE_KEY", "--role", "production"], {
-      cwd: await pinnedCwd(),
-      isTty: { stdout: true },
-    });
+    ).run(
+      [
+        "project",
+        "env",
+        "delete",
+        "STRIPE_KEY",
+        "--role",
+        "production",
+        "--confirm",
+        "STRIPE_KEY",
+      ],
+      { cwd: await pinnedCwd(), isTty: { stdout: true } },
+    );
 
     expect(result.exitCode).toBe(0);
     expect(writes).toEqual([{ deleted: "env_1" }]);
@@ -2547,6 +2556,54 @@ describe("prisma project env delete", () => {
     });
   });
 
+  it("refuses to delete without consent in a non-interactive run", async () => {
+    const writes: unknown[] = [];
+    const result = await makeCli(
+      envClient({ writes, variables: [envRow()] }),
+    ).run(
+      [
+        "project",
+        "env",
+        "delete",
+        "STRIPE_KEY",
+        "--role",
+        "production",
+        "--json",
+      ],
+      { cwd: await pinnedCwd() },
+    );
+
+    expect(result.exitCode).toBe(2);
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      error: { code: "CLI.CONSENT_REQUIRED" },
+    });
+    expect(writes).toEqual([]);
+  });
+
+  it("refuses a --confirm that names another key", async () => {
+    const writes: unknown[] = [];
+    const result = await makeCli(
+      envClient({ writes, variables: [envRow()] }),
+    ).run(
+      [
+        "project",
+        "env",
+        "delete",
+        "STRIPE_KEY",
+        "--role",
+        "production",
+        "--confirm",
+        "STRIPE_KEYS",
+        "--json",
+      ],
+      { cwd: await pinnedCwd() },
+    );
+
+    expect(result.exitCode).toBe(2);
+    expect(writes).toEqual([]);
+  });
+
   it("returns the stripped result in json mode", async () => {
     const result = await makeCli(envClient({ variables: [envRow()] })).run(
       [
@@ -2556,6 +2613,8 @@ describe("prisma project env delete", () => {
         "STRIPE_KEY",
         "--role",
         "production",
+        "--confirm",
+        "STRIPE_KEY",
         "--json",
       ],
       { cwd: await pinnedCwd() },
@@ -2615,7 +2674,16 @@ describe("prisma project env delete", () => {
         ],
       }),
     ).run(
-      ["project", "env", "delete", "STRIPE_KEY", "--branch", "feature/foo"],
+      [
+        "project",
+        "env",
+        "delete",
+        "STRIPE_KEY",
+        "--branch",
+        "feature/foo",
+        "--confirm",
+        "STRIPE_KEY",
+      ],
       { cwd: await pinnedCwd() },
     );
 

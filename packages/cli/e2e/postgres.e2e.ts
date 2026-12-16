@@ -59,9 +59,15 @@ describeCommand("postgres create", () => {
     const created = run.envelope.result as {
       readonly project: { readonly id: string };
       readonly database: DatabaseRow;
+      readonly connectionString: string;
+      readonly directConnectionString: string;
     };
 
     expect(created.project.id).toBe(scratch.project().id);
+    // Shape only — the values are live credentials and are never printed.
+    expect(created.connectionString).toMatch(POSTGRES_URL);
+    expect(created.directConnectionString).toMatch(POSTGRES_URL);
+    expect(created.directConnectionString).not.toBe(created.connectionString);
     expect(created.database.id).toMatch(DATABASE_ID);
     expect(created.database.name).toBe(name);
     expect(created.database.status).toBe("ready");
@@ -241,6 +247,7 @@ describeCommand("postgres connection create", () => {
       readonly database: { readonly id: string };
       readonly connection: ConnectionRow;
       readonly connectionString: string;
+      readonly directConnectionString: string;
     };
 
     expect(created.connection.id).toMatch(CONNECTION_ID);
@@ -248,6 +255,8 @@ describeCommand("postgres connection create", () => {
     expect(created.database.id).toBe(requireDatabase());
     // Shape only — the value is a live credential and is never printed.
     expect(created.connectionString).toMatch(POSTGRES_URL);
+    expect(created.directConnectionString).toMatch(POSTGRES_URL);
+    expect(created.directConnectionString).not.toBe(created.connectionString);
     connectionId = created.connection.id;
   });
 });
@@ -283,12 +292,15 @@ describeCommand("postgres connection rotate", () => {
     const rotated = run.envelope.result as {
       readonly connection: { readonly id: string };
       readonly connectionString: string;
+      readonly directConnectionString: string;
     };
 
     // Rotation replaces the secret behind the same connection; a new id
     // would mean it created one instead.
     expect(rotated.connection.id).toBe(requireConnection());
     expect(rotated.connectionString).toMatch(POSTGRES_URL);
+    expect(rotated.directConnectionString).toMatch(POSTGRES_URL);
+    expect(rotated.directConnectionString).not.toBe(rotated.connectionString);
   });
 });
 

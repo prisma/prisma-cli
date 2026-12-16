@@ -3,6 +3,7 @@
  * manager: the card, the json stream, and the engine's early
  * credentials failure.
  */
+
 import {
   authServiceError,
   credentialsRequiredError,
@@ -16,8 +17,8 @@ import {
   type SessionRecord,
 } from "@prisma/cli-engine/testing";
 import { describe, expect, it } from "vitest";
-
 import { authWhoamiCommand } from "../src/commands/auth/whoami";
+import { printedResult } from "./helpers/printed-result";
 
 const EPOCH = () => new Date(0);
 
@@ -151,12 +152,23 @@ describe("prisma auth whoami", () => {
         `"command":"prisma auth login"}]}\n`,
     );
     expect(result.json).toHaveLength(1);
+    // `auth whoami` still writes `null` for what is absent, until
+    // create-prisma reads an absent field; the result matches its schema.
+    printedResult(result.stdout, {
+      allowNull: [
+        "result.workspace",
+        "result.user",
+        "result.source",
+        "result.expiresAt",
+      ],
+    });
   });
 
   it("carries the signed-in session as the envelope result", async () => {
     const result = await signedInCli().run(["auth", "whoami", "--json"]);
 
     expect(result.exitCode).toBe(0);
+    printedResult(result.stdout, { allowNull: ["result.expiresAt"] });
     const frame = result.envelope;
     if (frame === undefined) {
       throw new Error("expected a result frame");

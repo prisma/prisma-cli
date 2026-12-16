@@ -1,5 +1,6 @@
 import { defineCommand, flag } from "@prisma/cli-engine";
 import { ok } from "@prisma/cli-engine/protocol";
+import { outputSchemaFor } from "../../result-schemas";
 import { projectRef } from "../../types/project";
 import { deployFailedError, runCommandAction } from "./errors";
 import { showPresentations } from "./presentation";
@@ -14,6 +15,7 @@ import {
 } from "./target";
 
 export const serviceShowCommand = defineCommand({
+  outputSchema: outputSchemaFor("service show"),
   help: {
     summary: "Show a service and the version currently serving traffic",
     description:

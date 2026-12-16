@@ -22,6 +22,7 @@ import { runEnvAddFile } from "../../controllers/app-env-file";
 import { formatScopeLabel } from "../../lib/app/env-config";
 import { runCommand, userChoice } from "../../lib/app/env-errors";
 import { serializeEnvWrite } from "../../presenters/app-env";
+import { outputSchemaFor } from "../../result-schemas";
 import type { EnvAddResult, EnvSingleWriteResult } from "../../types/app-env";
 import { projectRef } from "../../types/project";
 import { operationContext } from "./context";
@@ -60,6 +61,7 @@ function singlePresentations(result: EnvSingleWriteResult): Presentations {
 }
 
 export const projectEnvAddCommand = defineCommand({
+  outputSchema: outputSchemaFor("project env add"),
   args: {
     positionals: {
       assignment: positional.optionalString({

@@ -34,6 +34,7 @@ import {
   toProjectSummary,
 } from "../../lib/project/setup";
 import { serializeProjectTransfer } from "../../presenters/project";
+import { outputSchemaFor } from "../../result-schemas";
 import type { ProjectTransferResult } from "../../types/project";
 import { resolveActiveWorkspace } from "../resources-shared/workspace";
 import {
@@ -180,6 +181,7 @@ function transferPresentations(
 }
 
 export const projectTransferCommand = defineCommand({
+  outputSchema: outputSchemaFor("project transfer"),
   args: {
     positionals: {
       project: positional.string({

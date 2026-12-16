@@ -21,6 +21,7 @@ export function createDeployCommand(composerDeploy: AnyCommand) {
 
   return defineCommand({
     streams: true,
+    exitCodes: composerDeploy.exitCodes,
     help: {
       summary:
         "Deploy the app in this folder to Prisma Cloud: build it, upload it and start it",

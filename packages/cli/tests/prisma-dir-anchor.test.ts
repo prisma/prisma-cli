@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -105,14 +105,48 @@ describe("readLocalResolutionPin discovery", () => {
     expect(result.unwrap()).toEqual({ kind: "missing" });
   });
 
-  it("stops at a nearer .prisma directory that has no pin file", async () => {
+  it("walks past a nearer .prisma directory that has no pin file", async () => {
     const root = await createTempDir();
     const nested = path.join(root, "apps", "api");
-    await mkdir(path.join(nested, ".prisma"), { recursive: true });
+    await mkdir(path.join(nested, ".prisma", "cli"), { recursive: true });
+    await writeFile(path.join(nested, ".prisma", "skills.json"), "{}", "utf8");
     await writePin(root, { workspaceId: "ws-root", projectId: "prj-root" });
 
     const result = await readLocalResolutionPin(nested);
-    expect(result.unwrap()).toEqual({ kind: "missing" });
+    expect(result.unwrap()).toEqual({
+      kind: "present",
+      pin: { workspaceId: "ws-root", projectId: "prj-root" },
+      directory: root,
+    });
+  });
+
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "reports a nearer .prisma it cannot search, instead of reading a link above it",
+    async () => {
+      const root = await createTempDir();
+      const nested = path.join(root, "apps", "api");
+      await mkdir(path.join(nested, ".prisma"), { recursive: true });
+      await writePin(root, { workspaceId: "ws-root", projectId: "prj-root" });
+      await chmod(path.join(nested, ".prisma"), 0o000);
+      try {
+        const result = await readLocalResolutionPin(nested);
+        expect(result.isErr()).toBe(true);
+      } finally {
+        await chmod(path.join(nested, ".prisma"), 0o755);
+      }
+    },
+  );
+
+  it("ignores a local.json that is a directory", async () => {
+    const root = await createTempDir();
+    const nested = path.join(root, "apps", "api");
+    await mkdir(path.join(nested, ".prisma", "local.json"), {
+      recursive: true,
+    });
+    await writePin(root, { workspaceId: "ws-root", projectId: "prj-root" });
+
+    const result = await readLocalResolutionPin(nested);
+    expect(result.unwrap()).toMatchObject({ kind: "present", directory: root });
   });
 });
 
@@ -140,6 +174,17 @@ describe("resolveStateDir anchoring", () => {
 
     expect(await resolveStateDir({ env: {}, cwd, signal })).toBe(
       path.join(nested, ".prisma", "cli"),
+    );
+  });
+
+  it("keeps state beside the link it caches, past a nearer .prisma directory", async () => {
+    const root = await createTempDir();
+    const cwd = path.join(root, "apps", "api");
+    await mkdir(path.join(cwd, ".prisma", "deploy"), { recursive: true });
+    await writePin(root, { workspaceId: "ws-1", projectId: "prj-1" });
+
+    expect(await resolveStateDir({ env: {}, cwd, signal })).toBe(
+      path.join(root, ".prisma", "cli"),
     );
   });
 
