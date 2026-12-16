@@ -2850,7 +2850,7 @@ describe("prisma project env deprecation warnings", () => {
           {
             kind: "user-choice",
             label:
-              "Give this branch its own variable group: `prisma project variable group create <group-name> --equals feature/foo`. The branch then receives only that group's variables, not the ones it receives now, so add every key it needs: `prisma project variable list --branch feature/foo` lists them.",
+              "Give this branch its own variable group. First list the keys it receives now: `prisma project variable list --branch feature/foo`. Then create the group: `prisma project variable group create <group-name> --equals feature/foo`. From then on the branch receives only that group's variables, so add every key it needs before its next deploy. Values are never shown, so take each value from where you keep it.",
           },
           {
             kind: "user-choice",
@@ -2928,7 +2928,7 @@ describe("prisma project env deprecation warnings", () => {
         .at(-1)
         ?.nextActions.map((action) => action.label),
     ).toEqual([
-      "Give this branch its own variable group: `prisma project variable group create <group-name> --equals feature/foo --project proj_1`. The branch then receives only that group's variables, not the ones it receives now, so add every key it needs: `prisma project variable list --branch feature/foo --project proj_1` lists them.",
+      "Give this branch its own variable group. First list the keys it receives now: `prisma project variable list --branch feature/foo --project proj_1`. Then create the group: `prisma project variable group create <group-name> --equals feature/foo --project proj_1`. From then on the branch receives only that group's variables, so add every key it needs before its next deploy. Values are never shown, so take each value from where you keep it.",
       "Add a branch variable to the group: `prisma project variable add KEY=<value> --group <group-name> --project proj_1`.",
       "For a value that only one service reads, set a service variable on the service's Variables page in Console.",
     ]);
@@ -3870,9 +3870,16 @@ describe("prisma project env on a branch in a custom variable group", () => {
     });
 
     expect(result.exitCode).toBe(0);
-    expect(
-      JSON.stringify(result.presented?.diagnostics.at(-1)?.nextActions),
-    ).toContain("prisma project variable add KEY=<value> --group staging");
+    const actions = JSON.stringify(
+      result.presented?.diagnostics.at(-1)?.nextActions,
+    );
+    expect(actions).toContain("prisma project variable list --group staging");
+    expect(actions).toContain(
+      "prisma project variable add KEY=<value> --group staging",
+    );
+    expect(actions).toContain(
+      "prisma project variable update KEY=<value> --group staging",
+    );
     expect(JSON.stringify(result.presented?.diagnostics)).not.toContain(
       "group create",
     );
@@ -3922,12 +3929,17 @@ describe("the commands the env deprecation warnings suggest", () => {
       { kind: "branch", branchName: "feature/foo" },
       undefined,
     );
+    const createAction = diagnostic.nextActions[0]?.label ?? "";
+
+    expect(createAction.indexOf("variable list --branch")).toBeLessThan(
+      createAction.indexOf("variable group create"),
+    );
 
     expect(diagnostic.nextActions).toEqual([
       {
         kind: "user-choice",
         label:
-          "Give this branch its own variable group: `prisma project variable group create <group-name> --equals feature/foo`. The branch then receives only that group's variables, not the ones it receives now, so add every key it needs: `prisma project variable list --branch feature/foo` lists them.",
+          "Give this branch its own variable group. First list the keys it receives now: `prisma project variable list --branch feature/foo`. Then create the group: `prisma project variable group create <group-name> --equals feature/foo`. From then on the branch receives only that group's variables, so add every key it needs before its next deploy. Values are never shown, so take each value from where you keep it.",
       },
       {
         kind: "user-choice",
@@ -3955,7 +3967,17 @@ describe("the commands the env deprecation warnings suggest", () => {
       {
         kind: "user-choice",
         label:
-          "This branch receives the custom group `staging`. To give it a branch variable, add the key to that group, which every branch it matches gets too: `prisma project variable add KEY=<value> --group staging --project 'My App'`.",
+          "This branch receives the custom group `staging`, so a key in that group reaches every branch that receives it. List the group's keys first: `prisma project variable list --group staging --project 'My App'`.",
+      },
+      {
+        kind: "user-choice",
+        label:
+          "Add a key the group does not have: `prisma project variable add KEY=<value> --group staging --project 'My App'`.",
+      },
+      {
+        kind: "user-choice",
+        label:
+          "Change a key the group has: `prisma project variable update KEY=<value> --group staging --project 'My App'`. This changes the value for every branch that receives the group.",
       },
       {
         kind: "user-choice",
@@ -3977,7 +3999,17 @@ describe("the commands the env deprecation warnings suggest", () => {
       {
         kind: "user-choice",
         label:
-          "A group rule cannot name this branch: its name has characters a rule does not allow. To give it a branch variable, add the key to the group it receives, which every other branch in that group gets too: `prisma project variable list --branch 'feature/$USER' --project 'My App'` shows the group, and `prisma project variable add KEY=<value> --group <group-name> --project 'My App'` adds the key.",
+          "A group rule cannot name this branch: its name has characters a rule does not allow. To give it a branch variable, use the group it receives, so the key also reaches every other branch that receives that group. `prisma project variable list --branch 'feature/$USER' --project 'My App'` shows the group and the keys the branch receives.",
+      },
+      {
+        kind: "user-choice",
+        label:
+          "Add a key the group does not have: `prisma project variable add KEY=<value> --group <group-name> --project 'My App'`.",
+      },
+      {
+        kind: "user-choice",
+        label:
+          "Change a key the group has: `prisma project variable update KEY=<value> --group <group-name> --project 'My App'`. This changes the value for every branch that receives the group.",
       },
       {
         kind: "user-choice",

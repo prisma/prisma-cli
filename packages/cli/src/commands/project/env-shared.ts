@@ -212,7 +212,9 @@ export function previewDefaultDiagnostics(
  *  value for the shell. An override's replacements need values only the
  *  user has, so they are named in text, not as commands to run. A branch
  *  that receives a custom group is pointed to that group; any other branch
- *  is offered a group of its own when a group rule can hold its name. */
+ *  is offered a group of its own when a group rule can hold its name. A
+ *  group that already exists may hold the key, which `add` refuses, so
+ *  the actions offer `update` too. */
 export function envDeprecationDiagnostic(
   command: "add" | "update" | "delete" | "list",
   scope: EnvScope | null,
@@ -225,25 +227,36 @@ export function envDeprecationDiagnostic(
     const branch = formatCommandArgument(scope.branchName);
     const branchList = `prisma project variable list --branch ${branch}${projectArg}`;
     const addVariable = `prisma project variable add KEY=<value> --group <group-name>${projectArg}`;
+    const existingGroupActions = (group: string) => [
+      userChoice(
+        `Add a key the group does not have: \`prisma project variable add KEY=<value> --group ${group}${projectArg}\`.`,
+      ),
+      userChoice(
+        `Change a key the group has: \`prisma project variable update KEY=<value> --group ${group}${projectArg}\`. This changes the value for every branch that receives the group.`,
+      ),
+    ];
     let groupActions: Diagnostic["nextActions"];
     if (branchGroup?.class === "custom") {
+      const group = formatCommandArgument(branchGroup.name);
       groupActions = [
         userChoice(
-          `This branch receives the custom group \`${branchGroup.name}\`. To give it a branch variable, add the key to that group, which every branch it matches gets too: \`prisma project variable add KEY=<value> --group ${formatCommandArgument(branchGroup.name)}${projectArg}\`.`,
+          `This branch receives the custom group \`${branchGroup.name}\`, so a key in that group reaches every branch that receives it. List the group's keys first: \`prisma project variable list --group ${group}${projectArg}\`.`,
         ),
+        ...existingGroupActions(group),
       ];
     } else if (isValidRuleValue(scope.branchName)) {
       groupActions = [
         userChoice(
-          `Give this branch its own variable group: \`prisma project variable group create <group-name> --equals ${branch}${projectArg}\`. The branch then receives only that group's variables, not the ones it receives now, so add every key it needs: \`${branchList}\` lists them.`,
+          `Give this branch its own variable group. First list the keys it receives now: \`${branchList}\`. Then create the group: \`prisma project variable group create <group-name> --equals ${branch}${projectArg}\`. From then on the branch receives only that group's variables, so add every key it needs before its next deploy. Values are never shown, so take each value from where you keep it.`,
         ),
         userChoice(`Add a branch variable to the group: \`${addVariable}\`.`),
       ];
     } else {
       groupActions = [
         userChoice(
-          `A group rule cannot name this branch: its name has characters a rule does not allow. To give it a branch variable, add the key to the group it receives, which every other branch in that group gets too: \`${branchList}\` shows the group, and \`${addVariable}\` adds the key.`,
+          `A group rule cannot name this branch: its name has characters a rule does not allow. To give it a branch variable, use the group it receives, so the key also reaches every other branch that receives that group. \`${branchList}\` shows the group and the keys the branch receives.`,
         ),
+        ...existingGroupActions("<group-name>"),
       ];
     }
     return {
