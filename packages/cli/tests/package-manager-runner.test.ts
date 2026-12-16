@@ -70,7 +70,7 @@ describe("runPackageManager", () => {
       file: NODE,
       args: [
         "-e",
-        "process.stdout.write(`${process.env.YARN_ENABLE_IMMUTABLE_INSTALLS} ${typeof process.env.PATH}`)",
+        "process.stdout.write(process.env.YARN_ENABLE_IMMUTABLE_INSTALLS + ' ' + typeof process.env.PATH)",
       ],
       env: { YARN_ENABLE_IMMUTABLE_INSTALLS: "false" },
       cwd: dir,
