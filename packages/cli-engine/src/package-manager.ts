@@ -252,24 +252,29 @@ export function installDependenciesCommand(
 }
 
 /**
- * Whether the Yarn that will run is Yarn 2 or later: the Yarn that
- * invoked this process says so, or a `.yarnrc.yml` or a Yarn 2+
- * lockfile (which begins with `__metadata:`) is found walking up from
- * `cwd`, or the `packageManager` field names one. package-manager-
- * detector alone reads a `yarn.lock` as Yarn 1 and never reads
- * `.yarnrc.yml`. Without any of these, Yarn 1: sending Yarn 1 the
- * flag only Yarn 2+ knows would fail everywhere, while the plain form
- * fails Yarn 2+ only in CI.
+ * Whether the Yarn that will run is Yarn 2 or later. The Yarn that
+ * invoked this process decides first. Otherwise, walking up from `cwd`,
+ * the nearest directory with a sign decides, as Corepack picks the Yarn
+ * from the nearest `packageManager` field: in each directory, that
+ * field (or `devEngines.packageManager`), then a `.yarnrc.yml`, which
+ * only Yarn 2+ reads, then a `yarn.lock`, which Yarn 2+ writes with a
+ * `__metadata:` section. With no sign, Yarn 1: sending Yarn 1 the flag
+ * only Yarn 2+ knows would fail everywhere, while the plain form fails
+ * Yarn 2+ only in CI.
  */
-export async function usesYarnBerry(
+export function usesYarnBerry(
   cwd: string,
   env: Readonly<Record<string, string | undefined>>,
-): Promise<boolean> {
+): boolean {
   const invoking = env.npm_config_user_agent?.match(YARN_USER_AGENT);
   if (invoking) {
     return Number(invoking[1]) >= 2;
   }
   for (let dir = resolve(cwd); ; dir = dirname(dir)) {
+    const declared = declaredYarnMajor(join(dir, "package.json"));
+    if (declared !== undefined) {
+      return declared >= 2;
+    }
     if (isFile(join(dir, ".yarnrc.yml"))) {
       return true;
     }
@@ -278,12 +283,45 @@ export async function usesYarnBerry(
       return BERRY_LOCKFILE.test(lockfile);
     }
     if (dirname(dir) === dir) {
-      break;
+      return false;
     }
   }
-  return (await detect({ cwd }))?.agent === "yarn@berry";
 }
 
+/** The Yarn major a package.json names, if it names Yarn. */
+function declaredYarnMajor(path: string): number | undefined {
+  const text = readIfFile(path);
+  if (text === undefined) {
+    return undefined;
+  }
+  let manifest: {
+    packageManager?: unknown;
+    devEngines?: { packageManager?: { name?: unknown; version?: unknown } };
+  };
+  try {
+    manifest = JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+  const field = declaredField(manifest);
+  const match = field?.match(YARN_FIELD);
+  return match ? Number(match[1]) : undefined;
+}
+
+function declaredField(manifest: {
+  packageManager?: unknown;
+  devEngines?: { packageManager?: { name?: unknown; version?: unknown } };
+}): string | undefined {
+  if (typeof manifest.packageManager === "string") {
+    return manifest.packageManager;
+  }
+  const engine = manifest.devEngines?.packageManager;
+  return engine?.name === "yarn" && typeof engine.version === "string"
+    ? `yarn@${engine.version}`
+    : undefined;
+}
+
+const YARN_FIELD = /^yarn@\D*(\d+)/;
 const YARN_USER_AGENT = /^yarn\/(\d+)\./;
 const BERRY_LOCKFILE = /^__metadata:/m;
 
