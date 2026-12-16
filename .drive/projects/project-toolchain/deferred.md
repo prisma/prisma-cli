@@ -28,3 +28,7 @@ Since engine 0.11.0 a result command prints no event lines under `--json`. These
 - **Each `orm init` warning gets its own diagnostic code**, instead of one shared code.
 - **The dev publish's "Verify the dev version resolves" step gives up too early.** On 2026-12-16 the registry took about six minutes to show `@prisma/cli-engine` 0.11.0 after it was published, so the step failed a run that had published everything. Wait longer, or verify by the registry's version document rather than by resolving.
 - **A recorded break in a GA command can ship in any `prisma` release.** The `CLI Compatibility` check accepts a break recorded in `cli-breaks.json` whatever the next version is. Since `prisma` takes the ORM's major and minor, it has no major of its own, so a break to a GA command now waits for the ORM's next major. The check should refuse such an entry until then. Belongs with slice 8, which decides which commands are GA.
+
+## Found while working on slice 7 (a)
+
+- **`orm init --skip-install` prints `prisma@latest`** in the install command it gives the user, and npm, pnpm, Yarn and Bun save that with a `^` range. Today `orm init` installs `prisma@latest` too. Once slice 7 (a) has `orm init` write the `prisma` line itself, the printed command still will not match it. Printing the line `orm init` would write needs a registry read or an install, which `--skip-install` exists to avoid.
