@@ -31,16 +31,6 @@ export function parseVersion(version: string): ParsedVersion {
 }
 
 /**
- * Given the current version, computes the next minor's zero-patch
- * form: `0.7.0` -> `0.8.0`, `1.2.5` -> `1.3.0`. Pure / deterministic.
- * Pre-release suffixes on the input are ignored (`0.7.0-foo` -> `0.8.0`).
- */
-export function computeNextMinor(current: string): string {
-  const { major, minor } = parseVersion(current);
-  return `${major}.${minor + 1}.0`;
-}
-
-/**
  * Computes the next release version from the current base and the
  * version of `@prisma/orm-toolchain` the release pins
  * (see docs/oss/versioning.md):

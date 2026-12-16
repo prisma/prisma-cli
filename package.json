@@ -11,6 +11,7 @@
     "build:cli": "turbo run build --filter=@prisma/cli",
     "build:compute": "pnpm --filter @prisma/compute build",
     "check:grammar": "turbo run check:grammar",
+    "check:version": "node scripts/check-version-follows-orm.ts",
     "check:error-reference": "node scripts/list-error-codes.mjs --verify docs/reference/error-reference.md",
     "check:skill-packaging": "node scripts/check-skill-packaging.mjs",
     "format": "biome format . --write",
