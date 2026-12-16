@@ -241,9 +241,15 @@ describe("init", () => {
       const manifestPath = path.join(root, "package.json");
       await chmod(manifestPath, 0o664);
 
-      const { result } = await runInit(root);
+      const previousUmask = process.umask(0o022);
+      let outcome: string;
+      try {
+        outcome = (await runInit(root)).result.postinstall.outcome;
+      } finally {
+        process.umask(previousUmask);
+      }
 
-      expect(result.postinstall.outcome).toBe("added");
+      expect(outcome).toBe("added");
       expect((await stat(manifestPath)).mode & 0o777).toBe(0o664);
     },
   );
