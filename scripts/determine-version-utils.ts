@@ -86,7 +86,10 @@ export function computeNextReleaseVersion(
  * from release 8.0, the same major and minor, and before it, both on
  * the RC line.
  */
-export function assertFollowsOrm(prismaVersion: string, ormVersion: string): void {
+export function assertFollowsOrm(
+  prismaVersion: string,
+  ormVersion: string,
+): void {
   const ormOnRcLine = RC_BASE_PATTERN.test(ormVersion);
   const prismaOnRcLine = RC_BASE_PATTERN.test(prismaVersion);
   if (ormOnRcLine || prismaOnRcLine) {

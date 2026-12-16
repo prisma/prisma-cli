@@ -110,8 +110,14 @@ describe("assertFollowsOrm", () => {
   });
 
   it("refuses another major or minor", () => {
-    assert.throws(() => assertFollowsOrm("8.3.4", "8.4.0"), /same major and minor/);
-    assert.throws(() => assertFollowsOrm("9.0.0", "8.4.0"), /same major and minor/);
+    assert.throws(
+      () => assertFollowsOrm("8.3.4", "8.4.0"),
+      /same major and minor/,
+    );
+    assert.throws(
+      () => assertFollowsOrm("9.0.0", "8.4.0"),
+      /same major and minor/,
+    );
   });
 
   it("refuses one on the rc line and one past it", () => {
