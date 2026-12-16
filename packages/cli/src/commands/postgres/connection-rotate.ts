@@ -26,7 +26,7 @@ export const postgresConnectionRotateCommand = defineCommand({
     summary:
       "Rotate connection credentials and print the new one-time connection URL",
     description:
-      "Replaces the connection's credentials: the old URL stops working and the new one prints exactly once. Use it after a suspected leak or on a rotation schedule. The exact connection id is the consent token.",
+      "Replaces the connection's credentials: the old URL stops working and the new one prints exactly once. Use it after a suspected leak or on a rotation schedule. The exact connection id is the consent token. stdout gets the pooled URL your app connects with; the human output on stderr and --json (directConnectionString) also give a direct URL that skips the pooler, for pg_dump and pg_restore.",
     examples: ["postgres connection rotate conn_123 --confirm conn_123"],
   },
   needs: { credentials: true },
@@ -61,6 +61,7 @@ export const postgresConnectionRotateCommand = defineCommand({
       connection: rotated.connection,
       database: rotated.database,
       connectionString: rotated.connectionString,
+      directConnectionString: rotated.directConnectionString,
     };
     const subject = result.database
       ? `"${result.database.name}"`
@@ -72,7 +73,7 @@ export const postgresConnectionRotateCommand = defineCommand({
           human: () =>
             secretBlocks(
               `Rotated credentials for ${subject}. The previous credentials no longer work.`,
-              result.connectionString,
+              result,
             ),
           stdout: () => [[result.connectionString]],
           json: () => serializeDatabaseConnectionRotate(result),

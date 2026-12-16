@@ -82,9 +82,14 @@ export interface DatabaseCreateJson {
   project: ProjectRef;
   database: DatabaseOutput;
   connection: ConnectionOutput;
-  /** The database's credentials, as the URL a client connects with.
+  /** The database's credentials, as the URL a client connects with:
+   *  through the connection pooler when the API gives a pooled URL.
    *  Shown once. */
   connectionString: string;
+  /** The same credentials as a URL that skips the connection pooler, for
+   *  tools that need their own session such as pg_dump and pg_restore.
+   *  Left out when the API gives no separate direct URL. Shown once. */
+  directConnectionString?: string;
 }
 
 export interface DatabaseDeleteJson {
@@ -120,6 +125,10 @@ export interface ConnectionRotateJson {
   database?: DatabaseRef;
   /** The new credentials, as the URL a client connects with. Shown once. */
   connectionString: string;
+  /** The same credentials as a URL that skips the connection pooler, for
+   *  tools that need their own session such as pg_dump and pg_restore.
+   *  Left out when the API gives no separate direct URL. Shown once. */
+  directConnectionString?: string;
 }
 
 /** `postgres connection delete`. */
@@ -220,6 +229,7 @@ export function serializeDatabaseCreate(
     database: databaseOutput(result.database),
     connection: connectionOutput(result.connection),
     connectionString: result.connectionString,
+    directConnectionString: result.directConnectionString,
   };
 }
 
@@ -284,6 +294,7 @@ export function serializeDatabaseConnectionRotate(
     connection: connectionOutput(result.connection),
     database: present(result.database),
     connectionString: result.connectionString,
+    directConnectionString: result.directConnectionString,
   };
 }
 

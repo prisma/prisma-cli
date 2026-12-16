@@ -32,7 +32,7 @@ export const postgresConnectionCreateCommand = defineCommand({
     summary:
       "Create an additional connection URL for a database; printed exactly once",
     description:
-      "Mints an additional credential for an existing database, shown exactly once. Give each consumer (an app, CI, a teammate) its own named connection, so its access can later be rotated or revoked without touching the others.",
+      "Mints an additional credential for an existing database, shown exactly once. Give each consumer (an app, CI, a teammate) its own named connection, so its access can later be rotated or revoked without touching the others. stdout gets the pooled URL your app connects with; the human output on stderr and --json (directConnectionString) also give a direct URL that skips the pooler, for pg_dump and pg_restore.",
     examples: [
       "postgres connection create db_123",
       "postgres connection create db_123 --name readonly",
@@ -59,6 +59,7 @@ export const postgresConnectionCreateCommand = defineCommand({
       database,
       connection: created.connection,
       connectionString: created.connectionString,
+      directConnectionString: created.directConnectionString,
     };
     return ok(
       ctx.present(
@@ -67,7 +68,7 @@ export const postgresConnectionCreateCommand = defineCommand({
           human: () =>
             secretBlocks(
               `Added a connection to "${database.name}" in ${postgresTargetLabel(projectName, database.branchName)}.`,
-              result.connectionString,
+              result,
             ),
           stdout: () => [[result.connectionString]],
           json: () => serializeDatabaseCreate(result),

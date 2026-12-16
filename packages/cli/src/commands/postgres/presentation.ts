@@ -108,17 +108,29 @@ export function backupStdoutRows(
  *  place an interactive user ever sees it. */
 export function secretBlocks(
   headline: string,
-  connectionString: string,
+  secret: { connectionString: string; directConnectionString?: string },
 ): Block[] {
+  const { connectionString, directConnectionString: direct } = secret;
   return [
     { kind: "summary", status: "ok", text: headline },
     {
       kind: "list",
-      items: ["The connection URL below is shown once, so save it now."],
+      items:
+        direct === undefined
+          ? ["The connection URL below is shown once, so save it now."]
+          : [
+              "The connection URLs below are shown once, so save them now.",
+              "Your app connects through the connection pooler with the first. The direct URL skips the pooler; use it for tools that need their own session, such as pg_dump and pg_restore.",
+            ],
     },
     {
       kind: "fields",
-      rows: [{ label: "connection URL", value: connectionString }],
+      rows: [
+        { label: "connection URL", value: connectionString },
+        ...(direct === undefined
+          ? []
+          : [{ label: "direct connection URL", value: direct }]),
+      ],
     },
   ];
 }

@@ -2216,6 +2216,71 @@ describe("prisma postgres connection create", () => {
     });
   });
 
+  it("shows the direct URL beside the pooled one, and keeps stdout to the pooled one", async () => {
+    const connection = {
+      ...CREATED_CONNECTION,
+      endpoints: {
+        pooled: { connectionString: "postgres://pooled.db.prisma.io/db" },
+        direct: { connectionString: "postgres://db.prisma.io/db" },
+      },
+    };
+    const cwd = await pinnedCwd();
+    const run = (argv: string[]) =>
+      makeCli(
+        postgresClient({
+          routes: {
+            "POST /v1/databases/{databaseId}/connections": () => ({
+              data: { data: connection },
+            }),
+          },
+        }),
+      ).run(["postgres", "connection", "create", "db_1", ...argv], {
+        cwd,
+        isTty: { stdout: true },
+      });
+
+    const human = await run([]);
+    expect(human.presented?.presentation.stdout).toEqual([
+      "postgres://pooled.db.prisma.io/db",
+    ]);
+    expect(
+      blocks(human.presented).find((block) => block.kind === "fields"),
+    ).toEqual({
+      kind: "fields",
+      rows: [
+        { label: "connection URL", value: "postgres://pooled.db.prisma.io/db" },
+        { label: "direct connection URL", value: "postgres://db.prisma.io/db" },
+      ],
+    });
+
+    const json = await run(["--json"]);
+    expect(json.envelope).toMatchObject({
+      ok: true,
+      result: {
+        connectionString: "postgres://pooled.db.prisma.io/db",
+        directConnectionString: "postgres://db.prisma.io/db",
+      },
+    });
+  });
+
+  it("leaves out the direct URL when the API returns only one", async () => {
+    const result = await makeCli(
+      postgresClient({
+        routes: {
+          "POST /v1/databases/{databaseId}/connections": () => ({
+            data: { data: CREATED_CONNECTION },
+          }),
+        },
+      }),
+    ).run(["postgres", "connection", "create", "db_1", "--json"], {
+      cwd: await pinnedCwd(),
+    });
+
+    expect(printedResult(result.stdout)).not.toHaveProperty(
+      "directConnectionString",
+    );
+  });
+
   it("requires credentials", async () => {
     const result = await makeCli(postgresClient(), false).run([
       "postgres",
@@ -2887,5 +2952,99 @@ describe("postgres commands given an address", () => {
         meta: { expected: "database", actual: "service" },
       },
     });
+  });
+});
+
+describe("the direct connection URL", () => {
+  const POOLED = "postgres://pooled.db.prisma.io/db";
+  const DIRECT = "postgres://db.prisma.io/db";
+  const BOTH = {
+    pooled: { connectionString: POOLED },
+    direct: { connectionString: DIRECT },
+  };
+
+  const commands = [
+    {
+      name: "postgres create",
+      argv: ["postgres", "create", "my-db"],
+      route: "POST /v1/databases",
+      body: (endpoints: object) => ({
+        ...CREATED_DATABASE,
+        connections: [
+          {
+            ...CREATED_DATABASE.connections[0],
+            connectionString: undefined,
+            endpoints,
+          },
+        ],
+      }),
+    },
+    {
+      name: "connection rotate",
+      argv: [
+        "postgres",
+        "connection",
+        "rotate",
+        "conn_1",
+        "--confirm",
+        "conn_1",
+      ],
+      route: "POST /v1/connections/{id}/rotate",
+      body: (endpoints: object) => ({
+        ...ROTATED_CONNECTION,
+        connectionString: undefined,
+        endpoints,
+      }),
+    },
+  ];
+
+  it.each(commands)("$name gives the direct URL in --json", async (command) => {
+    const result = await makeCli(
+      postgresClient({
+        routes: {
+          [command.route]: () => ({ data: { data: command.body(BOTH) } }),
+        },
+      }),
+    ).run([...command.argv, "--json"], { cwd: await pinnedCwd() });
+
+    expect(result.exitCode).toBe(0);
+    expect(printedResult(result.stdout)).toMatchObject({
+      connectionString: POOLED,
+      directConnectionString: DIRECT,
+    });
+  });
+
+  it.each([
+    ["equals the pooled one", BOTH.pooled, { connectionString: POOLED }],
+    ["comes with no pooled one", undefined, BOTH.direct],
+    [
+      "comes beside a top-level URL and no pooled one",
+      undefined,
+      BOTH.direct,
+      { connectionString: "postgres://legacy.db.prisma.io/db" },
+    ],
+  ])("is left out when it %s", async (_, pooled, direct, topLevel?: object) => {
+    const result = await makeCli(
+      postgresClient({
+        routes: {
+          "POST /v1/databases/{databaseId}/connections": () => ({
+            data: {
+              data: {
+                ...CREATED_CONNECTION,
+                ...topLevel,
+                endpoints: { pooled, direct },
+              },
+            },
+          }),
+        },
+      }),
+    ).run(["postgres", "connection", "create", "db_1", "--json"], {
+      cwd: await pinnedCwd(),
+    });
+
+    expect(result.exitCode).toBe(0);
+    expect(printedResult(result.stdout)).not.toHaveProperty(
+      "directConnectionString",
+    );
   });
 });
