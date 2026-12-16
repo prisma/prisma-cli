@@ -838,7 +838,7 @@ describe("what the error says", () => {
       {
         kind: "user-choice",
         label:
-          "Update prisma and the project's Prisma packages together. In package.json, give the prisma line the same kind of version range as the line for the project's database package, such as @prisma/orm-postgres: the same ^ or ~, or an exact version if that line has one. Then update them together, so that both move to releases that match; exact lines you change by hand, both to the same release.",
+          "Update prisma and the project's Prisma packages together. In package.json, give the prisma line the same kind of version range as the line for the project's database package, such as @prisma/orm-postgres: the same ^ or ~, or an exact version if that line has one. Then update them together, so that both move to releases that match. If the lines are exact versions, change both by hand to the same release.",
       },
       {
         kind: "user-choice",
