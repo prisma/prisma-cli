@@ -234,6 +234,20 @@ describe("init", () => {
     },
   );
 
+  it.skipIf(process.platform === "win32")(
+    "keeps package.json's permissions when it rewrites the file",
+    async () => {
+      const root = await makeProjectRoot("init-");
+      const manifestPath = path.join(root, "package.json");
+      await chmod(manifestPath, 0o664);
+
+      const { result } = await runInit(root);
+
+      expect(result.postinstall.outcome).toBe("added");
+      expect((await stat(manifestPath)).mode & 0o777).toBe(0o664);
+    },
+  );
+
   it("keeps the user's postinstall and a devDependencies field that is not an object", async () => {
     const root = await makeProjectRoot("init-");
     const manifestPath = path.join(root, "package.json");

@@ -1,6 +1,7 @@
 import { constants } from "node:fs";
 import {
   access,
+  chmod,
   readFile,
   realpath,
   rename,
@@ -431,7 +432,8 @@ async function replaceFile(
   const temp = `${target}.prisma-init-${process.pid}.tmp`;
   try {
     const { mode } = await stat(target);
-    await writeFile(temp, content, { encoding: "utf8", mode });
+    await writeFile(temp, content, "utf8");
+    await chmod(temp, mode);
     await rename(temp, target);
     return true;
   } catch {
