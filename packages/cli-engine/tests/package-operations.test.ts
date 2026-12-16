@@ -483,6 +483,147 @@ describe("the events an operation frames", () => {
   });
 });
 
+describe("ctx.packages.installDependencies", () => {
+  test.each([
+    ["npm", "npm"],
+    ["pnpm", "pnpm"],
+    ["yarn", "yarn"],
+    ["bun", "bun"],
+  ] as const)("%s installs what package.json lists, naming no package", async (manager, file) => {
+    const { runs, runner } = recorder();
+    const cli = createTestCli({
+      commands: {
+        toy: installer((packages) => packages.installDependencies({})),
+      },
+      packageManager: manager,
+      packageManagerRunner: runner,
+    });
+
+    const { exitCode } = await cli.run(["toy"], { cwd: "/project" });
+
+    expect(exitCode).toBe(0);
+    expect(runs).toEqual([{ file, args: ["install"], cwd: "/project" }]);
+  });
+
+  test("takes no request at all, and announces the plain install as its step", async () => {
+    const { runs, runner } = recorder();
+    const cli = createTestCli({
+      commands: {
+        toy: installer((packages) => packages.installDependencies()),
+      },
+      packageManager: "pnpm",
+      packageManagerRunner: runner,
+    });
+
+    const { exitCode, events } = await cli.run(["toy"], { cwd: "/project" });
+
+    expect(exitCode).toBe(0);
+    expect(runs).toEqual([
+      { file: "pnpm", args: ["install"], cwd: "/project" },
+    ]);
+    expect(events).toEqual<EngineEvent[]>([
+      { kind: "step-started", step: "pnpm install" },
+      { kind: "step-finished", step: "pnpm install", outcome: "ok" },
+    ]);
+  });
+
+  test("runs alone: an install begun while it runs is a caller bug", async () => {
+    const { runner } = recorder();
+    const toy = defineCommand({
+      help: { summary: "Installs twice at once" },
+      installsPackages: true,
+      handler: async (_args, ctx) => {
+        const settled = await Promise.allSettled([
+          ctx.packages.installDependencies(),
+          ctx.packages.install({ packages: ["prisma"] }),
+        ]);
+        const rejected = settled.find(
+          (outcome) => outcome.status === "rejected",
+        );
+        if (rejected !== undefined) {
+          throw rejected.reason;
+        }
+        return ok(
+          ctx.present(
+            { data: null },
+            {
+              human: () => [],
+              stdout: () => [],
+              json: () => null,
+              next: () => [],
+            },
+          ),
+        );
+      },
+    });
+    const cli = createTestCli({
+      commands: { toy },
+      packageManager: "npm",
+      packageManagerRunner: runner,
+    });
+
+    const { exitCode, envelope } = await cli.run(["toy", "--json"]);
+
+    expect(exitCode).toBe(1);
+    expect(envelope).toMatchObject({
+      error: {
+        code: "CLI.INTERNAL_ERROR",
+        summary:
+          "@prisma/cli-engine: ctx.packages runs one operation at a time, so two package managers can never write one project at once",
+      },
+    });
+  });
+
+  test("takes a cwd and a manager of its own", async () => {
+    const { runs, runner } = recorder();
+    const cli = createTestCli({
+      commands: {
+        toy: installer((packages) =>
+          packages.installDependencies({ cwd: "/elsewhere", manager: "npm" }),
+        ),
+      },
+      packageManager: "pnpm",
+      packageManagerRunner: runner,
+    });
+
+    await cli.run(["toy"], { cwd: "/project" });
+
+    expect(runs).toEqual([
+      { file: "npm", args: ["install"], cwd: "/elsewhere" },
+    ]);
+  });
+
+  test("a failure is an install failure whose remedy is the same command", async () => {
+    const { runner } = recorder({ exitCode: 1, stderr: "ERESOLVE" });
+    const cli = createTestCli({
+      commands: {
+        toy: installer((packages) => packages.installDependencies({})),
+      },
+      packageManager: "npm",
+      packageManagerRunner: runner,
+    });
+
+    const { exitCode, envelope } = await cli.run(["toy", "--json"]);
+
+    expect(exitCode).toBe(2);
+    expect(envelope).toMatchObject({
+      ok: false,
+      error: {
+        code: "CLI.PACKAGE_MANAGER_FAILED",
+        summary: "Installing packages with npm failed.",
+        meta: { form: "install", manager: "npm", command: "npm install" },
+        nextActions: [
+          {
+            kind: "run-command",
+            label: "Run the install yourself",
+            command: "npm install",
+          },
+        ],
+      },
+    });
+  });
+});
+
 describe("CLI.PACKAGE_MANAGER_FAILED", () => {
   test("a manager that failed is a value carrying everything the caller needs", async () => {
     const { runner } = recorder({

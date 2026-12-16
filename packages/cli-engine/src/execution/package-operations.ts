@@ -1,5 +1,6 @@
 import {
   installCommand,
+  installDependenciesCommand,
   type PackageManagerCommand,
   type PackageManagerId,
   type PackageManagerRunResult,
@@ -29,6 +30,7 @@ type Operation =
       readonly packages: readonly string[];
       readonly dev: boolean;
     }
+  | { readonly form: "install-dependencies" }
   | {
       readonly form: "run";
       readonly package: string;
@@ -44,12 +46,20 @@ function spell(
   operation: Operation,
   manager: PackageManagerId,
 ): PackageManagerCommand {
-  return operation.form === "install"
-    ? installCommand(manager, {
+  switch (operation.form) {
+    case "install":
+      return installCommand(manager, {
         packages: operation.packages,
         dev: operation.dev,
-      })
-    : runCommand(manager, { package: operation.package, args: operation.args });
+      });
+    case "install-dependencies":
+      return installDependenciesCommand(manager);
+    case "run":
+      return runCommand(manager, {
+        package: operation.package,
+        args: operation.args,
+      });
+  }
 }
 
 function failed(
@@ -64,7 +74,7 @@ function failed(
 ): CliStructuredError {
   const spelling = redactSecrets(command.line);
   return packageManagerFailedError(
-    operation.form === "install"
+    operation.form !== "run"
       ? { ...outcome, command: spelling, form: "install" }
       : {
           ...outcome,
@@ -244,6 +254,8 @@ export function makePackageOperations(
         },
         request,
       ),
+    installDependencies: (request) =>
+      perform({ form: "install-dependencies" }, request ?? {}),
     run: (request) =>
       perform(
         { form: "run", package: request.package, args: request.args },

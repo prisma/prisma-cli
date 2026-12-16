@@ -187,6 +187,7 @@ export const commandListFlagType = type({
   repeated: "boolean",
   negatable: "boolean",
   maturity,
+  printsDocument: "boolean",
 });
 
 export const commandListType = type({

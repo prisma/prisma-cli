@@ -1,10 +1,11 @@
-import type {
-  Args,
-  ArgsSpec,
-  CommandArgs,
-  FlagSpec,
-  Maturity,
-  PositionalSpec,
+import {
+  type Args,
+  type ArgsSpec,
+  type CommandArgs,
+  type FlagSpec,
+  flagRuntime,
+  type Maturity,
+  type PositionalSpec,
 } from "./args";
 import type { ConfigSection } from "./config-section";
 import type { CommandContext } from "./context";
@@ -132,6 +133,26 @@ function normalizeArgs<
   });
 }
 
+function documentFlagNames(
+  spec: { readonly flags?: Record<string, FlagSpec<unknown>> } | undefined,
+): string[] {
+  return Object.entries(spec?.flags ?? {})
+    .filter(([, flagSpec]) => flagRuntime(flagSpec).printsDocument === true)
+    .map(([key]) => key);
+}
+
+function refuseDocumentFlags(
+  spec: { readonly flags?: Record<string, FlagSpec<unknown>> } | undefined,
+  why: string,
+): void {
+  const names = documentFlagNames(spec);
+  if (names.length > 0) {
+    throw new Error(
+      `@prisma/cli-engine: flag '${names[0]}' declares printsDocument, and ${why}`,
+    );
+  }
+}
+
 /**
  * The terminal-handoff declaration, normalized onto every definition
  * (server commands normalize to false: they own stdio already).
@@ -172,7 +193,8 @@ export interface OutputDeclarations {
   /**
    * The command prints a document raw on stdout, such as a contract,
    * rather than data lines. Its stdout lines are strings, written as
-   * they are.
+   * they are. A command that prints a document only when a flag is
+   * given declares printsDocument on that flag instead.
    */
   readonly printsDocument?: true;
   /**
@@ -183,7 +205,7 @@ export interface OutputDeclarations {
   readonly promisedEvents?: readonly EventKind[];
   /**
    * The JSON Schema file of the command's result, as the owning package
-   * exports it, such as `@prisma/orm-toolchain/cli/init-output.schema.json`.
+   * exports it, such as `@prisma/orm-toolchain/cli/orm-init-output.schema.json`.
    */
   readonly outputSchema?: string;
 }
@@ -368,6 +390,12 @@ export function defineCommand<
   TManagesCredentials,
   TInstallsPackages
 > {
+  if (def.printsDocument === true) {
+    refuseDocumentFlags(
+      def.args,
+      "the command already prints a document whatever its flags",
+    );
+  }
   return Object.freeze({
     kind: "result-command" as const,
     help: normalizeHelp(def.help),
@@ -430,6 +458,9 @@ export interface SessionCommandDefinition<
   readonly maturity: Maturity;
   /** See OutputDeclarations. */
   readonly promisedEvents: readonly EventKind[];
+  /** See OutputDeclarations. A session's result is `{}` when a stop
+   *  ends it, so its schema must accept `{}`. */
+  readonly outputSchema: string | undefined;
   readonly handler: (
     args: Args<TFlags, TPositionals>,
     ctx: CommandContext<TConfig>,
@@ -453,6 +484,7 @@ export function defineSessionCommand<
     readonly needs?: NeedsSpec<TConfig>;
     readonly maturity?: Maturity;
     readonly promisedEvents?: readonly EventKind[];
+    readonly outputSchema?: string;
     readonly handler: SessionCommandDefinition<
       TFlags,
       TPositionals,
@@ -465,6 +497,7 @@ export function defineSessionCommand<
       "@prisma/cli-engine: a session command cannot declare statements (only a result command asks them)",
     );
   }
+  refuseDocumentFlags(def.args, "a session command prints no data lines");
   return Object.freeze({
     kind: "session-command" as const,
     help: normalizeHelp(def.help),
@@ -476,6 +509,7 @@ export function defineSessionCommand<
     printsDocument: false as const,
     maturity: def.maturity ?? "ga",
     promisedEvents: normalizePromisedEvents(def.promisedEvents, true),
+    outputSchema: def.outputSchema,
     handler: def.handler,
   });
 }
@@ -537,6 +571,7 @@ export function defineServerCommand<
       "@prisma/cli-engine: a server command cannot declare statements (it never prompts)",
     );
   }
+  refuseDocumentFlags(def.args, "a server command prints no data lines");
   return Object.freeze({
     kind: "server-command" as const,
     help: normalizeHelp(def.help),

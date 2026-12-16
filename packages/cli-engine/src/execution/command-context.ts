@@ -89,7 +89,6 @@ function materializePresentation(
   state: RunState,
   ui: Ui,
   presentations: Presentations,
-  def: AnyCommand,
 ): PresentedResult<unknown>["presentation"] {
   if (state.format === "json") {
     return {
@@ -109,7 +108,7 @@ function materializePresentation(
   }
   return {
     human: presentations.human(ui),
-    stdout: dataLines(state, def, presentations.stdout?.() ?? []),
+    stdout: dataLines(state, presentations.stdout?.() ?? []),
     json: undefined,
     next: presentations.next?.() ?? [],
   };
@@ -119,15 +118,11 @@ function materializePresentation(
  *  of fields from it cannot be what it meant. */
 function dataLines(
   state: RunState,
-  def: AnyCommand,
   lines: readonly DataLine[],
 ): readonly string[] {
-  if (
-    def.printsDocument === true &&
-    lines.some((line) => Array.isArray(line))
-  ) {
+  if (state.printsDocument && lines.some((line) => Array.isArray(line))) {
     throw new Error(
-      `@prisma/cli-engine: command '${state.commandId}' declares printsDocument, and its stdout presentation returned a line of fields; a document's lines are strings`,
+      `@prisma/cli-engine: command '${state.commandId}' prints a document in this run, and its stdout presentation returned a line of fields; a document's lines are strings`,
     );
   }
   return lines.map(dataLineText);
@@ -180,7 +175,7 @@ export function makeContext(
       data: outcome.data,
       exitCode,
       diagnostics,
-      presentation: materializePresentation(state, ui, presentations, def),
+      presentation: materializePresentation(state, ui, presentations),
     });
   };
   let api: ManagementApiClient | undefined;
