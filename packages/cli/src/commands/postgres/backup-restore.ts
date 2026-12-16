@@ -16,6 +16,7 @@ import {
   describeEnvironment,
 } from "../../lib/address/address";
 import { serializeDatabaseRestore } from "../../presenters/database";
+import { outputSchemaFor } from "../../result-schemas";
 import type { DatabaseRestoreResult } from "../../types/database";
 import { branchFlag, projectFlag, resolvePostgresDatabase } from "./context";
 import type { FieldRow } from "./presentation";
@@ -73,6 +74,7 @@ function restorePresentations(
 }
 
 export const postgresBackupRestoreCommand = defineCommand({
+  outputSchema: outputSchemaFor("postgres backup restore"),
   args: {
     positionals: {
       database: positional.string({

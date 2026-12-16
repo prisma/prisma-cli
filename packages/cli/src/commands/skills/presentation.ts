@@ -1,5 +1,6 @@
 import type { Block, Presentations } from "@prisma/cli-engine";
 import { withoutNulls } from "../../output/without-nulls";
+import type { SkillsListJson, SkillsSyncJson } from "./json";
 import type { SkillsListResult, SkillsSyncResult } from "./results";
 
 function projectFields(projectRoot: string, checkDisabled: boolean): Block {
@@ -75,7 +76,7 @@ export function syncPresentations(result: SkillsSyncResult): Presentations {
   ]);
 
   return {
-    json: () => withoutNulls(result),
+    json: (): SkillsSyncJson => withoutNulls(result),
     next: () => [],
     human: (): Block[] => [
       {
@@ -148,7 +149,7 @@ export function listPresentations(result: SkillsListResult): Presentations {
   );
 
   return {
-    json: () => withoutNulls(result),
+    json: (): SkillsListJson => withoutNulls(result),
     next: () => [],
     human: (): Block[] => [
       { kind: "summary", status: "info", text: listSummary(result) },

@@ -1,8 +1,10 @@
 import { defineCommand, positional } from "@prisma/cli-engine";
 import { ok } from "@prisma/cli-engine/protocol";
+import { outputSchemaFor } from "../../result-schemas";
 import { changeVersionRunState } from "./version-run-state";
 
 export const serviceVersionStartCommand = defineCommand({
+  outputSchema: outputSchemaFor("service version start"),
   help: {
     summary: "Start a stopped service version",
     examples: ["service version start cpv_123"],

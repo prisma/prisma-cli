@@ -4,9 +4,27 @@ import { nullPaths, printedResult } from "./helpers/printed-result";
 const envelope = (result: unknown) =>
   `${JSON.stringify({ formatVersion: 1, ok: true, result })}\n`;
 
+const BUCKET_DELETE_SCHEMA = /bucket-delete-output\.schema\.json/;
+
 describe("printedResult", () => {
   it("returns the result a command printed", () => {
     expect(printedResult(envelope({ a: 1 }))).toEqual({ a: 1 });
+  });
+
+  it("checks a command's result against its published schema", () => {
+    const printed = (result: unknown) =>
+      `${JSON.stringify({
+        formatVersion: 1,
+        ok: true,
+        commandId: "bucket.delete",
+        result,
+      })}\n`;
+    expect(printedResult(printed({ bucket: { id: "bkt_1" } }))).toEqual({
+      bucket: { id: "bkt_1" },
+    });
+    expect(() => printedResult(printed({ bucket: { id: 1 } }))).toThrow(
+      BUCKET_DELETE_SCHEMA,
+    );
   });
 
   it("reads the result event that ends a stream", () => {

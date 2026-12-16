@@ -4,6 +4,7 @@ import { defineCommand, positional } from "@prisma/cli-engine";
 import { CliStructuredError, ok } from "@prisma/cli-engine/protocol";
 import { CLI_NAME } from "../../cli-name";
 import { serializeDatabaseConnectionRotate } from "../../presenters/database";
+import { outputSchemaFor } from "../../result-schemas";
 import type { DatabaseConnectionRotateResult } from "../../types/database";
 import { resolvePostgresProviderOnly } from "./context";
 import { secretBlocks } from "./presentation";
@@ -12,6 +13,7 @@ const CONSENT_QUESTION =
   "Rotating revokes the previous credentials and breaks clients still using them, so it requires the exact connection id.";
 
 export const postgresConnectionRotateCommand = defineCommand({
+  outputSchema: outputSchemaFor("postgres connection rotate"),
   args: {
     positionals: {
       connection: positional.string({

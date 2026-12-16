@@ -1,4 +1,5 @@
 /** The `git disconnect` command. */
+
 import {
   type Block,
   defineCommand,
@@ -12,6 +13,7 @@ import {
   repoNotConnectedError,
   toRepositoryConnection,
 } from "../../controllers/project";
+import { outputSchemaFor } from "../../result-schemas";
 import type { ProjectRepositoryConnectionResult } from "../../types/project";
 import { projectFlag, resolveGitContext } from "./context";
 
@@ -52,6 +54,7 @@ function disconnectPresentations(
 }
 
 export const gitDisconnectCommand = defineCommand({
+  outputSchema: outputSchemaFor("git disconnect"),
   args: { flags: { project: projectFlag } },
   help: {
     summary: "Disconnect the GitHub repository: pushes stop deploying",

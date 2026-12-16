@@ -1,5 +1,6 @@
 import { defineCommand } from "@prisma/cli-engine";
 import { ok } from "@prisma/cli-engine/protocol";
+import { outputSchemaFor } from "../../result-schemas";
 import { domainTargetArgs } from "./domain-shared";
 import { domainCommandError } from "./errors";
 import { domainAddPresentations } from "./presentation";
@@ -13,6 +14,7 @@ import {
 } from "./target";
 
 export const serviceDomainAddCommand = defineCommand({
+  outputSchema: outputSchemaFor("service domain add"),
   help: {
     summary: "Register a custom domain on the selected service branch",
     description:
