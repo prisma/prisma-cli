@@ -41,7 +41,7 @@ So for four of five package managers, a release becomes installable when `latest
 | Database below GA | `~8.3.0-ea.0` on the ORM, `~` on `prisma` | `~` on `prisma` freezes `prisma`'s minor, not the ORM's. Moving to ORM 8.4 means editing every line; the user has to look up which `prisma` carries 8.4. |
 | Uses Composer | Composer exact (ADR-0072), ORM at the version Composer names | `^` on `prisma` moves it past the application's Composer at the next Composer release, and is refused. |
 
-**Proposal: `prisma` takes the ORM's major and minor, and its patch counts its own releases.** `prisma` 8.4.0 is the first carrying ORM 8.4.0; a `prisma`-only or Composer-only release is 8.4.1, 8.4.2. Then `^8.3.0` on both lines moves both to 8.4 together, and `~8.4.0` on both lines is what the user writes when they move a below-GA application by hand. A release check, like Angular CLI's check that its framework range is `^<major>.<minor>.0` ([source](https://github.com/angular/angular-cli/blob/main/scripts/release-checks/dependency-ranges/latest-versions-check.mts)), refuses a `prisma` release whose major and minor differ from the ORM it pins.
+**Decided with Will on 2026-12-16: `prisma` takes the ORM's major and minor, and its patch counts its own releases. Composer stays at `0.x` until GA and then takes the same major and minor.** This was the proposal here. `prisma` 8.4.0 is the first carrying ORM 8.4.0; a `prisma`-only or Composer-only release is 8.4.1, 8.4.2. Then `^8.3.0` on both lines moves both to 8.4 together, and `~8.4.0` on both lines is what the user writes when they move a below-GA application by hand. A release check, like Angular CLI's check that its framework range is `^<major>.<minor>.0` ([source](https://github.com/angular/angular-cli/blob/main/scripts/release-checks/dependency-ranges/latest-versions-check.mts)), refuses a `prisma` release whose major and minor differ from the ORM it pins.
 
 Its costs:
 
@@ -49,7 +49,7 @@ Its costs:
 - A Composer application cannot use a range on `prisma` while Composer is `0.x`: it lists `prisma` exactly, as ADR-0072 already shows, and moves it with Composer. So the rule an application follows is "the same kind of range as its Prisma lines": a range only when none of them is exact.
 - The first lockstep version is 8.0.1, at release 8.0. Before that, every version is `8.0.0-rc.N`, where `^8.0.0-rc.28` already matches any later `rc`, so nothing changes for the release candidates.
 
-This changes what users are promised (how `prisma` is numbered, and what a Composer application writes), so it needs Will.
+
 
 ## Part 2: timing
 
@@ -78,11 +78,11 @@ Publish each release first as a prerelease version, test the three together, the
 
 ## Recommendation
 
-Part 1 as proposed, and option A.
+Part 1 as decided, and option A.
 
 Option A meets the requirement for the package managers most applications use, reuses the promotion every repository already has, and keeps each repository's own checks. Option C closes the Yarn 2+ gap but costs a second publish of everything and conflicts with how the ORM writes maturity levels. Option B halves nothing that matters to npm users and weakens `main`'s protection. The Yarn 2+ gap is recorded in the versioning policy instead: such applications update Prisma packages after a release is promoted to `latest`, which `prisma orm init` and the docs can say.
 
-Part 1 is the larger decision: without it, no timing fixes the `^` and Composer cases.
+Part 1 was the larger decision: without it, no timing fixes the `^` and Composer cases.
 
 ## What building it would take
 
