@@ -11,6 +11,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 
+const DISPATCH_PREFIX = /^gh workflow run promote.yml /;
+const FAILED_AT_COMPOSER = /prisma\/composer's promote.yml failed/;
+const ORM_ALREADY_MOVED = /Already promoted: the ORM 8\.4\.0/;
+const NO_TOKEN = /PRODUCT_PROMOTE_TOKEN is not set/;
+const NOT_ON_NPM = /prisma 8\.4\.1 is not on npm/;
+const NOT_A_RELEASE = /not a release version/;
+
 const script = new URL("./promote-together.mjs", import.meta.url).pathname;
 
 // Runs the script against stand-in `npm` and `gh` that log their calls.
@@ -64,7 +71,7 @@ function promote(env, { failing, missing = false } = {}) {
 const dispatches = (calls) =>
   calls
     .filter((call) => call.startsWith("gh workflow run"))
-    .map((call) => call.replace(/^gh workflow run promote.yml /, ""));
+    .map((call) => call.replace(DISPATCH_PREFIX, ""));
 
 const REAL = {
   VERSION: "8.4.1",
@@ -100,15 +107,15 @@ describe("promote-together", () => {
 
     assert.equal(result.status, 1);
     assert.equal(dispatches(result.calls).length, 2);
-    assert.match(result.stderr, /prisma\/composer's promote.yml failed/);
-    assert.match(result.stderr, /Already promoted: the ORM 8\.4\.0/);
+    assert.match(result.stderr, FAILED_AT_COMPOSER);
+    assert.match(result.stderr, ORM_ALREADY_MOVED);
   });
 
   it("refuses without the products token, before anything starts", () => {
     const result = promote({ ...REAL, PRODUCTS_TOKEN: "" });
 
     assert.equal(result.status, 1);
-    assert.match(result.stderr, /PRODUCT_PROMOTE_TOKEN is not set/);
+    assert.match(result.stderr, NO_TOKEN);
     assert.deepEqual(result.calls, []);
   });
 
@@ -116,7 +123,7 @@ describe("promote-together", () => {
     const result = promote(REAL, { missing: true });
 
     assert.equal(result.status, 1);
-    assert.match(result.stderr, /prisma 8\.4\.1 is not on npm/);
+    assert.match(result.stderr, NOT_ON_NPM);
     assert.equal(dispatches(result.calls).length, 0);
   });
 
@@ -124,6 +131,6 @@ describe("promote-together", () => {
     const result = promote({ ...REAL, VERSION: "8.4.1-dev.3" });
 
     assert.equal(result.status, 1);
-    assert.match(result.stderr, /not a release version/);
+    assert.match(result.stderr, NOT_A_RELEASE);
   });
 });

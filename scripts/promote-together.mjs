@@ -37,7 +37,8 @@ function fail(message) {
 function run(file, args, token) {
   return execFileSync(file, args, {
     encoding: "utf8",
-    env: token === undefined ? process.env : { ...process.env, GH_TOKEN: token },
+    env:
+      token === undefined ? process.env : { ...process.env, GH_TOKEN: token },
     stdio: ["ignore", "pipe", "inherit"],
   });
 }
@@ -170,7 +171,12 @@ if (productsToken === "") {
 
 const { orm, composer } = pinnedVersions(version);
 const steps = [
-  { name: "the ORM", repository: ORM_REPOSITORY, version: orm, token: productsToken },
+  {
+    name: "the ORM",
+    repository: ORM_REPOSITORY,
+    version: orm,
+    token: productsToken,
+  },
   {
     name: "Composer",
     repository: COMPOSER_REPOSITORY,
