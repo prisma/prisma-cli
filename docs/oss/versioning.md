@@ -12,17 +12,17 @@ For `prisma` and `@prisma/cli`, **every release publishes under `next`, and `lat
 
 ## From release 8.0: the ORM's major and minor
 
-From release 8.0, `prisma` takes the major and minor version of the ORM it carries, and its patch number counts its own releases (decided with Will on 2026-12-16). The first `prisma` that carries ORM 8.4.0 is 8.4.0. A later `prisma` release that carries the same ORM, for a change in this repository or a new Composer release, is 8.4.1, 8.4.2 and so on. Release 8.0 itself, which the ORM publishes as 8.0.1, is `prisma` 8.0.1.
+From release 8.0, `prisma` takes the major and minor version of the ORM it carries (decided with Will on 2026-12-16). The first `prisma` that carries a new ORM minor has the ORM's version, and each later `prisma` release that carries the same minor raises the patch number. The first `prisma` that carries ORM 8.4.0 is 8.4.0. A later `prisma` release that carries the same ORM, for a change in this repository or a new Composer release, is 8.4.1, 8.4.2 and so on. Release 8.0 itself, which the ORM publishes as 8.0.1, is `prisma` 8.0.1.
 
 The reason is how applications update. An application lists `prisma` with the same kind of range as its database package: `"prisma": "^8.3.0"` beside `^8.3.0` on a GA database package, and `"prisma": "~8.3.0"` beside `~8.3.0-ea.0` on one below GA. With the same major and minor, the range that moves the ORM to 8.4 moves `prisma` to the `prisma` that carries it, and a `~` range that holds the ORM on 8.3 holds `prisma` on a release that carries 8.3. With numbers of its own, `prisma` could leave the application's ORM behind, and every ORM command would stop with `CLI.SECOND_PACKAGE_COPY`.
 
-What it costs: a `prisma` feature release is a patch number, and a breaking change to a GA `prisma` command waits for the ORM's next major. Composer keeps its own `0.x` numbers until it is GA (Composer ADR-0072), and then takes the same major and minor. Until then an application that uses Composer lists Composer and `prisma` at exact versions.
+What it costs: a `prisma` feature release is a patch number, and a breaking change to a GA `prisma` command waits for the ORM's next major. Composer keeps its own `0.x` numbers until it is GA (Composer ADR-0072), and then takes the same major and minor. Until then an application that uses Composer lists Composer, `prisma` and its ORM packages at exact versions, the ORM's being the version that Composer release names.
 
 Before release 8.0, while the ORM is at `8.0.0-rc.N`, `prisma` keeps its own `8.0.0-rc.N` counter: every such version shares major and minor 8.0, and the ORM's own versioning asks applications to list each package at one exact version.
 
 Development builds keep the form `<version>-dev.N`, such as `8.0.1-dev.12`. No range an application writes on a release accepts one, so they are installed only by the `dev` tag, as before.
 
-To roll a release back, run each repository's `promote.yml` with `allow-downgrade`, the ORM's and Composer's first. `pnpm bump-version` refuses to move `prisma` behind the ORM it pins.
+To roll a release back, run each repository's `promote.yml` with `allow-downgrade`, the ORM's and Composer's first. `pnpm bump-version` refuses when the ORM pin has moved back to an earlier major or minor than `prisma`'s.
 
 `pnpm bump-version` computes the next version from the root version at `HEAD` and the `@prisma/orm-toolchain` version `packages/prisma/package.json` pins ([`determine-version-utils.ts`](../../scripts/determine-version-utils.ts)). `pnpm check:version`, run by the pull request's `Test` job and by the publish workflow's release job, refuses a version whose major and minor differ from that pin, or one from before release 8.0 (`8.0.0-rc.N`) while the other is from after it.
 
