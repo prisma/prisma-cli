@@ -34,8 +34,9 @@ const ORM_PACKAGE = "@prisma/orm-toolchain";
 const COMPOSER_PACKAGE = "@prisma/composer-cli";
 const POLL_ATTEMPTS = Number(process.env.POLL_ATTEMPTS ?? 24);
 const POLL_INTERVAL_MS = Number(process.env.POLL_INTERVAL_MS ?? 5000);
-/** How far the runner's clock and GitHub's may disagree. */
-const CLOCK_SKEW_MS = 30_000;
+const RUN_URL = /https:\/\/github\.com\/[^\s]+\/actions\/runs\/(\d+)/;
+/** The registry has taken six minutes to show a new version. */
+const LATEST_ATTEMPTS = Number(process.env.LATEST_ATTEMPTS ?? 120);
 const VERSION_PATTERN = /^\d+\.\d+\.\d+(-rc\.\d+)?$/;
 
 function fail(message) {
@@ -84,45 +85,56 @@ function pinnedVersions(version) {
   return { orm, composer };
 }
 
+/** Recent versions of `gh workflow run` print the URL of the run they
+ *  started, when GitHub returns it. */
+function startedRun(output) {
+  const match = output.match(RUN_URL);
+  return match === null
+    ? undefined
+    : { databaseId: Number(match[1]), url: match[0] };
+}
+
+function listRuns(repository, token) {
+  return JSON.parse(
+    capture(
+      "gh",
+      [
+        "run",
+        "list",
+        "--repo",
+        repository,
+        "--workflow",
+        "promote.yml",
+        "--event",
+        "workflow_dispatch",
+        "--branch",
+        "main",
+        "--json",
+        "databaseId,url",
+        "--limit",
+        "20",
+      ],
+      token,
+    ),
+  );
+}
+
 /**
- * The run the dispatch started: the one dispatch of `promote.yml` on
- * main created since just before it. A second one in that window could
- * be someone else's, so it stops the promotion rather than guess.
+ * When gh prints no URL, the run the dispatch started: the one run that
+ * was not listed before it. Another new run could be someone else's,
+ * so two stop the promotion rather than guess.
  */
-function findRun(repository, startedAt, token) {
+function findRun(repository, before, token) {
   for (let attempt = 0; attempt < POLL_ATTEMPTS; attempt++) {
-    const runs = JSON.parse(
-      capture(
-        "gh",
-        [
-          "run",
-          "list",
-          "--repo",
-          repository,
-          "--workflow",
-          "promote.yml",
-          "--event",
-          "workflow_dispatch",
-          "--branch",
-          "main",
-          "--json",
-          "databaseId,createdAt,url",
-          "--limit",
-          "20",
-        ],
-        token,
-      ),
+    const added = listRuns(repository, token).filter(
+      (candidate) => !before.has(candidate.databaseId),
     );
-    const since = runs.filter(
-      (candidate) =>
-        Date.parse(candidate.createdAt) >= startedAt - CLOCK_SKEW_MS,
-    );
-    if (since.length === 1) {
-      return since[0];
+    if (added.length === 1) {
+      return added[0];
     }
-    if (since.length > 1) {
+    if (added.length > 1) {
       fail(
-        `Started ${repository}'s promote.yml, and found ${since.length} promote.yml runs started in the same minute: ${since.map((candidate) => candidate.url).join(", ")}. Check them by hand.`,
+        `Started ${repository}'s promote.yml, and found ${added.length} new promote.yml runs: ${added.map((candidate) => candidate.url).join(", ")}. Check them by hand.`,
       );
     }
     sleep(POLL_INTERVAL_MS);
@@ -132,15 +144,21 @@ function findRun(repository, startedAt, token) {
 
 /** `prisma`'s promote.yml refuses until the registry reports the
  *  ORM and Composer releases at `latest`. */
-function waitForLatest(name, version) {
-  for (let attempt = 0; attempt < POLL_ATTEMPTS; attempt++) {
-    if (capture("npm", ["view", name, "dist-tags.latest"]).trim() === version) {
-      return;
+function waitForLatest(name, version, moved) {
+  for (let attempt = 0; attempt < LATEST_ATTEMPTS; attempt++) {
+    try {
+      if (
+        capture("npm", ["view", name, "dist-tags.latest"]).trim() === version
+      ) {
+        return;
+      }
+    } catch {
+      // The registry failed to answer; ask again.
     }
     sleep(POLL_INTERVAL_MS);
   }
   fail(
-    `npm does not report ${name}@${version} at latest yet. Run this again in a few minutes to promote prisma.`,
+    `npm does not report ${name}@${version} at latest yet. ${movedSoFar(moved, false)}`,
   );
 }
 
@@ -154,12 +172,17 @@ function movedSoFar(moved, dryRun) {
 }
 
 function promote(step, dryRun, moved) {
-  const startedAt = Date.now();
+  const before = new Set(
+    listRuns(step.repository, step.token).map(
+      (existing) => existing.databaseId,
+    ),
+  );
   console.log(
     `Promoting ${step.name} ${step.version} in ${step.repository}${dryRun ? " (dry run)" : ""}`,
   );
+  let dispatched;
   try {
-    capture(
+    dispatched = capture(
       "gh",
       [
         "workflow",
@@ -181,7 +204,8 @@ function promote(step, dryRun, moved) {
       `Could not start ${step.repository}'s promote.yml. Check that PRODUCT_PROMOTE_TOKEN has not expired. ${movedSoFar(moved, dryRun)}`,
     );
   }
-  const started = findRun(step.repository, startedAt, step.token);
+  const started =
+    startedRun(dispatched) ?? findRun(step.repository, before, step.token);
   if (started === undefined) {
     fail(
       `Started ${step.repository}'s promote.yml, but could not find its run. ${movedSoFar(moved, dryRun)}`,
@@ -251,8 +275,8 @@ if (dryRun) {
     `The ORM ${orm} and Composer ${composer} dry runs passed. prisma ${version} is checked in the real run, once they are at latest.`,
   );
 } else {
-  waitForLatest(ORM_PACKAGE, orm);
-  waitForLatest(COMPOSER_PACKAGE, composer);
+  waitForLatest(ORM_PACKAGE, orm, moved);
+  waitForLatest(COMPOSER_PACKAGE, composer, moved);
   promote(
     { name: "prisma", repository: self, version, token: selfToken },
     dryRun,

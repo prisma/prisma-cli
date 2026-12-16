@@ -14,7 +14,7 @@ import {
 
 const NOT_CANONICAL = /not canonical/;
 const NOT_ONE_RELEASE = /is not one release/;
-const PAST_8 = /past release 8\.0/;
+const PAST_8 = /not at 8\.0\.0-rc\.N/;
 const AHEAD = /ahead of the ORM/;
 const SAME_MAJOR_MINOR = /same major and minor/;
 const BEFORE_8 = /before release 8\.0/;

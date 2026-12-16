@@ -24,11 +24,11 @@ Development builds keep the form `<version>-dev.N`, such as `8.0.1-dev.12`. No r
 
 To roll a release back, run each repository's `promote.yml` with `allow-downgrade`, the ORM's and Composer's first. `pnpm bump-version` refuses to move `prisma` behind the ORM it pins.
 
-`pnpm bump-version` computes the next version from the root version at `HEAD` and the `@prisma/orm-toolchain` version `packages/prisma/package.json` pins ([`determine-version-utils.ts`](../../scripts/determine-version-utils.ts)). `pnpm check:version`, run by the pull request's `Test` job and by the publish workflow's release job, refuses a version whose major and minor differ from that pin, or one on the RC line while the other is past it.
+`pnpm bump-version` computes the next version from the root version at `HEAD` and the `@prisma/orm-toolchain` version `packages/prisma/package.json` pins ([`determine-version-utils.ts`](../../scripts/determine-version-utils.ts)). `pnpm check:version`, run by the pull request's `Test` job and by the publish workflow's release job, refuses a version whose major and minor differ from that pin, or one from before release 8.0 (`8.0.0-rc.N`) while the other is from after it.
 
 **History of the bare `prisma` name.** Its `latest` served Prisma 7 (`7.9.1`) until the 2026-08-25 cutover, so the v8 RC line lived on `next` while it matured. The product-family packages (`@prisma/composer-cli`, `@prisma/orm-toolchain` and their siblings — not this repository's three) were never held back — all new names with no version-7 audience — so they always published releases straight to `latest`, pre-release versions included, and this repository followed `latest` for them (operator ruling 2026-08-17). From December 2026 they publish releases under `next` like this repository, and it follows `next`, falling back to `latest` ([release-automation.md](release-automation.md)).
 
-The transition onto the RC line is a one-time bump from the pre-8 base to `8.0.0-rc.1`; `pnpm bump-version` encodes it (a pre-8 stable base advances to `8.0.0-rc.1`, an RC base advances its counter).
+The move onto the RC line was a one-time bump from the pre-8 base to `8.0.0-rc.1`, in August 2026. `pnpm bump-version` now advances the counter of an `8.0.0-rc.N` base, until release 8.0.
 
 ## Lockstep across the workspace
 

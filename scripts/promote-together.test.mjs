@@ -17,22 +17,29 @@ const ORM_ALREADY_MOVED = /Already promoted: the ORM 8\.4\.0/;
 const NO_TOKEN = /PRODUCT_PROMOTE_TOKEN is not set/;
 const NOT_ON_NPM = /prisma 8\.4\.1 is not on npm/;
 const NOT_A_RELEASE = /not a release version/;
-const TWO_RUNS = /found 2 promote.yml runs started in the same minute/;
+const TWO_RUNS = /found 2 new promote.yml runs/;
 const NO_RUN = /could not find its run/;
+const BOTH_ALREADY_MOVED =
+  /Already promoted: the ORM 8\.4\.0, Composer 0\.44\.0/;
 const ORM_NOT_LATEST = /@prisma\/orm-toolchain@8\.4\.0 at latest yet/;
 
 const script = new URL("./promote-together.mjs", import.meta.url).pathname;
 
 /**
  * Runs the script against stand-in `npm` and `gh` that log their calls.
- * `runs` is what `gh run list` reports: "one" (a run started now, beside
- * an older one), "two" (two started now), "old" (only an older one) or
- * "none". `failing` names a repository whose promote run fails.
+ * Before any dispatch, `gh run list` reports one older run. After it,
+ * `runs` decides what is new: "one", "two" or "none". `failing` names a repository whose promote run fails.
  * `latest` is what npm reports at `latest` for every package.
  */
 function promote(
   env,
-  { failing = "none", missing = false, runs = "one", latest } = {},
+  {
+    failing = "none",
+    missing = false,
+    runs = "one",
+    latest,
+    printsUrl = "no",
+  } = {},
 ) {
   const dir = mkdtempSync(join(tmpdir(), "promote-together-"));
   try {
@@ -55,16 +62,17 @@ function promote(
       [
         "#!/bin/bash",
         `echo "gh $* token=$GH_TOKEN" >> "${calls}"`,
+        `if [ "$1 $2" = "workflow run" ]; then touch "${dir}/dispatched-\${5////_}"; fi`,
         'if [ "$1 $2" = "run list" ]; then',
-        "  now=$(date -u +%Y-%m-%dT%H:%M:%SZ)",
-        '  old=$(date -u -v-1H +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -d "1 hour ago" +%Y-%m-%dT%H:%M:%SZ)',
+        `  if [ ! -f "${dir}/dispatched-\${4////_}" ]; then echo '[{"databaseId":6,"url":"https://run/6"}]'; exit 0; fi`,
         `  case "${runs}" in`,
-        '    one) echo "[{\\"databaseId\\":7,\\"createdAt\\":\\"$now\\",\\"url\\":\\"https://run/7\\"},{\\"databaseId\\":6,\\"createdAt\\":\\"$old\\",\\"url\\":\\"https://run/6\\"}]";;',
-        '    two) echo "[{\\"databaseId\\":7,\\"createdAt\\":\\"$now\\",\\"url\\":\\"https://run/7\\"},{\\"databaseId\\":8,\\"createdAt\\":\\"$now\\",\\"url\\":\\"https://run/8\\"}]";;',
-        '    old) echo "[{\\"databaseId\\":6,\\"createdAt\\":\\"$old\\",\\"url\\":\\"https://run/6\\"}]";;',
-        '    none) echo "[]";;',
+        `    one) echo '[{"databaseId":7,"url":"https://run/7"},{"databaseId":6,"url":"https://run/6"}]';;`,
+        `    two) echo '[{"databaseId":8,"url":"https://run/8"},{"databaseId":7,"url":"https://run/7"},{"databaseId":6,"url":"https://run/6"}]';;`,
+        `    none) echo '[{"databaseId":6,"url":"https://run/6"}]';;`,
         "  esac",
+        "  exit 0",
         "fi",
+        `if [ "$1 $2" = "workflow run" ] && [ "${printsUrl}" = yes ]; then echo "https://github.com/$5/actions/runs/42"; fi`,
         `if [ "$1 $2" = "run watch" ] && [ "$5" = "${failing}" ]; then exit 1; fi`,
         "exit 0",
       ].join("\n"),
@@ -78,6 +86,7 @@ function promote(
         GITHUB_REPOSITORY: "prisma/prisma-cli",
         POLL_ATTEMPTS: "2",
         POLL_INTERVAL_MS: "1",
+        LATEST_ATTEMPTS: "2",
         ...env,
       },
     });
@@ -120,6 +129,17 @@ describe("promote-together", () => {
     );
   });
 
+  it("watches the run the dispatch reports, without searching for it", () => {
+    const result = promote(REAL, { printsUrl: "yes", runs: "two" });
+
+    assert.equal(result.status, 0, result.stderr);
+    assert.ok(
+      result.calls.some((call) =>
+        call.startsWith("gh run watch 42 --repo prisma/composer"),
+      ),
+    );
+  });
+
   it("gives npm neither token", () => {
     const result = promote(REAL);
 
@@ -153,6 +173,7 @@ describe("promote-together", () => {
     assert.equal(result.status, 1);
     assert.equal(dispatches(result.calls).length, 2);
     assert.match(result.stderr, ORM_NOT_LATEST);
+    assert.match(result.stderr, BOTH_ALREADY_MOVED);
   });
 
   it("stops rather than guess between two runs started together", () => {
@@ -163,14 +184,12 @@ describe("promote-together", () => {
     assert.ok(!result.calls.some((call) => call.includes("run watch")));
   });
 
-  it("stops when the run it started never appears, ignoring older runs", () => {
-    for (const runs of ["none", "old"]) {
-      const result = promote(REAL, { runs });
+  it("stops when no new run appears, whatever ran before", () => {
+    const result = promote(REAL, { runs: "none" });
 
-      assert.equal(result.status, 1);
-      assert.match(result.stderr, NO_RUN);
-      assert.ok(!result.calls.some((call) => call.includes("run watch")));
-    }
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, NO_RUN);
+    assert.ok(!result.calls.some((call) => call.includes("run watch")));
   });
 
   it("refuses without the products token, before anything starts", () => {

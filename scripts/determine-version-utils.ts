@@ -5,11 +5,11 @@
 
 const NUM = "(0|[1-9]\\d*)";
 const STABLE_BASE_PATTERN = new RegExp(`^${NUM}\\.${NUM}\\.${NUM}$`);
-// The one supported RC line (docs/oss/versioning.md): `8.0.0-rc.N`,
-// counting from rc.1. Deliberately not a general X.Y.Z-rc.N shape — this
-// is a publish guard, and a base like `9.2.3-rc.1` or `8.0.0-rc.0`
-// reaching the pipeline is a mistake to fail on, not a case to support.
-// A future RC line widens this constant.
+// The versions before release 8.0: `8.0.0-rc.N`, counting from rc.1, for
+// `prisma` and for the ORM it pins. Deliberately not a general
+// X.Y.Z-rc.N shape: from release 8.0, `-rc.N` on an ORM package is the
+// Release Candidate maturity level, which `prisma` never pins on the
+// toolchain, and widening this would treat such a pin as pre-8.0.
 const RC_BASE_PATTERN = /^8\.0\.0-rc\.([1-9]\d*)$/;
 const RUN_NUMBER_PATTERN = /^[1-9]\d*$/;
 
@@ -71,7 +71,7 @@ export function computeNextReleaseVersion(
       return `8.0.0-rc.${Number(rcMatch[1]) + 1}`;
     }
     throw new Error(
-      `prisma is at ${current}, past release 8.0, while the ORM it pins is ${ormVersion}, from before it`,
+      `prisma is at ${current}, not at 8.0.0-rc.N, while the ORM it pins is ${ormVersion}, from before release 8.0`,
     );
   }
   const orm = parseVersion(ormVersion);
