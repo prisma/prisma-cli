@@ -129,8 +129,19 @@ async function tarball(): Promise<readonly Finding[]> {
           shellPin: "0.12.0",
           channel: "dev",
           reason:
-            "engine 0.12.0 adds ctx.packages.installDependencies and flag-level printsDocument, after 0.11.0 changed the --json output forms (ADR 0008); composer-cli's dev build still peers 0.10.4",
-          removeWhen: "composer-cli's dev build peers 0.12.0",
+            "engine 0.12.0 adds ctx.packages.installDependencies and flag-level printsDocument, after 0.11.0 changed the --json output forms (ADR 0008); composer-cli's release and dev build still peer 0.10.4",
+          removeWhen:
+            "the pull request that pins composer-cli and orm-toolchain releases peering 0.12.0 merges",
+        },
+        {
+          familyPackage: "@prisma/orm-toolchain",
+          familyPin: "0.10.4",
+          shellPin: "0.12.0",
+          channel: "dev",
+          reason:
+            "the pinned orm-toolchain release still peers 0.10.4; pull-request CI checks the dev channel against the committed pins",
+          removeWhen:
+            "the pull request that pins composer-cli and orm-toolchain releases peering 0.12.0 merges",
         },
         {
           familyPackage: "@prisma/orm-toolchain",
@@ -138,8 +149,9 @@ async function tarball(): Promise<readonly Finding[]> {
           shellPin: "0.12.0",
           channel: "dev",
           reason:
-            "engine 0.12.0 adds ctx.packages.installDependencies and flag-level printsDocument; orm-toolchain's dev build still peers 0.11.0",
-          removeWhen: "orm-toolchain's dev build peers 0.12.0",
+            "orm-toolchain's dev build, which the dev publish installs, still peers 0.11.0",
+          removeWhen:
+            "the pull request that pins composer-cli and orm-toolchain releases peering 0.12.0 merges",
         },
       ],
       channel: CHANNEL,
