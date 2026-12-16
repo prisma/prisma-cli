@@ -3017,13 +3017,23 @@ describe("the direct connection URL", () => {
   it.each([
     ["equals the pooled one", BOTH.pooled, { connectionString: POOLED }],
     ["comes with no pooled one", undefined, BOTH.direct],
-  ])("is left out when it %s", async (_, pooled, direct) => {
+    [
+      "comes beside a top-level URL and no pooled one",
+      undefined,
+      BOTH.direct,
+      { connectionString: "postgres://legacy.db.prisma.io/db" },
+    ],
+  ])("is left out when it %s", async (_, pooled, direct, topLevel?: object) => {
     const result = await makeCli(
       postgresClient({
         routes: {
           "POST /v1/databases/{databaseId}/connections": () => ({
             data: {
-              data: { ...CREATED_CONNECTION, endpoints: { pooled, direct } },
+              data: {
+                ...CREATED_CONNECTION,
+                ...topLevel,
+                endpoints: { pooled, direct },
+              },
             },
           }),
         },

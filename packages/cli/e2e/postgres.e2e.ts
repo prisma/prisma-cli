@@ -300,6 +300,7 @@ describeCommand("postgres connection rotate", () => {
     expect(rotated.connection.id).toBe(requireConnection());
     expect(rotated.connectionString).toMatch(POSTGRES_URL);
     expect(rotated.directConnectionString).toMatch(POSTGRES_URL);
+    expect(rotated.directConnectionString).not.toBe(rotated.connectionString);
   });
 });
 
