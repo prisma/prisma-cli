@@ -273,7 +273,7 @@ Names in the results of the ORM's commands (`contract`, `db`, `migration` and `o
 | `createdAt`, `appliedAt` | When a migration was created, and applied | `migration status`, `migration list`, `migration show`, `migration log` |
 | `records` | The log's records | `migration log` |
 | `origin` | Where a space's status starts: `signed` (the database's signature), `given` (`--from`), `unsigned`, `signature-not-in-graph` or `unknown` | `migration status` |
-| `state` | Where a space stands against `targetContract`: `up-to-date`, `pending` or `no-path`; absent when `origin` gives no place to start | `migration status` |
+| `state` | Where a space stands against `targetContract`: `up-to-date`, `pending` or `no-path`; absent when `origin` is `unknown` | `migration status` |
 | `currentContract`, `targetContract` | The contract the space is at, when known, and the one it is moving to | `migration status` |
 | `status` | Two meanings. A migration's state: `applied` or `pending`, absent when the migration is on neither side of the path (`migration status`). Whether packages were installed: `installed` or `skipped` (`orm init`'s `packagesInstalled`) | `migration status`, `orm init` |
 | `policyDifferences{setting, declared, inForce}`, `databasePoliciesUpdated{setting, declared, inForce}` | Policies whose declared value differs from the one in force; and the policies a run updated in the database | `migration status`; `db init`, `db update`, `db migrate` |
@@ -285,7 +285,7 @@ Names in the results of the ORM's commands (`contract`, `db`, `migration` and `o
 | `policies{change, dataProtection{dataLoss, accessWidening}}` | A ref's policies; each undeclared one left out | `migration ref` commands |
 | `changes{setting, before, after, effect}` | Policy changes; `effect` is `tightens`, `loosens` or `unchanged` | `migration ref policy set`, `migration ref policy delete` |
 | `mode` | `plan` (`--dry-run`: nothing applied) or `apply`; in `db verify`, `full`, `signature-only` or `schema-only` | `db init`, `db update`, `db migrate`, `db verify` |
-| `outcome` | `db verify`: `match`, `signature-mismatch`, `schema-drift`. `migration check`: `passed`, `failed`. Each `db sign` space: an open set, such as `created` or `updated`. Each of `orm init`'s `requiredPeers`: `already-listed`, `installed`, `left-at-another-version`, `to-install` | `db verify`, `migration check`, `db sign`, `orm init` |
+| `outcome` | `db verify`: `match`, `signature-mismatch`, `schema-drift`. `migration check`: `passed`, `failed`. Each `db sign` space: an open set; today `created`, `updated` or `unchanged`. Each of `orm init`'s `requiredPeers`: `already-listed`, `installed`, `left-at-another-version`, `to-install` | `db verify`, `migration check`, `db sign`, `orm init` |
 | `schemaVerification`, `strict`, `issues`, `warnings`, `unclaimed`, `missingCodecs`, `codecCoverageSkipped` | Whether the schema was verified (`performed` or `skipped`), the strict setting, each space's issues and warnings, what no space claims, codecs missing, and whether codec coverage was skipped | `db verify` |
 | `path`, `expected`, `actual`, `dependsOn`, `explanation{cause, notProvided}` | A schema issue: where (an array of names), what was expected and found, what it depends on, and why | `db verify` |
 | `signature{storageHash, profileHash}` | A database's signature after a run, or as `db verify` found it; `profileHash` when present | `db init`, `db update`, `db migrate` (and each of `perSpace`), `db verify` |
