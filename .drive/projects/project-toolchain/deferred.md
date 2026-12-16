@@ -31,4 +31,4 @@ Since engine 0.11.0 a result command prints no event lines under `--json`. These
 
 ## Found while reviewing slice 7 (a)
 
-- **`orm init --skip-install` prints `prisma@latest`** in the install command it gives the user, and npm and pnpm save that with a `^` range, not the exact line `orm init` writes when it installs. Printing the exact line needs a registry read or an install, which `--skip-install` exists to avoid.
+- **`orm init --skip-install` prints `prisma@latest`** in the install command it gives the user, and npm, pnpm, Yarn and Bun save that with a `^` range. Today `orm init` installs `prisma@latest` too. Once slice 7 (a) has `orm init` write the `prisma` line itself, the printed command still will not match it. Printing the exact line needs a registry read or an install, which `--skip-install` exists to avoid.
