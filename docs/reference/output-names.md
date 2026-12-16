@@ -258,7 +258,7 @@ Names in the results of Composer's commands (`deploy`, `deploy list`, `dev url`,
 
 ### The ORM's results
 
-Names in the results of the ORM's commands (`contract`, `db`, `migration` and `orm init`), contributed by `@prisma/orm-toolchain`. The ORM owns these names. They match the result schemas of prisma/orm#31446, which the ORM exports as `@prisma/orm-toolchain/cli/<command path, joined by hyphens>-output.schema.json`, such as `migration-ref-policy-set-output.schema.json`. The first ORM release after 8.0.0-rc.28 is the first to ship them. The unit tests here check only this repository's names, above.
+Names in the results of the ORM's commands (`contract`, `db`, `migration` and `orm init`), contributed by `@prisma/orm-toolchain`. The ORM owns these names. They match the result schemas of prisma/orm#31446, which the ORM exports as `@prisma/orm-toolchain/cli/<command path, joined by hyphens>-output.schema.json`, such as `migration-ref-policy-set-output.schema.json`. The first ORM release published after prisma/orm#31446 merged on 2026-12-16 is the first to ship them. The unit tests here check only this repository's names, above.
 
 | Name | Meaning | Where |
 | --- | --- | --- |
@@ -299,7 +299,7 @@ Names in the results of the ORM's commands (`contract`, `db`, `migration` and `o
 | `coordinate`, `fromCoordinate`, `toCoordinate` | A place in the contract: `namespaceId`, `model`, `field`, `enum`, `member`, `valueObject`, as many as it needs | `db update`, `migration plan` |
 | `temporaryValues{field, value}` | Values used to fill a column for the change | `db update`, `migration plan` |
 | `dataLoss`, `accessChanges` | Changes that need consent: `operationIndex`, `subject{kind, …coordinate, name}`, `argument` (the subject as `--delete` or `--allow` takes it), `answered`, `answeredBy{verb, argument}` (`verb` is `allow` or `delete`), `loss` (an open set: `drop`, `typeChange`), `removedNamespace` | `db update` |
-| `permitted`, `removedNamespaces{namespaceId, answeredBy{verb, argument}}`, `addedNamespaces` | The kinds of change the run was allowed to make (`dataLoss`, `accessWidening`); the namespaces removed, each with the consent that allowed it; and the namespaces added, by name | `db update` |
+| `permitted`, `removedNamespaces{namespaceId, answeredBy{verb, argument}}`, `addedNamespaces` | The kinds of change the run was allowed to make (`dataLoss`, `accessWidening`); the namespaces removed, each with `answeredBy` (`verb` is `delete`) when consent was given; and the namespaces added, by name | `db update` |
 | `changedStorageEntities{plane, namespaceId, entityKind, entityName}` | What changed in storage; `plane` is `domain` or `storage` | `db update`, `migration plan` |
 | `noOp`, `path`, `baselinePath`, `baselineOperations`, `placeholderPaths`, `fromDefaulted` | What `migration plan` wrote. `noOp` is `true` when the plan starts and ends at the same contract, so nothing was written. `path`, `baselinePath` and `placeholderPaths` are the migration's folder, the baseline's, and those with unfilled placeholders, as paths from the working directory; `baselineOperations` are the baseline's operations. `fromDefaulted` is `true` when no `--from` was given and there was no `db` ref, so the plan starts from an empty contract. `migration new` gives `path` too | `migration plan`, `migration new` |
 | `emittedExtensionMigrations{spaceId, dirName}` | The extension spaces' migrations a plan wrote beside the application's | `migration plan` |
