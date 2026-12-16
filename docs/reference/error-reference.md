@@ -226,7 +226,7 @@ The session is not interactive (no TTY stdin, CI, or `--no-interactive`) and the
 
 ### CLI.INTERNAL_ERROR
 
-A bug, not a user error: a non-structured throw from a handler, an engine invariant violation (undocumented exit code, malformed result, a line of fields from a command that declares `printsDocument`), or a stricli internal failure that never settled. The summary is the first line of the underlying error message. Exits 1, the taxonomy's bug code, rather than the usual 2. After a signal has stopped a result command, the run reports `CLI.ABORTED` instead and keeps this error in `diagnostics`; a command that runs until stopped and hits a bug while shutting down after a signal reports this code with 130 or 143. Meta: none.
+A bug, not a user error: a non-structured throw from a handler, an engine invariant violation (undocumented exit code, malformed result, a line of fields from a run that prints a document), or a stricli internal failure that never settled. The summary is the first line of the underlying error message. Exits 1, the taxonomy's bug code, rather than the usual 2. After a signal has stopped a result command, the run reports `CLI.ABORTED` instead and keeps this error in `diagnostics`; a command that runs until stopped and hits a bug while shutting down after a signal reports this code with 130 or 143. Meta: none.
 
 ### CLI.INVALID_ARGUMENTS
 
@@ -238,7 +238,7 @@ A command declared an optional peer dependency in `needs.dependencies` that does
 
 ### CLI.PACKAGE_MANAGER_FAILED
 
-A `ctx.packages` operation (an install, or running a package through the manager) exited non-zero — or nothing ran at all because the host wires no package-manager runner, recorded in `meta.reason`. The redacted command line is offered as a run-command next action so the user can run it themselves. Meta: `form`, `manager`, `command`, `exitCode`, `stderrTail`, `reason` (only when the runner is unavailable).
+A `ctx.packages` operation (adding packages, installing what `package.json` already lists, or running a package through the manager) exited non-zero — or nothing ran at all because the host wires no package-manager runner, recorded in `meta.reason`. The redacted command line is offered as a run-command next action so the user can run it themselves. Meta: `form` (`install` for both kinds of install, or `run`), `manager`, `command`, `exitCode`, `stderrTail`, `reason` (only when the runner is unavailable).
 
 ### CLI.PROMPT_CANCELLED
 

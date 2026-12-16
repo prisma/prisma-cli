@@ -10,9 +10,25 @@ RC respins may include breaking changes until `8.0.0` final ships. There are no 
 
 For `prisma` and `@prisma/cli`, **every release publishes under `next`, and `latest` moves later**, when a maintainer promotes the version with [`promote.yml`](../../.github/workflows/promote.yml). The ORM and Composer do the same. A CLI release usually ships beside ORM and Composer releases, and the reason for the split is to check those releases together, installed from npm by exact version, before `npm install prisma` gives them to users (December 2026; from the 2026-08-25 cutover until then, every release went straight to `latest`, and before that the RC line lived on `next`). Merging a version-bump PR publishes under `next`; promoting moves `latest`; both are a maintainer's deliberate act. `@prisma/cli-engine` is the exception: nothing installs it by tag, because every package that uses it pins an exact version, so it still publishes under `latest` at its own version bump. Existing installs are unaffected — lockfiles pin resolved versions.
 
+## From release 8.0: the ORM's major and minor
+
+From release 8.0, `prisma` takes the major and minor version of the ORM it carries (decided with Will on 2026-12-16). The first `prisma` that carries a new ORM minor has the ORM's version, and each later `prisma` release that carries the same minor raises the patch number. The first `prisma` that carries ORM 8.4.0 is 8.4.0. A later `prisma` release that carries the same ORM, for a change in this repository or a new Composer release, is 8.4.1, 8.4.2 and so on. Release 8.0 itself, which the ORM publishes as 8.0.1, is `prisma` 8.0.1.
+
+The reason is how applications update. An application lists `prisma` with the same kind of range as its database package: `"prisma": "^8.3.0"` beside `^8.3.0` on a GA database package, and `"prisma": "~8.3.0"` beside `~8.3.0-ea.0` on one below GA. With the same major and minor, the range that moves the ORM to 8.4 moves `prisma` to the `prisma` that carries it, and a `~` range that holds the ORM on 8.3 holds `prisma` on a release that carries 8.3. With numbers of its own, `prisma` could leave the application's ORM behind, and every ORM command would stop with `CLI.SECOND_PACKAGE_COPY`.
+
+What it costs: a `prisma` feature release is a patch number, and a breaking change to a GA `prisma` command waits for the ORM's next major. Composer keeps its own `0.x` numbers until it is GA (Composer ADR-0072), and then takes the same major and minor. Until then an application that uses Composer lists Composer, `prisma` and its ORM packages at exact versions, the ORM's being the version that Composer release names.
+
+Before release 8.0, while the ORM is at `8.0.0-rc.N`, `prisma` keeps its own `8.0.0-rc.N` counter: every such version shares major and minor 8.0, and the ORM's own versioning asks applications to list each package at one exact version.
+
+Development builds keep the form `<version>-dev.N`, such as `8.0.1-dev.12`. No range an application writes on a release accepts one, so they are installed only by the `dev` tag, as before.
+
+To roll a release back, run each repository's `promote.yml` with `allow-downgrade`, the ORM's and Composer's first. `pnpm bump-version` refuses when the ORM pin has moved back to an earlier major or minor than `prisma`'s.
+
+`pnpm bump-version` computes the next version from the root version at `HEAD` and the `@prisma/orm-toolchain` version `packages/prisma/package.json` pins ([`determine-version-utils.ts`](../../scripts/determine-version-utils.ts)). `pnpm check:version`, run by the pull request's `Test` job and by the publish workflow's release job, refuses a version whose major and minor differ from that pin, or one from before release 8.0 (`8.0.0-rc.N`) while the other is from after it.
+
 **History of the bare `prisma` name.** Its `latest` served Prisma 7 (`7.9.1`) until the 2026-08-25 cutover, so the v8 RC line lived on `next` while it matured. The product-family packages (`@prisma/composer-cli`, `@prisma/orm-toolchain` and their siblings — not this repository's three) were never held back — all new names with no version-7 audience — so they always published releases straight to `latest`, pre-release versions included, and this repository followed `latest` for them (operator ruling 2026-08-17). From December 2026 they publish releases under `next` like this repository, and it follows `next`, falling back to `latest` ([release-automation.md](release-automation.md)).
 
-The transition onto the RC line is a one-time bump from the pre-8 base to `8.0.0-rc.1`; `pnpm bump-version` encodes it (a pre-8 stable base advances to `8.0.0-rc.1`, an RC base advances its counter).
+The move onto the RC line was a one-time bump from the pre-8 base to `8.0.0-rc.1`, in August 2026. `pnpm bump-version` now advances the counter of an `8.0.0-rc.N` base, until release 8.0.
 
 ## Lockstep across the workspace
 
@@ -83,11 +99,25 @@ Before anything reaches the registry, the workflow verifies the artifact it is a
 
 The release cadence is one PR per release (on the RC line: one PR per `rc.N`). A product release cuts its own CLI release ([release-automation.md](release-automation.md)). For a change in this repository alone, a maintainer:
 
-1. **Runs the [`publish-npm-version` skill](../../skills-contrib/publish-npm-version/SKILL.md)**, which drives `pnpm bump-version` in a fresh worktree off `origin/main` and opens the release PR under real maintainer credentials (so CI runs on it normally). The script reads the root version committed at HEAD, computes the next release version (`8.0.0-rc.N` → `8.0.0-rc.N+1`), and writes it to every lockstep `package.json`. `bump-version` refreshes `pnpm-lock.yaml` itself, because the lockfile records the `workspace:` pins it rewrites and a stale one fails every later frozen install. Commit both and open a `chore(release): 8.0.0-rc.N+1` PR.
+1. **Runs the [`publish-npm-version` skill](../../skills-contrib/publish-npm-version/SKILL.md)**, which drives `pnpm bump-version` in a fresh worktree off `origin/main` and opens the release PR under real maintainer credentials (so CI runs on it normally). The script reads the root version committed at HEAD, computes the next release version from it and the ORM version `prisma` pins (`8.0.0-rc.N` → `8.0.0-rc.N+1` on the RC line; from release 8.0, the next patch, see [From release 8.0](#from-release-80-the-orms-major-and-minor)), and writes it to every lockstep `package.json`. `bump-version` refreshes `pnpm-lock.yaml` itself, because the lockfile records the `workspace:` pins it rewrites and a stale one fails every later frozen install. Commit both and open a `chore(release): bump to <version>` PR.
 2. **Reviews and merges the PR.** This is the point where a human verifies the release is intended — merging the bump PR is the deliberate act that publishes. The resulting push to `main` carries the bumped root `version`, the publish workflow detects the change, publishes under `next`, and creates a matching GitHub Release (marked pre-release on the RC line).
 3. **Checks the published release and promotes it.** Install the new version from npm by its exact number and check it, together with the ORM and Composer releases it ships beside. Then move `latest` to it with [`promote.yml`](../../.github/workflows/promote.yml), as the next section describes.
 
 If the publish needs to be re-run (transient registry failure, etc.), a maintainer can dispatch the [`Publish to npm`](../../.github/workflows/publish.yml) workflow from `main` with an empty `dist-tag` (or `next`) and `dry-run=false`; the workflow re-publishes the version currently committed at HEAD under `next`, with the same release checks, and because that is the canonical tag it also creates the git tag and the GitHub Release if they are missing. This is the same path used to cut a hand-rolled `beta` (`dist-tag=beta`, no Release).
+
+## Procedure: promote the ORM, Composer and `prisma` together
+
+An application lists `prisma` with the same kind of range as its database package, so a release of the ORM or Composer reaches users safely only when the `prisma` that carries it reaches `latest` at the same time. [`promote-together.yml`](../../.github/workflows/promote-together.yml) does that in one run. Given a `prisma` release, it reads the ORM and Composer versions that release pins from npm, and starts each repository's own `promote.yml` in turn, waiting for each: the ORM, then Composer, then `prisma`. Each keeps its own checks, and the ORM still decides which of its packages go to `latest`. A failure stops the run and names what already moved; running it again moves the rest. A dry run (the default) runs the ORM's and Composer's dry runs. It does not run `prisma`'s, which refuses until the ORM and Composer releases are at `latest`.
+
+The moves come a few minutes apart, one `promote.yml` run each. In that gap a new project installed with `npm install` can get the new ORM with the previous `prisma`, so run it when few people are installing.
+
+Each repository's `promote.yml` still needs its one-day npm token in its own `npm-promote` environment (below). The run needs one more token, handled the same way.
+
+**Once, by an admin:** create the GitHub environment `product-promote` in this repository, limited to `main` (Deployment branches and tags → Selected branches → `main`).
+
+**For each promotion:** create a fine-grained personal access token with resource owner `prisma`, repositories `prisma/orm` and `prisma/composer` only, repository permission Actions: Read and write, and an expiry of one day. Add it as the secret `PRODUCT_PROMOTE_TOKEN` of `product-promote`, run the promotion, then delete the secret and revoke the token. Without it the run fails at once, saying so.
+
+Why it does not stay: Actions write lets the holder start any manually started workflow in those two repositories, on any branch, including their `publish.yml`, and in the ORM a workflow on the `v7` branch that moves npm tags of Prisma 7's packages with a stored token. It cannot push code or read secrets. It is separate from `DEPLOY_GITHUB_TOKEN`, so that token's reach does not grow.
 
 ## Procedure: promote a release to `latest`
 

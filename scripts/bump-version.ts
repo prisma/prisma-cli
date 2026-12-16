@@ -3,11 +3,13 @@
 /**
  * Maintainer-facing release bump.
  *
- * Reads the root `package.json` version *as committed at HEAD*, computes
- * the next release version (`8.0.0-rc.1` → `8.0.0-rc.2`; a pre-8 stable
- * base transitions onto the RC line as `8.0.0-rc.1` — see
- * docs/oss/versioning.md), and writes that value to every lockstep
- * workspace `package.json` via `set-version.ts`.
+ * Reads the root `package.json` version *as committed at HEAD* and the
+ * ORM version `packages/prisma/package.json` pins *as it is on disk*, so
+ * a pin update-product-versions just moved counts. Computes the next
+ * release version from both (`8.0.0-rc.1` → `8.0.0-rc.2` while the ORM
+ * is on the RC line; from release 8.0, the ORM's major and minor with
+ * `prisma`'s own patch — see docs/oss/versioning.md), and writes that
+ * value to every lockstep workspace `package.json` via `set-version.ts`.
  *
  * Reading from HEAD (rather than disk) is what makes the script
  * idempotent: re-running it without committing the previous bump
@@ -32,6 +34,7 @@ import {
   assertCanonicalBase,
   computeNextReleaseVersion,
 } from "./determine-version-utils.ts";
+import { readOrmPin } from "./orm-pin.ts";
 
 const rootDir = dirname(dirname(fileURLToPath(import.meta.url)));
 
@@ -54,9 +57,11 @@ function readRootVersionAtHead(): string {
 const currentVersion = readRootVersionAtHead();
 assertCanonicalBase(currentVersion);
 
-const nextVersion = computeNextReleaseVersion(currentVersion);
+const ormPin = readOrmPin(rootDir);
+const nextVersion = computeNextReleaseVersion(currentVersion, ormPin);
 
 console.log(`Current root version (HEAD): ${currentVersion}`);
+console.log(`ORM version pinned:          ${ormPin}`);
 console.log(`Next release version:        ${nextVersion}`);
 console.log("");
 

@@ -203,6 +203,9 @@ jobs:
       - name: Script tests
         run: pnpm test:scripts
 
+      - name: Check prisma's version follows the ORM's
+        run: pnpm check:version
+
       # Finds a broken tarball on the pull request instead of at publish
       # time. The turbo task builds its own dependencies, so no explicit
       # build step is needed here.

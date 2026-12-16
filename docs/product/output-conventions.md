@@ -119,7 +119,7 @@ Every command prints data lines, prints a document (below), or prints nothing wi
 
 ### Documents
 
-A document is text in a format of its own, which the command writes exactly as it is, with no escaping. A command that prints one declares `printsDocument` in its definition. Its lines are strings; a line of fields from such a command is an engine error (`CLI.INTERNAL_ERROR`). Examples:
+A document is text in a format of its own, which the command writes exactly as it is, with no escaping. A command that prints one declares `printsDocument` in its definition; a command that prints one only when a flag is given, such as `migration graph --dot`, declares it on that flag. Its lines are strings; a line of fields from such a command is an engine error (`CLI.INTERNAL_ERROR`). Examples:
 
 - `contract print` prints the contract.
 - `build logs` prints the build's log lines.
