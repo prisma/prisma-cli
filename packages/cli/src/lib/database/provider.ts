@@ -37,11 +37,17 @@ export interface DatabaseCreateRecord {
   database: DatabaseSummary;
   connection: DatabaseConnectionSummary;
   connectionString: string;
+  /** The URL that bypasses the connection pooler, when the API gave one
+   *  that differs from `connectionString`. */
+  directConnectionString?: string;
 }
 
 export interface DatabaseConnectionCreateRecord {
   connection: DatabaseConnectionSummary;
   connectionString: string;
+  /** The URL that bypasses the connection pooler, when the API gave one
+   *  that differs from `connectionString`. */
+  directConnectionString?: string;
 }
 
 export interface DatabaseUsageRecord {
@@ -76,6 +82,9 @@ export interface DatabaseConnectionRotateRecord {
   connection: DatabaseConnectionSummary;
   database: { id: string; name: string } | null;
   connectionString: string;
+  /** The URL that bypasses the connection pooler, when the API gave one
+   *  that differs from `connectionString`. */
+  directConnectionString?: string;
 }
 
 export interface DatabaseProvider {
@@ -625,6 +634,10 @@ export function normalizeCreatedConnection(
   return {
     connection: normalizeConnection(connection, fallbackDatabaseId),
     connectionString,
+    directConnectionString: extractDirectConnectionString(
+      connection,
+      connectionString,
+    ),
   };
 }
 
@@ -664,6 +677,14 @@ function extractConnectionString(
     connection.endpoints?.accelerate?.connectionString ??
     null
   );
+}
+
+function extractDirectConnectionString(
+  connection: RawDatabaseConnectionRecord,
+  connectionString: string,
+): string | undefined {
+  const direct = connection.endpoints?.direct?.connectionString;
+  return direct && direct !== connectionString ? direct : undefined;
 }
 
 /** Absence is carried, not filled in. A `0` here reached the card, the
@@ -743,6 +764,10 @@ export function normalizeRotatedConnection(
     ),
     database,
     connectionString,
+    directConnectionString: extractDirectConnectionString(
+      connection,
+      connectionString,
+    ),
   };
 }
 

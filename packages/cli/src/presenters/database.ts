@@ -145,6 +145,7 @@ export function serializeDatabaseCreate(
     database: databaseOutput(result.database),
     connection: connectionOutput(result.connection),
     connectionString: result.connectionString,
+    directConnectionString: result.directConnectionString,
   };
 }
 
@@ -203,6 +204,7 @@ export function serializeDatabaseConnectionRotate(
     connection: connectionOutput(result.connection),
     database: present(result.database),
     connectionString: result.connectionString,
+    directConnectionString: result.directConnectionString,
   };
 }
 

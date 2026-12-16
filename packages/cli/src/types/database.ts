@@ -37,6 +37,7 @@ export interface DatabaseCreateResult {
   database: DatabaseSummary;
   connection: DatabaseConnectionSummary;
   connectionString: string;
+  directConnectionString?: string;
 }
 
 export interface DatabaseDeleteResult {
@@ -58,6 +59,7 @@ export interface DatabaseConnectionCreateResult {
   database: DatabaseSummary;
   connection: DatabaseConnectionSummary;
   connectionString: string;
+  directConnectionString?: string;
 }
 
 export interface DatabaseConnectionDeleteResult {
@@ -127,4 +129,5 @@ export interface DatabaseConnectionRotateResult {
     name: string;
   } | null;
   connectionString: string;
+  directConnectionString?: string;
 }

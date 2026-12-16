@@ -57,6 +57,7 @@ export const postgresConnectionCreateCommand = defineCommand({
       database,
       connection: created.connection,
       connectionString: created.connectionString,
+      directConnectionString: created.directConnectionString,
     };
     return ok(
       ctx.present(
@@ -65,7 +66,7 @@ export const postgresConnectionCreateCommand = defineCommand({
           human: () =>
             secretBlocks(
               `Added a connection to "${database.name}" in ${postgresTargetLabel(projectName, database.branchName)}.`,
-              result.connectionString,
+              result,
             ),
           stdout: () => [[result.connectionString]],
           json: () => serializeDatabaseCreate(result),

@@ -59,6 +59,7 @@ export const postgresConnectionRotateCommand = defineCommand({
       connection: rotated.connection,
       database: rotated.database,
       connectionString: rotated.connectionString,
+      directConnectionString: rotated.directConnectionString,
     };
     const subject = result.database
       ? `"${result.database.name}"`
@@ -70,7 +71,7 @@ export const postgresConnectionRotateCommand = defineCommand({
           human: () =>
             secretBlocks(
               `Rotated credentials for ${subject}. The previous credentials no longer work.`,
-              result.connectionString,
+              result,
             ),
           stdout: () => [[result.connectionString]],
           json: () => serializeDatabaseConnectionRotate(result),

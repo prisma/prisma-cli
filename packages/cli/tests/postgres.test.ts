@@ -2216,6 +2216,71 @@ describe("prisma postgres connection create", () => {
     });
   });
 
+  it("shows the direct URL beside the pooled one, and keeps stdout to the pooled one", async () => {
+    const connection = {
+      ...CREATED_CONNECTION,
+      endpoints: {
+        pooled: { connectionString: "postgres://pooled.db.prisma.io/db" },
+        direct: { connectionString: "postgres://db.prisma.io/db" },
+      },
+    };
+    const cwd = await pinnedCwd();
+    const run = (argv: string[]) =>
+      makeCli(
+        postgresClient({
+          routes: {
+            "POST /v1/databases/{databaseId}/connections": () => ({
+              data: { data: connection },
+            }),
+          },
+        }),
+      ).run(["postgres", "connection", "create", "db_1", ...argv], {
+        cwd,
+        isTty: { stdout: true },
+      });
+
+    const human = await run([]);
+    expect(human.presented?.presentation.stdout).toEqual([
+      "postgres://pooled.db.prisma.io/db",
+    ]);
+    expect(
+      blocks(human.presented).find((block) => block.kind === "fields"),
+    ).toEqual({
+      kind: "fields",
+      rows: [
+        { label: "connection URL", value: "postgres://pooled.db.prisma.io/db" },
+        { label: "direct connection URL", value: "postgres://db.prisma.io/db" },
+      ],
+    });
+
+    const json = await run(["--json"]);
+    expect(json.envelope).toMatchObject({
+      ok: true,
+      result: {
+        connectionString: "postgres://pooled.db.prisma.io/db",
+        directConnectionString: "postgres://db.prisma.io/db",
+      },
+    });
+  });
+
+  it("leaves out the direct URL when the API returns only one", async () => {
+    const result = await makeCli(
+      postgresClient({
+        routes: {
+          "POST /v1/databases/{databaseId}/connections": () => ({
+            data: { data: CREATED_CONNECTION },
+          }),
+        },
+      }),
+    ).run(["postgres", "connection", "create", "db_1", "--json"], {
+      cwd: await pinnedCwd(),
+    });
+
+    expect(printedResult(result.stdout)).not.toHaveProperty(
+      "directConnectionString",
+    );
+  });
+
   it("requires credentials", async () => {
     const result = await makeCli(postgresClient(), false).run([
       "postgres",
