@@ -128,7 +128,7 @@ export const v7CommandFamily: CommandFamily = defineCommandFamily({
         replacement: "{bin} orm init",
         help: "orm init",
         reason:
-          "Prisma 8 does not write a schema from a prompt. `orm init` sets up Prisma ORM with a data model you edit, and a coding agent with the Prisma agent skills can write it from your description.",
+          "Prisma 8 does not write a schema from a prompt. `orm init` sets up Prisma ORM with a data model you edit, and a coding agent with the AI-agent skills can write it from your description.",
         placeholder: "<prompt>",
       }),
     ),

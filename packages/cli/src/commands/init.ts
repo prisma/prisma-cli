@@ -17,7 +17,6 @@ import { CLI_NAME } from "../cli-name";
 import { resolveInstallCommandSync } from "../lib/agent/package-manager";
 import {
   type AgentName,
-  DEFAULT_AGENTS,
   isKnownAgent,
   KNOWN_AGENTS,
 } from "../lib/skills/allowlist";
@@ -490,7 +489,7 @@ async function addPostinstallHook(
   const existing = scripts.postinstall;
 
   if (existing !== undefined && existing !== POSTINSTALL_SCRIPT) {
-    return keepForeignPostinstall(cwd, file, existing, dependency);
+    return keepForeignPostinstall(cwd, file, existing, dependency, version);
   }
 
   return writeHookAndDependency({
@@ -509,8 +508,8 @@ async function keepForeignPostinstall(
   file: ManifestFile,
   script: unknown,
   dependency: DependencyPlan,
+  version: string,
 ): Promise<Step<InitPostinstallReport>> {
-  const version = getCliVersion();
   const kept = {
     outcome: "kept" as const,
     script: typeof script === "string" ? script : null,
@@ -713,21 +712,16 @@ export function renderConfigScaffold(
   ].join("\n");
 }
 
-function isDefaultAgentSet(agents: readonly AgentName[]): boolean {
-  return (
-    agents.length === DEFAULT_AGENTS.length &&
-    DEFAULT_AGENTS.every((agent) => agents.includes(agent))
-  );
-}
-
 /** A config that already sets skills.agents — the engine evaluated it,
- *  so this is the file's meaning, not a text match — needs no advice,
- *  and neither does one whose missing skills.agents already means the
- *  agents init would record. Anything else gets the exact snippet to
- *  add; the file itself is never edited. */
+ *  so this is the file's meaning, not a text match — needs no advice.
+ *  Without --skills there is nothing to record either: a config with no
+ *  skills.agents already means the default set, including agents added
+ *  later. Anything else gets the exact snippet to add; the file itself
+ *  is never edited. */
 function existingConfigStep(
   agents: readonly AgentName[] | null,
   agentsConfigured: boolean,
+  skillsFlagGiven: boolean,
 ): Step<InitConfigReport> {
   const report: InitConfigReport = { outcome: "exists", agents: null };
   if (agentsConfigured && agents !== null) {
@@ -739,7 +733,7 @@ function existingConfigStep(
       diagnostics: [],
     };
   }
-  const needsSnippet = agents !== null && !isDefaultAgentSet(agents);
+  const needsSnippet = agents !== null && skillsFlagGiven;
   return {
     report,
     lines: [
@@ -756,6 +750,7 @@ async function scaffoldConfigStep(
   cwd: string,
   agents: readonly AgentName[] | null,
   agentsConfigured: boolean,
+  skillsFlagGiven: boolean,
 ): Promise<Step<InitConfigReport>> {
   const configPath = path.join(cwd, "prisma.config.ts");
 
@@ -766,7 +761,7 @@ async function scaffoldConfigStep(
     existing = null;
   }
   if (existing !== null) {
-    return existingConfigStep(agents, agentsConfigured);
+    return existingConfigStep(agents, agentsConfigured, skillsFlagGiven);
   }
 
   try {
@@ -1308,6 +1303,7 @@ export const initCommand = defineCommand({
       ctx.cwd,
       scaffoldAgents(skillsFlag, inWorkspaceMember),
       ctx.config.agentsConfigured,
+      args.flags.skills !== undefined,
     );
     const skills =
       governing === null || skillsFlag.kind === "skip"

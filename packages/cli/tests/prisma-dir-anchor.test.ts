@@ -160,6 +160,17 @@ describe("resolveStateDir anchoring", () => {
     );
   });
 
+  it("keeps state beside the link it caches, past a nearer .prisma directory", async () => {
+    const root = await createTempDir();
+    const cwd = path.join(root, "apps", "api");
+    await mkdir(path.join(cwd, ".prisma", "deploy"), { recursive: true });
+    await writePin(root, { workspaceId: "ws-1", projectId: "prj-1" });
+
+    expect(await resolveStateDir({ env: {}, cwd, signal })).toBe(
+      path.join(root, ".prisma", "cli"),
+    );
+  });
+
   it("lets the explicit flag and env variable win over the anchor", async () => {
     const root = await createTempDir();
     await mkdir(path.join(root, ".prisma"), { recursive: true });

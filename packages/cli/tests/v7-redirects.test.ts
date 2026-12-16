@@ -165,7 +165,7 @@ const INIT_SCHEMA_WHY =
   "`init` prepares this repository for Prisma: it writes prisma.config.ts, adds prisma as a dev dependency and installs the AI-agent skills. It sets up no database schema or client; `orm init` does that.";
 
 const PROMPT_WHY =
-  "Prisma 8 does not write a schema from a prompt. `orm init` sets up Prisma ORM with a data model you edit, and a coding agent with the Prisma agent skills can write it from your description.";
+  "Prisma 8 does not write a schema from a prompt. `orm init` sets up Prisma ORM with a data model you edit, and a coding agent with the AI-agent skills can write it from your description.";
 
 const INIT_FLAG_WHY: Readonly<Record<string, string>> = {
   db:

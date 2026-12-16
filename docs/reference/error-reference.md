@@ -492,7 +492,7 @@ The URL given to `prisma git connect` (or read from the local `origin` remote) d
 
 ### INIT.CONFIG_KEPT
 
-A warn diagnostic from `prisma init`: a `prisma.config.ts` already exists that does not configure `skills.agents`, and init never edits an existing config, so it was left untouched. The nextAction carries the exact `skills: { agents: [...] }` snippet to add to the `definePrismaConfig` call; a config that already sets `skills.agents` produces no diagnostic at all, and neither does a run whose agents are the default set, because a config without `skills.agents` already means that set. Inside a workspace member the same code reports that `--skills` named other agents than the workspace root's config: init synced the root config's agents, removed nothing, and left that file alone, and the nextAction carries the snippet to add to the root's `prisma.config.ts`. Meta: none.
+A warn diagnostic from `prisma init`: a `prisma.config.ts` already exists that does not configure `skills.agents`, and init never edits an existing config, so it was left untouched. The nextAction carries the exact `skills: { agents: [...] }` snippet to add to the `definePrismaConfig` call; a config that already sets `skills.agents` produces no diagnostic at all, and neither does a run without `--skills`, because a config without `skills.agents` already means the default set. Inside a workspace member the same code reports that `--skills` named other agents than the workspace root's config: init synced the root config's agents, removed nothing, and left that file alone, and the nextAction carries the snippet to add to the root's `prisma.config.ts`. Meta: none.
 
 ### INIT.CONFIG_UNWRITABLE
 
