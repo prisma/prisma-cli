@@ -267,7 +267,10 @@ async function deployTemplate(
   const deployDir = path.join(ctx.cwd, DEPLOY_DIR);
   await rm(deployDir, { recursive: true, force: true });
   await linkComposerPackages(deployDir);
-  const serviceOptions = { ...options, dir: path.relative(deployDir, ctx.cwd) };
+  const serviceOptions = {
+    ...options,
+    dir: path.relative(deployDir, ctx.cwd).split(path.sep).join("/"),
+  };
   const configFile = path.join(deployDir, "prisma.config.ts");
   await Promise.all([
     writeFile(path.join(deployDir, ".gitignore"), "*\n"),
