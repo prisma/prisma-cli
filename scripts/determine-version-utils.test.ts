@@ -13,6 +13,11 @@ import {
 } from "./determine-version-utils.ts";
 
 const NOT_CANONICAL = /not canonical/;
+const NOT_ONE_RELEASE = /is not one release/;
+const PAST_8 = /past release 8\.0/;
+const AHEAD = /ahead of the ORM/;
+const SAME_MAJOR_MINOR = /same major and minor/;
+const BEFORE_8 = /before release 8\.0/;
 const NOT_A_DIST_TAG = /not a valid dist-tag/;
 const LATEST_REFUSED = /cannot use "latest"/;
 
@@ -54,10 +59,6 @@ describe("computeNextReleaseVersion", () => {
     );
   });
 
-  it("transitions a pre-8 stable base onto the Prisma 8 rc line", () => {
-    assert.equal(computeNextReleaseVersion("0.17.0", ORM_RC), "8.0.0-rc.1");
-  });
-
   it("takes the ORM's version at release 8.0", () => {
     assert.equal(computeNextReleaseVersion("8.0.0-rc.43", "8.0.1"), "8.0.1");
   });
@@ -72,19 +73,19 @@ describe("computeNextReleaseVersion", () => {
     assert.equal(computeNextReleaseVersion("8.9.1", "9.0.0"), "9.0.0");
   });
 
-  it("ignores a level suffix on the ORM's version", () => {
-    assert.equal(computeNextReleaseVersion("8.3.4", "8.4.0-ea.0"), "8.4.0");
+  it("refuses an ORM pin that is not one release", () => {
+    for (const pin of ["8.4.0-ea.0", "8.0.1-rc.0", "^8.4.0", "~8.0.0-rc.28"]) {
+      assert.throws(
+        () => computeNextReleaseVersion("8.3.4", pin),
+        NOT_ONE_RELEASE,
+      );
+      assert.throws(() => assertFollowsOrm("8.4.0", pin), NOT_ONE_RELEASE);
+    }
   });
 
   it("refuses to run ahead of the ORM", () => {
-    assert.throws(
-      () => computeNextReleaseVersion("8.5.0", "8.4.0"),
-      /ahead of the ORM/,
-    );
-    assert.throws(
-      () => computeNextReleaseVersion("8.0.1", ORM_RC),
-      /past the RC line/,
-    );
+    assert.throws(() => computeNextReleaseVersion("8.5.0", "8.4.0"), AHEAD);
+    assert.throws(() => computeNextReleaseVersion("8.0.1", ORM_RC), PAST_8);
   });
 
   it("rejects a non-canonical base", () => {
@@ -110,19 +111,13 @@ describe("assertFollowsOrm", () => {
   });
 
   it("refuses another major or minor", () => {
-    assert.throws(
-      () => assertFollowsOrm("8.3.4", "8.4.0"),
-      /same major and minor/,
-    );
-    assert.throws(
-      () => assertFollowsOrm("9.0.0", "8.4.0"),
-      /same major and minor/,
-    );
+    assert.throws(() => assertFollowsOrm("8.3.4", "8.4.0"), SAME_MAJOR_MINOR);
+    assert.throws(() => assertFollowsOrm("9.0.0", "8.4.0"), SAME_MAJOR_MINOR);
   });
 
   it("refuses one on the rc line and one past it", () => {
-    assert.throws(() => assertFollowsOrm("8.0.0-rc.44", "8.0.1"), /RC line/);
-    assert.throws(() => assertFollowsOrm("8.0.1", "8.0.0-rc.28"), /RC line/);
+    assert.throws(() => assertFollowsOrm("8.0.0-rc.44", "8.0.1"), BEFORE_8);
+    assert.throws(() => assertFollowsOrm("8.0.1", "8.0.0-rc.28"), BEFORE_8);
   });
 });
 

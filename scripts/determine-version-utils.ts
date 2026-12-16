@@ -37,7 +37,10 @@ export function parseVersion(version: string): ParsedVersion {
  * pin is wrong.
  */
 export function assertOrmRelease(ormVersion: string): void {
-  if (!STABLE_BASE_PATTERN.test(ormVersion) && !RC_BASE_PATTERN.test(ormVersion)) {
+  if (
+    !STABLE_BASE_PATTERN.test(ormVersion) &&
+    !RC_BASE_PATTERN.test(ormVersion)
+  ) {
     throw new Error(
       `The ORM version prisma pins, "${ormVersion}", is not one release: expected 8.0.0-rc.N before release 8.0, or a plain version such as 8.4.0 after it`,
     );

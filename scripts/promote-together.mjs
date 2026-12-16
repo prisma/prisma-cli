@@ -13,8 +13,15 @@
  * `prisma`'s, which refuses until the ORM and Composer releases are at
  * `latest`.
  *
+ * The ORM's promote.yml takes the ORM's release version, and Composer's
+ * Composer's. This passes the versions `prisma` pins of
+ * `@prisma/orm-toolchain` and `@prisma/composer-cli`, which are those
+ * release versions while the toolchain is GA and has no patch release
+ * of its own, and while Composer's packages share one version. If they
+ * differ, that repository's promote.yml finds no such release and fails.
+ *
  * Environment: VERSION (the `prisma` release), DRY_RUN ("true" or
- * "false"), PRODUCTS_TOKEN (Actions write on prisma/orm and
+ * "false"), PRODUCT_PROMOTE_TOKEN (Actions write on prisma/orm and
  * prisma/composer), SELF_TOKEN (this run's GITHUB_TOKEN),
  * GITHUB_REPOSITORY.
  */
@@ -38,7 +45,7 @@ function fail(message) {
 
 /** Neither token reaches a child, except as GH_TOKEN to `gh`. */
 function childEnv(token) {
-  const { PRODUCTS_TOKEN, SELF_TOKEN, GH_TOKEN, ...rest } = process.env;
+  const { PRODUCT_PROMOTE_TOKEN, SELF_TOKEN, GH_TOKEN, ...rest } = process.env;
   return token === undefined ? rest : { ...rest, GH_TOKEN: token };
 }
 
@@ -107,7 +114,8 @@ function findRun(repository, startedAt, token) {
       ),
     );
     const since = runs.filter(
-      (candidate) => Date.parse(candidate.createdAt) >= startedAt - CLOCK_SKEW_MS,
+      (candidate) =>
+        Date.parse(candidate.createdAt) >= startedAt - CLOCK_SKEW_MS,
     );
     if (since.length === 1) {
       return since[0];
@@ -136,7 +144,10 @@ function waitForLatest(name, version) {
   );
 }
 
-function movedSoFar(moved) {
+function movedSoFar(moved, dryRun) {
+  if (dryRun) {
+    return "A dry run moves nothing.";
+  }
   return moved.length === 0
     ? "Nothing was promoted."
     : `Already promoted: ${moved.join(", ")}. Run again to promote the rest.`;
@@ -147,27 +158,33 @@ function promote(step, dryRun, moved) {
   console.log(
     `Promoting ${step.name} ${step.version} in ${step.repository}${dryRun ? " (dry run)" : ""}`,
   );
-  capture(
-    "gh",
-    [
-      "workflow",
-      "run",
-      "promote.yml",
-      "--repo",
-      step.repository,
-      "--ref",
-      "main",
-      "-f",
-      `version=${step.version}`,
-      "-f",
-      `dry-run=${dryRun}`,
-    ],
-    step.token,
-  );
+  try {
+    capture(
+      "gh",
+      [
+        "workflow",
+        "run",
+        "promote.yml",
+        "--repo",
+        step.repository,
+        "--ref",
+        "main",
+        "-f",
+        `version=${step.version}`,
+        "-f",
+        `dry-run=${dryRun}`,
+      ],
+      step.token,
+    );
+  } catch {
+    fail(
+      `Could not start ${step.repository}'s promote.yml. Check that PRODUCT_PROMOTE_TOKEN has not expired. ${movedSoFar(moved, dryRun)}`,
+    );
+  }
   const started = findRun(step.repository, startedAt, step.token);
   if (started === undefined) {
     fail(
-      `Started ${step.repository}'s promote.yml, but could not find its run. ${movedSoFar(moved)}`,
+      `Started ${step.repository}'s promote.yml, but could not find its run. ${movedSoFar(moved, dryRun)}`,
     );
   }
   console.log(`Waiting for ${started.url}`);
@@ -186,7 +203,7 @@ function promote(step, dryRun, moved) {
     );
   } catch {
     fail(
-      `${step.repository}'s promote.yml failed: ${started.url}. ${movedSoFar(moved)}`,
+      `${step.repository}'s promote.yml failed: ${started.url}. ${movedSoFar(moved, dryRun)}`,
     );
   }
   moved.push(`${step.name} ${step.version}`);
@@ -194,7 +211,7 @@ function promote(step, dryRun, moved) {
 
 const version = process.env.VERSION ?? "";
 const dryRun = process.env.DRY_RUN !== "false";
-const productsToken = process.env.PRODUCTS_TOKEN ?? "";
+const productsToken = process.env.PRODUCT_PROMOTE_TOKEN ?? "";
 const selfToken = process.env.SELF_TOKEN ?? "";
 const self = process.env.GITHUB_REPOSITORY ?? "prisma/prisma-cli";
 

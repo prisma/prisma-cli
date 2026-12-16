@@ -41,7 +41,7 @@ function promote(
       join(dir, "npm"),
       [
         "#!/bin/bash",
-        `echo "npm $* tokens=$PRODUCTS_TOKEN$SELF_TOKEN$GH_TOKEN" >> "${calls}"`,
+        `echo "npm $* tokens=$PRODUCT_PROMOTE_TOKEN$SELF_TOKEN$GH_TOKEN" >> "${calls}"`,
         'if [ "$3" = dist-tags.latest ]; then',
         `  case "$2" in @prisma/orm-toolchain) echo "${latest ?? "8.4.0"}";; *) echo "${latest ?? "0.44.0"}";; esac`,
         "  exit 0",
@@ -99,7 +99,7 @@ const dispatches = (calls) =>
 const REAL = {
   VERSION: "8.4.1",
   DRY_RUN: "false",
-  PRODUCTS_TOKEN: "products",
+  PRODUCT_PROMOTE_TOKEN: "products",
   SELF_TOKEN: "self",
 };
 
@@ -174,7 +174,7 @@ describe("promote-together", () => {
   });
 
   it("refuses without the products token, before anything starts", () => {
-    const result = promote({ ...REAL, PRODUCTS_TOKEN: "" });
+    const result = promote({ ...REAL, PRODUCT_PROMOTE_TOKEN: "" });
 
     assert.equal(result.status, 1);
     assert.match(result.stderr, NO_TOKEN);

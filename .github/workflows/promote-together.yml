@@ -8,8 +8,9 @@ name: Promote the ORM, Composer and prisma to latest
 # Each promote.yml still needs its npm token in its own npm-promote
 # environment. This run needs one more secret, PRODUCT_PROMOTE_TOKEN, in
 # the product-promote environment: a fine-grained token with Actions
-# write on prisma/orm and prisma/composer only, which can start their
-# workflows and nothing else.
+# write on prisma/orm and prisma/composer, created for one promotion and
+# deleted after it, like the npm tokens. Actions write can start any of
+# those repositories' manually started workflows, so it must not stay.
 
 on:
   workflow_dispatch:
@@ -62,6 +63,6 @@ jobs:
         env:
           VERSION: ${{ inputs.version }}
           DRY_RUN: ${{ inputs.dry-run }}
-          PRODUCTS_TOKEN: ${{ secrets.PRODUCT_PROMOTE_TOKEN }}
+          PRODUCT_PROMOTE_TOKEN: ${{ secrets.PRODUCT_PROMOTE_TOKEN }}
           SELF_TOKEN: ${{ github.token }}
         run: node scripts/promote-together.mjs

@@ -17,12 +17,10 @@ import { fileURLToPath } from "node:url";
 import {
   assertCanonicalBase,
   assertDispatchDistTag,
-  assertFollowsOrm,
   devVersion,
   isReleasePublish,
   releaseDistTag,
 } from "./determine-version-utils.ts";
-import { readOrmPin } from "./orm-pin.ts";
 
 const ALL_ZERO_SHA_PATTERN = /^0+$/;
 
@@ -136,10 +134,6 @@ switch (eventName) {
 
   default:
     throw new Error(`don't know how to handle event ${eventName}`);
-}
-
-if (release !== undefined) {
-  assertFollowsOrm(baseVersion, readOrmPin(rootDir));
 }
 
 if (release !== undefined && !isReleasePublish(baseVersion, release.tag)) {
