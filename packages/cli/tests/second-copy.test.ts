@@ -59,6 +59,8 @@ vi.mock("../src/lib/package-copies", async (importOriginal) => {
 
 isolateModuleResolution();
 
+const UPDATE_TOGETHER =
+  /^Update prisma and the project's Prisma packages together\./;
 const TOOLCHAIN = "@prisma/orm-toolchain";
 const FRAMEWORK = "@prisma/orm-framework";
 
@@ -929,9 +931,7 @@ describe("what the error says", () => {
       (error.meta?.packages as { name: string }[]).map((copy) => copy.name),
     ).toEqual([TOOLCHAIN, FRAMEWORK]);
     expect(error.nextActions).toHaveLength(3);
-    expect(error.nextActions[0]?.label).toMatch(
-      /^Update prisma and the project's Prisma packages together\./,
-    );
+    expect(error.nextActions[0]?.label).toMatch(UPDATE_TOGETHER);
     expect(error.nextActions[1]?.label).toBe(
       "Or change the project's @prisma/orm-toolchain to 8.0.0-rc.25 and @prisma/orm-framework to 8.0.0-rc.25, the versions this prisma uses, then run the command again.",
     );
