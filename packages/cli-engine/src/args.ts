@@ -67,7 +67,7 @@ function brandFlag<T>(spec: {
     default: spec.default,
     values: spec.values,
     maturity: spec.maturity ?? "ga",
-    printsDocument: spec.printsDocument === true,
+    ...(spec.printsDocument === true ? { printsDocument: true } : {}),
   };
   return Object.freeze(runtime) as FlagSpec<T>;
 }
