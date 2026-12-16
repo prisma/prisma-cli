@@ -51,7 +51,7 @@
   },
   "dependencies": {
     "@manypkg/tools": "^2.1.2",
-    "@prisma/cli-engine": "workspace:0.12.1",
+    "@prisma/cli-engine": "workspace:0.12.2",
     "@prisma/composer": "0.44.0",
     "@prisma/composer-cli": "0.44.0",
     "@prisma/composer-prisma-cloud": "0.44.0",
