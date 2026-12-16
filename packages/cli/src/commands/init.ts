@@ -1,4 +1,13 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { constants } from "node:fs";
+import {
+  access,
+  readFile,
+  realpath,
+  rename,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import path from "node:path";
 import type {
   Block,
@@ -368,14 +377,34 @@ async function writeManifest(file: ManifestFile): Promise<boolean> {
     rewritten = rewritten.replaceAll("\n", "\r\n");
   }
   const eol = crlf ? "\r\n" : "\n";
+  return await replaceFile(
+    file.path,
+    `${file.bom}${rewritten}${source.endsWith("\n") ? eol : ""}`,
+  );
+}
+
+/** Writes beside the file and renames over it, so a failed write never
+ *  leaves it half-written. A file the user cannot write is left alone,
+ *  as a plain write would leave it. */
+async function replaceFile(
+  filePath: string,
+  content: string,
+): Promise<boolean> {
+  let target: string;
   try {
-    await writeFile(
-      file.path,
-      `${file.bom}${rewritten}${source.endsWith("\n") ? eol : ""}`,
-      "utf8",
-    );
+    target = await realpath(filePath);
+    await access(target, constants.W_OK);
+  } catch {
+    return false;
+  }
+  const temp = `${target}.prisma-init-${process.pid}.tmp`;
+  try {
+    const { mode } = await stat(target);
+    await writeFile(temp, content, { encoding: "utf8", mode });
+    await rename(temp, target);
     return true;
   } catch {
+    await rm(temp, { force: true }).catch(() => undefined);
     return false;
   }
 }

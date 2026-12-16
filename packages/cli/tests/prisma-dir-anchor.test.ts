@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -119,6 +119,23 @@ describe("readLocalResolutionPin discovery", () => {
       directory: root,
     });
   });
+
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "reports a nearer .prisma it cannot search, instead of reading a link above it",
+    async () => {
+      const root = await createTempDir();
+      const nested = path.join(root, "apps", "api");
+      await mkdir(path.join(nested, ".prisma"), { recursive: true });
+      await writePin(root, { workspaceId: "ws-root", projectId: "prj-root" });
+      await chmod(path.join(nested, ".prisma"), 0o000);
+      try {
+        const result = await readLocalResolutionPin(nested);
+        expect(result.isErr()).toBe(true);
+      } finally {
+        await chmod(path.join(nested, ".prisma"), 0o755);
+      }
+    },
+  );
 
   it("ignores a local.json that is a directory", async () => {
     const root = await createTempDir();

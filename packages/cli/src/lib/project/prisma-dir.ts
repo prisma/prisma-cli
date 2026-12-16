@@ -48,7 +48,11 @@ async function statOrNull(
 ): Promise<Awaited<ReturnType<typeof stat>> | null> {
   try {
     return await stat(candidate);
-  } catch {
-    return null;
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ENOENT" || code === "ENOTDIR") {
+      return null;
+    }
+    throw error;
   }
 }

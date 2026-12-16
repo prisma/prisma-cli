@@ -176,7 +176,13 @@ export async function readLocalResolutionPin(
   return Result.gen(async function* () {
     yield* ensureLocalResolutionPinReadNotAborted(signal);
 
-    const directory = (await findNearestPrismaFile(cwd, "local.json")) ?? cwd;
+    const found = yield* Result.await(
+      Result.tryPromise({
+        try: () => findNearestPrismaFile(cwd, "local.json"),
+        catch: (cause) => new UnhandledException({ cause }),
+      }),
+    );
+    const directory = found ?? cwd;
     const file = yield* Result.await(
       readLocalResolutionPinFile(directory, signal),
     );
