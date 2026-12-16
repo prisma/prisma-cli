@@ -139,12 +139,12 @@ export function variableStdoutRows(
 }
 
 export function variableFieldRows(
-  projectId: string,
+  projectName: string,
   scope: EnvScopeDescriptor,
   variable: EnvVariableMetadata,
 ) {
   return [
-    { label: "project", value: projectId },
+    { label: "project", value: projectName },
     { label: "scope", value: scopeLabel(scope) },
     { label: "key", value: variable.key },
     { label: "id", value: variable.id },
@@ -252,11 +252,19 @@ export function envDeprecationDiagnostic(
         userChoice(`Add a branch variable to the group: \`${addVariable}\`.`),
       ];
     } else {
+      const received =
+        branchGroup === undefined
+          ? "the group it receives"
+          : `the group it receives, \`${branchGroup.name}\``;
       groupActions = [
         userChoice(
-          `A group rule cannot name this branch: its name has characters a rule does not allow. To give it a branch variable, use the group it receives, so the key also reaches every other branch that receives that group. \`${branchList}\` shows the group and the keys the branch receives.`,
+          `A group rule cannot name this branch: its name has characters a rule does not allow. To give it a branch variable, use ${received}, so the key also reaches every other branch that receives that group. \`${branchList}\` shows the group and the keys the branch receives.`,
         ),
-        ...existingGroupActions("<group-name>"),
+        ...existingGroupActions(
+          branchGroup === undefined
+            ? "<group-name>"
+            : formatCommandArgument(branchGroup.name),
+        ),
       ];
     }
     return {

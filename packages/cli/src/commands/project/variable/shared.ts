@@ -133,8 +133,8 @@ export function requireGroupName(
   );
 }
 
-/** Reads the group by its name, and fails with VARIABLE.GROUP_NOT_FOUND when
- *  the project has no group with that name. `project` is the user's
+/** Reads the group that `groupName` names, by its name or its `vgrp_` id,
+ *  and fails with VARIABLE.GROUP_NOT_FOUND when the project has none. `project` is the user's
  *  `--project`, which a suggested command repeats. */
 export async function requireGroup(
   ctx: Pick<ProjectCommandContext, "api" | "signal">,
@@ -156,15 +156,13 @@ export async function requireGroup(
 }
 
 /** The keys among `keys` that the group has. Without a file there is one
- *  key, and it is read on its own: the API answers 404 for it both when the
- *  key and when the group is missing, so a missing group looks like a
- *  missing key. The keys of a file are checked against one listing of the
- *  group, which fails with VARIABLE.GROUP_NOT_FOUND before anything is
- *  written when the group is missing. */
+ *  key, and it is read on its own; the keys of a file are checked against
+ *  one listing of the group. The group was read before, so the calls name
+ *  it by its id. */
 export async function findExistingKeys(
   ctx: Pick<ProjectCommandContext, "api" | "signal">,
   projectId: string,
-  groupName: string,
+  group: Pick<VariableGroup, "id" | "name">,
   keys: readonly string[],
   file: string | undefined,
   project: string | undefined,
@@ -174,7 +172,7 @@ export async function findExistingKeys(
     const result = await getGroupVariable(
       ctx.api,
       projectId,
-      groupName,
+      group.id,
       key,
       ctx.signal,
     );
@@ -191,12 +189,12 @@ export async function findExistingKeys(
   const result = await listGroupVariables(
     ctx.api,
     projectId,
-    groupName,
+    group.id,
     ctx.signal,
   );
   if (result.isErr()) {
     throw variableErrorToStructured(
-      `Failed to list the variables in group "${groupName}"`,
+      `Failed to list the variables in group "${group.name}"`,
       result.error,
       project,
     );
@@ -447,7 +445,7 @@ export function variableOutput(variable: BranchVariable): VariableOutput {
 export interface VariableWriteJson {
   project: ProjectRef;
   /** The group the variables were written to. */
-  variableGroup: { name: string };
+  variableGroup: { id: string; name: string };
   /** The variables written: one without `--file`. */
   variables: VariableOutput[];
   /** The dotenv file the variables came from; only with `--file`. */
@@ -462,13 +460,13 @@ export interface VariableGroupJson {
 }
 
 export function variableFieldRows(
-  projectId: string,
+  projectName: string,
   groupName: string,
   key: string,
   updatedAt: string,
 ): Array<{ label: string; value: string }> {
   return [
-    { label: "project", value: projectId },
+    { label: "project", value: projectName },
     { label: "group", value: groupName },
     { label: "key", value: key },
     { label: "last updated", value: updatedAt },

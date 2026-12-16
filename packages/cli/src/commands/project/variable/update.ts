@@ -53,7 +53,7 @@ function updatePresentations(
       {
         kind: "fields",
         rows: variableFieldRows(
-          result.project.id,
+          result.project.name,
           result.variableGroup.name,
           variable.key,
           variable.updatedAt,
@@ -80,7 +80,7 @@ function updateFilePresentations(
       {
         kind: "fields",
         rows: [
-          { label: "project", value: result.project.id },
+          { label: "project", value: result.project.name },
           { label: "group", value: result.variableGroup.name },
           { label: "file", value: filePath },
         ],
@@ -127,7 +127,7 @@ export const projectVariableUpdateCommand = defineCommand({
       args.flags.file !== undefined
     ) {
       throw new CliStructuredError(
-        "VARIABLE.USAGE_ERROR",
+        "VARIABLE.CONFLICTING_FLAGS",
         "prisma project variable update accepts KEY=VALUE or --file, not both",
         {
           why: "Pass a single assignment as KEY=VALUE, or a dotenv file with --file.",
@@ -164,33 +164,30 @@ export const projectVariableUpdateCommand = defineCommand({
       "project variable update",
     );
     const projectId = resolved.project.id;
+    const group = await requireGroup(
+      ctx,
+      projectId,
+      groupName,
+      `Failed to update variables in group "${groupName}"`,
+      args.flags.project,
+    );
 
     const keys = assignments.map((a) => a.key);
     const existing = await findExistingKeys(
       ctx,
       projectId,
-      groupName,
+      group,
       keys,
       args.flags.file,
       args.flags.project,
     );
     const missing = keys.filter((key) => !existing.has(key));
     if (missing.length > 0) {
-      if (args.flags.file === undefined) {
-        // The key read answers 404 for a missing group too.
-        await requireGroup(
-          ctx,
-          projectId,
-          groupName,
-          `Failed to update ${missing[0]}`,
-          args.flags.project,
-        );
-      }
       throw new CliStructuredError(
         "VARIABLE.NOT_FOUND",
         missing.length === 1
-          ? `Variable "${missing[0]}" not found in group "${groupName}"`
-          : `${missing.length} variables not found in group "${groupName}"`,
+          ? `Variable "${missing[0]}" not found in group "${group.name}"`
+          : `${missing.length} variables not found in group "${group.name}"`,
         {
           why: `Missing keys: ${missing.join(", ")}. Nothing was written.`,
           meta: { keys: missing },
@@ -217,7 +214,7 @@ export const projectVariableUpdateCommand = defineCommand({
       const result = await setGroupVariable(
         ctx.api,
         projectId,
-        groupName,
+        group.id,
         key,
         value,
         ctx.signal,
@@ -243,7 +240,7 @@ export const projectVariableUpdateCommand = defineCommand({
       );
       const result: VariableWriteJson = {
         project,
-        variableGroup: { name: groupName },
+        variableGroup: { id: group.id, name: group.name },
         variables,
         file: { path: args.flags.file, count: variables.length },
       };
@@ -258,7 +255,7 @@ export const projectVariableUpdateCommand = defineCommand({
     const variable = await replace(assignments[0]);
     const result: VariableWriteJson = {
       project,
-      variableGroup: { name: groupName },
+      variableGroup: { id: group.id, name: group.name },
       variables: [variable],
     };
     return ok(

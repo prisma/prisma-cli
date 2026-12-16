@@ -44,7 +44,7 @@ function createPresentations(
       {
         kind: "fields",
         rows: [
-          { label: "project", value: result.project.id },
+          { label: "project", value: result.project.name },
           { label: "name", value: group.name },
           { label: "type", value: groupType(group) },
           { label: "rule", value: formatGroupRule(group) },
@@ -95,7 +95,7 @@ export const projectVariableGroupCreateCommand = defineCommand({
       args.flags.startsWith !== undefined
     ) {
       throw new CliStructuredError(
-        "VARIABLE.GROUP_RULE_CONFLICT",
+        "VARIABLE.CONFLICTING_FLAGS",
         "project variable group create accepts --equals or --starts-with, not both",
         {
           why: "A group has exactly one rule.",

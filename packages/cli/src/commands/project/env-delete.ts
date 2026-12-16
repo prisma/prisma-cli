@@ -40,7 +40,7 @@ function deletePresentations(result: EnvRmResult): Presentations {
       {
         kind: "fields",
         rows: [
-          { label: "project", value: result.project.id },
+          { label: "project", value: result.project.name },
           { label: "scope", value: scopeLabel(result.variable.scope) },
           { label: "key", value: result.variable.key },
         ],

@@ -53,7 +53,7 @@ function singlePresentations(result: EnvUpdateResult): Presentations {
       {
         kind: "fields",
         rows: variableFieldRows(
-          result.project.id,
+          result.project.name,
           result.scope,
           // biome-ignore lint/style/noNonNullAssertion: the single-write branch always carries the variable.
           result.variable!,

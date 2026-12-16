@@ -76,9 +76,16 @@ export class VariableApiGroupNotFound extends TaggedError(
   "VariableApiGroupNotFound",
 )<{ groupName: string }>() {}
 
-/** HTTP 409 from a group mutation: another group has the same name or rule. */
+/** HTTP 409 from a group mutation: another group has the same name. An API
+ *  that does not say which part clashed answers a rule clash this way too. */
 export class VariableApiGroupConflict extends TaggedError(
   "VariableApiGroupConflict",
+)<{ apiMessage: string | undefined }>() {}
+
+/** HTTP 409 `rule-taken` from a group mutation: another group has the
+ *  same rule. */
+export class VariableApiGroupRuleConflict extends TaggedError(
+  "VariableApiGroupRuleConflict",
 )<{ apiMessage: string | undefined }>() {}
 
 /** HTTP 409 from a group creation: the project has reached the group quota. */
@@ -103,6 +110,7 @@ export class VariableApiError extends TaggedError("VariableApiError")<{
 export type VariableApiErrors =
   | VariableApiGroupNotFound
   | VariableApiGroupConflict
+  | VariableApiGroupRuleConflict
   | VariableApiGroupQuotaExceeded
   | VariableApiGroupsNotEnabled
   | VariableApiError
@@ -147,14 +155,19 @@ function groupWriteError(
   error: unknown,
 ):
   | VariableApiGroupConflict
+  | VariableApiGroupRuleConflict
   | VariableApiGroupQuotaExceeded
   | VariableApiGroupsNotEnabled
   | VariableApiError {
   if (response?.status === 409) {
     const { code, message } = apiErrorDetail(error as ApiErrorBody);
-    return code === "quota-exceeded"
-      ? new VariableApiGroupQuotaExceeded({ apiMessage: message })
-      : new VariableApiGroupConflict({ apiMessage: message });
+    if (code === "quota-exceeded") {
+      return new VariableApiGroupQuotaExceeded({ apiMessage: message });
+    }
+    if (code === "rule-taken") {
+      return new VariableApiGroupRuleConflict({ apiMessage: message });
+    }
+    return new VariableApiGroupConflict({ apiMessage: message });
   }
   return apiError(response, error);
 }
@@ -193,6 +206,18 @@ export function variableErrorToStructured(
           {
             kind: "user-choice",
             label: `Run \`${groupList}\` to see existing groups.`,
+          },
+        ],
+      }),
+    VariableApiGroupRuleConflict: (e) =>
+      new CliStructuredError("VARIABLE.GROUP_RULE_CONFLICT", summary, {
+        why:
+          e.apiMessage ??
+          "Another variable group in the project has this rule.",
+        nextActions: [
+          {
+            kind: "user-choice",
+            label: `Run \`${groupList}\` to see the rules the groups have, then choose another rule.`,
           },
         ],
       }),
@@ -355,6 +380,7 @@ export function createVariableGroup(
   Result<
     VariableGroup,
     | VariableApiGroupConflict
+    | VariableApiGroupRuleConflict
     | VariableApiGroupQuotaExceeded
     | VariableApiGroupsNotEnabled
     | VariableApiError
@@ -393,6 +419,7 @@ export function updateVariableGroup(
     VariableGroup,
     | VariableApiGroupNotFound
     | VariableApiGroupConflict
+    | VariableApiGroupRuleConflict
     | VariableApiGroupQuotaExceeded
     | VariableApiGroupsNotEnabled
     | VariableApiError

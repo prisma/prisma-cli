@@ -53,7 +53,7 @@ function listPresentations(
       },
       {
         kind: "fields",
-        rows: [{ label: "project", value: result.context.project.id }],
+        rows: [{ label: "project", value: result.context.project.name }],
       },
       tableRows.length === 0
         ? { kind: "summary", status: "info", text: "No variable groups found." }

@@ -28,7 +28,7 @@ import {
 export interface VariableDeleteJson {
   project: ProjectRef;
   /** The group the variable was deleted from. */
-  variableGroup: { name: string };
+  variableGroup: { id: string; name: string };
   /** The variable deleted. */
   variable: { key: string };
 }
@@ -47,7 +47,7 @@ function deletePresentations(result: VariableDeleteJson): Presentations {
       {
         kind: "fields",
         rows: [
-          { label: "project", value: result.project.id },
+          { label: "project", value: result.project.name },
           { label: "group", value: result.variableGroup.name },
           { label: "key", value: result.variable.key },
         ],
@@ -95,20 +95,18 @@ export const projectVariableDeleteCommand = defineCommand({
       "project variable delete",
     );
     const projectId = resolved.project.id;
+    const group = await requireGroup(
+      ctx,
+      projectId,
+      groupName,
+      `Failed to delete ${key}`,
+      args.flags.project,
+    );
 
-    // The key routes answer 404 for a missing group too; the group read
-    // tells the two apart.
-    const notFound = async (): Promise<CliStructuredError> => {
-      await requireGroup(
-        ctx,
-        projectId,
-        groupName,
-        `Failed to delete ${key}`,
-        args.flags.project,
-      );
-      return new CliStructuredError(
+    const notFound = (): CliStructuredError =>
+      new CliStructuredError(
         "VARIABLE.NOT_FOUND",
-        `Variable "${key}" not found in group "${groupName}"`,
+        `Variable "${key}" not found in group "${group.name}"`,
         {
           why: "No variable with this key exists in the targeted group.",
           nextActions: [
@@ -119,14 +117,13 @@ export const projectVariableDeleteCommand = defineCommand({
           ],
         },
       );
-    };
 
     // Read the key first, so the prompt never asks about a key that does
     // not exist.
     const existing = await getGroupVariable(
       ctx.api,
       projectId,
-      groupName,
+      group.id,
       key,
       ctx.signal,
     );
@@ -138,11 +135,11 @@ export const projectVariableDeleteCommand = defineCommand({
       );
     }
     if (existing.value === null) {
-      throw await notFound();
+      throw notFound();
     }
 
     const granted = await ctx.prompt.consent(
-      `Delete variable "${key}" from group "${groupName}"?`,
+      `Delete variable "${key}" from group "${group.name}"?`,
       { token: key },
     );
     // A token consent resolves to true or throws; never send the delete
@@ -157,7 +154,7 @@ export const projectVariableDeleteCommand = defineCommand({
     const deleteResult = await deleteGroupVariable(
       ctx.api,
       projectId,
-      groupName,
+      group.id,
       key,
       ctx.signal,
     );
@@ -169,12 +166,12 @@ export const projectVariableDeleteCommand = defineCommand({
       );
     }
     if (!deleteResult.value) {
-      throw await notFound();
+      throw notFound();
     }
 
     const result: VariableDeleteJson = {
       project: projectRef(resolved.project),
-      variableGroup: { name: groupName },
+      variableGroup: { id: group.id, name: group.name },
       variable: { key },
     };
     return ok(ctx.present({ data: result }, deletePresentations(result)));

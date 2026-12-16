@@ -51,7 +51,7 @@ function singlePresentations(result: EnvSingleWriteResult): Presentations {
       {
         kind: "fields",
         rows: variableFieldRows(
-          result.project.id,
+          result.project.name,
           result.scope,
           result.variable,
         ),

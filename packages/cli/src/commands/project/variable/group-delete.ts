@@ -39,7 +39,7 @@ function deletePresentations(result: VariableGroupDeleteJson): Presentations {
       {
         kind: "fields",
         rows: [
-          { label: "project", value: result.project.id },
+          { label: "project", value: result.project.name },
           { label: "name", value: result.variableGroup.name },
         ],
       },

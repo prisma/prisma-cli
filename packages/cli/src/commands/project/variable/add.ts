@@ -24,6 +24,7 @@ import {
   findExistingKeys,
   groupFlag,
   projectFlag,
+  requireGroup,
   requireGroupName,
   type VariableOutput,
   type VariableWriteJson,
@@ -49,7 +50,7 @@ function addPresentations(
       {
         kind: "fields",
         rows: variableFieldRows(
-          result.project.id,
+          result.project.name,
           result.variableGroup.name,
           variable.key,
           variable.updatedAt,
@@ -76,7 +77,7 @@ function addFilePresentations(
       {
         kind: "fields",
         rows: [
-          { label: "project", value: result.project.id },
+          { label: "project", value: result.project.name },
           { label: "group", value: result.variableGroup.name },
           { label: "file", value: filePath },
         ],
@@ -124,7 +125,7 @@ export const projectVariableAddCommand = defineCommand({
       args.flags.file !== undefined
     ) {
       throw new CliStructuredError(
-        "VARIABLE.USAGE_ERROR",
+        "VARIABLE.CONFLICTING_FLAGS",
         "prisma project variable add accepts KEY=VALUE or --file, not both",
         {
           why: "Pass a single assignment as KEY=VALUE, or a dotenv file with --file.",
@@ -154,12 +155,19 @@ export const projectVariableAddCommand = defineCommand({
       "project variable add",
     );
     const projectId = resolved.project.id;
+    const group = await requireGroup(
+      ctx,
+      projectId,
+      groupName,
+      `Failed to add variables to group "${groupName}"`,
+      args.flags.project,
+    );
 
     const keys = assignments.map((a) => a.key);
     const existing = await findExistingKeys(
       ctx,
       projectId,
-      groupName,
+      group,
       keys,
       args.flags.file,
       args.flags.project,
@@ -169,8 +177,8 @@ export const projectVariableAddCommand = defineCommand({
       throw new CliStructuredError(
         "VARIABLE.ALREADY_EXISTS",
         conflicts.length === 1
-          ? `Variable "${conflicts[0]}" already exists in group "${groupName}"`
-          : `${conflicts.length} variables already exist in group "${groupName}"`,
+          ? `Variable "${conflicts[0]}" already exists in group "${group.name}"`
+          : `${conflicts.length} variables already exist in group "${group.name}"`,
         {
           why: `Existing keys: ${conflicts.join(", ")}. Nothing was written.`,
           meta: { keys: conflicts },
@@ -197,7 +205,7 @@ export const projectVariableAddCommand = defineCommand({
       const result = await setGroupVariable(
         ctx.api,
         projectId,
-        groupName,
+        group.id,
         key,
         value,
         ctx.signal,
@@ -223,7 +231,7 @@ export const projectVariableAddCommand = defineCommand({
       );
       const result: VariableWriteJson = {
         project,
-        variableGroup: { name: groupName },
+        variableGroup: { id: group.id, name: group.name },
         variables,
         file: { path: args.flags.file, count: variables.length },
       };
@@ -238,7 +246,7 @@ export const projectVariableAddCommand = defineCommand({
     const variable = await create(assignments[0]);
     const result: VariableWriteJson = {
       project,
-      variableGroup: { name: groupName },
+      variableGroup: { id: group.id, name: group.name },
       variables: [variable],
     };
     return ok(

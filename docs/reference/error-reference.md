@@ -85,7 +85,7 @@ The `PRISMA_SERVICE_TOKEN` environment variable is set but blank; a blank token 
 
 ### AUTH.SERVICE_TOKEN_REJECTED
 
-The management API rejected (401) the service token supplied through `PRISMA_SERVICE_TOKEN`; such a token carries no refresh token and can never be renewed, and nothing stored is cleared. Built only through the shared `credentialRejectedError` dispatcher in the engine's API request path — the one place wording differs by credential origin (a stored session with the same failure gets `CLI.CREDENTIALS_REQUIRED` instead). `prisma auth whoami` fails with this code too rather than reporting the rejected token as signed in. The suggested action is to replace the variable with a valid service token or unset it to fall back to stored sessions. Meta: none.
+The management API rejected (401) the service token supplied through `PRISMA_SERVICE_TOKEN`; such a token carries no refresh token and can never be renewed, and nothing stored is cleared. Built only through the shared `credentialRejectedError` dispatcher in the engine's API request path — the one place wording differs by credential origin (a stored session with the same failure gets `CLI.CREDENTIALS_REQUIRED` instead). `prisma auth whoami` fails with this code too rather than reporting the rejected token as signed in. The resource and service commands ask the API about a token whose claims name no workspace, so a token the API rejects gets this code there too. The suggested action is to replace the variable with a valid service token or unset it to fall back to stored sessions. Meta: none.
 
 ### AUTH.SESSIONS_UNSUPPORTED
 
@@ -93,7 +93,7 @@ A session mutation (`createSession`, `selectSession`, `endSession`, `endAllSessi
 
 ### AUTH.USAGE_ERROR
 
-A command that needs an active workspace found an authenticated credential that names no workspace — raised by the resource commands' `resolveActiveWorkspace` and the service commands' `requireWorkspace`, which read the engine's pinned credential; an environment token whose claims carry no workspace id is the usual cause. The suggested fix is to run `prisma auth login` and choose a workspace. Meta: none.
+A command that needs an active workspace found an authenticated credential that names no workspace. For a stored session, the resource commands' `resolveActiveWorkspace` raises it, and the suggested fix is to run `prisma auth login` and choose a workspace. For a token in `PRISMA_SERVICE_TOKEN` whose claims name no workspace, the resource and service commands first ask the API about the token, and a token the API rejects fails with `AUTH.SERVICE_TOKEN_REJECTED`. A token the API accepts gets this code, and the suggested fix is to set `PRISMA_SERVICE_TOKEN` to a service token for the workspace, or unset it. Signing in cannot help while the variable is set, because it overrides stored sessions. Meta: none.
 
 ### AUTH.WORKSPACE_AMBIGUOUS
 
@@ -201,7 +201,7 @@ The config file's `$prismaConfig` marker declares a version other than the one t
 
 ### CLI.CONSENT_REQUIRED
 
-A consent prompt was reached under `--yes` or in a non-interactive session. Consent has no default answer and `--yes` does not grant it, so there is nothing for the run to assume. The summary says the command requires explicit consent and did not get it (under `--yes`, that `--yes` is not sufficient), and `why` carries the consent's question. When the consent declares a token, the next action says to pass `--confirm <token>`, and the token travels in meta; without a token, the only path is running the command interactively. Meta: `consentToken` (only when the consent declares a token).
+A consent prompt was reached under `--yes` or in a non-interactive session. Consent has no default answer and `--yes` does not grant it, so there is nothing for the run to assume. The summary says the command requires explicit consent and did not get it (under `--yes`, that `--yes` is not sufficient), and `why` carries the consent's question. When the consent declares a token and `--confirm` was given with a value that does not match it, the summary says so instead, for example `--confirm OTHER does not match, so consent was not given.` When the consent declares a token, the next action says to pass `--confirm <token>`, and the token travels in meta; without a token, the only path is running the command interactively. Meta: `consentToken` (only when the consent declares a token).
 
 A statement prompt (`ctx.prompt.statement` or `ctx.prompt.statements`) raises the same code when no statement flag on the command line answers it. One error lists every question still unanswered: the summary is the same sentence, `why` carries the questions, and the next actions give one flag to pass per verb, such as `--delete Legacy` or `--rename 'Legacy:<new name>'`. `why` also lists every given statement flag that names none of the questions' subjects, and any `--confirm` token, which answers no statement, so a misspelled flag is reported before anyone answers a prompt. Meta: `unanswered` (a list of `{ subject, verbs }`), plus `subject` and `verbs` when exactly one question is unanswered; `unmatched` (a list of `{ verb, values }`) and `confirm` (the tokens) when any.
 
@@ -789,7 +789,7 @@ The requested service version does not exist or is not available — raised when
 
 ### SERVICE.WORKSPACE_REQUIRED
 
-A service command ran without a credential that names a workspace — either no authenticated session, or an environment token whose claims carry no workspace, which cannot scope these commands and is treated the same as having no credential. The fix is `auth login`. Meta: none.
+A service command found no credential that names a workspace. The fix is `auth login`. A token in `PRISMA_SERVICE_TOKEN` whose claims name no workspace gets `AUTH.SERVICE_TOKEN_REJECTED` or `AUTH.USAGE_ERROR` instead, because signing in cannot replace it. Meta: none.
 
 ## SKILLS
 
@@ -869,7 +869,7 @@ A Management API call returned HTTP 401. The request was rejected as unauthorize
 
 ### VARIABLE.CONFLICTING_FLAGS
 
-`prisma project variable list` passed both `--branch` and `--group`. `--branch` shows what one branch receives and `--group` shows one group's variables, so pass one. Meta: none.
+Two inputs that cannot be combined were given together: `--branch` and `--group` in `prisma project variable list`, `--equals` and `--starts-with` in `group create` or `group update`, or `KEY=VALUE` and `--file` in `add` or `update`. Each pair gives two answers to one question, so pass one. Nothing is called or written. Meta: none.
 
 ### VARIABLE.FILE_APPLY_FAILED
 
@@ -885,7 +885,7 @@ A Management API call returned HTTP 403. The API rejected the request as forbidd
 
 ### VARIABLE.GROUP_ALREADY_EXISTS
 
-`prisma project variable group create` or `update --name` named a group whose name is already taken in the project, or `create`, `update --equals` or `update --starts-with` gave a rule that another group already has. The fix is to choose a different name or rule, or delete the conflicting group first. Meta: none.
+`prisma project variable group create` or `update --name` named a group whose name is already taken in the project. The API answers 409 with the code `name-taken`. Any other 409 except `quota-exceeded` maps here too, which includes a rule clash from an API that does not say which part clashed. The `why` is the API's message when it has one. The fix is to choose a different name or rule, or delete the conflicting group first. Meta: none.
 
 ### VARIABLE.GROUP_INVALID_NAME
 
@@ -905,7 +905,7 @@ A `prisma project variable` command named a group that does not exist in the pro
 
 ### VARIABLE.GROUP_RULE_CONFLICT
 
-`prisma project variable group create` or `update` passed both `--equals` and `--starts-with`. A custom group has exactly one rule, so pass one. Meta: none.
+`prisma project variable group create` or `update` gave a rule that another group in the project already has. The API answers 409 with the code `rule-taken`, and the `why` is its message, which names the group that has the rule. The fix is to choose another rule, or change the other group's rule first. Passing both `--equals` and `--starts-with` is `VARIABLE.CONFLICTING_FLAGS`. Meta: none.
 
 ### VARIABLE.GROUP_RULE_INVALID
 
@@ -933,4 +933,4 @@ A `prisma project variable` write was run without `--group`. Writes never pick a
 
 ### VARIABLE.USAGE_ERROR
 
-`prisma project variable add`, `update`, `delete` or `list` got input it cannot use. For `add`, `update` and `delete`: no `KEY=VALUE` and no `--file`, or both, a key that is not valid (keys contain only uppercase letters, digits, and underscores, do not start with a digit, and are at most 256 characters long), an empty value, a value that exceeds 8,192 bytes (UTF-8), a key given alone that is not set in the shell, or a dotenv file that cannot be read, has no assignments, sets a key twice, sets an empty value, or sets a value that exceeds 8,192 bytes. A file is read as dotenv reads it, so a `KEY: value` line is an assignment too, and a key set twice is refused rather than given its last value. For `list`: `--service` without `--branch`, or a `--service` name that matches more than one service on the branch, which the service's id avoids. The `why` says which. Nothing is written. Meta: none.
+`prisma project variable add`, `update`, `delete` or `list` got input it cannot use. For `add`, `update` and `delete`: no `KEY=VALUE` and no `--file`, a key that is not valid (keys contain only uppercase letters, digits, and underscores, do not start with a digit, and are at most 256 characters long), an empty value, a value that exceeds 8,192 bytes (UTF-8), a key given alone that is not set in the shell, or a dotenv file that cannot be read, has no assignments, sets a key twice, sets an empty value, or sets a value that exceeds 8,192 bytes. A file is read as dotenv reads it, so a `KEY: value` line is an assignment too, and a key set twice is refused rather than given its last value. For `list`: `--service` without `--branch`, or a `--service` name that matches more than one service on the branch, which the service's id avoids. The `why` says which. Nothing is written. Meta: none.

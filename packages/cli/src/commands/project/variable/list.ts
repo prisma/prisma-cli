@@ -49,7 +49,11 @@ interface BranchKey {
   note: string | null;
 }
 
-function toBranchKey(item: ReceivedVariable): BranchKey {
+/** `serviceNames` maps the id of each service on the branch to its name. */
+function toBranchKey(
+  item: ReceivedVariable,
+  serviceNames: ReadonlyMap<string, string>,
+): BranchKey {
   const note = isManaged(item.isManagedBySystem, item.key)
     ? MANAGED_NOTE
     : null;
@@ -59,7 +63,9 @@ function toBranchKey(item: ReceivedVariable): BranchKey {
   if (item.source.type === "override") {
     return { key: item.key, source: "override", note: OVERRIDE_NOTE };
   }
-  return { key: item.key, source: `service:${item.source.serviceId}`, note };
+  const service =
+    serviceNames.get(item.source.serviceId) ?? item.source.serviceId;
+  return { key: item.key, source: `service:${service}`, note };
 }
 
 interface GroupWithVariables {
@@ -83,8 +89,10 @@ interface ListedVariable {
   source: string;
   /** The group that holds the value, when `source` is group. */
   variableGroup?: { id?: string; name: string };
-  /** The service that holds the value, when `source` is service. */
-  service?: { id: string };
+  /** The service that holds the value, when `source` is service. Its
+   *  name is there when the service is on the branch, which the service
+   *  `--service` names always is. */
+  service?: { id: string; name?: string };
   /** Whether Prisma sets the variable, as the Management API reports it. */
   isManagedBySystem: boolean;
   /** Absent with `--branch`: the API reports only when a received key
@@ -116,7 +124,14 @@ export interface VariableListJson {
   count: number;
 }
 
-function receivedOutput(item: ReceivedVariable): ListedVariable {
+function receivedOutput(
+  item: ReceivedVariable,
+  serviceNames: ReadonlyMap<string, string>,
+): ListedVariable {
+  const serviceName =
+    item.source.type === "service"
+      ? serviceNames.get(item.source.serviceId)
+      : undefined;
   return {
     key: item.key,
     source: item.source.type,
@@ -124,7 +139,12 @@ function receivedOutput(item: ReceivedVariable): ListedVariable {
       ? { variableGroup: { name: item.source.group } }
       : {}),
     ...(item.source.type === "service"
-      ? { service: { id: item.source.serviceId } }
+      ? {
+          service: {
+            id: item.source.serviceId,
+            ...(serviceName === undefined ? {} : { name: serviceName }),
+          },
+        }
       : {}),
     isManagedBySystem: item.isManagedBySystem,
     updatedAt: item.updatedAt,
@@ -153,7 +173,7 @@ function branchPresentations(
       {
         kind: "fields",
         rows: [
-          { label: "project", value: result.context.project.id },
+          { label: "project", value: result.context.project.name },
           { label: "branch", value: branch.branchName },
           { label: "project variable group", value: branch.groupName },
         ],
@@ -183,7 +203,7 @@ function groupsPresentations(
     },
     {
       kind: "fields",
-      rows: [{ label: "project", value: result.context.project.id }],
+      rows: [{ label: "project", value: result.context.project.name }],
     },
   ];
 
@@ -333,6 +353,7 @@ export const projectVariableListCommand = defineCommand({
 
       let serviceId = args.flags.service;
       let service: { id: string; name: string } | undefined;
+      const serviceNames = new Map<string, string>();
       if (serviceId !== undefined) {
         const serviceName = serviceId;
         const serviceList = `prisma service list${projectArgument(args.flags.project)} --branch ${formatCommandArgument(branchName)}`;
@@ -350,6 +371,9 @@ export const projectVariableListCommand = defineCommand({
           );
         }
         const allServices = servicesResult.value;
+        for (const branchService of allServices) {
+          serviceNames.set(branchService.id, branchService.name);
+        }
         const byId = allServices.find((s) => s.id === serviceName);
         const byName = allServices.filter((s) => s.name === serviceName);
 
@@ -408,9 +432,13 @@ export const projectVariableListCommand = defineCommand({
       const branchResolved: BranchResolved = {
         branchName,
         groupName: branch.variableGroup?.name ?? branch.role,
-        keys: receivedResult.value.map(toBranchKey),
+        keys: receivedResult.value.map((item) =>
+          toBranchKey(item, serviceNames),
+        ),
       };
-      const items = receivedResult.value.map(receivedOutput);
+      const items = receivedResult.value.map((item) =>
+        receivedOutput(item, serviceNames),
+      );
       const result: VariableListJson = {
         context: {
           project,

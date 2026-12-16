@@ -3,7 +3,7 @@ import { chmod, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { ManagementApiClient } from "@prisma/cli-engine";
-import type { CliStructuredError } from "@prisma/cli-engine/protocol";
+import { CliStructuredError } from "@prisma/cli-engine/protocol";
 import { createTestCli, mintTestJwt } from "@prisma/cli-engine/testing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -1089,7 +1089,10 @@ describe("prisma project workspace requirement", () => {
   // same failure: the run is authenticated but has no workspace.
   it.each([
     ["no credential", null],
-    ["a credential naming no workspace", { workspaceId: undefined }],
+    [
+      "a stored credential naming no workspace",
+      { workspaceId: undefined, origin: { source: "stored" } },
+    ],
   ])("reports the ported workspace-required usage error with %s", async (_name, credential) => {
     let error: CliStructuredError | undefined;
     try {
@@ -1116,6 +1119,60 @@ describe("prisma project workspace requirement", () => {
         },
       ],
     });
+  });
+
+  const environmentCredential = {
+    workspaceId: undefined,
+    origin: { source: "environment" },
+  };
+
+  it("asks the API about a PRISMA_SERVICE_TOKEN that names no workspace, and reports the API's rejection", async () => {
+    const rejected = new CliStructuredError(
+      "AUTH.SERVICE_TOKEN_REJECTED",
+      "The management API rejected the service token from PRISMA_SERVICE_TOKEN.",
+    );
+    const paths: string[] = [];
+    const api = {
+      GET: async (path: string) => {
+        paths.push(path);
+        throw rejected;
+      },
+    };
+
+    await expect(
+      resolveActiveWorkspace({
+        activeCredential: async () => environmentCredential,
+        api,
+        signal: new AbortController().signal,
+      } as never),
+    ).rejects.toBe(rejected);
+    expect(paths).toEqual(["/v1/me"]);
+  });
+
+  it("tells the user to replace or unset a PRISMA_SERVICE_TOKEN the API accepts but that names no workspace", async () => {
+    let error: CliStructuredError | undefined;
+    try {
+      await resolveActiveWorkspace({
+        activeCredential: async () => environmentCredential,
+        api: { GET: async () => ({ data: { data: {} } }) },
+        signal: new AbortController().signal,
+      } as never);
+    } catch (thrown) {
+      error = thrown as CliStructuredError;
+    }
+
+    expect(error?.toEnvelope()).toMatchObject({
+      code: "AUTH.USAGE_ERROR",
+      why: "PRISMA_SERVICE_TOKEN holds a token that names no workspace, and it overrides your stored sessions.",
+      nextActions: [
+        {
+          kind: "user-choice",
+          label:
+            "Set PRISMA_SERVICE_TOKEN to a service token for your workspace, or unset it to use your stored sessions.",
+        },
+      ],
+    });
+    expect(JSON.stringify(error?.toEnvelope())).not.toContain("auth login");
   });
 });
 
@@ -2513,7 +2570,7 @@ describe("prisma project env delete", () => {
       {
         kind: "fields",
         rows: [
-          { label: "project", value: "proj_1" },
+          { label: "project", value: "Billing" },
           { label: "scope", value: "production" },
           { label: "key", value: "STRIPE_KEY" },
         ],
@@ -3984,6 +4041,22 @@ describe("the commands the env deprecation warnings suggest", () => {
         label:
           "For a value that only one service reads, set a service variable on the service's Variables page in Console.",
       },
+    ]);
+  });
+
+  it("name the group a branch receives when a group rule cannot hold the branch's name", () => {
+    const diagnostic = envDeprecationDiagnostic(
+      "add",
+      { kind: "branch", branchName: "feature/$USER" },
+      "My App",
+      { name: "preview", class: "preview" },
+    );
+
+    expect(diagnostic.nextActions.map((action) => action.label)).toEqual([
+      "A group rule cannot name this branch: its name has characters a rule does not allow. To give it a branch variable, use the group it receives, `preview`, so the key also reaches every other branch that receives that group. `prisma project variable list --branch 'feature/$USER' --project 'My App'` shows the group and the keys the branch receives.",
+      "Add a key the group does not have: `prisma project variable add KEY=<value> --group preview --project 'My App'`.",
+      "Change a key the group has: `prisma project variable update KEY=<value> --group preview --project 'My App'`. This changes the value for every branch that receives the group.",
+      "For a value that only one service reads, set a service variable on the service's Variables page in Console.",
     ]);
   });
 

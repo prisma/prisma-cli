@@ -396,7 +396,7 @@ describe("flag validation", () => {
 // ---------------------------------------------------------------------------
 
 describe("project variable add", () => {
-  it("reads the key, then PUTs the value to the group named by --group", async () => {
+  it("reads the group and the key, then PUTs the value to the group --group names", async () => {
     const calls: Call[] = [];
     const result = await makeCli(variableClient({ calls })).run(
       [
@@ -413,6 +413,7 @@ describe("project variable add", () => {
 
     expect(result.exitCode).toBe(0);
     expect(groupRequests(calls)).toEqual([
+      `GET ${GROUP_ROUTE}`,
       `GET ${KEY_ROUTE}`,
       `PUT ${KEY_ROUTE}`,
     ]);
@@ -425,7 +426,7 @@ describe("project variable add", () => {
     expect(put?.init.body).toEqual({ value: "sk_test_xxx" });
     expect(printedResult(result.stdout)).toEqual({
       project: { id: "proj_1", name: "Billing" },
-      variableGroup: { name: "production" },
+      variableGroup: { id: "production", name: "production" },
       variables: [
         {
           key: "STRIPE_KEY",
@@ -437,7 +438,7 @@ describe("project variable add", () => {
     });
   });
 
-  it("addresses a custom group by its name, without listing the groups", async () => {
+  it("reads a custom group once, then writes to it by its id", async () => {
     const calls: Call[] = [];
     const result = await makeCli(
       variableClient({ calls, groups: ALL_GROUPS }),
@@ -447,11 +448,14 @@ describe("project variable add", () => {
 
     expect(result.exitCode).toBe(0);
     expect(groupRequests(calls)).toEqual([
+      `GET ${GROUP_ROUTE}`,
       `GET ${KEY_ROUTE}`,
       `PUT ${KEY_ROUTE}`,
     ]);
+    const read = calls.find((c) => c.path === GROUP_ROUTE);
+    expect(read?.init.params?.path).toMatchObject({ groupName: "staging" });
     const put = calls.find((c) => c.method === "PUT");
-    expect(put?.init.params?.path).toMatchObject({ groupName: "staging" });
+    expect(put?.init.params?.path).toMatchObject({ groupName: "vgrp_custom" });
   });
 
   it("prints the key on stdout", async () => {
@@ -490,7 +494,10 @@ describe("project variable add", () => {
         meta: { keys: ["API_KEY"] },
       },
     });
-    expect(groupRequests(calls)).toEqual([`GET ${KEY_ROUTE}`]);
+    expect(groupRequests(calls)).toEqual([
+      `GET ${GROUP_ROUTE}`,
+      `GET ${KEY_ROUTE}`,
+    ]);
   });
 
   it("fails with VARIABLE.GROUP_NOT_FOUND when the group does not exist", async () => {
@@ -538,6 +545,7 @@ describe("project variable add", () => {
 
     expect(result.exitCode).toBe(0);
     expect(groupRequests(calls)).toEqual([
+      `GET ${GROUP_ROUTE}`,
       `GET ${KEYS_ROUTE}`,
       `PUT ${KEY_ROUTE}`,
       `PUT ${KEY_ROUTE}`,
@@ -550,7 +558,7 @@ describe("project variable add", () => {
     ]);
     expect(printedResult(result.stdout)).toEqual({
       project: { id: "proj_1", name: "Billing" },
-      variableGroup: { name: "production" },
+      variableGroup: { id: "production", name: "production" },
       variables: ["A", "B"].map((key) => ({
         key,
         isManagedBySystem: false,
@@ -567,7 +575,7 @@ describe("project variable add", () => {
 // ---------------------------------------------------------------------------
 
 describe("project variable update", () => {
-  it("reads the key, then PUTs the new value", async () => {
+  it("reads the group and the key, then PUTs the new value", async () => {
     const calls: Call[] = [];
     const result = await makeCli(
       variableClient({ calls, keys: { production: ["API_KEY"] } }),
@@ -586,6 +594,7 @@ describe("project variable update", () => {
 
     expect(result.exitCode).toBe(0);
     expect(groupRequests(calls)).toEqual([
+      `GET ${GROUP_ROUTE}`,
       `GET ${KEY_ROUTE}`,
       `PUT ${KEY_ROUTE}`,
     ]);
@@ -598,7 +607,7 @@ describe("project variable update", () => {
     expect(put?.init.body).toEqual({ value: "new_value" });
     expect(printedResult(result.stdout)).toEqual({
       project: { id: "proj_1", name: "Billing" },
-      variableGroup: { name: "production" },
+      variableGroup: { id: "production", name: "production" },
       variables: [
         {
           key: "API_KEY",
@@ -635,8 +644,8 @@ describe("project variable update", () => {
       },
     });
     expect(groupRequests(calls)).toEqual([
-      `GET ${KEY_ROUTE}`,
       `GET ${GROUP_ROUTE}`,
+      `GET ${KEY_ROUTE}`,
     ]);
   });
 
@@ -663,7 +672,7 @@ describe("project variable update", () => {
     expect(calls.some((c) => c.method === "PUT")).toBe(false);
   });
 
-  it("updates file keys in a custom group, listing its keys by the group's name", async () => {
+  it("updates file keys in a custom group, by the id of the group it read", async () => {
     const cwd = await pinnedCwd();
     await writeFile(path.join(cwd, ".env"), "API_KEY=new_value\n", "utf8");
 
@@ -690,17 +699,18 @@ describe("project variable update", () => {
 
     expect(result.exitCode).toBe(0);
     expect(groupRequests(calls)).toEqual([
+      `GET ${GROUP_ROUTE}`,
       `GET ${KEYS_ROUTE}`,
       `PUT ${KEY_ROUTE}`,
     ]);
     const lookup = calls.find((c) => c.path === KEYS_ROUTE);
     expect(lookup?.init.params?.path).toEqual({
       projectId: "proj_1",
-      groupName: "staging",
+      groupName: "vgrp_custom",
     });
     const put = calls.find((c) => c.method === "PUT");
     expect(put?.init.params?.path).toMatchObject({
-      groupName: "staging",
+      groupName: "vgrp_custom",
       key: "API_KEY",
     });
   });
@@ -711,7 +721,7 @@ describe("project variable update", () => {
 // ---------------------------------------------------------------------------
 
 describe("project variable delete", () => {
-  it("reads the key, asks for consent, then DELETEs it", async () => {
+  it("reads the group and the key, asks for consent, then DELETEs it", async () => {
     const calls: Call[] = [];
     const result = await makeCli(
       variableClient({ calls, keys: { production: ["OLD_KEY"] } }),
@@ -732,6 +742,7 @@ describe("project variable delete", () => {
 
     expect(result.exitCode).toBe(0);
     expect(groupRequests(calls)).toEqual([
+      `GET ${GROUP_ROUTE}`,
       `GET ${KEY_ROUTE}`,
       `DELETE ${KEY_ROUTE}`,
     ]);
@@ -742,7 +753,7 @@ describe("project variable delete", () => {
     });
     expect(printedResult(result.stdout)).toEqual({
       project: { id: "proj_1", name: "Billing" },
-      variableGroup: { name: "production" },
+      variableGroup: { id: "production", name: "production" },
       variable: { key: "OLD_KEY" },
     });
   });
@@ -800,8 +811,8 @@ describe("project variable delete", () => {
       },
     });
     expect(groupRequests(calls)).toEqual([
-      `GET ${KEY_ROUTE}`,
       `GET ${GROUP_ROUTE}`,
+      `GET ${KEY_ROUTE}`,
     ]);
   });
 
@@ -988,7 +999,7 @@ describe("project variable list --branch", () => {
     expect(human).toContainEqual({
       kind: "fields",
       rows: [
-        { label: "project", value: "proj_1" },
+        { label: "project", value: "Billing" },
         { label: "branch", value: "feature/foo" },
         { label: "project variable group", value: "preview" },
       ],
@@ -1116,13 +1127,39 @@ describe("project variable list --branch", () => {
         {
           key: "PORT",
           source: "service",
-          service: { id: "cps_api" },
+          service: { id: "cps_api", name: "api" },
           isManagedBySystem: false,
           updatedAt: "2024-01-01T00:00:00Z",
         },
       ],
       count: 2,
     });
+  });
+
+  it("names the service in the source field of the data lines", async () => {
+    const result = await makeCli(
+      variableClient({
+        routes: {
+          [`GET ${BRANCHES_ROUTE}`]: branchesRoute(MAIN_BRANCH),
+          "GET /v1/services": () => page([{ id: "cps_api", name: "api" }]),
+          [`GET ${SERVICE_VARIABLES_ROUTE}`]: () =>
+            page([
+              {
+                key: "PORT",
+                updatedAt: "2024-01-01T00:00:00Z",
+                isManagedBySystem: false,
+                source: { type: "service", serviceId: "cps_api" },
+              },
+            ]),
+        },
+      }),
+    ).run(
+      ["project", "variable", "list", "--branch", "main", "--service", "api"],
+      { cwd: await pinnedCwd() },
+    );
+
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toBe("PORT\tservice:api\t\n");
   });
 });
 
@@ -1273,7 +1310,7 @@ describe("project variable group create", () => {
     expect(humanBlocks(result)).toContainEqual({
       kind: "fields",
       rows: [
-        { label: "project", value: "proj_1" },
+        { label: "project", value: "Billing" },
         { label: "name", value: "features" },
         { label: "type", value: "custom" },
         { label: "rule", value: "starts-with feat/" },
@@ -1315,7 +1352,7 @@ describe("project variable group create", () => {
     expect(result.exitCode).toBe(2);
     expect(result.envelope).toMatchObject({
       ok: false,
-      error: { code: "VARIABLE.GROUP_RULE_CONFLICT" },
+      error: { code: "VARIABLE.CONFLICTING_FLAGS" },
     });
   });
 });
@@ -2097,6 +2134,60 @@ describe("variable API error mapping", () => {
     expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "VARIABLE.GROUP_LIMIT" },
+    });
+  });
+
+  it.each([
+    ["create", ["create", "staging", "--equals", "staging"], "POST"],
+    ["update", ["update", "staging", "--equals", "release"], "PATCH"],
+  ])("maps 409 rule-taken from group %s to VARIABLE.GROUP_RULE_CONFLICT, with the API's message", async (_name, args, method) => {
+    const result = await makeCli(
+      variableClient({
+        groups: ALL_GROUPS,
+        routes: {
+          [`${method} ${method === "POST" ? GROUPS_ROUTE : GROUP_ROUTE}`]: () =>
+            apiFailure(
+              409,
+              "rule-taken",
+              'The group "qa" already has the rule equals staging.',
+            ),
+        },
+      }),
+    ).run(["project", "variable", "group", ...args, "--json"], {
+      cwd: await pinnedCwd(),
+    });
+
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      error: {
+        code: "VARIABLE.GROUP_RULE_CONFLICT",
+        why: 'The group "qa" already has the rule equals staging.',
+      },
+    });
+  });
+
+  it.each([
+    ["create", ["create", "staging", "--equals", "staging"], "POST"],
+    ["update", ["update", "staging", "--name", "qa"], "PATCH"],
+  ])("maps 409 name-taken from group %s to VARIABLE.GROUP_ALREADY_EXISTS", async (_name, args, method) => {
+    const result = await makeCli(
+      variableClient({
+        groups: ALL_GROUPS,
+        routes: {
+          [`${method} ${method === "POST" ? GROUPS_ROUTE : GROUP_ROUTE}`]: () =>
+            apiFailure(409, "name-taken", 'A group named "qa" already exists.'),
+        },
+      }),
+    ).run(["project", "variable", "group", ...args, "--json"], {
+      cwd: await pinnedCwd(),
+    });
+
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      error: {
+        code: "VARIABLE.GROUP_ALREADY_EXISTS",
+        why: 'A group named "qa" already exists.',
+      },
     });
   });
 
@@ -3238,6 +3329,58 @@ describe("a --file import cancelled while a write does not answer", () => {
           meta: { file: ".env", writtenKeys: ["A"], unconfirmedKey: "B" },
         },
       ],
+    });
+  });
+});
+
+describe("inputs that cannot be combined", () => {
+  it.each([
+    [
+      "add with KEY=VALUE and --file",
+      ["add", "KEY=val", "--file", ".env", "--group", "staging"],
+    ],
+    [
+      "update with KEY=VALUE and --file",
+      ["update", "KEY=val", "--file", ".env", "--group", "staging"],
+    ],
+    [
+      "group update with --equals and --starts-with",
+      ["group", "update", "staging", "--equals", "qa", "--starts-with", "q"],
+    ],
+  ])("fail with VARIABLE.CONFLICTING_FLAGS before calling the API: %s", async (_name, args) => {
+    const calls: Call[] = [];
+    const result = await makeCli(
+      variableClient({ calls, groups: ALL_GROUPS }),
+    ).run(["project", "variable", ...args, "--json"], {
+      cwd: await pinnedCwd(),
+    });
+
+    expect(result.exitCode).toBe(2);
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      error: { code: "VARIABLE.CONFLICTING_FLAGS" },
+    });
+    expect(calls).toEqual([]);
+  });
+});
+
+describe("--group with a custom group's id", () => {
+  it.each([
+    ["add", ["add", "NEW_KEY=x"]],
+    ["update", ["update", "API_URL=x"]],
+    ["delete", ["delete", "API_URL", "--confirm", "API_URL"]],
+  ])("%s reports the group's id and name, not the id as its name", async (_name, args) => {
+    const result = await makeCli(
+      variableClient({ groups: ALL_GROUPS, keys: { staging: ["API_URL"] } }),
+    ).run(
+      ["project", "variable", ...args, "--group", "vgrp_custom", "--json"],
+      { cwd: await pinnedCwd() },
+    );
+
+    expect(result.exitCode).toBe(0);
+    expect(printedResult(result.stdout).variableGroup).toEqual({
+      id: "vgrp_custom",
+      name: "staging",
     });
   });
 });
