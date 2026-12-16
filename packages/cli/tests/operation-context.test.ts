@@ -189,6 +189,7 @@ describe("the operation-context adapter", () => {
         project: PROJECTS[0],
         resolution: { projectSource: "local-pin" },
       },
+      undefined,
     );
 
     expect(written.result.variables).toMatchObject([{ key: "STRIPE_KEY" }]);

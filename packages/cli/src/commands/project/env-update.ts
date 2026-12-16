@@ -121,6 +121,7 @@ export const projectEnvUpdateCommand = defineCommand({
         input.filePath,
         input.assignments,
         verboseContext,
+        args.flags.project,
       );
       const result: EnvUpdateResult = {
         project: projectRef(verboseContext.project),

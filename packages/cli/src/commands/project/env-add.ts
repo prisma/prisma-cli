@@ -121,6 +121,7 @@ export const projectEnvAddCommand = defineCommand({
         input.filePath,
         input.assignments,
         verboseContext,
+        args.flags.project,
       );
       const result: EnvAddResult = {
         project: projectRef(verboseContext.project),

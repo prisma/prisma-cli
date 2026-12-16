@@ -5,6 +5,7 @@ import {
   type NextAction,
 } from "@prisma/cli-engine/protocol";
 import type { ManagementApiClient } from "@prisma/management-api-sdk";
+import { projectArgument } from "../command-arguments";
 import { type EnvScope, formatScopeLabel } from "../lib/app/env-config";
 import { runCommand, userChoice } from "../lib/app/env-errors";
 import type { EnvFileAssignment } from "../lib/app/env-file";
@@ -45,6 +46,7 @@ export async function runEnvAddFile(
   filePath: string,
   assignments: EnvFileAssignment[],
   verboseContext: EnvResolvedContext,
+  project: string | undefined,
 ): Promise<CommandSuccess<EnvAddResult>> {
   const existing = await findVariablesByNaturalKey(
     client,
@@ -68,10 +70,12 @@ export async function runEnvAddFile(
           userChoice(
             "Split the input file by key state: update existing keys and add new keys separately.",
           ),
-          ...splitFileActions(filePath, resolved.scope, {
-            existingKeys,
-            first: "update-existing",
-          }),
+          ...splitFileActions(
+            filePath,
+            resolved.scope,
+            { existingKeys, first: "update-existing" },
+            project,
+          ),
         ],
       },
     );
@@ -121,6 +125,7 @@ export async function runEnvAddFile(
         assignment.key,
         variables,
         error,
+        project,
       );
     }
   }
@@ -148,6 +153,7 @@ export async function runEnvUpdateFile(
   filePath: string,
   assignments: EnvFileAssignment[],
   verboseContext: EnvResolvedContext,
+  project: string | undefined,
 ): Promise<CommandSuccess<EnvUpdateResult>> {
   const existing = await findVariablesByNaturalKey(
     client,
@@ -171,10 +177,12 @@ export async function runEnvUpdateFile(
           userChoice(
             "Split the input file by key state: add missing keys and update existing keys separately.",
           ),
-          ...splitFileActions(filePath, resolved.scope, {
-            missingKeys,
-            first: "add-missing",
-          }),
+          ...splitFileActions(
+            filePath,
+            resolved.scope,
+            { missingKeys, first: "add-missing" },
+            project,
+          ),
         ],
       },
     );
@@ -215,6 +223,7 @@ export async function runEnvUpdateFile(
         assignment.key,
         variables,
         error,
+        project,
       );
     }
   }
@@ -314,6 +323,7 @@ function envFileApplyFailedError(
   failedKey: string,
   writtenVariables: EnvVariableMetadata[],
   error: unknown,
+  project: string | undefined,
 ): CliStructuredError {
   const writtenKeys = writtenVariables.map((variable) => variable.key);
   const cause = error instanceof Error ? error.message : "Unknown error.";
@@ -336,9 +346,15 @@ function envFileApplyFailedError(
         userChoice(
           "Inspect the target scope, then retry the remaining keys once the API issue is resolved.",
         ),
-        runCommand(listScopeCommand(scope, variableGroup)),
+        runCommand(listScopeCommand(scope, variableGroup, project)),
         runCommand(
-          retryStepForApplyFailure(command, filePath, scope, writtenKeys),
+          retryStepForApplyFailure(
+            command,
+            filePath,
+            scope,
+            writtenKeys,
+            project,
+          ),
         ),
       ],
     },
@@ -350,16 +366,18 @@ function retryStepForApplyFailure(
   filePath: string,
   scope: EnvScope,
   writtenKeys: string[],
+  project: string | undefined,
 ): string {
+  const scopeArguments = `${formatScopeFlag(scope)}${projectArgument(project)}`;
   if (command === "update") {
-    return `prisma project env update --file ${filePath} ${formatScopeFlag(scope)}`;
+    return `prisma project env update --file ${filePath} ${scopeArguments}`;
   }
 
   if (writtenKeys.length === 0) {
-    return `prisma project env add --file ${filePath} ${formatScopeFlag(scope)}`;
+    return `prisma project env add --file ${filePath} ${scopeArguments}`;
   }
 
-  return `prisma project env add --file <remaining.env> ${formatScopeFlag(scope)}`;
+  return `prisma project env add --file <remaining.env> ${scopeArguments}`;
 }
 
 /** Each command carries the key list it applies to as its reason. */
@@ -369,8 +387,9 @@ function splitFileActions(
   options:
     | { first: "update-existing"; existingKeys: string[] }
     | { first: "add-missing"; missingKeys: string[] },
+  project: string | undefined,
 ): NextAction[] {
-  const scopeFlag = formatScopeFlag(scope);
+  const scopeFlag = `${formatScopeFlag(scope)}${projectArgument(project)}`;
   const existingFile = `${filePath}.existing`;
   const newFile = `${filePath}.new`;
 

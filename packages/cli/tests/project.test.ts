@@ -1649,6 +1649,45 @@ describe("prisma project env add", () => {
     });
   });
 
+  it("repeats --project in the steps after a failed file import", async () => {
+    const cwd = await pinnedCwd();
+    await writeFile(path.join(cwd, ".env"), "A=1\nB=2\n", "utf8");
+    const result = await makeCli(envClient({ failWriteFor: "B" })).run(
+      [
+        "project",
+        "env",
+        "add",
+        "--file",
+        ".env",
+        "--role",
+        "preview",
+        "--project",
+        "proj_1",
+        "--json",
+      ],
+      { cwd },
+    );
+
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      error: {
+        code: "PROJECT.ENV_FILE_APPLY_FAILED",
+        nextActions: [
+          { kind: "user-choice" },
+          {
+            kind: "run-command",
+            command: "prisma project env list --role preview --project proj_1",
+          },
+          {
+            kind: "run-command",
+            command:
+              "prisma project env add --file <remaining.env> --role preview --project proj_1",
+          },
+        ],
+      },
+    });
+  });
+
   it("turns the split-file comment lines into the reason of the step they explain", async () => {
     const cwd = await pinnedCwd();
     await writeFile(path.join(cwd, ".env"), "STRIPE_KEY=1\n", "utf8");
@@ -2607,6 +2646,38 @@ describe("prisma project env delete", () => {
           {
             kind: "run-command",
             command: "prisma project env list --role production",
+          },
+        ],
+      },
+    });
+  });
+
+  it("repeats --project in the list step for a key that is not in the scope", async () => {
+    const result = await makeCli(envClient()).run(
+      [
+        "project",
+        "env",
+        "delete",
+        "STRIPE_KEY",
+        "--role",
+        "production",
+        "--project",
+        "proj_1",
+        "--json",
+      ],
+      { cwd: await pinnedCwd() },
+    );
+
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      error: {
+        code: "PROJECT.ENV_VARIABLE_NOT_FOUND",
+        nextActions: [
+          { kind: "user-choice" },
+          {
+            kind: "run-command",
+            command:
+              "prisma project env list --role production --project proj_1",
           },
         ],
       },

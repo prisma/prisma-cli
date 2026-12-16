@@ -267,7 +267,7 @@ export function listScopeCommand(
 ): string {
   return scope.kind === "branch" && variableGroup?.class === "custom"
     ? `prisma project variable list --branch ${formatCommandArgument(scope.branchName)}${projectArgument(project)}`
-    : `prisma project env list ${formatScopeFlag(scope)}`;
+    : `prisma project env list ${formatScopeFlag(scope)}${projectArgument(project)}`;
 }
 
 async function listBranchesByName(
