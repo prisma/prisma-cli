@@ -135,7 +135,7 @@ describe("consent tokens", () => {
     expect(result.presented?.data).toEqual({ answer: true });
   });
 
-  test("--confirm with the wrong value halts and names the expected one", async () => {
+  test("--confirm with the wrong value halts, says it does not match, and names the expected one", async () => {
     const cli = createTestCli({
       commands: { probe: promptProbe(dropDatabase) },
       now: EPOCH,
@@ -150,8 +150,7 @@ describe("consent tokens", () => {
     expect(result.exitCode).toBe(2);
     expect(errorOf(result)).toMatchObject({
       code: "CLI.CONSENT_REQUIRED",
-      summary:
-        "This command requires explicit consent, but it was not provided.",
+      summary: "--confirm staging-db does not match, so consent was not given.",
       why: "Delete the production database?",
       nextActions: [
         {
