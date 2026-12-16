@@ -31,13 +31,26 @@ export function parseVersion(version: string): ParsedVersion {
 }
 
 /**
+ * Asserts that the ORM version `prisma` pins is one release of the ORM:
+ * `8.0.0-rc.N` before release 8.0, or a plain `X.Y.Z` after it.
+ * `@prisma/orm-toolchain` is GA, so a level suffix or a range means the
+ * pin is wrong.
+ */
+export function assertOrmRelease(ormVersion: string): void {
+  if (!STABLE_BASE_PATTERN.test(ormVersion) && !RC_BASE_PATTERN.test(ormVersion)) {
+    throw new Error(
+      `The ORM version prisma pins, "${ormVersion}", is not one release: expected 8.0.0-rc.N before release 8.0, or a plain version such as 8.4.0 after it`,
+    );
+  }
+}
+
+/**
  * Computes the next release version from the current base and the
  * version of `@prisma/orm-toolchain` the release pins
  * (see docs/oss/versioning.md):
  *
- * - While the ORM is on the RC line (`8.0.0-rc.N`), `prisma` keeps its
- *   own counter: `8.0.0-rc.N` -> `8.0.0-rc.N+1`, and a pre-8 stable
- *   base (`0.17.0`) moves onto the line as `8.0.0-rc.1`.
+ * - Before release 8.0, while the ORM is at `8.0.0-rc.N`, `prisma`
+ *   keeps its own counter: `8.0.0-rc.N` -> `8.0.0-rc.N+1`.
  * - From release 8.0, `prisma` takes the ORM's major and minor, and its
  *   patch counts its own releases: the first `prisma` carrying ORM
  *   8.4.0 is 8.4.0, the next is 8.4.1. The first carrying ORM 8.0.1,
@@ -48,23 +61,18 @@ export function computeNextReleaseVersion(
   ormVersion: string,
 ): string {
   assertCanonicalBase(current);
+  assertOrmRelease(ormVersion);
+  const rcMatch = current.match(RC_BASE_PATTERN);
   if (RC_BASE_PATTERN.test(ormVersion)) {
-    const rcMatch = current.match(RC_BASE_PATTERN);
     if (rcMatch) {
       return `8.0.0-rc.${Number(rcMatch[1]) + 1}`;
     }
-    if (parseVersion(current).major < 8) {
-      return "8.0.0-rc.1";
-    }
     throw new Error(
-      `prisma is at ${current}, past the RC line, while the ORM it pins is ${ormVersion}, still on it`,
+      `prisma is at ${current}, past release 8.0, while the ORM it pins is ${ormVersion}, from before it`,
     );
   }
   const orm = parseVersion(ormVersion);
-  if ([orm.major, orm.minor, orm.patch].some(Number.isNaN)) {
-    throw new Error(`"${ormVersion}" is not a version of the ORM`);
-  }
-  if (STABLE_BASE_PATTERN.test(current)) {
+  if (!rcMatch) {
     const prisma = parseVersion(current);
     if (prisma.major === orm.major && prisma.minor === orm.minor) {
       return `${prisma.major}.${prisma.minor}.${prisma.patch + 1}`;
@@ -74,28 +82,29 @@ export function computeNextReleaseVersion(
       (prisma.major === orm.major && prisma.minor > orm.minor)
     ) {
       throw new Error(
-        `prisma is at ${current}, ahead of the ORM it pins, ${ormVersion}`,
+        `prisma is at ${current}, ahead of the ORM it pins, ${ormVersion}. To roll back, promote the earlier releases with allow-downgrade (docs/oss/versioning.md); do not bump`,
       );
     }
   }
-  return `${orm.major}.${orm.minor}.${orm.patch}`;
+  return ormVersion;
 }
 
 /**
  * Refuses a release whose version does not follow the ORM it pins:
- * from release 8.0, the same major and minor, and before it, both on
- * the RC line.
+ * from release 8.0, the same major and minor; before it, both at
+ * `8.0.0-rc.N`.
  */
 export function assertFollowsOrm(
   prismaVersion: string,
   ormVersion: string,
 ): void {
-  const ormOnRcLine = RC_BASE_PATTERN.test(ormVersion);
-  const prismaOnRcLine = RC_BASE_PATTERN.test(prismaVersion);
-  if (ormOnRcLine || prismaOnRcLine) {
-    if (ormOnRcLine !== prismaOnRcLine) {
+  assertOrmRelease(ormVersion);
+  const ormBefore8 = RC_BASE_PATTERN.test(ormVersion);
+  const prismaBefore8 = RC_BASE_PATTERN.test(prismaVersion);
+  if (ormBefore8 || prismaBefore8) {
+    if (ormBefore8 !== prismaBefore8) {
       throw new Error(
-        `prisma ${prismaVersion} and the ORM it pins, ${ormVersion}, must both be on the RC line or both past it`,
+        `prisma ${prismaVersion} and the ORM it pins, ${ormVersion}, must both be from before release 8.0 (8.0.0-rc.N) or both from after it`,
       );
     }
     return;

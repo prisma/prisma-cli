@@ -17,12 +17,23 @@ const ORM_ALREADY_MOVED = /Already promoted: the ORM 8\.4\.0/;
 const NO_TOKEN = /PRODUCT_PROMOTE_TOKEN is not set/;
 const NOT_ON_NPM = /prisma 8\.4\.1 is not on npm/;
 const NOT_A_RELEASE = /not a release version/;
+const TWO_RUNS = /found 2 promote.yml runs started in the same minute/;
+const NO_RUN = /could not find its run/;
+const ORM_NOT_LATEST = /@prisma\/orm-toolchain@8\.4\.0 at latest yet/;
 
 const script = new URL("./promote-together.mjs", import.meta.url).pathname;
 
-// Runs the script against stand-in `npm` and `gh` that log their calls.
-// `failing` names a repository whose promote run fails.
-function promote(env, { failing, missing = false } = {}) {
+/**
+ * Runs the script against stand-in `npm` and `gh` that log their calls.
+ * `runs` is what `gh run list` reports: "one" (a run started now, beside
+ * an older one), "two" (two started now), "old" (only an older one) or
+ * "none". `failing` names a repository whose promote run fails.
+ * `latest` is what npm reports at `latest` for every package.
+ */
+function promote(
+  env,
+  { failing = "none", missing = false, runs = "one", latest } = {},
+) {
   const dir = mkdtempSync(join(tmpdir(), "promote-together-"));
   try {
     const calls = join(dir, "calls");
@@ -30,7 +41,11 @@ function promote(env, { failing, missing = false } = {}) {
       join(dir, "npm"),
       [
         "#!/bin/bash",
-        `echo "npm $*" >> "${calls}"`,
+        `echo "npm $* tokens=$PRODUCTS_TOKEN$SELF_TOKEN$GH_TOKEN" >> "${calls}"`,
+        'if [ "$3" = dist-tags.latest ]; then',
+        `  case "$2" in @prisma/orm-toolchain) echo "${latest ?? "8.4.0"}";; *) echo "${latest ?? "0.44.0"}";; esac`,
+        "  exit 0",
+        "fi",
         missing ? "exit 1" : "",
         'echo \'{"@prisma/orm-toolchain":"8.4.0","@prisma/composer-cli":"0.44.0"}\'',
       ].join("\n"),
@@ -41,9 +56,16 @@ function promote(env, { failing, missing = false } = {}) {
         "#!/bin/bash",
         `echo "gh $* token=$GH_TOKEN" >> "${calls}"`,
         'if [ "$1 $2" = "run list" ]; then',
-        '  echo \'[{"databaseId":7,"createdAt":"2999-01-01T00:00:00Z","url":"https://run/7"}]\'',
+        "  now=$(date -u +%Y-%m-%dT%H:%M:%SZ)",
+        '  old=$(date -u -v-1H +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -d "1 hour ago" +%Y-%m-%dT%H:%M:%SZ)',
+        `  case "${runs}" in`,
+        '    one) echo "[{\\"databaseId\\":7,\\"createdAt\\":\\"$now\\",\\"url\\":\\"https://run/7\\"},{\\"databaseId\\":6,\\"createdAt\\":\\"$old\\",\\"url\\":\\"https://run/6\\"}]";;',
+        '    two) echo "[{\\"databaseId\\":7,\\"createdAt\\":\\"$now\\",\\"url\\":\\"https://run/7\\"},{\\"databaseId\\":8,\\"createdAt\\":\\"$now\\",\\"url\\":\\"https://run/8\\"}]";;',
+        '    old) echo "[{\\"databaseId\\":6,\\"createdAt\\":\\"$old\\",\\"url\\":\\"https://run/6\\"}]";;',
+        '    none) echo "[]";;',
+        "  esac",
         "fi",
-        `if [ "$1 $2" = "run watch" ] && [ "$5" = "${failing ?? "none"}" ]; then exit 1; fi`,
+        `if [ "$1 $2" = "run watch" ] && [ "$5" = "${failing}" ]; then exit 1; fi`,
         "exit 0",
       ].join("\n"),
     );
@@ -54,7 +76,8 @@ function promote(env, { failing, missing = false } = {}) {
       env: {
         PATH: `${dir}:${process.env.PATH}`,
         GITHUB_REPOSITORY: "prisma/prisma-cli",
-        FIND_RUN_INTERVAL_MS: "1",
+        POLL_ATTEMPTS: "2",
+        POLL_INTERVAL_MS: "1",
         ...env,
       },
     });
@@ -90,6 +113,19 @@ describe("promote-together", () => {
       "--repo prisma/composer --ref main -f version=0.44.0 -f dry-run=false token=products",
       "--repo prisma/prisma-cli --ref main -f version=8.4.1 -f dry-run=false token=self",
     ]);
+    assert.ok(
+      result.calls.some((call) =>
+        call.startsWith("gh run watch 7 --repo prisma/orm"),
+      ),
+    );
+  });
+
+  it("gives npm neither token", () => {
+    const result = promote(REAL);
+
+    const npm = result.calls.filter((call) => call.startsWith("npm "));
+    assert.ok(npm.length > 0);
+    assert.ok(npm.every((call) => call.endsWith("tokens=")));
   });
 
   it("a dry run checks the ORM and Composer and starts no prisma promotion", () => {
@@ -109,6 +145,32 @@ describe("promote-together", () => {
     assert.equal(dispatches(result.calls).length, 2);
     assert.match(result.stderr, FAILED_AT_COMPOSER);
     assert.match(result.stderr, ORM_ALREADY_MOVED);
+  });
+
+  it("does not start prisma's until npm reports the others at latest", () => {
+    const result = promote(REAL, { latest: "0.43.0" });
+
+    assert.equal(result.status, 1);
+    assert.equal(dispatches(result.calls).length, 2);
+    assert.match(result.stderr, ORM_NOT_LATEST);
+  });
+
+  it("stops rather than guess between two runs started together", () => {
+    const result = promote(REAL, { runs: "two" });
+
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, TWO_RUNS);
+    assert.ok(!result.calls.some((call) => call.includes("run watch")));
+  });
+
+  it("stops when the run it started never appears, ignoring older runs", () => {
+    for (const runs of ["none", "old"]) {
+      const result = promote(REAL, { runs });
+
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, NO_RUN);
+      assert.ok(!result.calls.some((call) => call.includes("run watch")));
+    }
   });
 
   it("refuses without the products token, before anything starts", () => {
