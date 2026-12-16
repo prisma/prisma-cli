@@ -135,7 +135,12 @@ export const projectEnvUpdateCommand = defineCommand({
           {
             data: result,
             diagnostics: [
-              envDeprecationDiagnostic("update", scope, args.flags.project),
+              envDeprecationDiagnostic(
+                "update",
+                scope,
+                args.flags.project,
+                resolved.variableGroup,
+              ),
             ],
           },
           fileWritePresentations(
@@ -206,7 +211,12 @@ export const projectEnvUpdateCommand = defineCommand({
         {
           data: result,
           diagnostics: [
-            envDeprecationDiagnostic("update", scope, args.flags.project),
+            envDeprecationDiagnostic(
+              "update",
+              scope,
+              args.flags.project,
+              resolved.variableGroup,
+            ),
           ],
         },
         singlePresentations(result),

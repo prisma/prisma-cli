@@ -1,4 +1,4 @@
-// biome-ignore-all lint/performance/useTopLevelRegex: The dotenv key scan keeps its regexes next to the code that uses them.
+// biome-ignore-all lint/performance/useTopLevelRegex: The key checks keep their regexes next to the code that uses them.
 /** Reads the KEY=VALUE input of `prisma project variable add` and `update`:
  *  one positional assignment, or every assignment in a dotenv file. Also
  *  checks the key that `delete` names. */
@@ -9,7 +9,6 @@ import {
   CliStructuredError,
   type NextAction,
 } from "@prisma/cli-engine/protocol";
-import { parse as parseDotenv } from "dotenv";
 import {
   formatCommandArgument,
   projectArgument,
@@ -178,8 +177,8 @@ export function parseDotenvContents(
   contents: string,
   filePath: string,
 ): VariableAssignment[] {
-  const keys = scanKeys(contents);
-  if (keys.length === 0) {
+  const assignments = readDotenvAssignments(contents);
+  if (assignments.length === 0) {
     throw usageError(
       `No variables found in "${filePath}"`,
       "The file has no KEY=VALUE lines.",
@@ -188,7 +187,7 @@ export function parseDotenvContents(
   }
 
   const firstLine = new Map<string, number>();
-  for (const { key, line } of keys) {
+  for (const { key, line } of assignments) {
     const reason = invalidKeyReason(key);
     if (reason !== null) {
       throw usageError(
@@ -208,19 +207,8 @@ export function parseDotenvContents(
     firstLine.set(key, line);
   }
 
-  const values = parseDotenv(contents);
-  const unscanned = Object.keys(values).filter((key) => !firstLine.has(key));
-  if (unscanned.length > 0) {
-    throw usageError(
-      `Could not read every key in "${filePath}"`,
-      `${unscanned.join(", ")} could not be matched to a KEY=VALUE line. The usual causes are a quoted value that ends with \\" and so has no clear closing quote, or a KEY: value line. Nothing was written.`,
-      "Write each variable as KEY=VALUE, check the quotes, and run the command again.",
-    );
-  }
-
-  return keys.map(({ key, line }) => {
-    const value = values[key];
-    if (typeof value !== "string" || value.length === 0) {
+  return assignments.map(({ key, value, line }) => {
+    if (value.length === 0) {
       throw usageError(
         `"${key}" in "${filePath}" has an empty value`,
         `Line ${line} sets ${key} to an empty value.`,
@@ -238,52 +226,26 @@ export function parseDotenvContents(
   });
 }
 
-/** Finds each assigned key and its line number. Lines inside a quoted
- *  multi-line value are skipped, so text in the value is not read as a key. */
-function scanKeys(contents: string): Array<{ key: string; line: number }> {
-  const keys: Array<{ key: string; line: number }> = [];
-  let openQuote: string | null = null;
+/** dotenv 17's line pattern. dotenv's `parse` keeps only the last value of
+ *  a key, so a key set twice cannot be seen through it; this reads every
+ *  assignment with the same pattern and the same value rules instead. */
+const DOTENV_LINE =
+  /(?:^|^)\s*(?:export\s+)?([\w.-]+)(?:\s*=\s*?|:\s+?)(\s*'(?:\\'|[^'])*'|\s*"(?:\\"|[^"])*"|\s*`(?:\\`|[^`])*`|[^#\r\n]+)?\s*(?:#.*)?(?:$|$)/gm;
 
-  for (const [index, line] of contents.split("\n").entries()) {
-    if (openQuote !== null) {
-      if (hasClosingQuote(line, openQuote, 0)) {
-        openQuote = null;
-      }
-      continue;
+/** Every assignment in a dotenv file, in file order, with the line its key
+ *  is on and the value dotenv would give it. */
+function readDotenvAssignments(
+  contents: string,
+): Array<{ key: string; value: string; line: number }> {
+  const text = contents.replace(/\r\n?/gm, "\n");
+  return [...text.matchAll(DOTENV_LINE)].map((match) => {
+    const raw = (match[2] ?? "").trim();
+    let value = raw.replace(/^(['"`])([\s\S]*)\1$/gm, "$2");
+    if (raw.startsWith('"')) {
+      value = value.replace(/\\n/g, "\n").replace(/\\r/g, "\r");
     }
-
-    const match = /^\s*(?:export\s+)?([^#=\s]+)\s*=/.exec(line);
-    if (!match) {
-      continue;
-    }
-    keys.push({ key: match[1], line: index + 1 });
-
-    const rest = line.slice(match[0].length).trimStart();
-    const quote = rest[0];
-    if (
-      (quote === '"' || quote === "'" || quote === "`") &&
-      !hasClosingQuote(rest, quote, 1)
-    ) {
-      openQuote = quote;
-    }
-  }
-
-  return keys;
-}
-
-function hasClosingQuote(text: string, quote: string, from: number): boolean {
-  for (let index = from; index < text.length; index += 1) {
-    if (text[index] === quote && !isEscaped(text, index)) {
-      return true;
-    }
-  }
-  return false;
-}
-
-function isEscaped(text: string, index: number): boolean {
-  let backslashes = 0;
-  for (let cursor = index - 1; cursor >= 0 && text[cursor] === "\\"; cursor--) {
-    backslashes += 1;
-  }
-  return backslashes % 2 === 1;
+    const keyStart = match.index + match[0].search(/\S/);
+    const line = text.slice(0, keyStart).split("\n").length;
+    return { key: match[1] ?? "", value, line };
+  });
 }

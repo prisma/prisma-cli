@@ -210,12 +210,14 @@ export function previewDefaultDiagnostics(
  *  so that warning points to branch variables and service variables instead.
  *  The suggested commands repeat the run's `--project` and quote every
  *  value for the shell. An override's replacements need values only the
- *  user has, so they are named in text, not as commands to run. A group of
- *  its own is offered only for a branch name a group rule can hold. */
+ *  user has, so they are named in text, not as commands to run. A branch
+ *  that receives a custom group is pointed to that group; any other branch
+ *  is offered a group of its own when a group rule can hold its name. */
 export function envDeprecationDiagnostic(
   command: "add" | "update" | "delete" | "list",
   scope: EnvScope | null,
   project: string | undefined,
+  branchGroup?: { readonly name: string; readonly class: string },
 ): Diagnostic {
   const projectArg = projectArgument(project);
 
@@ -223,18 +225,27 @@ export function envDeprecationDiagnostic(
     const branch = formatCommandArgument(scope.branchName);
     const branchList = `prisma project variable list --branch ${branch}${projectArg}`;
     const addVariable = `prisma project variable add KEY=<value> --group <group-name>${projectArg}`;
-    const groupActions = isValidRuleValue(scope.branchName)
-      ? [
-          userChoice(
-            `Give this branch its own variable group: \`prisma project variable group create <group-name> --equals ${branch}${projectArg}\`. The branch then receives only that group's variables, not the ones it receives now, so add every key it needs: \`${branchList}\` lists them.`,
-          ),
-          userChoice(`Add a branch variable to the group: \`${addVariable}\`.`),
-        ]
-      : [
-          userChoice(
-            `A group rule cannot name this branch: its name has characters a rule does not allow. To give it a branch variable, add the key to the group it receives, which every other branch in that group gets too: \`${branchList}\` shows the group, and \`${addVariable}\` adds the key.`,
-          ),
-        ];
+    let groupActions: Diagnostic["nextActions"];
+    if (branchGroup?.class === "custom") {
+      groupActions = [
+        userChoice(
+          `This branch receives the custom group \`${branchGroup.name}\`. To give it a branch variable, add the key to that group, which every branch it matches gets too: \`prisma project variable add KEY=<value> --group ${formatCommandArgument(branchGroup.name)}${projectArg}\`.`,
+        ),
+      ];
+    } else if (isValidRuleValue(scope.branchName)) {
+      groupActions = [
+        userChoice(
+          `Give this branch its own variable group: \`prisma project variable group create <group-name> --equals ${branch}${projectArg}\`. The branch then receives only that group's variables, not the ones it receives now, so add every key it needs: \`${branchList}\` lists them.`,
+        ),
+        userChoice(`Add a branch variable to the group: \`${addVariable}\`.`),
+      ];
+    } else {
+      groupActions = [
+        userChoice(
+          `A group rule cannot name this branch: its name has characters a rule does not allow. To give it a branch variable, add the key to the group it receives, which every other branch in that group gets too: \`${branchList}\` shows the group, and \`${addVariable}\` adds the key.`,
+        ),
+      ];
+    }
     return {
       code: "PROJECT.ENV_OVERRIDE_SOON_DEPRECATED",
       severity: "warn",

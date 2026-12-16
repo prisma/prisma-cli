@@ -3862,6 +3862,22 @@ describe("prisma project env on a branch in a custom variable group", () => {
     });
   });
 
+  it("env add --branch suggests the custom group the branch receives", async () => {
+    const result = await makeCli(
+      envClient({ branches: [stagingBranch], variables: [] }),
+    ).run(["project", "env", "add", "ONLY_HERE=1", "--branch", "staging"], {
+      cwd: await pinnedCwd(),
+    });
+
+    expect(result.exitCode).toBe(0);
+    expect(
+      JSON.stringify(result.presented?.diagnostics.at(-1)?.nextActions),
+    ).toContain("prisma project variable add KEY=<value> --group staging");
+    expect(JSON.stringify(result.presented?.diagnostics)).not.toContain(
+      "group create",
+    );
+  });
+
   it("env add --branch does not warn that the key is missing from preview", async () => {
     const result = await makeCli(
       envClient({ branches: [stagingBranch], variables: [] }),
@@ -3926,6 +3942,29 @@ describe("the commands the env deprecation warnings suggest", () => {
     ]);
   });
 
+  it("suggest the custom group a branch already receives, instead of a new one", () => {
+    const diagnostic = envDeprecationDiagnostic(
+      "add",
+      { kind: "branch", branchName: "staging" },
+      "My App",
+      { name: "staging", class: "custom" },
+    );
+
+    expect(JSON.stringify(diagnostic)).not.toContain("group create");
+    expect(diagnostic.nextActions).toEqual([
+      {
+        kind: "user-choice",
+        label:
+          "This branch receives the custom group `staging`. To give it a branch variable, add the key to that group, which every branch it matches gets too: `prisma project variable add KEY=<value> --group staging --project 'My App'`.",
+      },
+      {
+        kind: "user-choice",
+        label:
+          "For a value that only one service reads, set a service variable on the service's Variables page in Console.",
+      },
+    ]);
+  });
+
   it("suggest no group for a branch whose name a group rule cannot hold", () => {
     const diagnostic = envDeprecationDiagnostic(
       "add",
@@ -3959,7 +3998,7 @@ describe("prisma project env add --help", () => {
     ]);
 
     expect(result.stdout).toContain(
-      "$ read -rs API_URL && export API_URL && prisma-test project env add API_URL --project proj_123 --role preview",
+      "$ IFS= read -rs API_URL && export API_URL && prisma-test project env add API_URL --project proj_123 --role preview",
     );
     expect(result.stdout).not.toContain("API_URL=");
   });

@@ -4,6 +4,7 @@ import path from "node:path";
 import type { ManagementApiClient } from "@prisma/cli-engine";
 import { CliStructuredError } from "@prisma/cli-engine/protocol";
 import { createTestCli, mintTestJwt } from "@prisma/cli-engine/testing";
+import { parse as parseDotenv } from "dotenv";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { cliGroups } from "../src/cli";
@@ -15,6 +16,7 @@ import { projectVariableGroupListCommand } from "../src/commands/project/variabl
 import { projectVariableGroupUpdateCommand } from "../src/commands/project/variable/group-update";
 import { projectVariableListCommand } from "../src/commands/project/variable/list";
 import { projectVariableUpdateCommand } from "../src/commands/project/variable/update";
+import { parseDotenvContents } from "../src/lib/variable/assignment";
 import { printedResult } from "./helpers/printed-result";
 
 const ACME_SESSION = {
@@ -709,7 +711,7 @@ describe("project variable update", () => {
 // ---------------------------------------------------------------------------
 
 describe("project variable delete", () => {
-  it("DELETEs the key by group name without reading it first", async () => {
+  it("reads the key, asks for consent, then DELETEs it", async () => {
     const calls: Call[] = [];
     const result = await makeCli(
       variableClient({ calls, keys: { production: ["OLD_KEY"] } }),
@@ -721,13 +723,18 @@ describe("project variable delete", () => {
         "OLD_KEY",
         "--group",
         "production",
+        "--confirm",
+        "OLD_KEY",
         "--json",
       ],
       { cwd: await pinnedCwd() },
     );
 
     expect(result.exitCode).toBe(0);
-    expect(groupRequests(calls)).toEqual([`DELETE ${KEY_ROUTE}`]);
+    expect(groupRequests(calls)).toEqual([
+      `GET ${KEY_ROUTE}`,
+      `DELETE ${KEY_ROUTE}`,
+    ]);
     expect(calls.at(-1)?.init.params?.path).toEqual({
       projectId: "proj_1",
       groupName: "production",
@@ -740,7 +747,36 @@ describe("project variable delete", () => {
     });
   });
 
-  it("fails with VARIABLE.NOT_FOUND when the key does not exist", async () => {
+  it.each([
+    ["no --confirm", []],
+    ["--yes", ["--yes"]],
+  ])("refuses to delete with %s in a non-interactive run, and sends no DELETE", async (_name, flags) => {
+    const calls: Call[] = [];
+    const result = await makeCli(
+      variableClient({ calls, keys: { production: ["OLD_KEY"] } }),
+    ).run(
+      [
+        "project",
+        "variable",
+        "delete",
+        "OLD_KEY",
+        "--group",
+        "production",
+        ...flags,
+        "--json",
+      ],
+      { cwd: await pinnedCwd() },
+    );
+
+    expect(result.exitCode).toBe(2);
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      error: { code: "CLI.CONSENT_REQUIRED" },
+    });
+    expect(calls.some((c) => c.method === "DELETE")).toBe(false);
+  });
+
+  it("fails with VARIABLE.NOT_FOUND before asking for consent when the key does not exist", async () => {
     const calls: Call[] = [];
     const result = await makeCli(variableClient({ calls })).run(
       [
@@ -764,12 +800,12 @@ describe("project variable delete", () => {
       },
     });
     expect(groupRequests(calls)).toEqual([
-      `DELETE ${KEY_ROUTE}`,
+      `GET ${KEY_ROUTE}`,
       `GET ${GROUP_ROUTE}`,
     ]);
   });
 
-  it("fails with VARIABLE.GROUP_NOT_FOUND when the group does not exist", async () => {
+  it("fails with VARIABLE.GROUP_NOT_FOUND before asking for consent when the group does not exist", async () => {
     const result = await makeCli(variableClient()).run(
       [
         "project",
@@ -817,8 +853,6 @@ describe("project variable delete", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// variable list
 // ---------------------------------------------------------------------------
 
 describe("project variable list", () => {
@@ -1394,7 +1428,7 @@ describe("project variable group update", () => {
 // ---------------------------------------------------------------------------
 
 describe("project variable group delete", () => {
-  it("reads the group, then DELETEs it by name when --confirm is passed", async () => {
+  it("reads the group, then DELETEs it by the id it read when --confirm is passed", async () => {
     const calls: Call[] = [];
     const result = await makeCli(
       variableClient({ calls, groups: ALL_GROUPS }),
@@ -1419,7 +1453,7 @@ describe("project variable group delete", () => {
     ]);
     expect(calls.at(-1)?.init.params?.path).toEqual({
       projectId: "proj_1",
-      groupName: "staging",
+      groupName: "vgrp_custom",
     });
   });
 
@@ -1468,17 +1502,20 @@ describe("project variable group delete", () => {
     expect(calls.some((c) => c.method === "DELETE")).toBe(false);
   });
 
-  it("requires explicit consent when --confirm is omitted in non-interactive mode", async () => {
-    const result = await makeCli(variableClient({ groups: ALL_GROUPS })).run(
-      ["project", "variable", "group", "delete", "staging", "--json"],
-      { cwd: await pinnedCwd() },
-    );
+  it("requires explicit consent when --confirm is omitted in non-interactive mode, and sends no DELETE", async () => {
+    const calls: Call[] = [];
+    const result = await makeCli(
+      variableClient({ calls, groups: ALL_GROUPS }),
+    ).run(["project", "variable", "group", "delete", "staging", "--json"], {
+      cwd: await pinnedCwd(),
+    });
 
     expect(result.exitCode).toBe(2);
     expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.CONSENT_REQUIRED" },
     });
+    expect(calls.some((c) => c.method === "DELETE")).toBe(false);
   });
 
   it("names the group, not the id it was addressed by, and takes the name as the token", async () => {
@@ -1510,37 +1547,39 @@ describe("project variable group delete", () => {
     });
   });
 
-  it("asks about the group by its name when it was addressed by its id", async () => {
-    const result = await makeCli(variableClient({ groups: ALL_GROUPS })).run(
-      ["project", "variable", "group", "delete", "vgrp_custom"],
-      {
-        cwd: await pinnedCwd(),
-        stdin: "",
-        isTty: { stdin: true, stdout: true, stderr: true },
-      },
-    );
+  it("asks about the group by its name when it was addressed by its id, and sends no DELETE unconfirmed", async () => {
+    const calls: Call[] = [];
+    const result = await makeCli(
+      variableClient({ calls, groups: ALL_GROUPS }),
+    ).run(["project", "variable", "group", "delete", "vgrp_custom"], {
+      cwd: await pinnedCwd(),
+      stdin: "",
+      isTty: { stdin: true, stdout: true, stderr: true },
+    });
 
     expect(result.exitCode).toBe(3);
     expect(result.stderr).toContain(
       'Delete variable group "staging" and all its branch variables?',
     );
+    expect(calls.some((c) => c.method === "DELETE")).toBe(false);
   });
 
-  it("exits 3 when the consent prompt is cancelled interactively", async () => {
-    const result = await makeCli(variableClient({ groups: ALL_GROUPS })).run(
-      ["project", "variable", "group", "delete", "staging", "--json"],
-      {
-        cwd: await pinnedCwd(),
-        stdin: "",
-        isTty: { stdin: true, stdout: true },
-      },
-    );
+  it("exits 3 when the consent prompt is cancelled interactively, and sends no DELETE", async () => {
+    const calls: Call[] = [];
+    const result = await makeCli(
+      variableClient({ calls, groups: ALL_GROUPS }),
+    ).run(["project", "variable", "group", "delete", "staging", "--json"], {
+      cwd: await pinnedCwd(),
+      stdin: "",
+      isTty: { stdin: true, stdout: true },
+    });
 
     expect(result.exitCode).toBe(3);
     expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.PROMPT_CANCELLED" },
     });
+    expect(calls.some((c) => c.method === "DELETE")).toBe(false);
   });
 });
 
@@ -1693,7 +1732,7 @@ describe("project variable list filters", () => {
     });
 
     expect(result.exitCode).toBe(0);
-    expect(result.stdout).toBe("production\tSTRIPE_KEY\n");
+    expect(result.stdout).toBe("production\tSTRIPE_KEY\t\n");
     expect(groupRequests(calls)).toEqual([
       `GET ${GROUP_ROUTE}`,
       `GET ${KEYS_ROUTE}`,
@@ -1770,6 +1809,11 @@ describe("project variable list filters", () => {
     );
 
     expect(result.exitCode).toBe(0);
+    expect(
+      calls
+        .filter((c) => c.path === "/v1/services")
+        .map((c) => c.init.params?.query),
+    ).toEqual([{ projectId: "proj_1", branchId: "br_main" }]);
     const received = calls.find((c) => c.path === SERVICE_VARIABLES_ROUTE);
     expect(received?.init.params?.path).toEqual({ serviceId: "cps_api" });
     expect(calls.some((c) => c.path === BRANCH_VARIABLES_ROUTE)).toBe(false);
@@ -1799,7 +1843,11 @@ describe("project variable list filters", () => {
       { cwd: await pinnedCwd() },
     );
 
-    expect(calls.some((c) => c.path === "/v1/services")).toBe(true);
+    expect(
+      calls
+        .filter((c) => c.path === "/v1/services")
+        .map((c) => c.init.params?.query),
+    ).toEqual([{ projectId: "proj_1", branchId: "br_main" }]);
     const received = calls.find((c) => c.path === SERVICE_VARIABLES_ROUTE);
     expect(received?.init.params?.path).toEqual({ serviceId: "cps_api123" });
   });
@@ -2170,7 +2218,7 @@ describe("paginated variable list", () => {
           [`GET ${KEYS_ROUTE}`]: (call) => {
             const cursor = call.init.params?.query?.cursor;
             cursors.push(cursor);
-            if (cursor === undefined) {
+            if (cursor === undefined && cursors.length === 1) {
               return {
                 data: {
                   data: [branchVariable("production", "FIRST")],
@@ -2240,6 +2288,14 @@ describe("paginated service lookup", () => {
     );
 
     expect(cursors).toEqual([undefined, "cursor_2"]);
+    expect(
+      calls
+        .filter((c) => c.path === "/v1/services")
+        .map((c) => c.init.params?.query),
+    ).toEqual([
+      { projectId: "proj_1", branchId: "br_main" },
+      { projectId: "proj_1", branchId: "br_main", cursor: "cursor_2" },
+    ]);
     const received = calls.find((c) => c.path === SERVICE_VARIABLES_ROUTE);
     expect(received?.init.params?.path).toEqual({ serviceId: "cps_api" });
   });
@@ -2322,6 +2378,7 @@ describe("errors the API client raises", () => {
   it("fails a variable delete that the API answers with an empty error", async () => {
     const result = await makeCli(
       variableClient({
+        keys: { production: ["OLD_KEY"] },
         routes: {
           [`DELETE ${KEY_ROUTE}`]: () => ({
             error: "",
@@ -2337,6 +2394,8 @@ describe("errors the API client raises", () => {
         "OLD_KEY",
         "--group",
         "production",
+        "--confirm",
+        "OLD_KEY",
         "--json",
       ],
       { cwd: await pinnedCwd() },
@@ -2349,11 +2408,11 @@ describe("errors the API client raises", () => {
   });
 });
 
-describe("dotenv files the key scan cannot fully read", () => {
+describe("dotenv files", () => {
   it.each([
-    ["a quoted value that ends with a backslash", 'A="x\\"\nB=2\n', "B"],
-    ["a KEY: value line", "FOO: bar\nA=1\n", "FOO"],
-  ])("refuses %s and writes nothing", async (_name, contents, missing) => {
+    ["with = and with :", "A=1\nA: 2\n"],
+    ["after a quoted value that ends with a backslash", 'A="x\\"\nA=2\n'],
+  ])("refuses a key set twice, %s, and writes nothing", async (_name, contents) => {
     const calls: Call[] = [];
     const cwd = await pinnedCwd();
     await writeFile(path.join(cwd, ".env"), contents, "utf8");
@@ -2375,13 +2434,30 @@ describe("dotenv files the key scan cannot fully read", () => {
       ok: false,
       error: {
         code: "VARIABLE.USAGE_ERROR",
-        summary: 'Could not read every key in ".env"',
+        summary: '"A" is set twice in ".env"',
+        why: "Lines 1 and 2 both set A.",
       },
     });
-    expect(JSON.stringify(result.envelope)).toContain(
-      `${missing} could not be matched`,
-    );
     expect(calls.some((c) => c.method === "PUT")).toBe(false);
+  });
+
+  it.each([
+    ["a KEY: value line", "FOO: bar\nA=1\n"],
+    ["a quoted value that ends with a backslash", 'A="x\\"\nB=2\n'],
+    ["a quoted value over several lines", 'A="one\ntwo"\nB=2\n'],
+    [
+      "comments, export and blank lines",
+      "# note\nexport A=1 # trailing\n\nB='two'\n",
+    ],
+  ])("reads %s as dotenv does", (_name, contents) => {
+    expect(
+      Object.fromEntries(
+        parseDotenvContents(contents, ".env").map(({ key, value }) => [
+          key,
+          value,
+        ]),
+      ),
+    ).toEqual(parseDotenv(contents));
   });
 });
 
@@ -2568,7 +2644,7 @@ describe("--file imports that stop part way", () => {
     });
   });
 
-  it("reports a write failure with no code of its own as VARIABLE.FILE_APPLY_FAILED", async () => {
+  it("reports a write failure with no response as VARIABLE.FILE_APPLY_FAILED, and the key as maybe written", async () => {
     const result = await importFile(
       variableClient({
         routes: {
@@ -2590,7 +2666,16 @@ describe("--file imports that stop part way", () => {
       diagnostics: [
         {
           code: "VARIABLE.FILE_IMPORT_STOPPED",
-          meta: { file: ".env", writtenKeys: ["A"], failedKey: "B" },
+          summary:
+            'These keys from ".env" were written before the failure: A. B may have been written.',
+          meta: { file: ".env", writtenKeys: ["A"], unconfirmedKey: "B" },
+          nextActions: [
+            {
+              kind: "user-choice",
+              label:
+                "Remove the keys the group now has from the file, fix the cause, and run the command again.",
+            },
+          ],
         },
       ],
     });
@@ -2734,7 +2819,7 @@ describe("help", () => {
     ]);
 
     expect(result.stdout).toContain(
-      "$ read -rs API_URL && export API_URL && prisma-test project variable add API_URL --group production",
+      "$ IFS= read -rs API_URL && export API_URL && prisma-test project variable add API_URL --group production",
     );
     expect(result.stdout).not.toContain("API_URL=");
   });
@@ -3065,5 +3150,94 @@ describe("the group help", () => {
       "Custom groups apply only to preview branches: the production branch always receives production.",
     );
     expect(group).toContain("of two prefixes the longest wins");
+  });
+});
+
+describe("list data lines", () => {
+  it("carry the note field in the --branch view, empty when there is none", async () => {
+    const result = await makeCli(
+      variableClient({
+        routes: {
+          [`GET ${BRANCHES_ROUTE}`]: branchesRoute(MAIN_BRANCH),
+          [`GET ${BRANCH_VARIABLES_ROUTE}`]: () =>
+            page([
+              {
+                key: "API_URL",
+                updatedAt: "2024-01-01T00:00:00Z",
+                isManagedBySystem: false,
+                source: { type: "group", group: "production" },
+              },
+              {
+                key: "OLD_FLAG",
+                updatedAt: "2024-01-01T00:00:00Z",
+                isManagedBySystem: false,
+                source: { type: "override" },
+              },
+            ]),
+        },
+      }),
+    ).run(["project", "variable", "list", "--branch", "main"], {
+      cwd: await pinnedCwd(),
+    });
+
+    expect(result.stdout).toBe(
+      "API_URL\tgroup:production\t\nOLD_FLAG\toverride\tOverride\n",
+    );
+  });
+
+  it("carry the note field in the group view", async () => {
+    const result = await makeCli(
+      variableClient({ keys: { production: ["COMPOSER_APP"] } }),
+    ).run(["project", "variable", "list", "--group", "production"], {
+      cwd: await pinnedCwd(),
+    });
+
+    expect(result.stdout).toBe("production\tCOMPOSER_APP\tManaged by Prisma\n");
+  });
+});
+
+describe("list --branch with an unknown branch", () => {
+  it("says that no branch has the git name, without claiming a deploy creates one", async () => {
+    const result = await makeCli(variableClient()).run(
+      ["project", "variable", "list", "--branch", "ghost", "--json"],
+      { cwd: await pinnedCwd() },
+    );
+
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      error: {
+        code: "VARIABLE.BRANCH_NOT_FOUND",
+        why: 'No branch with the git name "ghost" was found in the project.',
+      },
+    });
+  });
+});
+
+describe("a --file import cancelled while a write does not answer", () => {
+  it("stops at once and reports the keys written, and the key in flight", async () => {
+    const controller = new AbortController();
+    const result = await importFile(
+      variableClient({
+        routes: {
+          [`PUT ${KEY_ROUTE}`]: putRoute("B", () => {
+            setTimeout(() => controller.abort(), 0);
+            return new Promise(() => {});
+          }),
+        },
+      }),
+      { abort: controller.signal },
+    );
+
+    expect(result.exitCode).toBe(130);
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      error: { code: "CLI.ABORTED" },
+      diagnostics: [
+        {
+          code: "VARIABLE.FILE_IMPORT_STOPPED",
+          meta: { file: ".env", writtenKeys: ["A"], unconfirmedKey: "B" },
+        },
+      ],
+    });
   });
 });

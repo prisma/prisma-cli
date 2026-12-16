@@ -118,14 +118,16 @@ export const projectVariableGroupDeleteCommand = defineCommand({
     if (!granted) {
       throw new CliStructuredError(
         "CLI.PROMPT_CANCELLED",
-        "Group deletion canceled",
+        "Group deletion cancelled",
       );
     }
 
+    // By id, so a rename after the consent cannot point the name at
+    // another group.
     const deleteResult = await deleteVariableGroup(
       ctx.api,
       projectId,
-      groupName,
+      group.id,
       ctx.signal,
     );
     if (deleteResult.isErr()) {

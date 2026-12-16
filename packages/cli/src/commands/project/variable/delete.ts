@@ -9,6 +9,7 @@ import {
 import { CliStructuredError, ok } from "@prisma/cli-engine/protocol";
 import {
   deleteGroupVariable,
+  getGroupVariable,
   variableErrorToStructured,
 } from "../../../lib/variable/api";
 import { targetFlags, validateKey } from "../../../lib/variable/assignment";
@@ -72,11 +73,11 @@ export const projectVariableDeleteCommand = defineCommand({
   help: {
     summary: "Delete a variable from a group",
     description:
-      "Removes the variable from the named group. The variable is gone from that group's deploys after the next deploy.",
+      "Removes the variable from the named group. The variable is gone from that group's deploys after the next deploy. The key is the consent token; pass it with --confirm to run non-interactively.",
     examples: [
-      "project variable delete STRIPE_KEY --group production",
-      "project variable delete STRIPE_KEY --group preview",
-      "project variable delete STRIPE_KEY --group staging",
+      "project variable delete STRIPE_KEY --group production --confirm STRIPE_KEY",
+      "project variable delete STRIPE_KEY --group preview --confirm STRIPE_KEY",
+      "project variable delete STRIPE_KEY --group staging --confirm STRIPE_KEY",
     ],
   },
   needs: { credentials: true },
@@ -95,6 +96,64 @@ export const projectVariableDeleteCommand = defineCommand({
     );
     const projectId = resolved.project.id;
 
+    // The key routes answer 404 for a missing group too; the group read
+    // tells the two apart.
+    const notFound = async (): Promise<CliStructuredError> => {
+      await requireGroup(
+        ctx,
+        projectId,
+        groupName,
+        `Failed to delete ${key}`,
+        args.flags.project,
+      );
+      return new CliStructuredError(
+        "VARIABLE.NOT_FOUND",
+        `Variable "${key}" not found in group "${groupName}"`,
+        {
+          why: "No variable with this key exists in the targeted group.",
+          nextActions: [
+            {
+              kind: "user-choice",
+              label: `Run \`prisma project variable list ${targetFlags(target)}\` to see the available variables.`,
+            },
+          ],
+        },
+      );
+    };
+
+    // Read the key first, so the prompt never asks about a key that does
+    // not exist.
+    const existing = await getGroupVariable(
+      ctx.api,
+      projectId,
+      groupName,
+      key,
+      ctx.signal,
+    );
+    if (existing.isErr()) {
+      throw variableErrorToStructured(
+        `Failed to delete ${key}`,
+        existing.error,
+        args.flags.project,
+      );
+    }
+    if (existing.value === null) {
+      throw await notFound();
+    }
+
+    const granted = await ctx.prompt.consent(
+      `Delete variable "${key}" from group "${groupName}"?`,
+      { token: key },
+    );
+    // A token consent resolves to true or throws; never send the delete
+    // on a falsy consent.
+    if (!granted) {
+      throw new CliStructuredError(
+        "CLI.PROMPT_CANCELLED",
+        "Variable deletion cancelled",
+      );
+    }
+
     const deleteResult = await deleteGroupVariable(
       ctx.api,
       projectId,
@@ -109,29 +168,8 @@ export const projectVariableDeleteCommand = defineCommand({
         args.flags.project,
       );
     }
-
     if (!deleteResult.value) {
-      // The delete answers 404 for a missing group too.
-      await requireGroup(
-        ctx,
-        projectId,
-        groupName,
-        `Failed to delete ${key}`,
-        args.flags.project,
-      );
-      throw new CliStructuredError(
-        "VARIABLE.NOT_FOUND",
-        `Variable "${key}" not found in group "${groupName}"`,
-        {
-          why: "No variable with this key exists in the targeted group.",
-          nextActions: [
-            {
-              kind: "user-choice",
-              label: `Run \`prisma project variable list ${targetFlags(target)}\` to see the available variables.`,
-            },
-          ],
-        },
-      );
+      throw await notFound();
     }
 
     const result: VariableDeleteJson = {

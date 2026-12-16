@@ -284,7 +284,7 @@ export const cliGroups: Readonly<
       },
       {
         run: "project variable list --branch staging",
-        brief: "See which group and keys a branch receives",
+        brief: "Once the staging branch exists, see its group and keys",
       },
     ],
   },

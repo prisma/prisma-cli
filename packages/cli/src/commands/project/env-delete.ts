@@ -135,7 +135,12 @@ export const projectEnvDeleteCommand = defineCommand({
         {
           data: result,
           diagnostics: [
-            envDeprecationDiagnostic("delete", scope, args.flags.project),
+            envDeprecationDiagnostic(
+              "delete",
+              scope,
+              args.flags.project,
+              resolved.variableGroup,
+            ),
           ],
         },
         deletePresentations(result),

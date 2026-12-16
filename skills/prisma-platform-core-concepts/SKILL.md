@@ -386,7 +386,8 @@ Rules that bite:
 3. Manage branch variables with the `project variable` group. Every write
    names a group with `--group <name>`, such as `--group production` or
    `--group preview`; no write picks a group by default. `--file` imports a
-   dotenv file.
+   dotenv file. A delete needs the key as consent when the run is not
+   interactive: `project variable delete KEY --group <name> --confirm KEY`.
    `project variable group` lists groups and creates, changes, or deletes
    custom groups.
 4. In a project with custom groups, the `preview` group no longer reaches
@@ -402,7 +403,8 @@ Rules that bite:
 8. Branch overrides (layer 2 above) are per-branch values set with
    `project env add --branch <name>`. List a branch's overrides with
    `project variable list --branch <name>`, which marks them `Override`, and
-   delete one with `project env delete KEY --branch <name>`. Overrides and the `project env`
+   delete one with `project env delete KEY --branch <name> --confirm KEY`.
+   Overrides and the `project env`
    commands will soon be deprecated, and every `project env` command warns
    about it. Do not add new overrides: put the value in a branch variable in
    a custom group, or in a service variable when only one service reads it.

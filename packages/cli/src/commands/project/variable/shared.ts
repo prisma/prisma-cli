@@ -224,13 +224,19 @@ export async function writeFileAssignments<T>(
     }
     try {
       // biome-ignore lint/performance/noAwaitInLoops: the import stops at the first failed key, so writes run in order.
-      written.push(await write(assignment));
+      written.push(await settleOrCancel(write(assignment), ctx.signal));
       writtenKeys.push(assignment.key);
     } catch (error) {
       if (ctx.signal.aborted) {
-        throw fileImportStopped(command, filePath, writtenKeys, {
-          unconfirmedKey: assignment.key,
-        });
+        throw fileImportStopped(
+          command,
+          filePath,
+          writtenKeys,
+          "cancellation",
+          {
+            unconfirmedKey: assignment.key,
+          },
+        );
       }
       throw withFileImportStopped(
         error,
@@ -244,23 +250,40 @@ export async function writeFileAssignments<T>(
   // A write can finish after the cancellation; the engine then reports
   // only the cancellation, so the written keys must travel with it.
   if (ctx.signal.aborted) {
-    throw fileImportStopped(command, filePath, writtenKeys, {});
+    throw fileImportStopped(command, filePath, writtenKeys, "cancellation", {});
   }
   return written;
 }
 
+/** The write's result, or a rejection as soon as the run is cancelled. A
+ *  request can go on after the cancellation, such as a token refresh that
+ *  gets no answer, and the import must still stop and report. */
+function settleOrCancel<T>(
+  pending: Promise<T>,
+  signal: AbortSignal,
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const cancel = () => reject(signal.reason);
+    signal.addEventListener("abort", cancel, { once: true });
+    pending
+      .then(resolve, reject)
+      .finally(() => signal.removeEventListener("abort", cancel));
+  });
+}
+
 /** The warning that names what a stopped `--file` import wrote. A
  *  cancellation throws it, and the engine reports it beside CLI.ABORTED;
- *  a failure carries it beside the failure's own error. An `update` can
+ *  a failure carries it beside the failure's own error. A key whose write
+ *  got no answer is unconfirmed: it may have been written. An `update` can
  *  run again with the same file, because every key in it already existed
  *  and writing a key again sets the same value. */
 function fileImportStopped(
   command: "add" | "update",
   file: string,
   writtenKeys: readonly string[],
+  cause: "cancellation" | "failure",
   stop: { readonly failedKey?: string; readonly unconfirmedKey?: string },
 ): CliStructuredError {
-  const cause = stop.failedKey === undefined ? "cancellation" : "failure";
   const written =
     writtenKeys.length === 0
       ? `No keys from "${file}" were written before the ${cause}.`
@@ -269,23 +292,12 @@ function fileImportStopped(
     stop.unconfirmedKey === undefined
       ? ""
       : ` ${stop.unconfirmedKey} may have been written.`;
-  const somethingWritten =
-    writtenKeys.length > 0 || stop.unconfirmedKey !== undefined;
-  let nextStep: string;
-  if (command === "update") {
-    nextStep =
-      cause === "failure"
-        ? "Fix the cause, then run the command again with the same file: writing a key again sets the same value."
-        : "Run the command again with the same file: writing a key again sets the same value.";
-  } else if (cause === "failure") {
-    nextStep = somethingWritten
-      ? "Remove the written keys from the file, fix the cause, and run the command again."
-      : "Fix the cause and run the command again.";
-  } else {
-    nextStep = somethingWritten
-      ? "Remove the keys the group now has from the file, and run the command again."
-      : "Run the command again.";
-  }
+  const nextStep = retryAdvice(
+    command,
+    cause,
+    writtenKeys.length > 0,
+    stop.unconfirmedKey !== undefined,
+  );
 
   return new CliStructuredError(
     "VARIABLE.FILE_IMPORT_STOPPED",
@@ -295,7 +307,7 @@ function fileImportStopped(
       ...(stop.unconfirmedKey === undefined
         ? {}
         : {
-            why: `${stop.unconfirmedKey} was being written when the command was cancelled, so the CLI cannot tell whether that write finished.`,
+            why: `${stop.unconfirmedKey} was being written when ${cause === "cancellation" ? "the command was cancelled" : "the request failed without an answer"}, so the CLI cannot tell whether that write finished.`,
           }),
       meta: { file, writtenKeys: [...writtenKeys], ...stop },
       nextActions: [{ kind: "user-choice", label: nextStep }],
@@ -303,11 +315,39 @@ function fileImportStopped(
   );
 }
 
+/** What to do before running a stopped `--file` import again. Only the
+ *  group can say whether an unconfirmed key was written, so an `add` with
+ *  one asks for the keys the group now has. */
+function retryAdvice(
+  command: "add" | "update",
+  cause: "cancellation" | "failure",
+  anyWritten: boolean,
+  unconfirmed: boolean,
+): string {
+  if (command === "update") {
+    return cause === "failure"
+      ? "Fix the cause, then run the command again with the same file: writing a key again sets the same value."
+      : "Run the command again with the same file: writing a key again sets the same value.";
+  }
+  if (cause === "cancellation") {
+    return anyWritten || unconfirmed
+      ? "Remove the keys the group now has from the file, and run the command again."
+      : "Run the command again.";
+  }
+  if (unconfirmed) {
+    return "Remove the keys the group now has from the file, fix the cause, and run the command again.";
+  }
+  return anyWritten
+    ? "Remove the written keys from the file, fix the cause, and run the command again."
+    : "Fix the cause and run the command again.";
+}
+
 /** The error a failed write stopped the import with, plus the warning
- *  that names the keys written before it. A structured error keeps its
- *  code and next actions, such as CLI.CREDENTIALS_REQUIRED and its
- *  `prisma auth login`. Any other error has no code of its own, so it
- *  becomes VARIABLE.FILE_APPLY_FAILED. */
+ *  that names the keys written before it. A structured error answers the
+ *  write, so it keeps its code and next actions, such as
+ *  CLI.CREDENTIALS_REQUIRED and its `prisma auth login`. Any other error,
+ *  such as a network failure, has no code of its own and no answer, so it
+ *  becomes VARIABLE.FILE_APPLY_FAILED and leaves the key unconfirmed. */
 function withFileImportStopped(
   error: unknown,
   command: "add" | "update",
@@ -315,10 +355,10 @@ function withFileImportStopped(
   writtenKeys: readonly string[],
   failedKey: string,
 ): CliStructuredError {
-  const stopped = fileImportStopped(command, file, writtenKeys, {
-    failedKey,
-  }).toDiagnostic();
   if (CliStructuredError.is(error)) {
+    const stopped = fileImportStopped(command, file, writtenKeys, "failure", {
+      failedKey,
+    }).toDiagnostic();
     return new CliStructuredError(error.code, error.message, {
       severity: error.severity,
       why: error.why,
@@ -330,6 +370,9 @@ function withFileImportStopped(
       cause: error,
     });
   }
+  const stopped = fileImportStopped(command, file, writtenKeys, "failure", {
+    unconfirmedKey: failedKey,
+  }).toDiagnostic();
   return new CliStructuredError(
     "VARIABLE.FILE_APPLY_FAILED",
     `Failed to ${command} "${failedKey}" from "${file}"`,

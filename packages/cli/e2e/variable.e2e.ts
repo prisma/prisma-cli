@@ -203,6 +203,8 @@ describeCommand("project variable delete", () => {
       key,
       "--group",
       "preview",
+      "--confirm",
+      key,
       "--project",
       scratch.project().id,
     ]);

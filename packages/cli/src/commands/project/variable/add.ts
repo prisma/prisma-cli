@@ -114,7 +114,7 @@ export const projectVariableAddCommand = defineCommand({
       "project variable add STRIPE_KEY=sk_test_xxx --group production",
       "project variable add STRIPE_KEY=sk_test_xxx --group staging",
       "project variable add --file .env --group preview",
-      "read -rs API_URL && export API_URL && {bin} project variable add API_URL --group production",
+      "IFS= read -rs API_URL && export API_URL && {bin} project variable add API_URL --group production",
     ],
   },
   needs: { credentials: true },

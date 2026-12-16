@@ -87,6 +87,8 @@ interface ListedVariable {
   service?: { id: string };
   /** Whether Prisma sets the variable, as the Management API reports it. */
   isManagedBySystem: boolean;
+  /** Absent with `--branch`: the API reports only when a received key
+   *  last changed. */
   createdAt?: string;
   updatedAt: string;
 }
@@ -141,7 +143,7 @@ function branchPresentations(
   return {
     json: (): VariableListJson => result,
     next: () => [],
-    stdout: () => rows.map((row) => row.slice(0, 2)),
+    stdout: () => rows,
     human: (): Block[] => [
       {
         kind: "summary",
@@ -192,6 +194,8 @@ function groupsPresentations(
       text: "No variable groups found.",
     });
   }
+  const noteOf = (variable: BranchVariable): string =>
+    isManaged(variable.isManagedBySystem, variable.key) ? MANAGED_NOTE : "";
   for (const { group, variables } of groups) {
     humanBlocks.push({
       kind: "summary",
@@ -208,10 +212,7 @@ function groupsPresentations(
         : {
             kind: "table",
             columns: ["key", "note"],
-            rows: variables.map((v) => [
-              v.key,
-              isManaged(v.isManagedBySystem, v.key) ? MANAGED_NOTE : "",
-            ]),
+            rows: variables.map((v) => [v.key, noteOf(v)]),
           },
     );
   }
@@ -230,7 +231,7 @@ function groupsPresentations(
         : [],
     stdout: () =>
       groups.flatMap(({ group, variables }) =>
-        variables.map((v) => `${group.name}\t${v.key}`),
+        variables.map((v) => [group.name, v.key, noteOf(v)]),
       ),
     human: () => humanBlocks,
   };
@@ -322,7 +323,7 @@ export const projectVariableListCommand = defineCommand({
           "VARIABLE.BRANCH_NOT_FOUND",
           `Branch "${branchName}" not found in this project`,
           {
-            why: "No branch with this git name exists. A branch exists once it has been deployed.",
+            why: `No branch with the git name "${branchName}" was found in the project.`,
             nextActions: [
               { kind: "run-command", label: branchList, command: branchList },
             ],

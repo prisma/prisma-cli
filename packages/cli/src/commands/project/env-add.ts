@@ -88,7 +88,7 @@ export const projectEnvAddCommand = defineCommand({
       "project env add --file .env --role preview",
       "project env add DATABASE_URL=postgresql://branch --branch feature/foo",
       "project env add --file .env.local --branch feature/foo",
-      "read -rs API_URL && export API_URL && {bin} project env add API_URL --project proj_123 --role preview",
+      "IFS= read -rs API_URL && export API_URL && {bin} project env add API_URL --project proj_123 --role preview",
     ],
   },
   needs: { credentials: true },
@@ -136,7 +136,12 @@ export const projectEnvAddCommand = defineCommand({
             data: result,
             diagnostics: [
               ...previewDefaultDiagnostics(written.warnings),
-              envDeprecationDiagnostic("add", scope, args.flags.project),
+              envDeprecationDiagnostic(
+                "add",
+                scope,
+                args.flags.project,
+                resolved.variableGroup,
+              ),
             ],
           },
           fileWritePresentations(
@@ -229,7 +234,12 @@ export const projectEnvAddCommand = defineCommand({
           data: result,
           diagnostics: [
             ...previewDefaultDiagnostics(warnings),
-            envDeprecationDiagnostic("add", scope, args.flags.project),
+            envDeprecationDiagnostic(
+              "add",
+              scope,
+              args.flags.project,
+              resolved.variableGroup,
+            ),
           ],
         },
         singlePresentations(result),
