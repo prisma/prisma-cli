@@ -12,7 +12,7 @@ output, and implementation.
 | Branch | Project-scoped isolation boundary for app and database work. | Resource model |
 | Local | Local-only CLI context. It is not a branch or remote deploy target. | Resource model |
 | Preview branch | Any named branch other than `production` by default. Not a maturity level. | Resource model |
-| Maturity level | How settled a command or flag is: Early Access, Preview, Release Candidate or GA, as the [versioning and support policy](https://www.prisma.io/docs/versioning-and-support) defines them. Help always writes it as a maturity level (`maturity: Preview`), never a bare "Preview". | [Help standard](../product/cli-help-standard.md#maturity) |
+| Maturity level | How far a package, command or flag can be relied on: Early Access, Preview, Release Candidate or GA, as the [versioning and support policy](https://www.prisma.io/docs/versioning-and-support) defines them. A command or flag is never at a higher level than its package. Help always writes it as a maturity level (`maturity: Preview`), never a bare "Preview". | [Help standard](../product/cli-help-standard.md#maturity) |
 | Production branch | Protected durable branch that requires explicit user intent. | Resource model |
 | Durable branch | Branch with explicit recovery guarantees. | Resource model |
 | App | Deployable runtime workload for a project branch. | Resource model |
