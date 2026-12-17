@@ -339,18 +339,23 @@ describe("maturity", () => {
     const result = await cli().run(["tool", "--help"]);
 
     const lines = result.stdout.split("\n");
-    expect(lines.find((line) => line.includes("new"))).toContain("(Preview)");
+    expect(lines.find((line) => line.includes("new"))).toContain(
+      "(maturity: Preview)",
+    );
     expect(lines.find((line) => line.includes("watch"))).toContain(
-      "(Release Candidate)",
+      "(maturity: Release Candidate)",
     );
     expect(lines.find((line) => line.includes("list"))).not.toContain("(");
   });
 
-  test("a command's own card states its level", async () => {
+  test("a command's own card states its level, what it promises and where the policy is", async () => {
     const result = await cli().run(["tool", "new", "--help"]);
 
     expect(result.stdout).toContain(
-      "Preview: this command may change or be removed in any release.",
+      "Maturity: Preview. This command may change or be removed in any release.",
+    );
+    expect(result.stdout).toContain(
+      "https://www.prisma.io/docs/versioning-and-support",
     );
   });
 
@@ -364,14 +369,14 @@ describe("maturity", () => {
     ]);
 
     expect(result.stdout).toContain(
-      "Release Candidate: no breaking change is expected, but one is still possible before this command is GA.",
+      "Maturity: Release Candidate. No breaking change is expected, but one is still possible before this command is generally available (GA). See https://www.prisma.io/docs/versioning-and-support",
     );
   });
 
   test("a GA command's card says nothing about maturity", async () => {
     const result = await cli().run(["tool", "list", "--help"]);
 
-    expect(result.stdout).not.toContain("may change in a minor release");
+    expect(result.stdout).not.toContain("aturity");
   });
 
   test("a flag states its level beside its brief", async () => {
@@ -379,7 +384,7 @@ describe("maturity", () => {
 
     const lines = result.stdout.split("\n");
     expect(lines.find((line) => line.includes("--turbo"))).toContain(
-      "(Early Access)",
+      "(maturity: Early Access)",
     );
     expect(lines.find((line) => line.includes("--plain"))).not.toContain(
       "Access",
@@ -397,9 +402,9 @@ describe("maturity", () => {
     const listing = await cli().run(["tool", "--help", "--format", "markdown"]);
 
     expect(card.stdout).toContain(
-      "Preview: this command may change or be removed in any release.",
+      "Maturity: Preview. This command may change or be removed in any release. See https://www.prisma.io/docs/versioning-and-support",
     );
-    expect(card.stdout).toContain("(Early Access)");
-    expect(listing.stdout).toContain("(Preview)");
+    expect(card.stdout).toContain("(maturity: Early Access)");
+    expect(listing.stdout).toContain("(maturity: Preview)");
   });
 });

@@ -606,25 +606,31 @@ function maturityLabel(maturity: Maturity | undefined): string | undefined {
 
 function maturitySuffix(maturity: Maturity | undefined): string | undefined {
   const label = maturityLabel(maturity);
-  return label === undefined ? undefined : `(${label})`;
+  return label === undefined ? undefined : `(maturity: ${label})`;
 }
 
-const MATURITY_NOTICES: Readonly<Record<Maturity, string | undefined>> = {
-  ea: "Early Access: this command may change or be removed in any release.",
-  preview: "Preview: this command may change or be removed in any release.",
-  rc: "Release Candidate: no breaking change is expected, but one is still possible before this command is GA.",
+const POLICY_URL = "https://www.prisma.io/docs/versioning-and-support";
+
+const MATURITY_PROMISES: Readonly<Record<Maturity, string | undefined>> = {
+  ea: "This command may change or be removed in any release.",
+  preview: "This command may change or be removed in any release.",
+  rc: "No breaking change is expected, but one is still possible before this command is generally available (GA).",
   ga: undefined,
 };
 
 function maturityNotice(maturity: Maturity | undefined): string | undefined {
-  return MATURITY_NOTICES[maturity ?? "ga"];
+  const label = maturityLabel(maturity);
+  const promise = MATURITY_PROMISES[maturity ?? "ga"];
+  return label === undefined || promise === undefined
+    ? undefined
+    : `Maturity: ${label}. ${promise} See ${POLICY_URL}`;
 }
 
 function flagSuffix(runtime: FlagRuntimeSpec): string | undefined {
   const parts: string[] = [];
   const level = maturityLabel(runtime.maturity);
   if (level !== undefined) {
-    parts.push(level);
+    parts.push(`maturity: ${level}`);
   }
   if (runtime.values !== undefined && runtime.values.length > 0) {
     parts.push(runtime.values.join("|"));
