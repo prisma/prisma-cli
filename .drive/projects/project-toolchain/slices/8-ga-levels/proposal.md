@@ -1,6 +1,15 @@
 # Proposal: which `prisma` commands are GA at release 8.0
 
-Status: proposal for you to decide. Written 2026-12-17. No command's level has been changed in code.
+Status: decided with Will on 2026-12-17, as proposed. No command's level has been changed in code yet.
+
+## Decision (2026-12-17)
+
+- The ORM's commands are GA, as the ORM's own policy already says.
+- A command of this repository that uses the management API has the level of the endpoints that produce its result: GA when none of them is marked `x-prisma-stability: experimental` in pdp-control-plane's OpenAPI spec (as generated into `@prisma/management-api-sdk`), Preview otherwise. An endpoint used only to look something up, such as resolving an address to an id, does not count. The aim is to be pragmatic, not prescriptive.
+- A command of this repository that calls no platform endpoint is GA.
+- Composer's commands are not GA, because Composer is not GA. They are Preview.
+
+This gives the grouping below: 64 GA, 33 Preview. A Preview command moves to GA in the `prisma` release that first carries an SDK in which its endpoints are no longer experimental.
 
 ## The decision in one paragraph
 
