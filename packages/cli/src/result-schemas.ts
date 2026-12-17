@@ -35,6 +35,8 @@ export const RESULT_TYPES = {
   "postgres delete": "DatabaseDeleteJson",
   "postgres backup list": "BackupListJson",
   "postgres backup restore": "DatabaseRestoreJson",
+  "postgres pitr show": "PitrShowJson",
+  "postgres pitr restore": "PitrRestoreJson",
   "postgres connection list": "ConnectionListJson",
   "postgres connection create": "DatabaseCreateJson",
   "postgres connection rotate": "ConnectionRotateJson",

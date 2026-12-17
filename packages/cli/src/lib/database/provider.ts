@@ -18,7 +18,11 @@ import { type ApiErrorBody, apiErrorDetail } from "../management-api-error";
 export interface DatabaseCreateInput {
   projectId: string;
   name: string;
+  /** The Branch's git name. The API creates the Branch when it does not
+   *  exist. */
   branchName?: string;
+  /** The id of a Branch that exists. Used in place of `branchName`. */
+  branchId?: string;
   region?: string;
   /** Creates the database from another one's data at a time, instead of empty. */
   pointInTime?: { databaseId: string; targetTime: string };
@@ -241,6 +245,16 @@ function runCommand(command: string): NextAction {
   return { kind: "run-command", label: command, command };
 }
 
+/** The Branch a new database goes on: by id, or by git name. Without
+ *  either, the API uses the project's default Branch. */
+function createBranchField(
+  options: DatabaseCreateInput,
+): { branchId: string } | { branchGitName: string } | Record<string, never> {
+  if (options.branchId) return { branchId: options.branchId };
+  if (options.branchName) return { branchGitName: options.branchName };
+  return {};
+}
+
 export function createManagementDatabaseProvider(
   client: ManagementApiClient,
   options?: {
@@ -341,7 +355,7 @@ export function createManagementDatabaseProvider(
           source: options.pointInTime
             ? { type: "pitr", ...options.pointInTime }
             : { type: "empty" },
-          ...(options.branchName ? { branchGitName: options.branchName } : {}),
+          ...createBranchField(options),
           ...(options.region ? { region: options.region } : {}),
         } as never,
         signal: options.signal,

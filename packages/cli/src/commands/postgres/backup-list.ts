@@ -8,6 +8,7 @@ import {
 } from "@prisma/cli-engine";
 import { ok } from "@prisma/cli-engine/protocol";
 import { Result } from "better-result";
+import { CLI_NAME } from "../../cli-name";
 import { parseBackupLimit } from "../../controllers/database";
 import { serializeDatabaseBackupList } from "../../presenters/database";
 import { outputSchemaFor } from "../../result-schemas";
@@ -56,7 +57,7 @@ function pitrGuidance(result: DatabaseBackupListResult): string[] {
   if (result.pitr.availableOnPlan !== true) return [];
   return [
     ...pitrLead(result),
-    'A point-in-time restore creates a new database and leaves this one unchanged. Start it from the database\'s "Point in time" page in the Console, with the MCP tool create_prisma_postgres_recovery, or with the Management API: POST /v1/projects/{projectId}/databases with a source of type "pitr", the databaseId and a targetTime inside the window.',
+    `A point-in-time restore creates a new database and leaves this one unchanged. Run it with a time inside the window: ${CLI_NAME} postgres pitr restore ${result.database.id} --to <time> --name <name>`,
     `Point-in-time recovery: ${PITR_DOCS_URL}`,
   ];
 }
@@ -133,7 +134,7 @@ export const postgresBackupListCommand = defineCommand({
     summary:
       "List a database's backups and the times its data can be restored to",
     description:
-      "Daily backups are created automatically by the platform on plans that keep them; restore one in place with 'postgres backup restore' and a listed backup id. The output also shows the point-in-time recovery window: the oldest and newest times this database's data can be restored to, the newest about 10 minutes ago. A point-in-time restore creates a new database from the Console or the Management API; for a database that supports it, the window opens once the first backup completes; some older databases do not.",
+      "Daily backups are created automatically by the platform on plans that keep them; restore one in place with 'postgres backup restore' and a listed backup id. The output also shows the point-in-time recovery window: the oldest and newest times this database's data can be restored to, the newest about 10 minutes ago. 'postgres pitr restore' restores the data as of a time in the window into a new database; for a database that supports it, the window opens once the first backup completes; some older databases do not.",
     examples: [
       "postgres backup list db_123",
       "postgres backup list acme-production --limit 50",

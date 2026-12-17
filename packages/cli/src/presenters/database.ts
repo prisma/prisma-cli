@@ -14,6 +14,8 @@ import type {
   DatabaseCreateResult,
   DatabaseDeleteResult,
   DatabaseListResult,
+  DatabasePitrRestoreResult,
+  DatabasePitrShowResult,
   DatabaseRestoreResult,
   DatabaseShowResult,
   DatabaseSummary,
@@ -111,6 +113,29 @@ export interface DatabaseRestoreJson {
   database: DatabaseOutput;
   /** The database and backup the restore read. */
   restoredFrom: { database: { id: string }; backup: { id: string } };
+}
+
+/** `postgres pitr show`. */
+export interface PitrShowJson {
+  project: ProjectRef;
+  database: DatabaseOutput;
+  /** Point-in-time recovery (PITR): whether the plan includes it, left out
+   *  when the API did not say, and the oldest and newest times the
+   *  database's data can be restored to. A PITR restore creates a new
+   *  database. `window` is left out until the first backup completes, or
+   *  when the plan or the database has none. */
+  pointInTimeRecovery: {
+    availableOnPlan?: boolean;
+    window?: { oldest: string; newest: string };
+  };
+}
+
+/** `postgres pitr restore`: the new database and its one-time URLs, as
+ *  `postgres create` reports them, and what the restore read. */
+export interface PitrRestoreJson extends DatabaseCreateJson {
+  /** The database the restore read, and the time, in UTC, its data was
+   *  restored as of. */
+  restoredFrom: { database: DatabaseRef; targetTime: string };
 }
 
 export interface ConnectionListJson {
@@ -279,6 +304,31 @@ export function serializeDatabaseRestore(
     restoredFrom: {
       database: { id: result.source.databaseId },
       backup: { id: result.source.backupId },
+    },
+  };
+}
+
+export function serializePitrShow(
+  result: DatabasePitrShowResult,
+): PitrShowJson {
+  return {
+    project: project(result),
+    database: databaseOutput(result.database),
+    pointInTimeRecovery: {
+      availableOnPlan: present(result.availableOnPlan),
+      window: present(result.window),
+    },
+  };
+}
+
+export function serializePitrRestore(
+  result: DatabasePitrRestoreResult,
+): PitrRestoreJson {
+  return {
+    ...serializeDatabaseCreate(result),
+    restoredFrom: {
+      database: result.source.database,
+      targetTime: result.source.targetTime,
     },
   };
 }

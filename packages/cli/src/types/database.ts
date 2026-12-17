@@ -120,18 +120,25 @@ export interface DatabaseBackupListResult {
   };
 }
 
-export interface DatabasePointInTimeResult {
+/** `postgres pitr show`: the times a database's data can be restored to. */
+export interface DatabasePitrShowResult {
   projectId: string;
   projectName: string;
   database: DatabaseSummary;
+  /** Whether the plan includes point-in-time recovery; null when the API
+   *  did not say. */
+  availableOnPlan: boolean | null;
+  /** null until the first backup completes, when the database does not
+   *  support it, or when the plan has no point-in-time recovery. */
   window: { oldest: string; newest: string } | null;
-  retentionDays: number | null;
-  availableOnPlan: boolean;
 }
 
-export interface DatabasePointInTimeRestoreResult extends DatabaseCreateResult {
+/** `postgres pitr restore`: the new database, and what it was restored
+ *  from. */
+export interface DatabasePitrRestoreResult extends DatabaseCreateResult {
   source: {
-    databaseId: string;
+    database: { id: string; name: string };
+    /** The time the data was restored as of, in UTC. */
     targetTime: string;
   };
 }

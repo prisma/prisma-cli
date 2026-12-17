@@ -56,6 +56,8 @@ export type {
   DatabaseRestoreJson,
   DatabaseShowJson,
   DatabaseUsageJson,
+  PitrRestoreJson,
+  PitrShowJson,
 } from "./presenters/database";
 export type {
   GitConnectionJson,

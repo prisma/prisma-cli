@@ -258,9 +258,9 @@ export const cliGroups: Readonly<
   },
   postgres: {
     brief:
-      "Manage Prisma Postgres databases. CRUD, usage metrics, backups, and connection credentials",
+      "Manage Prisma Postgres databases. CRUD, usage metrics, backups, point-in-time restores, and connection credentials",
     description:
-      "Databases are branch-bound: each belongs to a Branch, the isolated environment for one Git branch of a project, so commands take --branch to target one. Name a database by its id (db_...), its name, or its address (@shop.db, @pr-42:shop.db). The address is the name the app gave it, such as shop.db; the part before ':' is the environment the app was deployed to: its branch, or production when left out. Connection URLs are secrets that print exactly once, at create or rotate; nothing shows them again. 'backup' restores platform-taken backups, and 'connection' manages per-consumer credentials.",
+      "Databases are branch-bound: each belongs to a Branch, the isolated environment for one Git branch of a project, so commands take --branch to target one. Name a database by its id (db_...), its name, or its address (@shop.db, @pr-42:shop.db). The address is the name the app gave it, such as shop.db; the part before ':' is the environment the app was deployed to: its branch, or production when left out. Connection URLs are secrets that print exactly once, at create or rotate; nothing shows them again. 'backup' restores platform-taken backups, 'pitr' restores a database as it was at a chosen time into a new database, and 'connection' manages per-consumer credentials.",
     workflow: [
       {
         run: "postgres create app-db",
@@ -280,13 +280,23 @@ export const cliGroups: Readonly<
     brief:
       "Inspect and restore database backups, and see the point-in-time recovery window. The platform takes backups automatically",
     description:
-      "The platform takes backups automatically; there is no backup-create command. There are two ways to recover data. Point-in-time recovery, included in every plan, restores the data as of a chosen time into a new database and leaves the original unchanged; 'backup list' shows the window of times you can choose, and the restore runs from the Console or the Management API. Daily backups, on plans that keep them, restore in place: 'backup restore' replaces a database's current state with a backup's contents after exact confirmation of the database's id, or its address when you name it by one.",
+      "The platform takes backups automatically; there is no backup-create command. There are two ways to recover data. Point-in-time recovery, included in every plan, restores the data as of a chosen time into a new database and leaves the original unchanged; 'backup list' and 'postgres pitr show' show the window of times you can choose, and 'postgres pitr restore' runs the restore. Daily backups, on plans that keep them, restore in place: 'backup restore' replaces a database's current state with a backup's contents after exact confirmation of the database's id, or its address when you name it by one.",
   },
   "postgres pitr": {
     brief:
-      "Restore a database, as it was at a chosen time, into a new database. Show the available times and restore",
+      "Restore a database, as it was at a chosen time, into a new database. Show the times you can choose, and restore",
     description:
-      "Point in time recovery (PITR) creates a new database from a database's data at a chosen time; the source database does not change. 'show' prints the oldest and newest available time, and 'restore' creates the new database.",
+      "Point-in-time recovery (PITR), included in every plan, creates a new database from a database's data as it was at a chosen time; the source database keeps running and does not change. The times you can choose form a window: 'show' prints its oldest and newest time, the newest about 10 minutes ago. The window opens once the platform has taken the database's first backup; some older databases do not support it. 'restore' creates the new database in the source's Branch and prints its connection URL exactly once.",
+    workflow: [
+      {
+        run: "postgres pitr show app-db",
+        brief: "Print the times the data can be restored to",
+      },
+      {
+        run: "postgres pitr restore app-db --to 2026-11-30T12:00:00Z --name app-db-restored",
+        brief: "Restore into a new database; its URL prints once",
+      },
+    ],
   },
   "postgres connection": {
     brief:

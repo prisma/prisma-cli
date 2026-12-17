@@ -1898,7 +1898,9 @@ describe("prisma postgres backup list", () => {
     expect(guidance?.items[0]).toContain(
       "A point-in-time restore creates a new database",
     );
-    expect(guidance?.items.join("\n")).toContain('source of type "pitr"');
+    expect(guidance?.items.join("\n")).toContain(
+      "prisma postgres pitr restore db_1 --to <time> --name <name>",
+    );
   });
 
   it("points a plan without daily backups at point-in-time recovery", async () => {
@@ -3274,24 +3276,21 @@ describe("the direct connection URL", () => {
   });
 });
 
-describe("prisma postgres pitr", () => {
+describe("prisma postgres pitr show", () => {
   const WINDOW = {
     oldest: "2026-11-23T14:09:30.000Z",
     newest: "2026-11-30T14:04:30.000Z",
   };
   const windowRoute = (
     window: typeof WINDOW | null,
-    availableOnPlan = true,
+    meta: object = { backupRetentionDays: 7, availableOnPlan: true },
   ) => ({
     "GET /v1/databases/{databaseId}/backups/pitr": () => ({
-      data: {
-        data: { window },
-        meta: { backupRetentionDays: 7, availableOnPlan },
-      },
+      data: { data: { window }, meta },
     }),
   });
 
-  it("shows the available range", async () => {
+  it("shows the window, prints its two times on stdout, and suggests the restore", async () => {
     const result = await makeCli(
       postgresClient({ routes: windowRoute(WINDOW) }),
     ).run(["postgres", "pitr", "show", "db_1"], {
@@ -3303,25 +3302,86 @@ describe("prisma postgres pitr", () => {
     expect(result.presented?.presentation.stdout).toEqual([
       `${WINDOW.oldest}\t${WINDOW.newest}`,
     ]);
+    expect(blocks(result.presented)).toEqual([
+      {
+        kind: "summary",
+        status: "info",
+        text: "The database's data can be restored to any time in this window.",
+      },
+      {
+        kind: "fields",
+        rows: [
+          { label: "database", value: "acme-production" },
+          { label: "oldest", value: WINDOW.oldest },
+          { label: "newest", value: WINDOW.newest },
+        ],
+      },
+    ]);
   });
 
-  it("says when no time is available", async () => {
+  it("reports the window under pointInTimeRecovery in --json", async () => {
     const result = await makeCli(
+      postgresClient({ routes: windowRoute(WINDOW) }),
+    ).run(["postgres", "pitr", "show", "db_1", "--json"], {
+      cwd: await pinnedCwd(),
+    });
+
+    expect(result.exitCode).toBe(0);
+    expect(printedResult(result.stdout)).toEqual({
+      project: { id: "proj_1", name: "Billing" },
+      database: {
+        id: "db_1",
+        name: "acme-production",
+        branch: { name: "main" },
+        region: "us-east-1",
+        status: "ready",
+        isDefault: true,
+      },
+      pointInTimeRecovery: { availableOnPlan: true, window: WINDOW },
+    });
+    expect(result.envelope).toMatchObject({
+      nextActions: [
+        {
+          kind: "run-command",
+          command: `prisma postgres pitr restore db_1 --to ${WINDOW.newest} --name <name>`,
+        },
+      ],
+    });
+  });
+
+  it("says when the window has not opened yet, and leaves window out of --json", async () => {
+    const cwd = await pinnedCwd();
+    const human = await makeCli(
       postgresClient({ routes: windowRoute(null) }),
     ).run(["postgres", "pitr", "show", "db_1"], {
-      cwd: await pinnedCwd(),
+      cwd,
       isTty: { stdout: true },
     });
+    const json = await makeCli(
+      postgresClient({ routes: windowRoute(null) }),
+    ).run(["postgres", "pitr", "show", "db_1", "--json"], { cwd });
 
-    expect(result.exitCode).toBe(0);
-    expect(blocks(result.presented)[0]).toMatchObject({
-      text: "The database has no time that can be restored yet.",
+    expect(human.exitCode).toBe(0);
+    expect(blocks(human.presented)[0]).toMatchObject({
+      text: expect.stringContaining(
+        "The database has no time to restore to yet.",
+      ),
     });
+    expect(human.presented?.presentation.stdout).toEqual([]);
+    expect(printedResult(json.stdout).pointInTimeRecovery).toEqual({
+      availableOnPlan: true,
+    });
+    expect(json.envelope).toMatchObject({ nextActions: [] });
   });
 
-  it("says when the plan does not include it", async () => {
+  it("says when the plan does not include point-in-time recovery", async () => {
     const result = await makeCli(
-      postgresClient({ routes: windowRoute(null, false) }),
+      postgresClient({
+        routes: windowRoute(null, {
+          backupRetentionDays: 0,
+          availableOnPlan: false,
+        }),
+      }),
     ).run(["postgres", "pitr", "show", "db_1"], {
       cwd: await pinnedCwd(),
       isTty: { stdout: true },
@@ -3329,65 +3389,240 @@ describe("prisma postgres pitr", () => {
 
     expect(result.exitCode).toBe(0);
     expect(blocks(result.presented)[0]).toMatchObject({
-      text: "Point in time recovery requires the Pro plan or higher.",
+      text: "This workspace's plan does not include point-in-time recovery.",
     });
   });
 
-  it("restores into a new database and sends the time in UTC", async () => {
+  it("leaves availableOnPlan out when the API does not say", async () => {
+    const result = await makeCli(
+      postgresClient({ routes: windowRoute(WINDOW, {}) }),
+    ).run(["postgres", "pitr", "show", "db_1", "--json"], {
+      cwd: await pinnedCwd(),
+    });
+
+    expect(result.exitCode).toBe(0);
+    expect(printedResult(result.stdout).pointInTimeRecovery).toEqual({
+      window: WINDOW,
+    });
+  });
+});
+
+describe("prisma postgres pitr restore", () => {
+  /** A database read by id, as the API sends it: its Branch's id, and no
+   *  git name. */
+  const SOURCE: RawDatabase = {
+    id: "db_1",
+    name: "acme-preview",
+    projectId: "proj_1",
+    branchId: "br_pr42",
+    region: "eu-central-1",
+    status: "ready",
+    isDefault: false,
+  };
+  const RESTORED_DATABASE = {
+    ...CREATED_DATABASE,
+    name: "acme-restored",
+    branchId: "br_pr42",
+    branchGitName: undefined,
+    status: "provisioning",
+    connections: [
+      {
+        ...CREATED_DATABASE.connections[0],
+        connectionString: undefined,
+        endpoints: {
+          pooled: { connectionString: "postgres://pooled.db.prisma.io/db" },
+          direct: { connectionString: "postgres://db.prisma.io/db" },
+        },
+      },
+    ],
+  };
+  const restoreArgv = [
+    "postgres",
+    "pitr",
+    "restore",
+    "db_1",
+    "--to",
+    "2026-11-30T13:00:00+01:00",
+    "--name",
+    "acme-restored",
+  ];
+
+  function createBody(calls: readonly Call[]) {
+    return calls.find(
+      (call) => call.path === "/v1/databases" && call.method === "POST",
+    )?.init.body;
+  }
+
+  it("restores into a new database on the source's Branch and region, with the time in UTC", async () => {
     const calls: Call[] = [];
     const result = await makeCli(
       postgresClient({
         calls,
+        databases: [SOURCE],
+        routes: {
+          "POST /v1/databases": () => ({ data: { data: RESTORED_DATABASE } }),
+        },
+      }),
+    ).run(restoreArgv, { cwd: await pinnedCwd(), isTty: { stdout: true } });
+
+    expect(result.exitCode).toBe(0);
+    expect(createBody(calls)).toEqual({
+      projectId: "proj_1",
+      name: "acme-restored",
+      source: {
+        type: "pitr",
+        databaseId: "db_1",
+        targetTime: "2026-11-30T12:00:00.000Z",
+      },
+      branchId: "br_pr42",
+      region: "eu-central-1",
+    });
+    expect(result.presented?.presentation.stdout).toEqual([
+      "postgres://pooled.db.prisma.io/db",
+    ]);
+    expect(blocks(result.presented)[0]).toEqual({
+      kind: "summary",
+      status: "ok",
+      text: 'Restoring "acme-preview" as of 2026-11-30T12:00:00.000Z into new database "acme-restored" in Billing.',
+    });
+  });
+
+  it("reports the new database, its URLs, and what it was restored from in --json", async () => {
+    const result = await makeCli(
+      postgresClient({
+        databases: [SOURCE],
+        routes: {
+          "POST /v1/databases": () => ({ data: { data: RESTORED_DATABASE } }),
+        },
+      }),
+    ).run([...restoreArgv, "--json"], { cwd: await pinnedCwd() });
+
+    expect(result.exitCode).toBe(0);
+    expect(printedResult(result.stdout)).toMatchObject({
+      project: { id: "proj_1", name: "Billing" },
+      database: { id: "db_new", name: "acme-restored", status: "provisioning" },
+      connection: { id: "conn_new" },
+      connectionString: "postgres://pooled.db.prisma.io/db",
+      directConnectionString: "postgres://db.prisma.io/db",
+      restoredFrom: {
+        database: { id: "db_1", name: "acme-preview" },
+        targetTime: "2026-11-30T12:00:00.000Z",
+      },
+    });
+    expect(result.envelope).toMatchObject({
+      nextActions: [
+        { kind: "run-command", command: "prisma postgres show db_new" },
+      ],
+    });
+  });
+
+  it("names the Branch the source was looked up on when the source has no Branch id", async () => {
+    const calls: Call[] = [];
+    const result = await makeCli(
+      postgresClient({
+        calls,
+        databases: [{ ...SOURCE, branchId: null }],
         routes: {
           "POST /v1/databases": () => ({ data: { data: CREATED_DATABASE } }),
         },
       }),
-    ).run(
+    ).run([...restoreArgv, "--branch", "pr-42"], {
+      cwd: await pinnedCwd(),
+      isTty: { stdout: true },
+    });
+
+    expect(result.exitCode).toBe(0);
+    expect(createBody(calls)).toMatchObject({ branchGitName: "pr-42" });
+    expect(createBody(calls)).not.toHaveProperty("branchId");
+  });
+
+  it("passes on the API's reason when it refuses the time", async () => {
+    const result = await makeCli(
+      postgresClient({
+        databases: [SOURCE],
+        routes: {
+          "POST /v1/databases": () =>
+            apiFailure(400, {
+              error: {
+                code: "validationError",
+                message: "The target time is outside the recovery window.",
+              },
+            }),
+        },
+      }),
+    ).run([...restoreArgv, "--json"], { cwd: await pinnedCwd() });
+
+    expect(result.exitCode).not.toBe(0);
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      error: {
+        code: "POSTGRES.API_ERROR",
+        why: expect.stringContaining(
+          "The target time is outside the recovery window.",
+        ),
+      },
+    });
+  });
+
+  it.each([
+    ["no time", ["--name", "acme-restored"]],
+    [
+      "a time with no time zone",
+      ["--to", "2026-11-30T12:00:00", "--name", "x"],
+    ],
+    ["something that is not a time", ["--to", "yesterdayZ", "--name", "x"]],
+  ])("refuses %s before calling the API, and points at pitr show", async (_, flags) => {
+    const calls: Call[] = [];
+    const result = await makeCli(postgresClient({ calls })).run(
+      ["postgres", "pitr", "restore", "db_1", ...flags, "--json"],
+      { cwd: await pinnedCwd() },
+    );
+
+    expect(result.exitCode).toBe(2);
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      error: {
+        code: "POSTGRES.USAGE_ERROR",
+        summary: "Restore time required",
+        nextActions: [
+          { kind: "user-choice" },
+          { kind: "run-command", command: "prisma postgres pitr show db_1" },
+        ],
+      },
+    });
+    expect(calls).toEqual([]);
+  });
+
+  it("refuses no name before calling the API, and gives the corrected command", async () => {
+    const calls: Call[] = [];
+    const result = await makeCli(postgresClient({ calls })).run(
       [
         "postgres",
         "pitr",
         "restore",
         "db_1",
         "--to",
-        "2026-11-30T13:00:00+01:00",
-        "--name",
-        "my-db",
+        "2026-11-30T12:00:00Z",
+        "--json",
       ],
-      { cwd: await pinnedCwd(), isTty: { stdout: true } },
+      { cwd: await pinnedCwd() },
     );
 
-    expect(result.exitCode).toBe(0);
-    expect(
-      calls.find(
-        (call) => call.path === "/v1/databases" && call.method === "POST",
-      )?.init.body,
-    ).toMatchObject({
-      projectId: "proj_1",
-      name: "my-db",
-      source: {
-        type: "pitr",
-        databaseId: "db_1",
-        targetTime: "2026-11-30T12:00:00.000Z",
+    expect(result.exitCode).toBe(2);
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      error: {
+        code: "POSTGRES.USAGE_ERROR",
+        summary: "Name for the new database required",
+        nextActions: [
+          {
+            kind: "run-command",
+            command:
+              "prisma postgres pitr restore db_1 --to 2026-11-30T12:00:00.000Z --name <name>",
+          },
+        ],
       },
     });
-    expect(result.presented?.presentation.stdout).toEqual([
-      "postgres://user:pass@host/db",
-    ]);
-  });
-
-  it.each([
-    ["no name", ["--to", "2026-11-30T12:00:00Z"]],
-    ["no time", ["--name", "my-db"]],
-    ["no time zone", ["--name", "my-db", "--to", "2026-11-30T12:00:00"]],
-    ["not a time", ["--name", "my-db", "--to", "yesterdayZ"]],
-  ])("refuses %s before calling the API", async (_, flags) => {
-    const calls: Call[] = [];
-    const result = await makeCli(postgresClient({ calls })).run(
-      ["postgres", "pitr", "restore", "db_1", ...flags],
-      { cwd: await pinnedCwd(), isTty: { stdout: true } },
-    );
-
-    expect(result.exitCode).not.toBe(0);
     expect(calls).toEqual([]);
   });
 });

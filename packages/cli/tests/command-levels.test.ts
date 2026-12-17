@@ -52,6 +52,8 @@ const RESULT_OPERATIONS: Readonly<Record<string, readonly string[]>> = {
     "GET /v1/databases/{databaseId}/backups/pitr",
   ],
   "postgres backup restore": ["POST /v1/databases/{targetDatabaseId}/restore"],
+  "postgres pitr show": ["GET /v1/databases/{databaseId}/backups/pitr"],
+  "postgres pitr restore": ["POST /v1/databases"],
   "postgres connection list": ["GET /v1/databases/{databaseId}/connections"],
   "postgres connection create": ["POST /v1/databases/{databaseId}/connections"],
   "postgres connection rotate": ["POST /v1/connections/{id}/rotate"],

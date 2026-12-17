@@ -100,7 +100,7 @@ export const postgresBackupRestoreCommand = defineCommand({
   help: {
     summary: "Restore a database from a backup after exact confirmation",
     description:
-      "Replaces the target database's current state with the backup's contents; anything written since that backup is lost, so the exact target database id is the consent token (or the address, when you pass one). To restore another database's backup into this one, name where the backup came from with --source-database. To recover the data as of a time instead, without overwriting anything, use point-in-time recovery: 'postgres backup list' shows its window.",
+      "Replaces the target database's current state with the backup's contents; anything written since that backup is lost, so the exact target database id is the consent token (or the address, when you pass one). To restore another database's backup into this one, name where the backup came from with --source-database. To recover the data as of a time instead, without overwriting anything, use 'postgres pitr restore', which restores it into a new database.",
     examples: [
       "postgres backup restore db_123 --backup bkp_456 --confirm db_123",
     ],
