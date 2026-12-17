@@ -723,6 +723,24 @@ describe("auth workspace use", () => {
     expect(cli.credentialManager?.state().selectedWorkspaceId).toBe("ws_2");
   });
 
+  it("selects by the workspace id with its wksp_ prefix", async () => {
+    const cli = makeCli({ sessions: twoSessions, selectedWorkspaceId: "ws_1" });
+
+    const result = await cli.run([
+      "auth",
+      "workspace",
+      "use",
+      "wksp_ws_2",
+      "--json",
+    ]);
+
+    expect(result.exitCode).toBe(0);
+    expect(resultOf(result)).toMatchObject({
+      workspace: { id: "ws_2", name: "Globex" },
+    });
+    expect(cli.credentialManager?.state().selectedWorkspaceId).toBe("ws_2");
+  });
+
   it("selects by workspace name, case-insensitively", async () => {
     const cli = makeCli({ sessions: twoSessions, selectedWorkspaceId: "ws_1" });
 
@@ -941,6 +959,30 @@ describe("auth workspace logout", () => {
       sessions: [],
       selectedWorkspaceId: undefined,
     });
+  });
+
+  it("ends the session named by the workspace id with its wksp_ prefix", async () => {
+    const cli = makeCli({
+      sessions: [record("ws_1", "Acme Inc"), record("ws_2", "Globex")],
+      selectedWorkspaceId: "ws_2",
+    });
+
+    const result = await cli.run([
+      "auth",
+      "workspace",
+      "logout",
+      "wksp_ws_1",
+      "--json",
+    ]);
+
+    expect(result.exitCode).toBe(0);
+    expect(resultOf(result)).toMatchObject({
+      workspace: { id: "ws_1", name: "Acme Inc" },
+      wasCurrent: false,
+    });
+    expect(
+      cli.credentialManager?.state().sessions.map((s) => s.workspaceId),
+    ).toEqual(["ws_2"]);
   });
 
   it("raises the ruled error for a workspace it holds no session for", async () => {

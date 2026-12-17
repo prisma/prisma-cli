@@ -10,6 +10,7 @@ import { noSessionForWorkspaceError, type Session } from "@prisma/cli-engine";
 import { CliStructuredError } from "@prisma/cli-engine/protocol";
 import { sessionIdentity } from "../../auth/credential-manager";
 import { CLI_NAME } from "../../cli-name";
+import { sameWorkspaceId } from "../../lib/workspace-id";
 
 export type SessionRefResolution =
   | { readonly kind: "matched"; readonly session: Session }
@@ -67,13 +68,16 @@ export function sessionChoiceLabel(session: Session): string {
     : `${sessionLabel(session)} — ${user}`;
 }
 
-/** Exact workspace id first, then case-insensitive workspace name. */
+/** Workspace id first, with or without its `wksp_` prefix, then
+ *  case-insensitive workspace name. */
 export function resolveSessionRef(
   sessions: readonly Session[],
   ref: string,
 ): SessionRefResolution {
   const wanted = ref.trim();
-  const byId = sessions.find((session) => session.workspaceId === wanted);
+  const byId = sessions.find((session) =>
+    sameWorkspaceId(session.workspaceId, wanted),
+  );
   if (byId !== undefined) {
     return { kind: "matched", session: byId };
   }
