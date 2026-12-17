@@ -73,7 +73,7 @@ The branch marks 27 of this repository's commands and the `deploy` wrapper as Pr
 
 ## Already addressed
 
-Round 2 reviewed `f1649454..028dc3ea`. `command-levels.test.ts` passes at `028dc3ea` (4 tests).
+Round 2 reviewed `f1649454..028dc3ea`. `command-levels.test.ts` passes at `028dc3ea` (4 tests). Round 3 reviewed `028dc3ea..ec8d79ec`; the test passes at `ec8d79ec` (5 tests). No new findings.
 
 | Finding | Status | Commit | Evidence |
 | --- | --- | --- | --- |
@@ -81,6 +81,9 @@ Round 2 reviewed `f1649454..028dc3ea`. `command-levels.test.ts` passes at `028dc
 | F02 | Fixed | `028dc3ea` | New `AGENTS.md` section "A Command's Level Follows the Platform's Endpoints" gives the reason and says a change that adds a call updates the entry; its link anchor `#the-command-list-and-maturity` matches the ADR heading. |
 | F03 | Fixed | `028dc3ea` | Failure text names the experimental operations (or the exception's reason) and points at ADR 0008's section. The conflict after 8.0 is handled by `LEVEL_EXCEPTIONS` plus a new ADR sentence: a GA command keeps GA and the platform's change is treated as the platform's break. New gaps in that mechanism: F06. |
 | F04 | Fixed | `028dc3ea` | Proposal status line now says the levels and test are on this branch and reconciles 33 Preview as 28 here plus 5 of Composer's. |
+| F05 | Fixed | `ec8d79ec` | The format check now asserts the experimental set is non-empty and smaller than the full set, so it no longer depends on any one endpoint staying experimental. |
+| F06 | Fixed | `ec8d79ec` | New test "keeps only exceptions that are still needed" fails on an exception whose level the operations already give, or that names no command; `level` is typed `AnyCommand["maturity"]`. |
+| F07 | Fixed | `ec8d79ec` | `project env update`, `list` and `delete` drop the branch lookup; `add` keeps `POST .../branches`, which creates a branch. |
 
 ## Acceptance-criteria verification
 
