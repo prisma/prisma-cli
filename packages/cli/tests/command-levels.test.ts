@@ -2,8 +2,10 @@
  * ADR 0008: a command of this repository is Preview when an operation its
  * result comes from is experimental, and GA otherwise. The generated SDK
  * keeps the disclaimer pdp-control-plane puts on every operation marked
- * `x-prisma-stability: experimental`. Lookups that only find an id, such
- * as resolving an address, are left out of RESULT_OPERATIONS.
+ * `x-prisma-stability: experimental`. An entry lists every operation its
+ * command's result comes from, and leaves out lookups that only find an id,
+ * such as resolving an address. The code does not tell the test which
+ * operations a command calls, so a change that adds a call updates its entry.
  */
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -29,10 +31,23 @@ const RESULT_OPERATIONS: Readonly<Record<string, readonly string[]>> = {
   "project rename": ["PATCH /v1/projects/{id}"],
   "project delete": ["DELETE /v1/projects/{id}"],
   "project transfer": ["POST /v1/projects/{id}/transfer"],
-  "project env add": ["POST /v1/environment-variables"],
-  "project env update": ["PATCH /v1/environment-variables/{envVarId}"],
-  "project env list": ["GET /v1/environment-variables"],
-  "project env delete": ["DELETE /v1/environment-variables/{envVarId}"],
+  "project env add": [
+    "GET /v1/projects/{projectId}/branches",
+    "POST /v1/projects/{projectId}/branches",
+    "POST /v1/environment-variables",
+  ],
+  "project env update": [
+    "GET /v1/projects/{projectId}/branches",
+    "PATCH /v1/environment-variables/{envVarId}",
+  ],
+  "project env list": [
+    "GET /v1/projects/{projectId}/branches",
+    "GET /v1/environment-variables",
+  ],
+  "project env delete": [
+    "GET /v1/projects/{projectId}/branches",
+    "DELETE /v1/environment-variables/{envVarId}",
+  ],
   "postgres list": ["GET /v1/databases"],
   "postgres show": [
     "GET /v1/databases/{databaseId}",
@@ -58,9 +73,15 @@ const RESULT_OPERATIONS: Readonly<Record<string, readonly string[]>> = {
   "bucket key delete": ["DELETE /v1/buckets/{bucketId}/keys/{keyId}"],
   "branch list": ["GET /v1/projects/{projectId}/branches"],
   "build list": ["GET /v1/builds"],
-  "build logs": ["GET /v1/builds/{buildId}/logs"],
-  "git connect": ["POST /v1/source-repositories"],
-  "git disconnect": ["DELETE /v1/source-repositories/{id}"],
+  "build logs": ["GET /v1/builds", "GET /v1/builds/{buildId}/logs"],
+  "git connect": [
+    "GET /v1/source-repositories",
+    "POST /v1/source-repositories",
+  ],
+  "git disconnect": [
+    "GET /v1/source-repositories",
+    "DELETE /v1/source-repositories/{id}",
+  ],
   "service list": ["GET /v1/apps"],
   "service logs": ["GET /v1/deployments/{deploymentId}/logs"],
   "service create": ["POST /v1/apps"],
@@ -89,6 +110,11 @@ const RESULT_OPERATIONS: Readonly<Record<string, readonly string[]>> = {
   "telemetry enable": [],
   "telemetry disable": [],
 };
+
+/** Commands whose level differs from their operations', with the reason. */
+const LEVEL_EXCEPTIONS: Readonly<
+  Record<string, { readonly level: string; readonly reason: string }>
+> = {};
 
 const EXPERIMENTAL_DISCLAIMER = "Experimental endpoint:";
 const PATH_LINE = /^ {2}"(\/v1\/[^"]+)": \{/;
@@ -143,7 +169,8 @@ describe("command levels follow the platform's stability", () => {
 
   it("finds the SDK's operations and its experimental ones", () => {
     expect(operations.all.size).toBeGreaterThan(0);
-    expect(operations.experimental.size).toBeGreaterThan(0);
+    expect(operations.experimental.has("GET /v1/services")).toBe(true);
+    expect(operations.experimental.has("GET /v1/databases")).toBe(false);
   });
 
   it("lists the result operations of every command of this repository", () => {
@@ -164,15 +191,22 @@ describe("command levels follow the platform's stability", () => {
 
   it("makes a command Preview exactly when its result uses an experimental operation", () => {
     const wrong = ownCommands.flatMap(([commandPath, command]) => {
-      const usesExperimental = (RESULT_OPERATIONS[commandPath] ?? []).some(
+      const experimental = (RESULT_OPERATIONS[commandPath] ?? []).filter(
         (operation) => operations.experimental.has(operation),
       );
-      const expected = usesExperimental ? "preview" : "ga";
-      return command.maturity === expected
-        ? []
-        : [
-            `${commandPath}: declares ${command.maturity}, should be ${expected}`,
-          ];
+      const exception = LEVEL_EXCEPTIONS[commandPath];
+      const expected =
+        exception?.level ?? (experimental.length > 0 ? "preview" : "ga");
+      if (command.maturity === expected) return [];
+      const because =
+        exception !== undefined
+          ? exception.reason
+          : experimental.length > 0
+            ? `experimental: ${experimental.join(", ")}`
+            : "no experimental operation";
+      return [
+        `${commandPath}: declares ${command.maturity}, should be ${expected} (${because}). See ADR 0008, "The command list and maturity".`,
+      ];
     });
     expect(wrong).toEqual([]);
   });

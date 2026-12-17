@@ -1,6 +1,6 @@
 # Proposal: which `prisma` commands are GA at release 8.0
 
-Status: decided with Will on 2026-12-17, as proposed. No command's level has been changed in code yet.
+Status: decided on 2026-12-17, as proposed. This repository's levels and the test that checks them are in the pull request that carries this proposal: 28 commands Preview (group D and the `deploy` wrapper). Composer's levels and the policy page follow in their own repositories. Of the 33 Preview commands counted below, 28 are this repository's and 5 are Composer's own.
 
 ## Decision (2026-12-17)
 
