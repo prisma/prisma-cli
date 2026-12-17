@@ -33,7 +33,7 @@ Our decision record on what scripts may depend on (ADR 0008) takes its levels fr
 - `preview`: "It works for the features it supports … Any release may break it."
 - `ea`: Early Access. "Published so you can try it, and it may have known bugs. Any release may break it."
 
-A command or flag that declares no level is GA. Help on a command below GA prints a notice such as "Preview: this command may change or be removed in any release." The CI check `CLI Compatibility` fails on a breaking change to a GA command unless `packages/cli/cli-breaks.json` records it; for a command below GA it reports the change and passes.
+A command or flag that declares no level is GA. Help on a command below GA prints a notice such as "Maturity: Preview. This command may change or be removed in any release. See https://www.prisma.io/docs/versioning-and-support" The CI check `CLI Compatibility` fails on a breaking change to a GA command unless `packages/cli/cli-breaks.json` records it; for a command below GA it reports the change and passes.
 
 Three facts constrain the choice:
 
