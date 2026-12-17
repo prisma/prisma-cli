@@ -1,7 +1,7 @@
 {
   "name": "@repo/cli-conformance",
   "private": true,
-  "version": "8.0.0-rc.44",
+  "version": "8.0.0-rc.45",
   "description": "Conformance checks for the engine's consumers: import purity over built output, config-section validators that never throw, verification of the tarballs a registry would receive, and the comparison of a build's command list and schemas with the last release's. Depends on no package it checks.",
   "type": "module",
   "exports": {
@@ -26,7 +26,7 @@
     "test": "pnpm run typecheck && vitest run"
   },
   "devDependencies": {
-    "@repo/tsconfig": "workspace:8.0.0-rc.44",
+    "@repo/tsconfig": "workspace:8.0.0-rc.45",
     "@types/node": "^22.19.19",
     "es-module-lexer": "^2.1.0",
     "tsx": "^4.22.4",

@@ -10,7 +10,7 @@ import { nodeBuild } from "@prisma/composer/node/control";
 import {
   composerSection,
   createComposerFamily,
-  type DeployedNode,
+  type DeployListNode,
   type ListDeployed,
   type ListEmulators,
 } from "@prisma/composer-cli/family";
@@ -74,13 +74,22 @@ const ONE_INSTANCE = listing([
   { kind: "database", running: false, url: null, instances: [], error: null },
 ]);
 
-const DEPLOYED: readonly DeployedNode[] = [
-  { address: "shop", kind: "project", platformId: "proj_1", url: null },
+const DEPLOYED: readonly DeployListNode[] = [
+  {
+    address: "shop",
+    kind: "project",
+    entities: [{ kind: "project", id: "proj_1" }],
+  },
   {
     address: "shop.api",
     kind: "service",
-    platformId: "cps_1",
-    url: "https://api.example.prisma.build",
+    entities: [
+      {
+        kind: "service",
+        id: "cps_1",
+        url: "https://api.example.prisma.build",
+      },
+    ],
   },
 ];
 

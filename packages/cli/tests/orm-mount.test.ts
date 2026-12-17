@@ -84,9 +84,7 @@ describe("the ORM family answers from the assembled tree", () => {
 
     expect(result.exitCode).toBe(0);
     expect(result.presented?.presentation.json).toEqual({
-      ok: true,
-      spaces: [{ space: "app", migrations: [] }],
-      summary: "0 migration(s) on disk",
+      spaces: [{ spaceId: "app", migrations: [] }],
     });
   });
 

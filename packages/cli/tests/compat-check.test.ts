@@ -5,6 +5,7 @@
  * printed in process by the shell.
  */
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 import {
   commandListSchema,
@@ -76,17 +77,24 @@ beforeAll(async () => {
 
 const SCHEMA_PACKAGE_PREFIX = /^(@prisma\/cli|prisma)\//;
 
+const resolveProductSchema = createRequire(
+  path.resolve(import.meta.dirname, "../package.json"),
+).resolve;
+
 /** Each command's result schema, as the built package publishes it:
- *  `<package>/cli/<file>` is `dist/cli/<file>` here. */
+ *  `<package>/cli/<file>` is `dist/cli/<file>` here, and a product's
+ *  schema is a file in that product's package. */
 function builtOutputSchemas(list: CommandList): Record<string, JsonSchema> {
   const schemas: Record<string, JsonSchema> = {};
   for (const command of list.commands) {
     if (command.outputSchema === undefined) continue;
-    const file = path.resolve(
-      import.meta.dirname,
-      "../dist",
-      command.outputSchema.replace(SCHEMA_PACKAGE_PREFIX, ""),
-    );
+    const file = SCHEMA_PACKAGE_PREFIX.test(command.outputSchema)
+      ? path.resolve(
+          import.meta.dirname,
+          "../dist",
+          command.outputSchema.replace(SCHEMA_PACKAGE_PREFIX, ""),
+        )
+      : resolveProductSchema(command.outputSchema);
     schemas[command.outputSchema] = JSON.parse(readFileSync(file, "utf8"));
   }
   return schemas;

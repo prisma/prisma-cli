@@ -181,15 +181,23 @@ describe("the generated result schemas", () => {
         const listed = commandListOf(build.bin).filter(
           (command) => command.outputSchema !== undefined,
         );
-        expect(listed.length).toBe(Object.keys(RESULT_TYPES).length);
+        const own = listed.filter(({ commandPath }) =>
+          Object.hasOwn(RESULT_TYPES, commandPath),
+        );
+        expect(own.length).toBe(Object.keys(RESULT_TYPES).length);
         const resolveFrom = createRequire(
           path.join(build.packageDir, "package.json"),
         );
-        for (const { commandPath, outputSchema = "" } of listed) {
+        for (const { commandPath, outputSchema = "" } of own) {
           expect(outputSchema, commandPath).toMatch(
             new RegExp(`^${build.name}/cli/`),
           );
-          expect(() => resolveFrom.resolve(outputSchema)).not.toThrow();
+        }
+        for (const { commandPath, outputSchema = "" } of listed) {
+          expect(
+            () => resolveFrom.resolve(outputSchema),
+            commandPath,
+          ).not.toThrow();
         }
       },
     );
