@@ -5,7 +5,10 @@ import { CLI_NAME } from "../../cli-name";
 import { ensureProjectId } from "../../controllers/database";
 import { serializePitrRestore } from "../../presenters/database";
 import { outputSchemaFor } from "../../result-schemas";
-import type { DatabasePitrRestoreResult } from "../../types/database";
+import type {
+  DatabasePitrRestoreResult,
+  DatabaseSummary,
+} from "../../types/database";
 import {
   branchFlag,
   databasePositional,
@@ -14,18 +17,81 @@ import {
 } from "./context";
 import { postgresTargetLabel, secretBlocks } from "./presentation";
 
-/** The time zone at the end of an ISO 8601 time: Z, or an offset such as
- *  +01:00. */
-const TIME_ZONE_SUFFIX = /(?:Z|[+-]\d{2}:?\d{2})$/i;
+/** An ISO 8601 date and time with a time zone: 2026-11-30T12:00:00Z, or
+ *  an offset such as +01:00. Seconds and their fraction are optional. */
+const ISO_TIME =
+  /^(?<year>\d{4})-(?<month>\d{2})-(?<day>\d{2})[T ](?<hour>\d{2}):(?<minute>\d{2})(?::(?<second>\d{2})(?:\.(?<fraction>\d+))?)?(?:Z|(?<sign>[+-])(?<offsetHour>\d{2}):?(?<offsetMinute>\d{2}))$/i;
 
-/** The --to time in UTC, or null when it is not a time with a time zone.
- *  A time without one would be read in this machine's time zone, which
- *  may not be the one the user means. */
-function parseTargetTime(value: string): string | null {
-  const time = Date.parse(value);
-  return TIME_ZONE_SUFFIX.test(value) && !Number.isNaN(time)
-    ? new Date(time).toISOString()
-    : null;
+/**
+ * The --to time in UTC, or null when it is not a date and time that
+ * exists, with a time zone. A time without a time zone would be read in
+ * this machine's, which may not be the one the user means. Date.parse is
+ * not used: it rolls a day that does not exist into the next month, so a
+ * mistyped 2026-11-31 would restore to 1 December.
+ */
+export function parseTargetTime(value: string): string | null {
+  const groups = ISO_TIME.exec(value)?.groups;
+  if (groups === undefined) return null;
+  const field = (name: string): number => Number(groups[name] ?? 0);
+  const milliseconds = Number(
+    (groups.fraction ?? "").padEnd(3, "0").slice(0, 3),
+  );
+  const written = new Date(
+    Date.UTC(
+      field("year"),
+      field("month") - 1,
+      field("day"),
+      field("hour"),
+      field("minute"),
+      field("second"),
+      milliseconds,
+    ),
+  );
+  // Date.UTC carries a field that is out of range into the next one, so
+  // a time that does not exist comes back with different fields.
+  const exists =
+    written.getUTCFullYear() === field("year") &&
+    written.getUTCMonth() === field("month") - 1 &&
+    written.getUTCDate() === field("day") &&
+    written.getUTCHours() === field("hour") &&
+    written.getUTCMinutes() === field("minute") &&
+    written.getUTCSeconds() === field("second");
+  if (!exists || field("offsetHour") > 23 || field("offsetMinute") > 59) {
+    return null;
+  }
+  const offsetMinutes =
+    (groups.sign === "-" ? -1 : 1) *
+    (field("offsetHour") * 60 + field("offsetMinute"));
+  return new Date(written.getTime() - offsetMinutes * 60_000).toISOString();
+}
+
+/**
+ * The source's Branch, which the new database goes on. A database read by
+ * id carries its Branch's id but not its git name; the git name the
+ * database was looked up on is the fallback. A source on no known Branch
+ * is refused: the API would put the new database on the project's default
+ * Branch, which serves production.
+ */
+function sourceBranch(
+  database: DatabaseSummary,
+  lookupBranch: string | undefined,
+): { branchId: string } | { branchName: string } {
+  if (database.branchId !== null) return { branchId: database.branchId };
+  if (lookupBranch !== undefined) return { branchName: lookupBranch };
+  throw new CliStructuredError(
+    "POSTGRES.RESTORE_BRANCH_UNKNOWN",
+    "The source database belongs to no Branch",
+    {
+      why: `A point-in-time restore puts the new database on the source's Branch. Database "${database.name}" has none, so the new database would go to the project's default Branch, which serves production.`,
+      nextActions: [
+        {
+          kind: "user-choice",
+          label:
+            'Restore it from the database\'s "Point in time" page in the Console.',
+        },
+      ],
+    },
+  );
 }
 
 export const postgresPitrRestoreCommand = defineCommand({
@@ -35,7 +101,7 @@ export const postgresPitrRestoreCommand = defineCommand({
     flags: {
       to: flag.string({
         brief:
-          "Time to restore the data to, with a time zone, such as 2026-11-30T12:00:00Z; 'postgres pitr show' lists the times you can choose",
+          "Time to restore the data to: an ISO 8601 date and time with a time zone, such as 2026-11-30T12:00:00Z; 'postgres pitr show' lists the times you can choose",
         placeholder: "time",
       }),
       name: flag.string({
@@ -66,7 +132,7 @@ export const postgresPitrRestoreCommand = defineCommand({
         "POSTGRES.USAGE_ERROR",
         "Restore time required",
         {
-          why: `A restore needs --to with a date, a time, and a time zone, such as 2026-11-30T12:00:00Z${to ? `; "${to}" is not one` : ""}.`,
+          why: `A restore needs --to: a valid ISO 8601 date and time with a time zone, such as 2026-11-30T12:00:00Z${to ? `. "${to}" is not one` : ""}.`,
           nextActions: [
             {
               kind: "user-choice",
@@ -101,12 +167,7 @@ export const postgresPitrRestoreCommand = defineCommand({
     const created = await provider.createDatabase({
       projectId,
       name,
-      // Without a Branch, the API puts the new database on the project's
-      // default Branch, not the source's. A database read by id carries
-      // its Branch's id but not its git name.
-      ...(database.branchId !== null
-        ? { branchId: database.branchId }
-        : { branchName: branchName ?? database.branchName ?? undefined }),
+      ...sourceBranch(database, branchName),
       region: database.region ?? undefined,
       pointInTime: { databaseId: database.id, targetTime },
       signal: ctx.signal,

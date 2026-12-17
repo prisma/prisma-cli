@@ -560,13 +560,17 @@ The database a `prisma postgres` subcommand targets could not be resolved: eithe
 
 A database operation was blocked because the workspace has used up the operations included in its plan — the API's structured plan-limit discriminator, detected on any `prisma postgres` Management API call; this is a workspace plan restriction, not a Prisma outage. The one nextAction is to upgrade the workspace plan, with the upgrade URL and current plan name when the workspace subscription could be read. Meta: `workspaceId`, `blockedFeature`, `planName`, `usageBlocked`, `upgradeUrl` (each `null` when unavailable).
 
+### POSTGRES.RESTORE_BRANCH_UNKNOWN
+
+`prisma postgres pitr restore` refused before creating anything because the source database belongs to no Branch. The restore puts the new database on the source's Branch; without one, the API would put it on the project's default Branch, which serves production. The nextAction is to restore it from the database's "Point in time" page in the Console. Meta: none.
+
 ### POSTGRES.RESTORE_CONFLICT
 
 `prisma postgres backup restore` got a 409 because the target database is provisioning or already recovering. The fix is to wait for the database to become ready — check with `prisma postgres show <database>` — then retry. Meta: none.
 
 ### POSTGRES.USAGE_ERROR
 
-A `prisma postgres` subcommand was called with missing or invalid arguments: `create` without a name, `connection delete`/`connection rotate` without a connection id, `backup restore` without `--backup`, `pitr restore` without `--name` or without a `--to` time that has a time zone, or `usage` with `--from` later than `--to`. The nextActions show the corrected command form. Meta: none.
+A `prisma postgres` subcommand was called with missing or invalid arguments: `create` without a name, `connection delete`/`connection rotate` without a connection id, `backup restore` without `--backup`, `pitr restore` without `--name` or without a `--to` that is a valid ISO 8601 date and time with a time zone (a day that does not exist, such as 2026-11-31, is refused), or `usage` with `--from` later than `--to`. The nextActions show the corrected command form. Meta: none.
 
 ## PROJECT
 

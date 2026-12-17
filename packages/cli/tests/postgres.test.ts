@@ -13,7 +13,10 @@ import { postgresConnectionRotateCommand } from "../src/commands/postgres/connec
 import { postgresCreateCommand } from "../src/commands/postgres/create";
 import { postgresDeleteCommand } from "../src/commands/postgres/delete";
 import { postgresListCommand } from "../src/commands/postgres/list";
-import { postgresPitrRestoreCommand } from "../src/commands/postgres/pitr-restore";
+import {
+  parseTargetTime,
+  postgresPitrRestoreCommand,
+} from "../src/commands/postgres/pitr-restore";
 import { postgresPitrShowCommand } from "../src/commands/postgres/pitr-show";
 import { postgresShowCommand } from "../src/commands/postgres/show";
 import { postgresUsageCommand } from "../src/commands/postgres/usage";
@@ -3536,6 +3539,28 @@ describe("prisma postgres pitr restore", () => {
     expect(createBody(calls)).not.toHaveProperty("branchId");
   });
 
+  // The API puts a database created with no Branch on the project's
+  // default Branch, which serves production.
+  it("refuses a source on no Branch before creating anything", async () => {
+    const calls: Call[] = [];
+    const result = await makeCli(
+      postgresClient({
+        calls,
+        databases: [{ ...SOURCE, branchId: null }],
+        routes: {
+          "POST /v1/databases": () => ({ data: { data: CREATED_DATABASE } }),
+        },
+      }),
+    ).run([...restoreArgv, "--json"], { cwd: await pinnedCwd() });
+
+    expect(result.exitCode).not.toBe(0);
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      error: { code: "POSTGRES.RESTORE_BRANCH_UNKNOWN" },
+    });
+    expect(createBody(calls)).toBeUndefined();
+  });
+
   it("passes on the API's reason when it refuses the time", async () => {
     const result = await makeCli(
       postgresClient({
@@ -3571,6 +3596,10 @@ describe("prisma postgres pitr restore", () => {
       ["--to", "2026-11-30T12:00:00", "--name", "x"],
     ],
     ["something that is not a time", ["--to", "yesterdayZ", "--name", "x"]],
+    [
+      "a day that does not exist",
+      ["--to", "2026-11-31T12:00:00Z", "--name", "x"],
+    ],
   ])("refuses %s before calling the API, and points at pitr show", async (_, flags) => {
     const calls: Call[] = [];
     const result = await makeCli(postgresClient({ calls })).run(
@@ -3624,5 +3653,37 @@ describe("prisma postgres pitr restore", () => {
       },
     });
     expect(calls).toEqual([]);
+  });
+});
+
+describe("parseTargetTime", () => {
+  it.each([
+    ["2026-11-30T12:00:00Z", "2026-11-30T12:00:00.000Z"],
+    ["2026-11-30t12:00:00z", "2026-11-30T12:00:00.000Z"],
+    ["2026-11-30 12:00:00Z", "2026-11-30T12:00:00.000Z"],
+    ["2026-11-30T12:00Z", "2026-11-30T12:00:00.000Z"],
+    ["2026-11-30T13:00:00+01:00", "2026-11-30T12:00:00.000Z"],
+    ["2026-11-30T13:00:00+0100", "2026-11-30T12:00:00.000Z"],
+    ["2026-11-30T06:30:00-05:30", "2026-11-30T12:00:00.000Z"],
+    ["2026-12-01T00:30:00+01:00", "2026-11-30T23:30:00.000Z"],
+    ["2026-11-30T12:00:00.123456Z", "2026-11-30T12:00:00.123Z"],
+    ["2028-02-29T12:00:00Z", "2028-02-29T12:00:00.000Z"],
+  ])("reads %s as %s", (value, utc) => {
+    expect(parseTargetTime(value)).toBe(utc);
+  });
+
+  it.each([
+    ["no time zone", "2026-11-30T12:00:00"],
+    ["no time", "2026-11-30Z"],
+    ["a day past the month's end", "2026-11-31T12:00:00Z"],
+    ["29 February outside a leap year", "2026-02-29T12:00:00Z"],
+    ["a thirteenth month", "2026-13-01T12:00:00Z"],
+    ["hour 24", "2026-11-30T24:00:00Z"],
+    ["minute 60", "2026-11-30T12:60:00Z"],
+    ["an offset past 23 hours", "2026-11-30T12:00:00+24:00"],
+    ["a date in another format", "Mon, 30 Nov 2026 13:00:00 +0100"],
+    ["text", "yesterdayZ"],
+  ])("refuses %s", (_, value) => {
+    expect(parseTargetTime(value)).toBeNull();
   });
 });
