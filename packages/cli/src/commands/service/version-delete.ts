@@ -11,6 +11,7 @@ import type { ServiceVersionDeleteResult } from "./results";
 import { resolveVersionSubject, toServiceSummary } from "./target";
 
 export const serviceVersionDeleteCommand = defineCommand({
+  maturity: "preview",
   outputSchema: outputSchemaFor("service version delete"),
   help: {
     summary: "Delete a service version and the artifact it holds",

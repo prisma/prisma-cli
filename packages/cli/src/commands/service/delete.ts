@@ -16,6 +16,7 @@ import {
 } from "./target";
 
 export const serviceDeleteCommand = defineCommand({
+  maturity: "preview",
   outputSchema: outputSchemaFor("service delete"),
   help: {
     summary: "Delete a service from one branch",

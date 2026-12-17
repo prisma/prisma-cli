@@ -63,6 +63,7 @@ function singlePresentations(result: EnvUpdateResult): Presentations {
 }
 
 export const projectEnvUpdateCommand = defineCommand({
+  maturity: "preview",
   outputSchema: outputSchemaFor("project env update"),
   args: {
     positionals: {

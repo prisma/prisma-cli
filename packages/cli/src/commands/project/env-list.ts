@@ -76,6 +76,7 @@ function listPresentations(
 }
 
 export const projectEnvListCommand = defineCommand({
+  maturity: "preview",
   outputSchema: outputSchemaFor("project env list"),
   args: {
     flags: {

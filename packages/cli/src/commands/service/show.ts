@@ -15,6 +15,7 @@ import {
 } from "./target";
 
 export const serviceShowCommand = defineCommand({
+  maturity: "preview",
   outputSchema: outputSchemaFor("service show"),
   help: {
     summary: "Show a service and the version currently serving traffic",

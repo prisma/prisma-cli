@@ -11,6 +11,7 @@ import type { ServiceVersionShowResult } from "./results";
 import { serviceProvider, toServiceSummary } from "./target";
 
 export const serviceVersionShowCommand = defineCommand({
+  maturity: "preview",
   outputSchema: outputSchemaFor("service version show"),
   help: {
     summary: "Show a service version in detail",

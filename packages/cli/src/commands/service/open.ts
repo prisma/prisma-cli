@@ -20,6 +20,7 @@ import {
 } from "./target";
 
 export const serviceOpenCommand = defineCommand({
+  maturity: "preview",
   outputSchema: outputSchemaFor("service open"),
   help: {
     summary: "Open the service's live URL",

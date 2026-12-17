@@ -191,6 +191,7 @@ function connectPresentations(
 }
 
 export const gitConnectCommand = defineCommand({
+  maturity: "preview",
   outputSchema: outputSchemaFor("git connect"),
   // The person installs the GitHub App at a URL while the command
   // waits; a script without a browser must be able to read it from the

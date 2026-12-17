@@ -14,6 +14,7 @@ import {
 } from "./target";
 
 export const serviceDomainAddCommand = defineCommand({
+  maturity: "preview",
   outputSchema: outputSchemaFor("service domain add"),
   help: {
     summary: "Register a custom domain on the selected service branch",
