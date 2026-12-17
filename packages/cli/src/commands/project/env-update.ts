@@ -23,11 +23,13 @@ import { runEnvUpdateFile } from "../../controllers/app-env-file";
 import { formatScopeLabel } from "../../lib/app/env-config";
 import { runCommand, userChoice } from "../../lib/app/env-errors";
 import { serializeEnvWrite } from "../../presenters/app-env";
+import { outputSchemaFor } from "../../result-schemas";
 import type { EnvUpdateResult } from "../../types/app-env";
 import { projectRef } from "../../types/project";
 import { operationContext } from "./context";
 import {
   branchFlag,
+  envDeprecationDiagnostic,
   fileFlag,
   fileWritePresentations,
   projectFlag,
@@ -51,7 +53,7 @@ function singlePresentations(result: EnvUpdateResult): Presentations {
       {
         kind: "fields",
         rows: variableFieldRows(
-          result.project.id,
+          result.project.name,
           result.scope,
           // biome-ignore lint/style/noNonNullAssertion: the single-write branch always carries the variable.
           result.variable!,
@@ -62,6 +64,8 @@ function singlePresentations(result: EnvUpdateResult): Presentations {
 }
 
 export const projectEnvUpdateCommand = defineCommand({
+  maturity: "preview",
+  outputSchema: outputSchemaFor("project env update"),
   args: {
     positionals: {
       assignment: positional.optionalString({
@@ -118,6 +122,7 @@ export const projectEnvUpdateCommand = defineCommand({
         input.filePath,
         input.assignments,
         verboseContext,
+        args.flags.project,
       );
       const result: EnvUpdateResult = {
         project: projectRef(verboseContext.project),
@@ -129,7 +134,17 @@ export const projectEnvUpdateCommand = defineCommand({
       };
       return ok(
         ctx.present(
-          { data: result },
+          {
+            data: result,
+            diagnostics: [
+              envDeprecationDiagnostic(
+                "update",
+                scope,
+                args.flags.project,
+                resolved.variableGroup,
+              ),
+            ],
+          },
           fileWritePresentations(
             {
               title: "Replacing environment variable values from file.",
@@ -193,6 +208,21 @@ export const projectEnvUpdateCommand = defineCommand({
         resolved.descriptor,
       ),
     };
-    return ok(ctx.present({ data: result }, singlePresentations(result)));
+    return ok(
+      ctx.present(
+        {
+          data: result,
+          diagnostics: [
+            envDeprecationDiagnostic(
+              "update",
+              scope,
+              args.flags.project,
+              resolved.variableGroup,
+            ),
+          ],
+        },
+        singlePresentations(result),
+      ),
+    );
   },
 });

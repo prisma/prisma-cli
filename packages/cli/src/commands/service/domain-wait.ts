@@ -9,6 +9,7 @@ import {
   cannotBecomeActive,
   waitsForUserDns,
 } from "../../lib/app/domain-guidance";
+import { outputSchemaFor } from "../../result-schemas";
 import { domainTargetArgs } from "./domain-shared";
 import {
   domainCommandError,
@@ -144,6 +145,8 @@ function domainReader(
 }
 
 export const serviceDomainWaitCommand = defineCommand({
+  maturity: "preview",
+  outputSchema: outputSchemaFor("service domain wait"),
   help: {
     summary: "Wait until a custom domain is active or failed",
     description:

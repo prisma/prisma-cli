@@ -1,5 +1,6 @@
 import { defineCommand, flag } from "@prisma/cli-engine";
 import { ok } from "@prisma/cli-engine/protocol";
+import { outputSchemaFor } from "../../result-schemas";
 import { projectRef } from "../../types/project";
 import { deployFailedError } from "./errors";
 import { versionListPresentations } from "./presentation";
@@ -14,6 +15,8 @@ import {
 } from "./target";
 
 export const serviceVersionListCommand = defineCommand({
+  maturity: "preview",
+  outputSchema: outputSchemaFor("service version list"),
   help: {
     summary: "List versions of the service",
     description:

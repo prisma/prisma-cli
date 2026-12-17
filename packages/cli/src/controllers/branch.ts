@@ -6,6 +6,7 @@ export interface RawBranchRecord {
   id: string;
   gitName: string;
   role: BranchRole;
+  variableGroup?: { id: string; name: string; class: string } | null;
 }
 
 export function sortBranches(branches: BranchSummary[]): BranchSummary[] {
@@ -38,5 +39,13 @@ export function toBranchSummary(branch: RawBranchRecord): BranchSummary {
     id: branch.id,
     name: branch.gitName,
     role: branch.role,
+    ...(branch.variableGroup
+      ? {
+          variableGroup: {
+            id: branch.variableGroup.id,
+            name: branch.variableGroup.name,
+          },
+        }
+      : {}),
   };
 }

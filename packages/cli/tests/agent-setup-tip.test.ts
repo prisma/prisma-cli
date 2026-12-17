@@ -79,6 +79,27 @@ describe("resolveAgentSetupTipCommand", () => {
     expect(mockedResolve).toHaveBeenCalled();
   });
 
+  it.each([
+    [{ CI: "true" }, false],
+    [{ GITHUB_ACTIONS: "true" }, false],
+    [{ CI: "false" }, true],
+  ])("in env %o reads the project: %s", async (env, reads) => {
+    mockedRead.mockClear();
+    mockedRead.mockResolvedValueOnce({
+      projectRoot: "/project",
+      checkDisabled: false,
+      packages: [],
+      skills: [],
+      orphans: [],
+      upToDate: true,
+    });
+
+    await expect(
+      resolveAgentSetupTipCommand({ ...tipContext("/project"), env }),
+    ).resolves.toBeNull();
+    expect(mockedRead.mock.calls.length > 0).toBe(reads);
+  });
+
   it("skips the orphan scan it never reads", async () => {
     mockedRead.mockResolvedValueOnce({
       projectRoot: "/project",

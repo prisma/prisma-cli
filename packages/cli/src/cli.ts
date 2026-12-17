@@ -44,6 +44,8 @@ import { postgresConnectionRotateCommand } from "./commands/postgres/connection-
 import { postgresCreateCommand } from "./commands/postgres/create";
 import { postgresDeleteCommand } from "./commands/postgres/delete";
 import { postgresListCommand } from "./commands/postgres/list";
+import { postgresPitrRestoreCommand } from "./commands/postgres/pitr-restore";
+import { postgresPitrShowCommand } from "./commands/postgres/pitr-show";
 import { postgresShowCommand } from "./commands/postgres/show";
 import { postgresUsageCommand } from "./commands/postgres/usage";
 import { projectCreateCommand } from "./commands/project/create";
@@ -57,6 +59,14 @@ import { projectListCommand } from "./commands/project/list";
 import { projectRenameCommand } from "./commands/project/rename";
 import { projectShowCommand } from "./commands/project/show";
 import { projectTransferCommand } from "./commands/project/transfer";
+import { projectVariableAddCommand } from "./commands/project/variable/add";
+import { projectVariableDeleteCommand } from "./commands/project/variable/delete";
+import { projectVariableGroupCreateCommand } from "./commands/project/variable/group-create";
+import { projectVariableGroupDeleteCommand } from "./commands/project/variable/group-delete";
+import { projectVariableGroupListCommand } from "./commands/project/variable/group-list";
+import { projectVariableGroupUpdateCommand } from "./commands/project/variable/group-update";
+import { projectVariableListCommand } from "./commands/project/variable/list";
+import { projectVariableUpdateCommand } from "./commands/project/variable/update";
 import { serviceCreateCommand } from "./commands/service/create";
 import { serviceDeleteCommand } from "./commands/service/delete";
 import { serviceDomainAddCommand } from "./commands/service/domain-add";
@@ -103,11 +113,21 @@ export const platformCommandFamily: CommandFamily = defineCommandFamily({
     projectEnvUpdate: projectEnvUpdateCommand,
     projectEnvList: projectEnvListCommand,
     projectEnvDelete: projectEnvDeleteCommand,
+    projectVariableAdd: projectVariableAddCommand,
+    projectVariableUpdate: projectVariableUpdateCommand,
+    projectVariableDelete: projectVariableDeleteCommand,
+    projectVariableList: projectVariableListCommand,
+    projectVariableGroupList: projectVariableGroupListCommand,
+    projectVariableGroupCreate: projectVariableGroupCreateCommand,
+    projectVariableGroupUpdate: projectVariableGroupUpdateCommand,
+    projectVariableGroupDelete: projectVariableGroupDeleteCommand,
     postgresList: postgresListCommand,
     postgresShow: postgresShowCommand,
     postgresCreate: postgresCreateCommand,
     postgresUsage: postgresUsageCommand,
     postgresBackupRestore: postgresBackupRestoreCommand,
+    postgresPitrShow: postgresPitrShowCommand,
+    postgresPitrRestore: postgresPitrRestoreCommand,
     postgresDelete: postgresDeleteCommand,
     postgresBackupList: postgresBackupListCommand,
     postgresConnectionList: postgresConnectionListCommand,
@@ -241,8 +261,8 @@ export const cliGroups: Readonly<
         brief: "Connect GitHub; every pushed branch deploys",
       },
       {
-        run: "project env add KEY=value --role preview",
-        brief: "Set env vars services get at deploy",
+        run: "project variable add KEY=value --group preview",
+        brief: "Set a variable services get at deploy",
       },
     ],
   },
@@ -252,11 +272,37 @@ export const cliGroups: Readonly<
     description:
       "Variables live in scopes: production, preview (shared by every preview branch), or a single branch's override. Values reach services when they deploy, and are write-only afterwards: list shows metadata, never values.",
   },
+  "project variable": {
+    brief:
+      "Manage a project's variables by group. Add, update, list, and delete values, and create custom groups",
+    description:
+      "A variable is a KEY=VALUE pair that services receive when they deploy. Values are write-only: list shows keys, never values. These commands manage branch variables: each belongs to one group, and each branch receives the variables of exactly one group, so a new branch gets its configuration without manual steps. A service can also have its own service variables, which win over branch variables for that service only; these commands do not set them. Every project has two built-in groups: production and preview. The production branch always receives production. A custom group has a rule that picks preview branches by exact name or by name prefix; a preview branch receives the custom group its rule picks, and preview only when no custom group picks it. Groups do not inherit from each other. Writes always target a group, never a single branch.",
+    workflow: [
+      {
+        run: "project variable add API_URL=https://api.example --group production",
+        brief: "Set a variable the production branch receives",
+      },
+      {
+        run: "project variable group create staging --equals staging",
+        brief: "Give the staging branch its own group",
+      },
+      {
+        run: "project variable list --branch staging",
+        brief: "Once the staging branch exists, see its group and keys",
+      },
+    ],
+  },
+  "project variable group": {
+    brief:
+      "Manage variable groups. List groups, and create, rename, change the rule of, or delete custom groups",
+    description:
+      "The built-in groups, production and preview, always exist and cannot be renamed, changed, or deleted. A project can add up to ten custom groups. Each custom group has one rule: --equals matches one branch name, --starts-with matches every branch whose name starts with a prefix. Custom groups apply only to preview branches: the production branch always receives production. A preview branch that a custom group matches receives that group's variables instead of the preview group's. When several groups match, an --equals rule wins over a --starts-with rule, and of two prefixes the longest wins.",
+  },
   postgres: {
     brief:
-      "Manage Prisma Postgres databases. CRUD, usage metrics, backups, and connection credentials",
+      "Manage Prisma Postgres databases. CRUD, usage metrics, backups, point-in-time restores, and connection credentials",
     description:
-      "Databases are branch-bound: each belongs to a Branch, the isolated environment for one Git branch of a project, so commands take --branch to target one. Name a database by its id (db_...), its name, or its address (@shop.db, @pr-42:shop.db). The address is the name the app gave it, such as shop.db; the part before ':' is the environment the app was deployed to: its branch, or production when left out. Connection URLs are secrets that print exactly once, at create or rotate; nothing shows them again. 'backup' restores platform-taken backups, and 'connection' manages per-consumer credentials.",
+      "Databases are branch-bound: each belongs to a Branch, the isolated environment for one Git branch of a project, so commands take --branch to target one. Name a database by its id (db_...), its name, or its address (@shop.db, @pr-42:shop.db). The address is the name the app gave it, such as shop.db; the part before ':' is the environment the app was deployed to: its branch, or production when left out. Connection URLs are secrets that print exactly once, at create or rotate; nothing shows them again. 'backup' restores platform-taken backups, 'pitr' restores a database as it was at a chosen time into a new database, and 'connection' manages per-consumer credentials.",
     workflow: [
       {
         run: "postgres create app-db",
@@ -274,9 +320,25 @@ export const cliGroups: Readonly<
   },
   "postgres backup": {
     brief:
-      "Inspect and restore database backups. The platform takes them automatically",
+      "Inspect and restore database backups, and see the point-in-time recovery window. The platform takes backups automatically",
     description:
-      "The platform takes backups automatically; there is no backup-create command. Restore replaces a database's current state with a backup's contents after exact confirmation of the database's id, or its address when you name it by one.",
+      "The platform takes backups automatically; there is no backup-create command. There are two ways to recover data. Point-in-time recovery, included in every plan, restores the data as of a chosen time into a new database and leaves the original unchanged; 'backup list' and 'postgres pitr show' show the window of times you can choose, and 'postgres pitr restore' runs the restore. Daily backups, on plans that keep them, restore in place: 'backup restore' replaces a database's current state with a backup's contents after exact confirmation of the database's id, or its address when you name it by one.",
+  },
+  "postgres pitr": {
+    brief:
+      "Restore a database, as it was at a chosen time, into a new database. Show the times you can choose, and restore",
+    description:
+      "Point-in-time recovery (PITR), included in every plan, creates a new database from a database's data as it was at a chosen time; the source database keeps running and does not change. The times you can choose form a window: 'show' prints its oldest and newest time, the newest about 10 minutes ago. The window opens once the platform has taken the database's first backup; some older databases do not support it. 'restore' creates the new database in the source's Branch and prints its connection URL exactly once.",
+    workflow: [
+      {
+        run: "postgres pitr show app-db",
+        brief: "Print the times the data can be restored to",
+      },
+      {
+        run: "postgres pitr restore app-db --to 2026-11-30T12:00:00Z --name app-db-restored",
+        brief: "Restore into a new database; its URL prints once",
+      },
+    ],
   },
   "postgres connection": {
     brief:
@@ -458,6 +520,14 @@ export const mountedCommands: Readonly<Record<string, AnyCommand>> = {
   "project env update": projectEnvUpdateCommand,
   "project env list": projectEnvListCommand,
   "project env delete": projectEnvDeleteCommand,
+  "project variable add": projectVariableAddCommand,
+  "project variable update": projectVariableUpdateCommand,
+  "project variable delete": projectVariableDeleteCommand,
+  "project variable list": projectVariableListCommand,
+  "project variable group list": projectVariableGroupListCommand,
+  "project variable group create": projectVariableGroupCreateCommand,
+  "project variable group update": projectVariableGroupUpdateCommand,
+  "project variable group delete": projectVariableGroupDeleteCommand,
   "postgres list": postgresListCommand,
   "postgres show": postgresShowCommand,
   "postgres create": postgresCreateCommand,
@@ -465,6 +535,8 @@ export const mountedCommands: Readonly<Record<string, AnyCommand>> = {
   "postgres delete": postgresDeleteCommand,
   "postgres backup list": postgresBackupListCommand,
   "postgres backup restore": postgresBackupRestoreCommand,
+  "postgres pitr show": postgresPitrShowCommand,
+  "postgres pitr restore": postgresPitrRestoreCommand,
   "postgres connection list": postgresConnectionListCommand,
   "postgres connection create": postgresConnectionCreateCommand,
   "postgres connection rotate": postgresConnectionRotateCommand,

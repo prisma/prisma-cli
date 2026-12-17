@@ -1,4 +1,5 @@
 /** The `branch list` command. */
+
 import {
   type Block,
   defineCommand,
@@ -11,22 +12,28 @@ import {
   sortBranches,
   toBranchSummary,
 } from "../../controllers/branch";
-import type { BranchListResult } from "../../types/branch";
+import { outputSchemaFor } from "../../result-schemas";
+import type { BranchListResult, BranchSummary } from "../../types/branch";
 import { resolvePinnedProject } from "../project/context";
 import { resolveActiveWorkspace } from "../resources-shared/workspace";
 
 const TITLE = "Listing branches for the resolved project.";
 
+/** What `branch list` prints under `--json`. */
+export interface BranchListJson {
+  context: { project: { id: string; name: string } };
+  items: BranchSummary[];
+  count: number;
+}
+
 function listPresentations(result: BranchListResult): Presentations {
   const rows = result.branches.map((branch) => [
     branch.name,
     branch.role,
-    // The env-map column repeats the role: a branch reads the variables
-    // of its role.
-    branch.role,
+    branch.variableGroup?.name ?? branch.role,
   ]);
   return {
-    json: () => ({
+    json: (): BranchListJson => ({
       context: {
         project: { id: result.projectId, name: result.projectName },
       },
@@ -51,7 +58,7 @@ function listPresentations(result: BranchListResult): Presentations {
         : [
             {
               kind: "table" as const,
-              columns: ["Name", "Role", "Env map"],
+              columns: ["Name", "Role", "Variable group"],
               rows,
             },
           ]),
@@ -61,6 +68,8 @@ function listPresentations(result: BranchListResult): Presentations {
 }
 
 export const branchListCommand = defineCommand({
+  maturity: "preview",
+  outputSchema: outputSchemaFor("branch list"),
   help: {
     summary: "List a project's Platform branches",
     description:

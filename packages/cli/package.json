@@ -1,6 +1,6 @@
 {
   "name": "@prisma/cli",
-  "version": "8.0.0-rc.43",
+  "version": "8.0.0-rc.44",
   "description": "Command-line interface for the Prisma Developer Platform.",
   "type": "module",
   "bin": {
@@ -8,6 +8,7 @@
   },
   "exports": {
     "./package.json": "./package.json",
+    "./cli/*": "./dist/cli/*",
     "./src/bin": "./src/bin.ts"
   },
   "files": [
@@ -39,7 +40,7 @@
   },
   "license": "Apache-2.0",
   "scripts": {
-    "build": "tsdown && node scripts/build-studio-assets.mjs",
+    "build": "tsdown && node scripts/build-studio-assets.mjs && tsx scripts/write-result-schemas.ts dist",
     "prepack": "pnpm run build",
     "check:grammar": "vitest run tests/mount-coverage.test.ts",
     "typecheck": "tsc --noEmit",
@@ -50,12 +51,12 @@
   },
   "dependencies": {
     "@manypkg/tools": "^2.1.2",
-    "@prisma/cli-engine": "workspace:0.11.0",
-    "@prisma/composer": "0.43.0",
-    "@prisma/composer-cli": "0.43.0",
-    "@prisma/composer-prisma-cloud": "0.43.0",
+    "@prisma/cli-engine": "workspace:0.12.2",
+    "@prisma/composer": "0.44.0",
+    "@prisma/composer-cli": "0.44.0",
+    "@prisma/composer-prisma-cloud": "0.44.0",
     "@prisma/compute-sdk": "0.53.0",
-    "@prisma/management-api-sdk": "1.110.0",
+    "@prisma/management-api-sdk": "1.119.0",
     "@prisma/orm-family-sql": "8.0.0-rc.28",
     "@prisma/orm-framework": "8.0.0-rc.28",
     "@prisma/orm-postgres": "8.0.0-rc.28",
@@ -71,17 +72,18 @@
     "postgres": "3.4.8"
   },
   "devDependencies": {
-    "ajv": "8.20.0",
     "@prisma/credentials-store": "^7.8.0",
     "@prisma/studio-core": "0.38.0",
-    "@repo/cli-conformance": "workspace:8.0.0-rc.43",
-    "@repo/cli-telemetry": "workspace:8.0.0-rc.43",
-    "@repo/tsconfig": "workspace:8.0.0-rc.43",
-    "@types/node": "^22.19.19",
+    "@repo/cli-conformance": "workspace:8.0.0-rc.44",
+    "@repo/cli-telemetry": "workspace:8.0.0-rc.44",
+    "@repo/tsconfig": "workspace:8.0.0-rc.44",
     "@types/cross-spawn": "^6.0.6",
+    "@types/node": "^22.19.19",
+    "ajv": "8.20.0",
     "esbuild": "0.28.2",
     "react": "19.2.3",
     "react-dom": "19.2.3",
+    "ts-json-schema-generator": "2.10.0",
     "tsdown": "^0.21.10",
     "tsx": "^4.22.4",
     "typescript": "^6.0.3",

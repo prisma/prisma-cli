@@ -18,8 +18,14 @@ import { type ApiErrorBody, apiErrorDetail } from "../management-api-error";
 export interface DatabaseCreateInput {
   projectId: string;
   name: string;
+  /** The Branch's git name. The API creates the Branch when it does not
+   *  exist. */
   branchName?: string;
+  /** The id of a Branch that exists. Used in place of `branchName`. */
+  branchId?: string;
   region?: string;
+  /** Creates the database from another one's data at a time, instead of empty. */
+  pointInTime?: { databaseId: string; targetTime: string };
   signal?: AbortSignal;
 }
 
@@ -37,11 +43,13 @@ export interface DatabaseCreateRecord {
   database: DatabaseSummary;
   connection: DatabaseConnectionSummary;
   connectionString: string;
+  directConnectionString?: string;
 }
 
 export interface DatabaseConnectionCreateRecord {
   connection: DatabaseConnectionSummary;
   connectionString: string;
+  directConnectionString?: string;
 }
 
 export interface DatabaseUsageRecord {
@@ -64,6 +72,17 @@ export interface DatabaseBackupListRecord {
   hasMore: boolean;
 }
 
+/**
+ * Point-in-time recovery: the times a database's data can be restored
+ * to, into a new database. `availableOnPlan` is null when the API did not
+ * say; `window` is null until the first backup completes, when the database
+ * does not support it, or when the plan has no point-in-time recovery.
+ */
+export interface DatabasePitrRecord {
+  availableOnPlan: boolean | null;
+  window: { oldest: string; newest: string } | null;
+}
+
 export interface DatabaseRestoreInput {
   targetDatabaseId: string;
   sourceDatabaseId: string;
@@ -76,6 +95,7 @@ export interface DatabaseConnectionRotateRecord {
   connection: DatabaseConnectionSummary;
   database: { id: string; name: string } | null;
   connectionString: string;
+  directConnectionString?: string;
 }
 
 export interface DatabaseProvider {
@@ -122,6 +142,10 @@ export interface DatabaseProvider {
       signal?: AbortSignal;
     },
   ): Promise<DatabaseBackupListRecord>;
+  getPitrWindow(
+    databaseId: string,
+    options?: { signal?: AbortSignal },
+  ): Promise<DatabasePitrRecord>;
   restoreDatabase(options: DatabaseRestoreInput): Promise<DatabaseSummary>;
   rotateConnection(
     connectionId: string,
@@ -187,6 +211,13 @@ interface RawDatabaseBackupListBody {
   pagination?: { hasMore?: boolean | null } | null;
 }
 
+interface RawDatabasePitrBody {
+  data?: {
+    window?: { oldest?: string | null; newest?: string | null } | null;
+  } | null;
+  meta?: { availableOnPlan?: boolean | null } | null;
+}
+
 interface RawDatabaseRecord {
   id: string;
   name: string;
@@ -212,6 +243,16 @@ function userChoice(label: string): NextAction {
 
 function runCommand(command: string): NextAction {
   return { kind: "run-command", label: command, command };
+}
+
+/** The Branch a new database goes on: by id, or by git name. Without
+ *  either, the API uses the project's default Branch. */
+function createBranchField(
+  options: DatabaseCreateInput,
+): { branchId: string } | { branchGitName: string } | Record<string, never> {
+  if (options.branchId) return { branchId: options.branchId };
+  if (options.branchName) return { branchGitName: options.branchName };
+  return {};
 }
 
 export function createManagementDatabaseProvider(
@@ -311,8 +352,10 @@ export function createManagementDatabaseProvider(
         body: {
           projectId: options.projectId,
           name: options.name,
-          source: { type: "empty" },
-          ...(options.branchName ? { branchGitName: options.branchName } : {}),
+          source: options.pointInTime
+            ? { type: "pitr", ...options.pointInTime }
+            : { type: "empty" },
+          ...createBranchField(options),
           ...(options.region ? { region: options.region } : {}),
         } as never,
         signal: options.signal,
@@ -467,6 +510,26 @@ export function createManagementDatabaseProvider(
       }
 
       return normalizeBackupList(result.data as RawDatabaseBackupListBody);
+    },
+
+    async getPitrWindow(databaseId, options) {
+      const result = await client.GET(
+        "/v1/databases/{databaseId}/backups/pitr",
+        {
+          params: { path: { databaseId } },
+          signal: options?.signal,
+        },
+      );
+      if (result.error || !result.data) {
+        throw await toDatabaseApiError(
+          "Failed to read the point-in-time recovery window",
+          result.response,
+          result.error,
+          options?.signal,
+        );
+      }
+
+      return normalizePitrWindow(result.data as RawDatabasePitrBody);
     },
 
     async restoreDatabase(options) {
@@ -625,6 +688,10 @@ export function normalizeCreatedConnection(
   return {
     connection: normalizeConnection(connection, fallbackDatabaseId),
     connectionString,
+    directConnectionString: extractDirectConnectionString(
+      connection,
+      connectionString,
+    ),
   };
 }
 
@@ -664,6 +731,18 @@ function extractConnectionString(
     connection.endpoints?.accelerate?.connectionString ??
     null
   );
+}
+
+/** Only beside a pooled URL: the card calls the other URL the pooled one. */
+function extractDirectConnectionString(
+  connection: RawDatabaseConnectionRecord,
+  connectionString: string,
+): string | undefined {
+  const direct = connection.endpoints?.direct?.connectionString;
+  const pooled = connection.endpoints?.pooled?.connectionString;
+  return pooled === connectionString && direct && direct !== pooled
+    ? direct
+    : undefined;
 }
 
 /** Absence is carried, not filled in. A `0` here reached the card, the
@@ -712,6 +791,22 @@ export function normalizeBackupList(
   };
 }
 
+export function normalizePitrWindow(
+  body: RawDatabasePitrBody,
+): DatabasePitrRecord {
+  const window = body.data?.window;
+  return {
+    availableOnPlan:
+      typeof body.meta?.availableOnPlan === "boolean"
+        ? body.meta.availableOnPlan
+        : null,
+    window:
+      window?.oldest && window.newest
+        ? { oldest: window.oldest, newest: window.newest }
+        : null,
+  };
+}
+
 export function normalizeRotatedConnection(
   connection: RawDatabaseConnectionRecord,
 ): DatabaseConnectionRotateRecord {
@@ -743,6 +838,10 @@ export function normalizeRotatedConnection(
     ),
     database,
     connectionString,
+    directConnectionString: extractDirectConnectionString(
+      connection,
+      connectionString,
+    ),
   };
 }
 

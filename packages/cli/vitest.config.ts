@@ -21,5 +21,9 @@ export default defineConfig({
     env: {
       PRISMA_DISABLE_TELEMETRY: "1",
     },
+    // Fails a full run when a result command's printed result is never
+    // validated by printedResult.
+    reporters: ["default", "./tests/helpers/printed-result-coverage.ts"],
+    globalSetup: ["./tests/helpers/closed-result-schemas.setup.ts"],
   },
 });

@@ -1,5 +1,6 @@
 import { defineCommand, positional } from "@prisma/cli-engine";
 import { ok } from "@prisma/cli-engine/protocol";
+import { outputSchemaFor } from "../../result-schemas";
 import {
   deployFailedError,
   runCommandAction,
@@ -10,6 +11,8 @@ import type { ServiceVersionDeleteResult } from "./results";
 import { resolveVersionSubject, toServiceSummary } from "./target";
 
 export const serviceVersionDeleteCommand = defineCommand({
+  maturity: "preview",
+  outputSchema: outputSchemaFor("service version delete"),
   help: {
     summary: "Delete a service version and the artifact it holds",
     description:

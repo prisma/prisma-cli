@@ -119,7 +119,7 @@ Every command prints data lines, prints a document (below), or prints nothing wi
 
 ### Documents
 
-A document is text in a format of its own, which the command writes exactly as it is, with no escaping. A command that prints one declares `printsDocument` in its definition. Its lines are strings; a line of fields from such a command is an engine error (`CLI.INTERNAL_ERROR`). Examples:
+A document is text in a format of its own, which the command writes exactly as it is, with no escaping. A command that prints one declares `printsDocument` in its definition; a command that prints one only when a flag is given, such as `migration graph --dot`, declares it on that flag. Its lines are strings; a line of fields from such a command is an engine error (`CLI.INTERNAL_ERROR`). Examples:
 
 - `contract print` prints the contract.
 - `build logs` prints the build's log lines.
@@ -335,6 +335,7 @@ Rules:
 - `--quiet` suppresses successful human stderr output and still writes the raw secret to stdout
 - list and show commands must never print or return secret values
 - in `--json`, include the secret exactly once in the result object
+- when one credential comes as two URLs, such as a Prisma Postgres connection's pooled and direct URLs, stdout gets the one an app connects with, and the card and `--json` show both, each once
 
 ### Shared Patterns
 
@@ -714,7 +715,7 @@ The engine ships its JSON Schemas (draft 2020-12) as files, so a reader in any l
 - `@prisma/cli-engine/schemas/diagnostic.schema.json`: one diagnostic
 - `@prisma/cli-engine/schemas/command-list.schema.json`: the `result` of `--help --json`
 
-The same four documents are exported as values from `@prisma/cli-engine/schemas` (`envelopeSchema`, `streamEventSchema`, `diagnosticSchema`, `commandListSchema`). They accept fields they do not declare, because a later 8.x release may add one, and accept any value in the open sets: a diagnostic's `code`, a next action's `kind`, and an event's `kind`. Each command's own result schema is a JSON Schema file that the package owning the command exports, such as `@prisma/orm-toolchain/cli/orm-init-output.schema.json`, and the command list names it in `outputSchema`.
+The same four documents are exported as values from `@prisma/cli-engine/schemas` (`envelopeSchema`, `streamEventSchema`, `diagnosticSchema`, `commandListSchema`). They accept fields they do not declare, because a later 8.x release may add one, and accept any value in the open sets: a diagnostic's `code`, a next action's `kind`, and an event's `kind`. Each command's own result schema is a JSON Schema file that the package owning the command exports, such as `@prisma/orm-toolchain/cli/orm-init-output.schema.json`, and the command list names it in `outputSchema`. This repository's commands publish theirs from both `prisma` and `@prisma/cli`, and each package's `outputSchema` names its own copy, because an install of one holds no other: `prisma/cli/project-list-output.schema.json` from `prisma`, `@prisma/cli/cli/project-list-output.schema.json` from `@prisma/cli` (the `prisma-cli` binary). Each is generated at build from the command's named result type, so it cannot drift from the code: every field's doc comment becomes its description, a field holding platform text for people says it is not promised, a set of values the Management API owns is a plain string, and objects accept fields a later release adds. The unit tests check each command's real `--json` output against a closed copy of its schema, so a field the type does not declare fails, and fail when a schema uses a field name that is not in the first column of the "Command results" tables in [output names](../reference/output-names.md). They cannot tell whether a listed name is used for the concept the list gives it; that stays a job for review. `deploy` (Composer's result), the session commands `studio` and `service logs` (whose result is `{}`), and the engine's `telemetry` commands publish none.
 
 ## Data Conventions
 

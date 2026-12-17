@@ -2,6 +2,7 @@ import { defineCommand } from "@prisma/cli-engine";
 import { notOk, ok } from "@prisma/cli-engine/protocol";
 import { readMemberLeftovers } from "../../lib/skills/member-leftovers";
 import { readSkillsStatus } from "../../lib/skills/status";
+import { outputSchemaFor } from "../../result-schemas";
 import {
   anchoredSkills,
   skillsConfigSection,
@@ -13,6 +14,7 @@ import type { SkillsListResult } from "./results";
 import { packageReports, versionConflictDiagnostics } from "./sync";
 
 export const skillsListCommand = defineCommand({
+  outputSchema: outputSchemaFor("skills list"),
   help: {
     summary: "Show which Prisma agent skills are installed in this project",
     description:

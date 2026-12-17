@@ -1,5 +1,6 @@
 /** The `auth workspace use` command: it SELECTS among the sessions you
  *  have — it never creates one, and never opens a browser. */
+
 import {
   type CredentialManager,
   defineCommand,
@@ -12,6 +13,7 @@ import { CliStructuredError, ok } from "@prisma/cli-engine/protocol";
 import { sessionsForDisplay } from "../../auth/credential-manager";
 import { environmentCredentialInForce } from "../../auth/service-token";
 import { CLI_NAME } from "../../cli-name";
+import { outputSchemaFor } from "../../result-schemas";
 import { ENVIRONMENT_CREDENTIAL_NOTICE } from "./credential-card";
 import {
   requireSession,
@@ -24,6 +26,9 @@ import {
   sessionUserLabel,
   sessionWorkspace,
 } from "./session-ref";
+
+/** What the command prints under `--json`. */
+export type WorkspaceUseJson = WorkspaceUseResult;
 
 export interface WorkspaceUseResult {
   /** `name` is `null` when unknown: create-prisma reads it as a required
@@ -67,7 +72,7 @@ function usePresentations(
     ...(user === undefined ? [] : [{ label: "user", value: user }]),
   ];
   return {
-    json: () => result,
+    json: (): WorkspaceUseJson => result,
     human: () => [
       {
         kind: "summary",
@@ -107,6 +112,7 @@ function usePresentations(
 }
 
 export const authWorkspaceUseCommand = defineCommand({
+  outputSchema: outputSchemaFor("auth workspace use"),
   managesCredentials: true,
   args: {
     positionals: {

@@ -8,6 +8,7 @@ import {
 } from "@prisma/cli-engine";
 import { CliStructuredError, ok } from "@prisma/cli-engine/protocol";
 import { serializeBucketKeyCreate } from "../../presenters/bucket";
+import { outputSchemaFor } from "../../result-schemas";
 import type { BucketKeyCreateResult } from "../../types/bucket";
 import {
   bucketPositional,
@@ -78,6 +79,7 @@ function createPresentations(result: BucketKeyCreateResult): Presentations {
 }
 
 export const bucketKeyCreateCommand = defineCommand({
+  outputSchema: outputSchemaFor("bucket key create"),
   printsDocument: true,
   args: {
     positionals: { bucketId: bucketPositional },

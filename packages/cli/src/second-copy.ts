@@ -403,13 +403,15 @@ function nextActions(
       return [
         {
           kind: "user-choice",
-          label: `Install ${CLI_NAME} in the project, then run the project's own ${CLI_NAME} from the project's directory. If that one is refused too, its error names the versions to change.`,
+          label: `Install ${CLI_NAME} in the project, with the same kind of version range (^, ~ or an exact version) as the project's database package, such as @prisma/orm-postgres, so that the two move together. Then run the project's own ${CLI_NAME} from the project's directory. If that one is refused too, its error names the versions to change.`,
         },
       ];
     case "align-versions":
       return alignActions(recovery);
   }
 }
+
+const COMPOSER_PACKAGE = "@prisma/composer";
 
 function alignActions(recovery: {
   readonly prisma: "running" | "project";
@@ -440,7 +442,13 @@ function alignActions(recovery: {
   return [
     {
       kind: "user-choice",
-      label: `Change the project's ${toCli}, the ${differing.length === 1 ? "version" : "versions"} ${whose} uses, then run the command again.`,
+      label: differing.some((copy) => copy.name === COMPOSER_PACKAGE)
+        ? `Update ${CLI_NAME} and Composer together. In package.json, list ${COMPOSER_PACKAGE} and ${CLI_NAME} at exact versions, choosing a ${CLI_NAME} release whose dependencies name that ${COMPOSER_PACKAGE} version (npm view ${CLI_NAME}@<version> dependencies shows them), and any Prisma ORM packages the project lists at the exact version that ${COMPOSER_PACKAGE} release names. Then install.`
+        : `Update ${CLI_NAME} and the project's Prisma packages together. In package.json, give the ${CLI_NAME} line the same kind of version range as the line for the project's database package, such as @prisma/orm-postgres: the same ^ or ~, or an exact version if that line has one. Then update them together, so that both move to releases that match. If the lines are exact versions, change both by hand to the same release.`,
+    },
+    {
+      kind: "user-choice",
+      label: `Or change the project's ${toCli}, the ${differing.length === 1 ? "version" : "versions"} ${whose} uses, then run the command again.`,
     },
     {
       kind: "user-choice",

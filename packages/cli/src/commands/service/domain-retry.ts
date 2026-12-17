@@ -1,6 +1,7 @@
 import { defineCommand } from "@prisma/cli-engine";
 import { ok } from "@prisma/cli-engine/protocol";
 import { DomainApiError } from "../../lib/app/app-provider";
+import { outputSchemaFor } from "../../result-schemas";
 import { domainTargetArgs } from "./domain-shared";
 import { domainCommandError, domainRetryRateLimitedError } from "./errors";
 import { domainRetryPresentations } from "./presentation";
@@ -13,6 +14,8 @@ import {
 } from "./target";
 
 export const serviceDomainRetryCommand = defineCommand({
+  maturity: "preview",
+  outputSchema: outputSchemaFor("service domain retry"),
   help: {
     summary: "Check a custom domain's DNS again and retry a failed certificate",
     description:

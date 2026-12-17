@@ -6,7 +6,7 @@ import {
   credentialsRequiredError,
   type ManagementApiClient,
 } from "@prisma/cli-engine";
-import type { CliStructuredError } from "@prisma/cli-engine/protocol";
+import { CliStructuredError } from "@prisma/cli-engine/protocol";
 import { createTestCli, mintTestJwt } from "@prisma/cli-engine/testing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -19,6 +19,7 @@ import { projectDeleteCommand } from "../src/commands/project/delete";
 import { projectEnvAddCommand } from "../src/commands/project/env-add";
 import { projectEnvDeleteCommand } from "../src/commands/project/env-delete";
 import { projectEnvListCommand } from "../src/commands/project/env-list";
+import { envDeprecationDiagnostic } from "../src/commands/project/env-shared";
 import { projectEnvUpdateCommand } from "../src/commands/project/env-update";
 import { projectLinkCommand } from "../src/commands/project/link";
 import { projectListCommand } from "../src/commands/project/list";
@@ -1128,7 +1129,10 @@ describe("prisma project workspace requirement", () => {
   // same failure: the run is authenticated but has no workspace.
   it.each([
     ["no credential", null],
-    ["a credential naming no workspace", { workspaceId: undefined }],
+    [
+      "a stored credential naming no workspace",
+      { workspaceId: undefined, origin: { source: "stored" } },
+    ],
   ])("reports the ported workspace-required usage error with %s", async (_name, credential) => {
     let error: CliStructuredError | undefined;
     try {
@@ -1156,6 +1160,60 @@ describe("prisma project workspace requirement", () => {
       ],
     });
   });
+
+  const environmentCredential = {
+    workspaceId: undefined,
+    origin: { source: "environment" },
+  };
+
+  it("asks the API about a PRISMA_SERVICE_TOKEN that names no workspace, and reports the API's rejection", async () => {
+    const rejected = new CliStructuredError(
+      "AUTH.SERVICE_TOKEN_REJECTED",
+      "The management API rejected the service token from PRISMA_SERVICE_TOKEN.",
+    );
+    const paths: string[] = [];
+    const api = {
+      GET: async (path: string) => {
+        paths.push(path);
+        throw rejected;
+      },
+    };
+
+    await expect(
+      resolveActiveWorkspace({
+        activeCredential: async () => environmentCredential,
+        api,
+        signal: new AbortController().signal,
+      } as never),
+    ).rejects.toBe(rejected);
+    expect(paths).toEqual(["/v1/me"]);
+  });
+
+  it("tells the user to replace or unset a PRISMA_SERVICE_TOKEN the API accepts but that names no workspace", async () => {
+    let error: CliStructuredError | undefined;
+    try {
+      await resolveActiveWorkspace({
+        activeCredential: async () => environmentCredential,
+        api: { GET: async () => ({ data: { data: {} } }) },
+        signal: new AbortController().signal,
+      } as never);
+    } catch (thrown) {
+      error = thrown as CliStructuredError;
+    }
+
+    expect(error?.toEnvelope()).toMatchObject({
+      code: "AUTH.USAGE_ERROR",
+      why: "PRISMA_SERVICE_TOKEN holds a token that names no workspace, and it overrides your stored sessions.",
+      nextActions: [
+        {
+          kind: "user-choice",
+          label:
+            "Set PRISMA_SERVICE_TOKEN to a service token for your workspace, or unset it to use your stored sessions.",
+        },
+      ],
+    });
+    expect(JSON.stringify(error?.toEnvelope())).not.toContain("auth login");
+  });
 });
 
 interface EnvRow {
@@ -1172,6 +1230,7 @@ interface BranchRow {
   gitName: string;
   role: "production" | "preview";
   isDefault: boolean;
+  variableGroup?: { id: string; name: string; class: string };
 }
 
 function envRow(overrides: Partial<EnvRow> = {}): EnvRow {
@@ -1378,6 +1437,9 @@ describe("prisma project env add", () => {
           'Variable "DATABASE_URL" does not exist in preview. It will only exist on branch:feature/foo.',
         nextActions: [],
       },
+      expect.objectContaining({
+        code: "PROJECT.ENV_OVERRIDE_SOON_DEPRECATED",
+      }),
     ]);
   });
 
@@ -1621,6 +1683,45 @@ describe("prisma project env add", () => {
               "prisma project env add --file <remaining.env> --role preview",
             command:
               "prisma project env add --file <remaining.env> --role preview",
+          },
+        ],
+      },
+    });
+  });
+
+  it("repeats --project in the steps after a failed file import", async () => {
+    const cwd = await pinnedCwd();
+    await writeFile(path.join(cwd, ".env"), "A=1\nB=2\n", "utf8");
+    const result = await makeCli(envClient({ failWriteFor: "B" })).run(
+      [
+        "project",
+        "env",
+        "add",
+        "--file",
+        ".env",
+        "--role",
+        "preview",
+        "--project",
+        "proj_1",
+        "--json",
+      ],
+      { cwd },
+    );
+
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      error: {
+        code: "PROJECT.ENV_FILE_APPLY_FAILED",
+        nextActions: [
+          { kind: "user-choice" },
+          {
+            kind: "run-command",
+            command: "prisma project env list --role preview --project proj_1",
+          },
+          {
+            kind: "run-command",
+            command:
+              "prisma project env add --file <remaining.env> --role preview --project proj_1",
           },
         ],
       },
@@ -2325,6 +2426,197 @@ describe("prisma project env list", () => {
       error: { code: "CLI.CREDENTIALS_REQUIRED" },
     });
   });
+
+  it("--branch: the branch-override row wins over the preview row", async () => {
+    const client = envClient({
+      branches: [
+        {
+          id: "br_feature",
+          gitName: "feature/foo",
+          role: "preview",
+          isDefault: false,
+        },
+      ],
+      variables: [
+        envRow({
+          id: "env_prev",
+          key: "STRIPE_KEY",
+          class: "preview",
+          branchId: null,
+        }),
+        envRow({
+          id: "env_ovr",
+          key: "STRIPE_KEY",
+          class: "preview",
+          branchId: "br_feature",
+        }),
+      ],
+    });
+
+    const stdoutResult = await makeCli(client).run(
+      ["project", "env", "list", "--branch", "feature/foo"],
+      { cwd: await pinnedCwd(), isTty: { stdout: true } },
+    );
+    expect(stdoutResult.exitCode).toBe(0);
+    expect(stdoutResult.presented?.presentation.stdout).toEqual([
+      "STRIPE_KEY\tenv_ovr\t",
+    ]);
+
+    const jsonResult = await makeCli(client).run(
+      ["project", "env", "list", "--branch", "feature/foo", "--json"],
+      { cwd: await pinnedCwd() },
+    );
+    expect(jsonResult.exitCode).toBe(0);
+    expect(jsonResult.envelope).toMatchObject({
+      ok: true,
+      result: {
+        context: {
+          scope: {
+            kind: "branch",
+            branch: { id: "br_feature", name: "feature/foo" },
+          },
+        },
+        items: [
+          { id: "env_ovr", key: "STRIPE_KEY", source: "branch:feature/foo" },
+        ],
+      },
+    });
+  });
+
+  it("shows an override with source branch:<name>", async () => {
+    const result = await makeCli(
+      envClient({
+        branches: [
+          {
+            id: "br_staging",
+            gitName: "staging",
+            role: "preview",
+            isDefault: false,
+          },
+        ],
+        variables: [
+          envRow({
+            id: "env_ovr",
+            key: "API_URL",
+            class: "preview",
+            branchId: "br_staging",
+          }),
+        ],
+      }),
+    ).run(["project", "env", "list", "--branch", "staging", "--json"], {
+      cwd: await pinnedCwd(),
+    });
+
+    expect(result.exitCode).toBe(0);
+    const envelope = result.envelope;
+    expect(envelope).toMatchObject({
+      ok: true,
+      result: {
+        items: [
+          {
+            id: "env_ovr",
+            key: "API_URL",
+            source: "branch:staging",
+            scope: {
+              kind: "branch",
+              branch: { id: "br_staging", name: "staging" },
+            },
+          },
+        ],
+      },
+    });
+  });
+
+  it("finds an override's id on the second page", async () => {
+    const client = envClient({
+      branches: [
+        {
+          id: "br_staging",
+          gitName: "staging",
+          role: "preview",
+          isDefault: false,
+        },
+      ],
+    });
+    const firstGet = client.GET;
+    client.GET = (async (
+      path: string,
+      init: { params: { query: Record<string, string> } },
+    ) => {
+      if (path !== "/v1/environment-variables") {
+        return firstGet(path as never, init as never);
+      }
+      return init.params.query.cursor === "page2"
+        ? {
+            data: {
+              data: [
+                envRow({
+                  id: "env_ovr",
+                  key: "API_URL",
+                  class: "preview",
+                  branchId: "br_staging",
+                }),
+              ],
+              pagination: { hasMore: false, nextCursor: null },
+            },
+          }
+        : {
+            data: {
+              data: [],
+              pagination: { hasMore: true, nextCursor: "page2" },
+            },
+          };
+    }) as never;
+
+    const result = await makeCli(client).run(
+      ["project", "env", "list", "--branch", "staging", "--json"],
+      { cwd: await pinnedCwd() },
+    );
+
+    expect(result.envelope).toMatchObject({
+      result: { items: [{ id: "env_ovr", source: "branch:staging" }] },
+    });
+  });
+
+  it("--branch shows the preview row when the branch has no override", async () => {
+    const result = await makeCli(
+      envClient({
+        branches: [
+          {
+            id: "br_feature",
+            gitName: "feature/foo",
+            role: "preview",
+            isDefault: false,
+          },
+        ],
+        variables: [
+          envRow({
+            id: "env_prev",
+            key: "STRIPE_KEY",
+            class: "preview",
+            branchId: null,
+          }),
+        ],
+      }),
+    ).run(["project", "env", "list", "--branch", "feature/foo", "--json"], {
+      cwd: await pinnedCwd(),
+    });
+
+    expect(result.exitCode).toBe(0);
+    const envelope = result.envelope;
+    expect(envelope).toMatchObject({
+      ok: true,
+      result: {
+        context: {
+          scope: {
+            kind: "branch",
+            branch: { id: "br_feature", name: "feature/foo" },
+          },
+        },
+        items: [{ id: "env_prev", key: "STRIPE_KEY", source: "preview" }],
+      },
+    });
+  });
 });
 
 describe("prisma project env delete", () => {
@@ -2332,10 +2624,19 @@ describe("prisma project env delete", () => {
     const writes: unknown[] = [];
     const result = await makeCli(
       envClient({ writes, variables: [envRow()] }),
-    ).run(["project", "env", "delete", "STRIPE_KEY", "--role", "production"], {
-      cwd: await pinnedCwd(),
-      isTty: { stdout: true },
-    });
+    ).run(
+      [
+        "project",
+        "env",
+        "delete",
+        "STRIPE_KEY",
+        "--role",
+        "production",
+        "--confirm",
+        "STRIPE_KEY",
+      ],
+      { cwd: await pinnedCwd(), isTty: { stdout: true } },
+    );
 
     expect(result.exitCode).toBe(0);
     expect(writes).toEqual([{ deleted: "env_1" }]);
@@ -2348,7 +2649,7 @@ describe("prisma project env delete", () => {
       {
         kind: "fields",
         rows: [
-          { label: "project", value: "proj_1" },
+          { label: "project", value: "Billing" },
           { label: "scope", value: "production" },
           { label: "key", value: "STRIPE_KEY" },
         ],
@@ -2380,7 +2681,7 @@ describe("prisma project env delete", () => {
           {
             kind: "user-choice",
             label:
-              "Run prisma project env list with the same scope to see the available variables.",
+              "List the variables in the same scope with the command below.",
           },
           {
             kind: "run-command",
@@ -2389,6 +2690,86 @@ describe("prisma project env delete", () => {
         ],
       },
     });
+  });
+
+  it("repeats --project in the list step for a key that is not in the scope", async () => {
+    const result = await makeCli(envClient()).run(
+      [
+        "project",
+        "env",
+        "delete",
+        "STRIPE_KEY",
+        "--role",
+        "production",
+        "--project",
+        "proj_1",
+        "--json",
+      ],
+      { cwd: await pinnedCwd() },
+    );
+
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      error: {
+        code: "PROJECT.ENV_VARIABLE_NOT_FOUND",
+        nextActions: [
+          { kind: "user-choice" },
+          {
+            kind: "run-command",
+            command:
+              "prisma project env list --role production --project proj_1",
+          },
+        ],
+      },
+    });
+  });
+
+  it("refuses to delete without consent in a non-interactive run", async () => {
+    const writes: unknown[] = [];
+    const result = await makeCli(
+      envClient({ writes, variables: [envRow()] }),
+    ).run(
+      [
+        "project",
+        "env",
+        "delete",
+        "STRIPE_KEY",
+        "--role",
+        "production",
+        "--json",
+      ],
+      { cwd: await pinnedCwd() },
+    );
+
+    expect(result.exitCode).toBe(2);
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      error: { code: "CLI.CONSENT_REQUIRED" },
+    });
+    expect(writes).toEqual([]);
+  });
+
+  it("refuses a --confirm that names another key", async () => {
+    const writes: unknown[] = [];
+    const result = await makeCli(
+      envClient({ writes, variables: [envRow()] }),
+    ).run(
+      [
+        "project",
+        "env",
+        "delete",
+        "STRIPE_KEY",
+        "--role",
+        "production",
+        "--confirm",
+        "STRIPE_KEYS",
+        "--json",
+      ],
+      { cwd: await pinnedCwd() },
+    );
+
+    expect(result.exitCode).toBe(2);
+    expect(writes).toEqual([]);
   });
 
   it("returns the stripped result in json mode", async () => {
@@ -2400,6 +2781,8 @@ describe("prisma project env delete", () => {
         "STRIPE_KEY",
         "--role",
         "production",
+        "--confirm",
+        "STRIPE_KEY",
         "--json",
       ],
       { cwd: await pinnedCwd() },
@@ -2459,7 +2842,16 @@ describe("prisma project env delete", () => {
         ],
       }),
     ).run(
-      ["project", "env", "delete", "STRIPE_KEY", "--branch", "feature/foo"],
+      [
+        "project",
+        "env",
+        "delete",
+        "STRIPE_KEY",
+        "--branch",
+        "feature/foo",
+        "--confirm",
+        "STRIPE_KEY",
+      ],
       { cwd: await pinnedCwd() },
     );
 
@@ -2507,6 +2899,232 @@ describe("prisma project env delete", () => {
         code: "PROJECT.USAGE_ERROR",
         summary: "prisma project env delete requires --role or --branch",
       },
+    });
+  });
+});
+
+describe("prisma project env deprecation warnings", () => {
+  const featureBranch = {
+    id: "br_feature",
+    gitName: "feature/foo",
+    role: "preview" as const,
+    isDefault: false,
+  };
+  const override = envRow({
+    id: "env_br",
+    class: "preview",
+    branchId: "br_feature",
+  });
+
+  it.each([
+    {
+      command: "add",
+      args: ["STRIPE_KEY=sk_test", "--role", "production"],
+      variables: [],
+      replacement: "prisma project variable add --group production",
+    },
+    {
+      command: "update",
+      args: ["STRIPE_KEY=sk_new", "--role", "production"],
+      variables: [envRow()],
+      replacement: "prisma project variable update --group production",
+    },
+    {
+      command: "delete",
+      args: ["STRIPE_KEY", "--role", "production", "--confirm", "STRIPE_KEY"],
+      variables: [envRow()],
+      replacement: "prisma project variable delete --group production",
+    },
+    {
+      command: "list",
+      args: ["--role", "production"],
+      variables: [envRow()],
+      replacement: "prisma project variable list --group production",
+    },
+    {
+      command: "list",
+      args: [],
+      variables: [envRow()],
+      replacement: "prisma project variable list",
+    },
+  ])("project env $command $args warns that it will soon be deprecated and names its replacement", async ({
+    command,
+    args,
+    variables,
+    replacement,
+  }) => {
+    const result = await makeCli(envClient({ variables })).run(
+      ["project", "env", command, ...args],
+      { cwd: await pinnedCwd() },
+    );
+
+    expect(result.exitCode).toBe(0);
+    expect(result.presented?.diagnostics).toEqual([
+      {
+        code: "PROJECT.ENV_SOON_DEPRECATED",
+        severity: "warn",
+        summary: `\`prisma project env\` will soon be deprecated. Use \`${replacement}\` instead.`,
+        nextActions: [
+          {
+            kind: "run-command",
+            label: `prisma project variable ${command} --help`,
+            command: `prisma project variable ${command} --help`,
+          },
+        ],
+      },
+    ]);
+  });
+
+  it.each([
+    {
+      command: "add",
+      args: ["STRIPE_KEY=sk_branch", "--branch", "feature/foo"],
+      variables: [envRow({ id: "env_prev", class: "preview" })],
+    },
+    {
+      command: "update",
+      args: ["STRIPE_KEY=sk_new", "--branch", "feature/foo"],
+      variables: [override],
+    },
+    {
+      command: "delete",
+      args: [
+        "STRIPE_KEY",
+        "--branch",
+        "feature/foo",
+        "--confirm",
+        "STRIPE_KEY",
+      ],
+      variables: [override],
+    },
+  ])("project env $command --branch warns that branch overrides will soon be deprecated, and suggests branch and service variables", async ({
+    command,
+    args,
+    variables,
+  }) => {
+    const result = await makeCli(
+      envClient({ branches: [featureBranch], variables }),
+    ).run(["project", "env", command, ...args], { cwd: await pinnedCwd() });
+
+    expect(result.exitCode).toBe(0);
+    expect(result.presented?.diagnostics).toEqual([
+      {
+        code: "PROJECT.ENV_OVERRIDE_SOON_DEPRECATED",
+        severity: "warn",
+        summary:
+          "Branch overrides and `prisma project env` will soon be deprecated. Use a branch variable or a service variable instead.",
+        why: "A branch variable is stored in a variable group, and every branch that receives the group gets it. A service variable is stored on one service, and wins over branch variables for that service only.",
+        nextActions: [
+          {
+            kind: "user-choice",
+            label:
+              "Give this branch its own variable group. First list the keys it receives now: `prisma project variable list --branch feature/foo`. Then create the group: `prisma project variable group create <group-name> --equals feature/foo`. From then on the branch receives only that group's variables, so add every key it needs before its next deploy. Values are never shown, so take each value from where you keep it.",
+          },
+          {
+            kind: "user-choice",
+            label:
+              "Add a branch variable to the group: `prisma project variable add KEY=<value> --group <group-name>`.",
+          },
+          {
+            kind: "user-choice",
+            label:
+              "For a value that only one service reads, set a service variable on the service's Variables page in Console.",
+          },
+        ],
+      },
+    ]);
+  });
+
+  it("gives project env list --branch the general warning, because project variable list reads a branch too", async () => {
+    const result = await makeCli(
+      envClient({ branches: [featureBranch], variables: [override] }),
+    ).run(["project", "env", "list", "--branch", "feature/foo"], {
+      cwd: await pinnedCwd(),
+    });
+
+    expect(result.exitCode).toBe(0);
+    expect(
+      result.presented?.diagnostics.map((diagnostic) => [
+        diagnostic.code,
+        diagnostic.summary,
+      ]),
+    ).toEqual([
+      [
+        "PROJECT.ENV_SOON_DEPRECATED",
+        "`prisma project env` will soon be deprecated. Use `prisma project variable list --branch feature/foo` instead.",
+      ],
+    ]);
+  });
+
+  it("repeats --project in the commands it suggests", async () => {
+    const roleRun = await makeCli(envClient()).run(
+      [
+        "project",
+        "env",
+        "add",
+        "STRIPE_KEY=sk_test",
+        "--role",
+        "production",
+        "--project",
+        "proj_1",
+      ],
+      { cwd: await pinnedCwd() },
+    );
+    expect(roleRun.exitCode).toBe(0);
+    expect(roleRun.presented?.diagnostics.at(-1)?.summary).toBe(
+      "`prisma project env` will soon be deprecated. Use `prisma project variable add --group production --project proj_1` instead.",
+    );
+
+    const branchRun = await makeCli(
+      envClient({ branches: [featureBranch], variables: [override] }),
+    ).run(
+      [
+        "project",
+        "env",
+        "update",
+        "STRIPE_KEY=sk_new",
+        "--branch",
+        "feature/foo",
+        "--project",
+        "proj_1",
+      ],
+      { cwd: await pinnedCwd() },
+    );
+    expect(branchRun.exitCode).toBe(0);
+    expect(
+      branchRun.presented?.diagnostics
+        .at(-1)
+        ?.nextActions.map((action) => action.label),
+    ).toEqual([
+      "Give this branch its own variable group. First list the keys it receives now: `prisma project variable list --branch feature/foo --project proj_1`. Then create the group: `prisma project variable group create <group-name> --equals feature/foo --project proj_1`. From then on the branch receives only that group's variables, so add every key it needs before its next deploy. Values are never shown, so take each value from where you keep it.",
+      "Add a branch variable to the group: `prisma project variable add KEY=<value> --group <group-name> --project proj_1`.",
+      "For a value that only one service reads, set a service variable on the service's Variables page in Console.",
+    ]);
+  });
+
+  it("prints the warning on stderr and keeps stdout to the command's data", async () => {
+    const result = await makeCli(envClient()).run(
+      ["project", "env", "add", "STRIPE_KEY=sk_test", "--role", "production"],
+      { cwd: await pinnedCwd() },
+    );
+
+    expect(result.exitCode).toBe(0);
+    expect(result.stderr).toContain(
+      "⚠ [PROJECT.ENV_SOON_DEPRECATED] `prisma project env` will soon be deprecated. Use `prisma project variable add --group production` instead.",
+    );
+    expect(result.stdout).not.toContain("deprecated");
+  });
+
+  it("puts the warning in the JSON envelope", async () => {
+    const result = await makeCli(envClient({ variables: [envRow()] })).run(
+      ["project", "env", "list", "--role", "production", "--json"],
+      { cwd: await pinnedCwd() },
+    );
+
+    expect(result.exitCode).toBe(0);
+    expect(result.envelope).toMatchObject({
+      ok: true,
+      diagnostics: [{ code: "PROJECT.ENV_SOON_DEPRECATED", severity: "warn" }],
     });
   });
 });
@@ -3363,5 +3981,314 @@ describe("data lines escape tabs and newlines", () => {
       }),
     ).run(["project", "create", "my-app"], { cwd });
     expect(result.presented?.presentation.stdout).toEqual([ESCAPED]);
+  });
+});
+
+describe("prisma project env on a branch in a custom variable group", () => {
+  /** A preview branch whose name a custom group's rule matches: its
+   *  services receive the custom group's variables, not preview's. */
+  const stagingBranch = {
+    id: "br_staging",
+    gitName: "staging",
+    role: "preview" as const,
+    isDefault: false,
+    variableGroup: { id: "vgrp_1", name: "staging", class: "custom" },
+  };
+
+  it("env list --branch fails, and points to project variable list, instead of listing preview's keys", async () => {
+    const result = await makeCli(
+      envClient({
+        branches: [stagingBranch],
+        variables: [envRow({ id: "env_prev", class: "preview" })],
+      }),
+    ).run(
+      [
+        "project",
+        "env",
+        "list",
+        "--branch",
+        "staging",
+        "--project",
+        "Billing",
+        "--json",
+      ],
+      { cwd: await pinnedCwd() },
+    );
+
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      error: {
+        code: "PROJECT.ENV_BRANCH_IN_CUSTOM_GROUP",
+        nextActions: [
+          {
+            kind: "run-command",
+            command:
+              "prisma project variable list --branch staging --project Billing",
+          },
+        ],
+      },
+    });
+  });
+
+  it("env add --branch suggests the custom group the branch receives", async () => {
+    const result = await makeCli(
+      envClient({ branches: [stagingBranch], variables: [] }),
+    ).run(["project", "env", "add", "ONLY_HERE=1", "--branch", "staging"], {
+      cwd: await pinnedCwd(),
+    });
+
+    expect(result.exitCode).toBe(0);
+    const actions = JSON.stringify(
+      result.presented?.diagnostics.at(-1)?.nextActions,
+    );
+    expect(actions).toContain("prisma project variable list --group staging");
+    expect(actions).toContain(
+      "prisma project variable add KEY=<value> --group staging",
+    );
+    expect(actions).toContain(
+      "prisma project variable update KEY=<value> --group staging",
+    );
+    expect(JSON.stringify(result.presented?.diagnostics)).not.toContain(
+      "group create",
+    );
+  });
+
+  it("env delete --branch points a missing key to project variable list, which can list the branch", async () => {
+    const result = await makeCli(
+      envClient({ branches: [stagingBranch], variables: [] }),
+    ).run(
+      [
+        "project",
+        "env",
+        "delete",
+        "GHOST",
+        "--branch",
+        "staging",
+        "--project",
+        "Billing",
+        "--json",
+      ],
+      { cwd: await pinnedCwd() },
+    );
+
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      error: {
+        code: "PROJECT.ENV_VARIABLE_NOT_FOUND",
+        nextActions: [
+          { kind: "user-choice" },
+          {
+            kind: "run-command",
+            command:
+              "prisma project variable list --branch staging --project Billing",
+          },
+        ],
+      },
+    });
+  });
+
+  it("env add --file --branch points a failed import to project variable list", async () => {
+    const cwd = await pinnedCwd();
+    await writeFile(path.join(cwd, ".env"), "A=1\nB=2\n", "utf8");
+    const result = await makeCli(
+      envClient({
+        branches: [stagingBranch],
+        variables: [],
+        failWriteFor: "B",
+      }),
+    ).run(
+      [
+        "project",
+        "env",
+        "add",
+        "--file",
+        ".env",
+        "--branch",
+        "staging",
+        "--json",
+      ],
+      { cwd },
+    );
+
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      error: {
+        code: "PROJECT.ENV_FILE_APPLY_FAILED",
+        nextActions: expect.arrayContaining([
+          expect.objectContaining({
+            command: "prisma project variable list --branch staging",
+          }),
+        ]),
+      },
+    });
+    expect(JSON.stringify(result.envelope)).not.toContain(
+      "prisma project env list --branch staging",
+    );
+  });
+
+  it("env add --branch does not warn that the key is missing from preview", async () => {
+    const result = await makeCli(
+      envClient({ branches: [stagingBranch], variables: [] }),
+    ).run(["project", "env", "add", "ONLY_HERE=1", "--branch", "staging"], {
+      cwd: await pinnedCwd(),
+    });
+
+    expect(result.exitCode).toBe(0);
+    expect(
+      result.presented?.diagnostics.map((diagnostic) => diagnostic.code),
+    ).toEqual(["PROJECT.ENV_OVERRIDE_SOON_DEPRECATED"]);
+  });
+
+  it("env add --file --branch does not warn that the keys are missing from preview", async () => {
+    const cwd = await pinnedCwd();
+    await writeFile(path.join(cwd, ".env"), "A=1\nB=2\n", "utf8");
+    const result = await makeCli(
+      envClient({ branches: [stagingBranch], variables: [] }),
+    ).run(["project", "env", "add", "--file", ".env", "--branch", "staging"], {
+      cwd,
+    });
+
+    expect(result.exitCode).toBe(0);
+    expect(
+      result.presented?.diagnostics.map((diagnostic) => diagnostic.code),
+    ).toEqual(["PROJECT.ENV_OVERRIDE_SOON_DEPRECATED"]);
+  });
+});
+
+describe("the commands the env deprecation warnings suggest", () => {
+  it("quote the project and the branch for the shell", () => {
+    const branch = { kind: "branch", branchName: "feature/$USER" } as const;
+
+    expect(envDeprecationDiagnostic("list", branch, "My App").summary).toBe(
+      "`prisma project env` will soon be deprecated. Use `prisma project variable list --branch 'feature/$USER' --project 'My App'` instead.",
+    );
+  });
+
+  it("suggest a group for the branch, and warn that it then receives only that group's variables", () => {
+    const diagnostic = envDeprecationDiagnostic(
+      "add",
+      { kind: "branch", branchName: "feature/foo" },
+      undefined,
+    );
+    const createAction = diagnostic.nextActions[0]?.label ?? "";
+
+    expect(createAction.indexOf("variable list --branch")).toBeLessThan(
+      createAction.indexOf("variable group create"),
+    );
+
+    expect(diagnostic.nextActions).toEqual([
+      {
+        kind: "user-choice",
+        label:
+          "Give this branch its own variable group. First list the keys it receives now: `prisma project variable list --branch feature/foo`. Then create the group: `prisma project variable group create <group-name> --equals feature/foo`. From then on the branch receives only that group's variables, so add every key it needs before its next deploy. Values are never shown, so take each value from where you keep it.",
+      },
+      {
+        kind: "user-choice",
+        label:
+          "Add a branch variable to the group: `prisma project variable add KEY=<value> --group <group-name>`.",
+      },
+      {
+        kind: "user-choice",
+        label:
+          "For a value that only one service reads, set a service variable on the service's Variables page in Console.",
+      },
+    ]);
+  });
+
+  it("suggest the custom group a branch already receives, instead of a new one", () => {
+    const diagnostic = envDeprecationDiagnostic(
+      "add",
+      { kind: "branch", branchName: "staging" },
+      "My App",
+      { name: "staging", class: "custom" },
+    );
+
+    expect(JSON.stringify(diagnostic)).not.toContain("group create");
+    expect(diagnostic.nextActions).toEqual([
+      {
+        kind: "user-choice",
+        label:
+          "This branch receives the custom group `staging`, so a key in that group reaches every branch that receives it. List the group's keys first: `prisma project variable list --group staging --project 'My App'`.",
+      },
+      {
+        kind: "user-choice",
+        label:
+          "Add a key the group does not have: `prisma project variable add KEY=<value> --group staging --project 'My App'`.",
+      },
+      {
+        kind: "user-choice",
+        label:
+          "Change a key the group has: `prisma project variable update KEY=<value> --group staging --project 'My App'`. This changes the value for every branch that receives the group.",
+      },
+      {
+        kind: "user-choice",
+        label:
+          "For a value that only one service reads, set a service variable on the service's Variables page in Console.",
+      },
+    ]);
+  });
+
+  it("name the group a branch receives when a group rule cannot hold the branch's name", () => {
+    const diagnostic = envDeprecationDiagnostic(
+      "add",
+      { kind: "branch", branchName: "feature/$USER" },
+      "My App",
+      { name: "preview", class: "preview" },
+    );
+
+    expect(diagnostic.nextActions.map((action) => action.label)).toEqual([
+      "A group rule cannot name this branch: its name has characters a rule does not allow. To give it a branch variable, use the group it receives, `preview`, so the key also reaches every other branch that receives that group. `prisma project variable list --branch 'feature/$USER' --project 'My App'` shows the group and the keys the branch receives.",
+      "Add a key the group does not have: `prisma project variable add KEY=<value> --group preview --project 'My App'`.",
+      "Change a key the group has: `prisma project variable update KEY=<value> --group preview --project 'My App'`. This changes the value for every branch that receives the group.",
+      "For a value that only one service reads, set a service variable on the service's Variables page in Console.",
+    ]);
+  });
+
+  it("suggest no group for a branch whose name a group rule cannot hold", () => {
+    const diagnostic = envDeprecationDiagnostic(
+      "add",
+      { kind: "branch", branchName: "feature/$USER" },
+      "My App",
+    );
+
+    expect(JSON.stringify(diagnostic)).not.toContain("group create");
+    expect(diagnostic.nextActions).toEqual([
+      {
+        kind: "user-choice",
+        label:
+          "A group rule cannot name this branch: its name has characters a rule does not allow. To give it a branch variable, use the group it receives, so the key also reaches every other branch that receives that group. `prisma project variable list --branch 'feature/$USER' --project 'My App'` shows the group and the keys the branch receives.",
+      },
+      {
+        kind: "user-choice",
+        label:
+          "Add a key the group does not have: `prisma project variable add KEY=<value> --group <group-name> --project 'My App'`.",
+      },
+      {
+        kind: "user-choice",
+        label:
+          "Change a key the group has: `prisma project variable update KEY=<value> --group <group-name> --project 'My App'`. This changes the value for every branch that receives the group.",
+      },
+      {
+        kind: "user-choice",
+        label:
+          "For a value that only one service reads, set a service variable on the service's Variables page in Console.",
+      },
+    ]);
+  });
+});
+
+describe("prisma project env add --help", () => {
+  it("shows reading a value from the shell without putting it on a command line", async () => {
+    const result = await makeCli(envClient()).run([
+      "project",
+      "env",
+      "add",
+      "--help",
+    ]);
+
+    expect(result.stdout).toContain(
+      "$ IFS= read -rs API_URL && export API_URL && prisma-test project env add API_URL --project proj_123 --role preview",
+    );
+    expect(result.stdout).not.toContain("API_URL=");
   });
 });

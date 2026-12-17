@@ -1,4 +1,14 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { constants } from "node:fs";
+import {
+  access,
+  chmod,
+  readFile,
+  realpath,
+  rename,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import path from "node:path";
 import type {
   Block,
@@ -26,6 +36,7 @@ import { readSkillsStatus } from "../lib/skills/status";
 import { syncSkills } from "../lib/skills/sync";
 import { getCliVersion } from "../lib/version";
 import { withoutNulls } from "../output/without-nulls";
+import { outputSchemaFor } from "../result-schemas";
 import {
   type AnchoredSkills,
   anchoredSkills,
@@ -33,6 +44,7 @@ import {
   skillsConfigSection,
   skillsConfigUnusableStructuredError,
 } from "./skills/config";
+import type { SkillsSyncJson } from "./skills/json";
 import { memberHookLeftoverDiagnostic } from "./skills/member";
 import { syncPresentations } from "./skills/presentation";
 import type { SkillsSyncResult } from "./skills/results";
@@ -54,6 +66,35 @@ export type InitDependencyOutcome = "added" | "declared" | "skipped";
  *  prisma.config.ts governs the directory. In a member the postinstall
  *  report keeps it when --postinstall adds only the dev dependency. */
 export type InitSkipReason = "governing-config" | "workspace-member";
+
+/** What `init` prints under `--json`: one report per step. */
+export interface InitJson {
+  postinstall: {
+    /** `added`, `exists`, `kept` or `skipped`. */
+    outcome: InitPostinstallOutcome;
+    /** Why the step was skipped, when no flag explains it. */
+    reason?: InitSkipReason;
+    /** The postinstall script init found or wrote; left out when the
+     *  user's is not a string, and on `skipped`. */
+    script?: string;
+    /** `added`, `declared` or `skipped`. */
+    dependency: InitDependencyOutcome;
+  };
+  config: {
+    /** `created`, `exists` or `skipped`. */
+    outcome: InitConfigOutcome;
+    /** The agents the scaffold lists; left out when nothing was written
+     *  or in a workspace member. */
+    agents?: string[];
+  };
+  /** The skills sync. Not `skills`, which is a skills report's list. */
+  skillsSync: {
+    outcome: InitSkillsOutcome;
+    reason?: InitSkipReason;
+    /** What the sync did; left out when it did not run. */
+    sync?: SkillsSyncJson;
+  };
+}
 
 export interface InitPostinstallReport {
   readonly outcome: InitPostinstallOutcome;
@@ -205,21 +246,13 @@ function scriptsNotAnObjectDiagnostic(
   };
 }
 
-function foreignPostinstallDiagnostic(
-  dependencyNeeded: boolean,
-  version: string,
-): Diagnostic {
-  return {
-    code: "INIT.POSTINSTALL_KEPT",
-    severity: "warn",
-    summary:
-      "package.json already has a postinstall script, so init left it alone.",
-    nextActions: [
-      APPEND_ADVICE,
-      ...(dependencyNeeded ? [addDependencyAdvice(version)] : []),
-    ],
-  };
-}
+const FOREIGN_POSTINSTALL_DIAGNOSTIC: Diagnostic = {
+  code: "INIT.POSTINSTALL_KEPT",
+  severity: "warn",
+  summary:
+    "package.json already has a postinstall script, so init left it alone.",
+  nextActions: [APPEND_ADVICE],
+};
 
 function devDependenciesNotAnObjectDiagnostic(version: string): Diagnostic {
   return {
@@ -376,14 +409,35 @@ async function writeManifest(file: ManifestFile): Promise<boolean> {
     rewritten = rewritten.replaceAll("\n", "\r\n");
   }
   const eol = crlf ? "\r\n" : "\n";
+  return await replaceFile(
+    file.path,
+    `${file.bom}${rewritten}${source.endsWith("\n") ? eol : ""}`,
+  );
+}
+
+/** Writes beside the file and renames over it, so a failed write never
+ *  leaves it half-written. A file the user cannot write is left alone,
+ *  as a plain write would leave it. */
+async function replaceFile(
+  filePath: string,
+  content: string,
+): Promise<boolean> {
+  let target: string;
   try {
-    await writeFile(
-      file.path,
-      `${file.bom}${rewritten}${source.endsWith("\n") ? eol : ""}`,
-      "utf8",
-    );
+    target = await realpath(filePath);
+    await access(target, constants.W_OK);
+  } catch {
+    return false;
+  }
+  const temp = `${target}.prisma-init-${process.pid}.tmp`;
+  try {
+    const { mode } = await stat(target);
+    await writeFile(temp, content, "utf8");
+    await chmod(temp, mode);
+    await rename(temp, target);
     return true;
   } catch {
+    await rm(temp, { force: true }).catch(() => undefined);
     return false;
   }
 }
@@ -472,17 +526,17 @@ async function addPostinstallHook(
 
   const { file } = read;
   const dependency = planDependency(file.object, version);
-  // A manifest init keeps its hands off also gets no dependency added.
-  const keptDependency: InitDependencyOutcome = dependency.needed
-    ? "skipped"
-    : "declared";
 
   if (
     file.object.scripts !== undefined &&
     !isPlainObject(file.object.scripts)
   ) {
     return {
-      report: { outcome: "kept", script: null, dependency: keptDependency },
+      report: {
+        outcome: "kept",
+        script: null,
+        dependency: dependency.needed ? "skipped" : "declared",
+      },
       lines: [
         summary(
           "warn",
@@ -497,20 +551,7 @@ async function addPostinstallHook(
   const existing = scripts.postinstall;
 
   if (existing !== undefined && existing !== POSTINSTALL_SCRIPT) {
-    return {
-      report: {
-        outcome: "kept",
-        script: typeof existing === "string" ? existing : null,
-        dependency: keptDependency,
-      },
-      lines: [
-        summary(
-          "warn",
-          "package.json has its own postinstall script; left untouched.",
-        ),
-      ],
-      diagnostics: [foreignPostinstallDiagnostic(dependency.needed, version)],
-    };
+    return keepForeignPostinstall(cwd, file, existing, dependency, version);
   }
 
   return writeHookAndDependency({
@@ -520,6 +561,54 @@ async function addPostinstallHook(
     hookNeeded: existing === undefined,
     dependency,
   });
+}
+
+/** The user's own postinstall script is left alone; the dev dependency
+ *  is still added, because the scaffolded config imports from it. */
+async function keepForeignPostinstall(
+  cwd: string,
+  file: ManifestFile,
+  script: unknown,
+  dependency: DependencyPlan,
+  version: string,
+): Promise<Step<InitPostinstallReport>> {
+  const kept = {
+    outcome: "kept" as const,
+    script: typeof script === "string" ? script : null,
+  };
+  const keptLine = summary(
+    "warn",
+    "package.json has its own postinstall script; left untouched.",
+  );
+
+  if (!dependency.edit) {
+    return {
+      report: { ...kept, dependency: dependency.kept },
+      lines: [keptLine, ...dependency.lines],
+      diagnostics: [FOREIGN_POSTINSTALL_DIAGNOSTIC, ...dependency.diagnostics],
+    };
+  }
+
+  addDevDependency(file.object, version);
+  if (!(await writeManifest(file))) {
+    return {
+      report: { ...kept, dependency: "skipped" },
+      lines: [
+        keptLine,
+        summary("warn", "package.json could not be written; left unchanged."),
+      ],
+      diagnostics: [
+        FOREIGN_POSTINSTALL_DIAGNOSTIC,
+        unwritablePackageJsonDiagnostic(false, true, version),
+      ],
+    };
+  }
+  return {
+    report: { ...kept, dependency: "added" },
+    lines: [keptLine, addedDependencyLine(version)],
+    next: [installAddedDependencyAction(cwd)],
+    diagnostics: [FOREIGN_POSTINSTALL_DIAGNOSTIC],
+  };
 }
 
 async function writeHookAndDependency(edit: {
@@ -685,10 +774,45 @@ export function renderConfigScaffold(
   ].join("\n");
 }
 
+/** A config that already sets skills.agents — the engine evaluated it,
+ *  so this is the file's meaning, not a text match — needs no advice.
+ *  Without --skills there is nothing to record either: a config with no
+ *  skills.agents already means the default set, including agents added
+ *  later. Anything else gets the exact snippet to add; the file itself
+ *  is never edited. */
+function existingConfigStep(
+  agents: readonly AgentName[] | null,
+  agentsConfigured: boolean,
+  skillsFlagGiven: boolean,
+): Step<InitConfigReport> {
+  const report: InitConfigReport = { outcome: "exists", agents: null };
+  if (agentsConfigured && agents !== null) {
+    return {
+      report,
+      lines: [
+        summary("info", "prisma.config.ts already configures skills.agents."),
+      ],
+      diagnostics: [],
+    };
+  }
+  const needsSnippet = agents !== null && skillsFlagGiven;
+  return {
+    report,
+    lines: [
+      summary(
+        needsSnippet ? "warn" : "info",
+        "prisma.config.ts already exists; left untouched.",
+      ),
+    ],
+    diagnostics: needsSnippet ? [configKeptDiagnostic(agents)] : [],
+  };
+}
+
 async function scaffoldConfigStep(
   cwd: string,
   agents: readonly AgentName[] | null,
   agentsConfigured: boolean,
+  skillsFlagGiven: boolean,
 ): Promise<Step<InitConfigReport>> {
   const configPath = path.join(cwd, "prisma.config.ts");
 
@@ -699,32 +823,7 @@ async function scaffoldConfigStep(
     existing = null;
   }
   if (existing !== null) {
-    // A config that already sets skills.agents — the engine evaluated
-    // it, so this is the file's meaning, not a text match — needs no
-    // advice; a rerun after init's own scaffold stays clean. Anything
-    // else gets the exact snippet to add, and the file itself is never
-    // edited.
-    if (agents === null) {
-      return {
-        report: { outcome: "exists", agents: null },
-        lines: [
-          summary("info", "prisma.config.ts already exists; left untouched."),
-        ],
-        diagnostics: [],
-      };
-    }
-    return {
-      report: { outcome: "exists", agents: null },
-      lines: [
-        agentsConfigured
-          ? summary(
-              "info",
-              "prisma.config.ts already configures skills.agents.",
-            )
-          : summary("warn", "prisma.config.ts already exists; left untouched."),
-      ],
-      diagnostics: agentsConfigured ? [] : [configKeptDiagnostic(agents)],
-    };
+    return existingConfigStep(agents, agentsConfigured, skillsFlagGiven);
   }
 
   try {
@@ -1170,7 +1269,7 @@ function initPresentations(
   return {
     // `skills` names a skills report's list of skills, so the step is
     // `skillsSync` here.
-    json: () =>
+    json: (): InitJson =>
       withoutNulls({
         postinstall: result.postinstall,
         config: result.config,
@@ -1195,6 +1294,7 @@ function initPresentations(
 }
 
 export const initCommand = defineCommand({
+  outputSchema: outputSchemaFor("init"),
   help: {
     summary:
       "Prepare this repository for Prisma: config file, dev dependency, AI-agent skills",
@@ -1266,6 +1366,7 @@ export const initCommand = defineCommand({
       ctx.cwd,
       scaffoldAgents(skillsFlag, inWorkspaceMember),
       ctx.config.agentsConfigured,
+      args.flags.skills !== undefined,
     );
     const skills =
       governing === null || skillsFlag.kind === "skip"

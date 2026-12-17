@@ -126,22 +126,32 @@ async function tarball(): Promise<readonly Finding[]> {
         {
           familyPackage: "@prisma/composer-cli",
           familyPin: "0.10.4",
-          shellPin: "0.11.0",
+          shellPin: "0.12.2",
           channel: "dev",
           reason:
-            "engine 0.11.0 changes the --json output forms (ADR 0008) and drops deno from PackageManagerId; composer-cli still peers 0.10.4",
+            "engine 0.11.0 changed the --json output forms (ADR 0008), 0.12.0 added ctx.packages.installDependencies and flag-level printsDocument, and 0.12.2 names maturity levels in help; composer-cli's release and dev build still peer 0.10.4",
           removeWhen:
-            "composer-cli releases peering 0.11.0 and the follow-up bump PR pins that release",
+            "the pull request that pins composer-cli and orm-toolchain releases peering 0.12.2 merges",
         },
         {
           familyPackage: "@prisma/orm-toolchain",
           familyPin: "0.10.4",
-          shellPin: "0.11.0",
+          shellPin: "0.12.2",
           channel: "dev",
           reason:
-            "engine 0.11.0 changes the --json output forms (ADR 0008) and drops deno from PackageManagerId; orm-toolchain still peers 0.10.4",
+            "the pinned orm-toolchain release still peers 0.10.4; pull-request CI checks the dev channel against the committed pins",
           removeWhen:
-            "orm-toolchain releases peering 0.11.0 and the follow-up bump PR pins that release",
+            "the pull request that pins composer-cli and orm-toolchain releases peering 0.12.2 merges",
+        },
+        {
+          familyPackage: "@prisma/orm-toolchain",
+          familyPin: "0.12.1",
+          shellPin: "0.12.2",
+          channel: "dev",
+          reason:
+            "orm-toolchain's dev build, which the dev publish installs, peers 0.12.1; 0.12.2 changes only how help names maturity levels, and the ORM can peer it only once it is on npm",
+          removeWhen:
+            "the pull request that pins composer-cli and orm-toolchain releases peering 0.12.2 merges",
         },
       ],
       channel: CHANNEL,

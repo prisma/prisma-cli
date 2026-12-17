@@ -37,6 +37,7 @@ export interface DatabaseCreateResult {
   database: DatabaseSummary;
   connection: DatabaseConnectionSummary;
   connectionString: string;
+  directConnectionString?: string;
 }
 
 export interface DatabaseDeleteResult {
@@ -58,6 +59,7 @@ export interface DatabaseConnectionCreateResult {
   database: DatabaseSummary;
   connection: DatabaseConnectionSummary;
   connectionString: string;
+  directConnectionString?: string;
 }
 
 export interface DatabaseConnectionDeleteResult {
@@ -108,6 +110,37 @@ export interface DatabaseBackupListResult {
   backups: DatabaseBackupSummary[];
   retentionDays: number | null;
   hasMore: boolean;
+  /** Point-in-time recovery: whether the plan includes it and the times
+   *  the data can be restored to (null until the first backup completes, or when the database does not support it). */
+  pitr: {
+    availableOnPlan: boolean | null;
+    window: { oldest: string; newest: string } | null;
+    /** True when the window could not be read; it is then unknown. */
+    readFailed: boolean;
+  };
+}
+
+/** `postgres pitr show`: the times a database's data can be restored to. */
+export interface DatabasePitrShowResult {
+  projectId: string;
+  projectName: string;
+  database: DatabaseSummary;
+  /** Whether the plan includes point-in-time recovery; null when the API
+   *  did not say. */
+  availableOnPlan: boolean | null;
+  /** null until the first backup completes, when the database does not
+   *  support it, or when the plan has no point-in-time recovery. */
+  window: { oldest: string; newest: string } | null;
+}
+
+/** `postgres pitr restore`: the new database, and what it was restored
+ *  from. */
+export interface DatabasePitrRestoreResult extends DatabaseCreateResult {
+  source: {
+    database: { id: string; name: string };
+    /** The time the data was restored as of, in UTC. */
+    targetTime: string;
+  };
 }
 
 export interface DatabaseRestoreResult {
@@ -127,4 +160,5 @@ export interface DatabaseConnectionRotateResult {
     name: string;
   } | null;
   connectionString: string;
+  directConnectionString?: string;
 }

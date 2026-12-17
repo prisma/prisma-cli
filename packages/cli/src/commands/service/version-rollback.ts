@@ -1,6 +1,7 @@
 import { defineCommand, flag } from "@prisma/cli-engine";
 import type { Diagnostic } from "@prisma/cli-engine/protocol";
 import { ok } from "@prisma/cli-engine/protocol";
+import { outputSchemaFor } from "../../result-schemas";
 import { projectRef } from "../../types/project";
 import {
   deployFailedError,
@@ -24,6 +25,8 @@ import {
 } from "./target";
 
 export const serviceVersionRollbackCommand = defineCommand({
+  maturity: "preview",
+  outputSchema: outputSchemaFor("service version rollback"),
   help: {
     summary: "Roll back production to a previous service version",
     description:

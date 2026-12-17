@@ -1,6 +1,6 @@
 {
   "name": "@prisma/cli-engine",
-  "version": "0.11.0",
+  "version": "0.12.2",
   "description": "The execution engine of the unified Prisma CLI.",
   "type": "module",
   "exports": {
@@ -66,9 +66,9 @@
     "@prisma/management-api-sdk": "^1.55.0"
   },
   "devDependencies": {
-    "@prisma/management-api-sdk": "1.110.0",
-    "@repo/cli-conformance": "workspace:8.0.0-rc.43",
-    "@repo/tsconfig": "workspace:8.0.0-rc.43",
+    "@prisma/management-api-sdk": "1.119.0",
+    "@repo/cli-conformance": "workspace:8.0.0-rc.44",
+    "@repo/tsconfig": "workspace:8.0.0-rc.44",
     "@types/node": "^22.19.19",
     "ajv": "8.20.0",
     "ci-info": "^4.3.1",

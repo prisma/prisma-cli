@@ -59,6 +59,8 @@ vi.mock("../src/lib/package-copies", async (importOriginal) => {
 
 isolateModuleResolution();
 
+const UPDATE_TOGETHER =
+  /^Update prisma and the project's Prisma packages together\./;
 const TOOLCHAIN = "@prisma/orm-toolchain";
 const FRAMEWORK = "@prisma/orm-framework";
 
@@ -549,7 +551,7 @@ describe("a product command in a project with a second copy", () => {
         {
           kind: "user-choice",
           label:
-            "Install prisma in the project, then run the project's own prisma from the project's directory. If that one is refused too, its error names the versions to change.",
+            "Install prisma in the project, with the same kind of version range (^, ~ or an exact version) as the project's database package, such as @prisma/orm-postgres, so that the two move together. Then run the project's own prisma from the project's directory. If that one is refused too, its error names the versions to change.",
         },
       ],
     });
@@ -836,7 +838,12 @@ describe("what the error says", () => {
       {
         kind: "user-choice",
         label:
-          "Change the project's @prisma/orm-toolchain to 8.0.0-rc.26, the version the project's own prisma uses, then run the command again.",
+          "Update prisma and the project's Prisma packages together. In package.json, give the prisma line the same kind of version range as the line for the project's database package, such as @prisma/orm-postgres: the same ^ or ~, or an exact version if that line has one. Then update them together, so that both move to releases that match. If the lines are exact versions, change both by hand to the same release.",
+      },
+      {
+        kind: "user-choice",
+        label:
+          "Or change the project's @prisma/orm-toolchain to 8.0.0-rc.26, the version the project's own prisma uses, then run the command again.",
       },
       {
         kind: "user-choice",
@@ -844,6 +851,42 @@ describe("what the error says", () => {
           "Or install a release of prisma in the project that uses @prisma/orm-toolchain 8.0.0-rc.24, the version the project has.",
       },
     ]);
+  });
+
+  it("advises exact versions when Composer is one of the versions to change", async () => {
+    const { dir } = await makeProjectWithSecondCopy();
+    await writePackage(
+      path.join(dir, "node_modules", "@prisma", "composer"),
+      "@prisma/composer",
+      "0.39.0",
+    );
+    const projectPrisma = path.join(dir, "node_modules", "prisma");
+    await writePackage(projectPrisma, "prisma", "8.0.0-rc.37");
+    const composerCli = path.join(
+      projectPrisma,
+      "node_modules",
+      "@prisma",
+      "composer-cli",
+    );
+    await writePackage(composerCli, "@prisma/composer-cli", "0.40.0");
+    await writePackage(
+      path.join(composerCli, "node_modules", "@prisma", "composer"),
+      "@prisma/composer",
+      "0.40.0",
+    );
+
+    const error = await refusalOf(
+      await refusedCommandsFor({ argv: ["deploy"], cwd: dir }),
+      "deploy",
+    );
+
+    expect(error.nextActions).toHaveLength(3);
+    expect(error.nextActions[1]?.label).toBe(
+      "Or change the project's @prisma/composer to 0.40.0, the version the project's own prisma uses, then run the command again.",
+    );
+    expect(error.nextActions[0]?.label).toBe(
+      "Update prisma and Composer together. In package.json, list @prisma/composer and prisma at exact versions, choosing a prisma release whose dependencies name that @prisma/composer version (npm view prisma@<version> dependencies shows them), and any Prisma ORM packages the project lists at the exact version that @prisma/composer release names. Then install.",
+    );
   });
 
   it("names the versions to change when the running prisma is the project's own", async () => {
@@ -891,8 +934,10 @@ describe("what the error says", () => {
     expect(
       (error.meta?.packages as { name: string }[]).map((copy) => copy.name),
     ).toEqual([TOOLCHAIN, FRAMEWORK]);
-    expect(error.nextActions[0]?.label).toBe(
-      "Change the project's @prisma/orm-toolchain to 8.0.0-rc.25 and @prisma/orm-framework to 8.0.0-rc.25, the versions this prisma uses, then run the command again.",
+    expect(error.nextActions).toHaveLength(3);
+    expect(error.nextActions[0]?.label).toMatch(UPDATE_TOGETHER);
+    expect(error.nextActions[1]?.label).toBe(
+      "Or change the project's @prisma/orm-toolchain to 8.0.0-rc.25 and @prisma/orm-framework to 8.0.0-rc.25, the versions this prisma uses, then run the command again.",
     );
   });
 

@@ -32,7 +32,7 @@ export type ProjectSource =
 
 export interface ProjectResolution {
   projectSource: ProjectSource;
-  targetName?: string | null;
+  targetName?: string;
   targetNameSource?:
     | "explicit"
     | "local-pin"
@@ -53,7 +53,7 @@ export interface ProjectListResult {
 }
 
 /** `project list --json`: a list, in the shape every list has. */
-export interface ProjectListOutput {
+export interface ProjectListJson {
   context: { workspace: AuthWorkspace };
   items: ProjectSummary[];
   count: number;

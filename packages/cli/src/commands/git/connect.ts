@@ -31,6 +31,7 @@ import {
   unsupportedRepositoryProviderError,
 } from "../../controllers/project";
 import { formatGitConnectionDetail } from "../../presenters/project";
+import { outputSchemaFor } from "../../result-schemas";
 import type { ProjectRepositoryConnectionResult } from "../../types/project";
 import {
   type GitCommandContext,
@@ -190,6 +191,8 @@ function connectPresentations(
 }
 
 export const gitConnectCommand = defineCommand({
+  maturity: "preview",
+  outputSchema: outputSchemaFor("git connect"),
   // The person installs the GitHub App at a URL while the command
   // waits; a script without a browser must be able to read it from the
   // stream.

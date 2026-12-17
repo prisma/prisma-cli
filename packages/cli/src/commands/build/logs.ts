@@ -6,6 +6,7 @@ import {
   positional,
 } from "@prisma/cli-engine";
 import { CliStructuredError, ok } from "@prisma/cli-engine/protocol";
+import { outputSchemaFor } from "../../result-schemas";
 import { resolvePinnedProject } from "../project/context";
 import { resolveActiveWorkspace } from "../resources-shared/workspace";
 import { buildApiError } from "./errors";
@@ -26,9 +27,27 @@ export interface BuildLogsResult {
   readonly errors: readonly string[];
 }
 
+/** What `build logs` prints under `--json`. */
+export interface BuildLogsJson {
+  build: { id: string };
+  /** The CI job the log came from. */
+  job: {
+    name: string;
+    url: string;
+    /** The job's conclusion, such as `failure`, when it has one. GitHub
+     *  owns the set. */
+    conclusion?: string;
+  };
+  lines: readonly string[];
+  /** Whether earlier lines are left out. */
+  truncated: boolean;
+  /** The lines the CI job marked as errors: the log's own content. */
+  errorLines: readonly string[];
+}
+
 function logsPresentations(result: BuildLogsResult): Presentations {
   return {
-    json: () => ({
+    json: (): BuildLogsJson => ({
       build: { id: result.buildId },
       job: {
         name: result.job.name,
@@ -70,6 +89,8 @@ function logsPresentations(result: BuildLogsResult): Presentations {
 }
 
 export const buildLogsCommand = defineCommand({
+  maturity: "preview",
+  outputSchema: outputSchemaFor("build logs"),
   printsDocument: true,
   help: {
     summary:

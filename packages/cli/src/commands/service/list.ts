@@ -1,5 +1,6 @@
 import { defineCommand, flag } from "@prisma/cli-engine";
 import { ok } from "@prisma/cli-engine/protocol";
+import { outputSchemaFor } from "../../result-schemas";
 import { projectRef } from "../../types/project";
 import { listPresentations } from "./presentation";
 import type { ServiceListResult } from "./results";
@@ -12,6 +13,8 @@ import {
 } from "./target";
 
 export const serviceListCommand = defineCommand({
+  maturity: "preview",
+  outputSchema: outputSchemaFor("service list"),
   help: {
     summary: "List the services in a project",
     description:

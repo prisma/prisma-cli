@@ -1,4 +1,5 @@
 /** The `project create` command. */
+
 import { defineCommand, flag, positional } from "@prisma/cli-engine";
 import { ok } from "@prisma/cli-engine/protocol";
 import { createAppProvider } from "../../lib/app/app-provider";
@@ -7,11 +8,13 @@ import {
   projectCreateFailedError,
   projectSetupNameRequiredError,
 } from "../../lib/project/setup";
+import { outputSchemaFor } from "../../result-schemas";
 import { resolveActiveWorkspace } from "../resources-shared/workspace";
 import { bindDirectoryToProject } from "./context";
 import { setupPresentations } from "./presentation";
 
 export const projectCreateCommand = defineCommand({
+  outputSchema: outputSchemaFor("project create"),
   args: {
     positionals: {
       name: positional.string({

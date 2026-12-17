@@ -2,19 +2,37 @@
 import { stat } from "node:fs/promises";
 import path from "node:path";
 
-/**
- * Walks up from cwd to the nearest directory containing a `.prisma/`
- * directory and returns that directory, or null when no ancestor has
- * one. Pure filesystem check — no config file is read or evaluated.
- * Nearest wins by design: a nested directory deliberately linked to a
- * different project beats the repo root.
- */
-export async function findNearestPrismaDir(
+/** The nearest ancestor of cwd with a `.prisma/` directory, or null.
+ *  Pure filesystem checks: no config file is read. */
+export function findNearestPrismaDir(cwd: string): Promise<string | null> {
+  return findNearestAncestor(
+    cwd,
+    async (dir) =>
+      (await statOrNull(path.join(dir, ".prisma")))?.isDirectory() === true,
+  );
+}
+
+/** The nearest ancestor of cwd holding `.prisma/<file>`. A `.prisma/`
+ *  directory without that file does not stop the walk: it may hold only
+ *  state, a skills opt-out or a deploy copy. */
+export function findNearestPrismaFile(
   cwd: string,
+  file: string,
+): Promise<string | null> {
+  return findNearestAncestor(
+    cwd,
+    async (dir) =>
+      (await statOrNull(path.join(dir, ".prisma", file)))?.isFile() === true,
+  );
+}
+
+async function findNearestAncestor(
+  cwd: string,
+  matches: (dir: string) => Promise<boolean>,
 ): Promise<string | null> {
   let dir = path.resolve(cwd);
   for (;;) {
-    if (await isDirectory(path.join(dir, ".prisma"))) {
+    if (await matches(dir)) {
       return dir;
     }
     const parent = path.dirname(dir);
@@ -25,10 +43,16 @@ export async function findNearestPrismaDir(
   }
 }
 
-async function isDirectory(candidate: string): Promise<boolean> {
+async function statOrNull(
+  candidate: string,
+): Promise<Awaited<ReturnType<typeof stat>> | null> {
   try {
-    return (await stat(candidate)).isDirectory();
-  } catch {
-    return false;
+    return await stat(candidate);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ENOENT" || code === "ENOTDIR") {
+      return null;
+    }
+    throw error;
   }
 }

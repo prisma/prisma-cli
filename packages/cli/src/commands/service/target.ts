@@ -25,6 +25,7 @@ import {
 import type { AuthWorkspace } from "../../types/auth";
 import type { BranchRole } from "../../types/branch";
 import type { ProjectResolution, ProjectSummary } from "../../types/project";
+import { environmentTokenWithoutWorkspace } from "../resources-shared/workspace";
 import {
   branchNotFoundError,
   branchValueEmptyError,
@@ -92,14 +93,17 @@ export interface ResolvedServiceBranch {
  *  is authenticating with. A workspace with no name shows its id
  *  instead: the id is the only other identifier the user can act on,
  *  and every display of this name needs a non-empty string. A
- *  credential that names no workspace at all — an environment token
- *  whose claims carry none — cannot scope these commands, so it is the
- *  same failure as having no credential. */
+ *  credential that names no workspace at all cannot scope these
+ *  commands, so it is the same failure as having no credential, except
+ *  for an environment token, which signing in cannot replace. */
 export async function requireWorkspace(
   ctx: ServiceContext,
 ): Promise<AuthWorkspace> {
   const credential = await ctx.activeCredential();
   if (!credential?.workspaceId) {
+    if (credential?.origin.source === "environment") {
+      throw await environmentTokenWithoutWorkspace(ctx);
+    }
     throw workspaceRequiredError();
   }
   return {

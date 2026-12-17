@@ -1,5 +1,6 @@
 import { defineCommand, flag } from "@prisma/cli-engine";
 import { ok } from "@prisma/cli-engine/protocol";
+import { outputSchemaFor } from "../../result-schemas";
 import { projectRef } from "../../types/project";
 import {
   deployFailedError,
@@ -19,6 +20,8 @@ import {
 } from "./target";
 
 export const serviceOpenCommand = defineCommand({
+  maturity: "preview",
+  outputSchema: outputSchemaFor("service open"),
   help: {
     summary: "Open the service's live URL",
     examples: [

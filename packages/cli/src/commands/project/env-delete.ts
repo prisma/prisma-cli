@@ -8,7 +8,7 @@ import {
   positional,
 } from "@prisma/cli-engine";
 import { CliStructuredError, ok } from "@prisma/cli-engine/protocol";
-import { formatScopeFlag } from "../../controllers/app-env";
+import { listScopeCommand } from "../../controllers/app-env";
 import {
   apiCallError,
   findVariableByNaturalKey,
@@ -16,10 +16,12 @@ import {
 import { formatScopeLabel } from "../../lib/app/env-config";
 import { runCommand, userChoice } from "../../lib/app/env-errors";
 import { scopeLabel, serializeEnvDelete } from "../../presenters/app-env";
+import { outputSchemaFor } from "../../result-schemas";
 import type { EnvRmResult } from "../../types/app-env";
 import { projectRef } from "../../types/project";
 import {
   branchFlag,
+  envDeprecationDiagnostic,
   projectFlag,
   requireEnvScope,
   resolveEnvTarget,
@@ -38,7 +40,7 @@ function deletePresentations(result: EnvRmResult): Presentations {
       {
         kind: "fields",
         rows: [
-          { label: "project", value: result.project.id },
+          { label: "project", value: result.project.name },
           { label: "scope", value: scopeLabel(result.variable.scope) },
           { label: "key", value: result.variable.key },
         ],
@@ -48,6 +50,8 @@ function deletePresentations(result: EnvRmResult): Presentations {
 }
 
 export const projectEnvDeleteCommand = defineCommand({
+  maturity: "preview",
+  outputSchema: outputSchemaFor("project env delete"),
   args: {
     positionals: {
       key: positional.string({
@@ -65,11 +69,11 @@ export const projectEnvDeleteCommand = defineCommand({
     summary:
       "Delete an environment variable from one scope: production, preview, or one branch",
     description:
-      "Removes the variable from the named scope only; the same key in other scopes is untouched. Services lose the value on their next deploy.",
+      "Removes the variable from the named scope only; the same key in other scopes is untouched. Services lose the value on their next deploy. The key is the consent token; pass it with --confirm to run non-interactively.",
     examples: [
-      "project env delete STRIPE_KEY --role production",
-      "project env delete STRIPE_KEY --role preview",
-      "project env delete DATABASE_URL --branch feature/foo",
+      "project env delete STRIPE_KEY --role production --confirm STRIPE_KEY",
+      "project env delete STRIPE_KEY --role preview --confirm STRIPE_KEY",
+      "project env delete DATABASE_URL --branch feature/foo --confirm DATABASE_URL",
     ],
   },
   needs: { credentials: true },
@@ -99,13 +103,24 @@ export const projectEnvDeleteCommand = defineCommand({
           why: "No variable with this key exists in the targeted scope, so there is nothing to delete.",
           nextActions: [
             userChoice(
-              "Run prisma project env list with the same scope to see the available variables.",
+              "List the variables in the same scope with the command below.",
             ),
-            runCommand(`prisma project env list ${formatScopeFlag(scope)}`),
+            runCommand(
+              listScopeCommand(
+                scope,
+                resolved.variableGroup,
+                args.flags.project,
+              ),
+            ),
           ],
         },
       );
     }
+
+    await ctx.prompt.consent(
+      `Deleting ${key} from ${formatScopeLabel(scope)} removes its value there for good.`,
+      { token: key },
+    );
 
     const { error, response } = await ctx.api.DELETE(
       "/v1/environment-variables/{envVarId}",
@@ -122,6 +137,21 @@ export const projectEnvDeleteCommand = defineCommand({
       project: projectRef(verboseContext.project),
       variable: { id: existing.id, key, scope: resolved.descriptor },
     };
-    return ok(ctx.present({ data: result }, deletePresentations(result)));
+    return ok(
+      ctx.present(
+        {
+          data: result,
+          diagnostics: [
+            envDeprecationDiagnostic(
+              "delete",
+              scope,
+              args.flags.project,
+              resolved.variableGroup,
+            ),
+          ],
+        },
+        deletePresentations(result),
+      ),
+    );
   },
 });
