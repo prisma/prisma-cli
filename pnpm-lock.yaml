@@ -94,13 +94,13 @@ importers:
         specifier: 0.38.0
         version: 0.38.0(@types/react@19.3.3)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)
       '@repo/cli-conformance':
-        specifier: workspace:8.0.0-rc.43
+        specifier: workspace:8.0.0-rc.44
         version: link:../cli-conformance
       '@repo/cli-telemetry':
-        specifier: workspace:8.0.0-rc.43
+        specifier: workspace:8.0.0-rc.44
         version: link:../cli-telemetry
       '@repo/tsconfig':
-        specifier: workspace:8.0.0-rc.43
+        specifier: workspace:8.0.0-rc.44
         version: link:../tsconfig
       '@types/cross-spawn':
         specifier: ^6.0.6
@@ -139,7 +139,7 @@ importers:
   packages/cli-conformance:
     devDependencies:
       '@repo/tsconfig':
-        specifier: workspace:8.0.0-rc.43
+        specifier: workspace:8.0.0-rc.44
         version: link:../tsconfig
       '@types/node':
         specifier: ^22.19.19
@@ -185,10 +185,10 @@ importers:
         specifier: 1.119.0
         version: 1.119.0
       '@repo/cli-conformance':
-        specifier: workspace:8.0.0-rc.43
+        specifier: workspace:8.0.0-rc.44
         version: link:../cli-conformance
       '@repo/tsconfig':
-        specifier: workspace:8.0.0-rc.43
+        specifier: workspace:8.0.0-rc.44
         version: link:../tsconfig
       '@types/node':
         specifier: ^22.19.19
@@ -219,7 +219,7 @@ importers:
         version: 1.2.4
     devDependencies:
       '@repo/tsconfig':
-        specifier: workspace:8.0.0-rc.43
+        specifier: workspace:8.0.0-rc.44
         version: link:../tsconfig
       '@types/node':
         specifier: ^22.19.19
@@ -237,7 +237,7 @@ importers:
   packages/compute:
     devDependencies:
       '@repo/tsconfig':
-        specifier: workspace:8.0.0-rc.43
+        specifier: workspace:8.0.0-rc.44
         version: link:../tsconfig
       '@types/node':
         specifier: ^22.19.19
@@ -316,7 +316,7 @@ importers:
         version: 3.4.8
     devDependencies:
       '@prisma/cli':
-        specifier: workspace:8.0.0-rc.43
+        specifier: workspace:8.0.0-rc.44
         version: link:../cli
       '@prisma/credentials-store':
         specifier: ^7.8.0
@@ -325,10 +325,10 @@ importers:
         specifier: 0.38.0
         version: 0.38.0(@types/react@19.3.3)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)
       '@repo/cli-telemetry':
-        specifier: workspace:8.0.0-rc.43
+        specifier: workspace:8.0.0-rc.44
         version: link:../cli-telemetry
       '@repo/tsconfig':
-        specifier: workspace:8.0.0-rc.43
+        specifier: workspace:8.0.0-rc.44
         version: link:../tsconfig
       '@types/node':
         specifier: ^22.19.19
