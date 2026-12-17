@@ -34,7 +34,7 @@ A command or a flag below general availability (GA) declares its level with `mat
 | --- | --- | --- |
 | `ea` | `maturity: Early Access` | `Maturity: Early Access. This command may change or be removed in any release. See https://www.prisma.io/docs/versioning-and-support` |
 | `preview` | `maturity: Preview` | `Maturity: Preview. This command may change or be removed in any release. See https://www.prisma.io/docs/versioning-and-support` |
-| `rc` | `maturity: Release Candidate` | `Maturity: Release Candidate. No breaking change is expected, but one is still possible before this command is generally available (GA). See https://www.prisma.io/docs/versioning-and-support` |
+| `rc` | `maturity: Release Candidate` | `Maturity: Release Candidate. No breaking change is expected, but one is still possible before this command reaches GA. See https://www.prisma.io/docs/versioning-and-support` |
 
 - On a group's listing, the command's row ends with the level in parentheses, dimmed: `new    Create a thing (maturity: Preview)`.
 - On the command's own card, after the usage line, the level's line from the table above.

@@ -369,7 +369,7 @@ describe("maturity", () => {
     ]);
 
     expect(result.stdout).toContain(
-      "Maturity: Release Candidate. No breaking change is expected, but one is still possible before this command is generally available (GA). See https://www.prisma.io/docs/versioning-and-support",
+      "Maturity: Release Candidate. No breaking change is expected, but one is still possible before this command reaches GA. See https://www.prisma.io/docs/versioning-and-support",
     );
   });
 

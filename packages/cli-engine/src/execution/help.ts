@@ -591,46 +591,50 @@ function ownFlagRows(def: AnyCommand): readonly HelpRow[] {
   });
 }
 
-const MATURITY_LABELS: Readonly<Record<Maturity, string | undefined>> = {
-  ea: "Early Access",
-  preview: "Preview",
-  rc: "Release Candidate",
+const POLICY_URL = "https://www.prisma.io/docs/versioning-and-support";
+
+const MATURITY_LEVELS: Readonly<
+  Record<Maturity, { label: string; promise: string } | undefined>
+> = {
+  ea: {
+    label: "Early Access",
+    promise: "This command may change or be removed in any release.",
+  },
+  preview: {
+    label: "Preview",
+    promise: "This command may change or be removed in any release.",
+  },
+  rc: {
+    label: "Release Candidate",
+    promise:
+      "No breaking change is expected, but one is still possible before this command reaches GA.",
+  },
   ga: undefined,
 };
 
-/** The level's name, or undefined at GA. A definition or flag built by
+/** The level below GA, or undefined at GA. A definition or flag built by
  *  an older engine carries no level, and is GA. */
-function maturityLabel(maturity: Maturity | undefined): string | undefined {
-  return MATURITY_LABELS[maturity ?? "ga"];
+function maturityLevel(maturity: Maturity | undefined) {
+  return MATURITY_LEVELS[maturity ?? "ga"];
 }
 
 function maturitySuffix(maturity: Maturity | undefined): string | undefined {
-  const label = maturityLabel(maturity);
-  return label === undefined ? undefined : `(maturity: ${label})`;
+  const level = maturityLevel(maturity);
+  return level === undefined ? undefined : `(maturity: ${level.label})`;
 }
 
-const POLICY_URL = "https://www.prisma.io/docs/versioning-and-support";
-
-const MATURITY_PROMISES: Readonly<Record<Maturity, string | undefined>> = {
-  ea: "This command may change or be removed in any release.",
-  preview: "This command may change or be removed in any release.",
-  rc: "No breaking change is expected, but one is still possible before this command is generally available (GA).",
-  ga: undefined,
-};
-
 function maturityNotice(maturity: Maturity | undefined): string | undefined {
-  const label = maturityLabel(maturity);
-  const promise = MATURITY_PROMISES[maturity ?? "ga"];
-  return label === undefined || promise === undefined
+  const level = maturityLevel(maturity);
+  return level === undefined
     ? undefined
-    : `Maturity: ${label}. ${promise} See ${POLICY_URL}`;
+    : `Maturity: ${level.label}. ${level.promise} See ${POLICY_URL}`;
 }
 
 function flagSuffix(runtime: FlagRuntimeSpec): string | undefined {
   const parts: string[] = [];
-  const level = maturityLabel(runtime.maturity);
+  const level = maturityLevel(runtime.maturity);
   if (level !== undefined) {
-    parts.push(`maturity: ${level}`);
+    parts.push(`maturity: ${level.label}`);
   }
   if (runtime.values !== undefined && runtime.values.length > 0) {
     parts.push(runtime.values.join("|"));
