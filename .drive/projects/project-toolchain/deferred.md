@@ -21,8 +21,6 @@ Since engine 0.11.0 a result command prints no event lines under `--json`. These
 
 ## Found while building slice 4 (the ORM's commands; recorded here because the ORM keeps no deferred list)
 
-- **Errors raised in the ORM's framework packages keep their old `meta` names**, while the CLI package's own diagnostics use the result names (`spaceId`, `ref: {name}`, `signature: {storageHash}`). They need fixing before 8.0, because `meta` is promised per code in the error reference. Renaming them changes the ORM's framework layer, so it waits on a decision with Will. The codes: `MIGRATION.INSTALLED_SPACE_UNREACHABLE` (`signatureHash`); `MIGRATION.NO_INVARIANT_PATH` and `MIGRATION.REF_NOT_RESOLVABLE` (`refName`, raised in `@internal/migration-tools`); `MIGRATION.CONCURRENT_CHANGE` (`space`, raised by the runner and by `db sign`, which keeps `space` so the code has one shape); `CONTRACT.SIGNATURE_READ_FAILED` and `CONTRACT.SIGNATURE_ROW_CORRUPT` (`space`).
-- **`MIGRATION.HASH_NOT_IN_GRAPH` has two `meta` shapes**: `hash` when `@internal/migration-tools` raises it, `resolvedHash` when the CLI does (`migration new` on an empty graph). It predates slice 4; fix it with the item above.
 - **`migration graph --dot` declares `printsDocument`** on the flag, which engine 0.12.0 allows, once the ORM is on that engine.
 - **`db migrate` reports its tie-breaks as data.** Slice 4 dropped `tieBreakReasons`, which was prose; `tieBreaks: [{from, candidates}]` needs the ORM's published control-API types `PathDecision` and `MigratePathDecision` to change.
 - **Each `orm init` warning gets its own diagnostic code**, instead of one shared code.
