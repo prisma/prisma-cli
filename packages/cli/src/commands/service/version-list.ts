@@ -15,6 +15,7 @@ import {
 } from "./target";
 
 export const serviceVersionListCommand = defineCommand({
+  maturity: "preview",
   outputSchema: outputSchemaFor("service version list"),
   help: {
     summary: "List versions of the service",

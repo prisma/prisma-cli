@@ -34,6 +34,7 @@ function holderLast(entries: readonly DomainRecord[]): DomainRecord[] {
 }
 
 export const serviceDomainDeleteCommand = defineCommand({
+  maturity: "preview",
   outputSchema: outputSchemaFor("service domain delete"),
   help: {
     summary: "Delete a custom domain from the service",

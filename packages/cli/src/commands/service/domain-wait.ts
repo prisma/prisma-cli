@@ -145,6 +145,7 @@ function domainReader(
 }
 
 export const serviceDomainWaitCommand = defineCommand({
+  maturity: "preview",
   outputSchema: outputSchemaFor("service domain wait"),
   help: {
     summary: "Wait until a custom domain is active or failed",

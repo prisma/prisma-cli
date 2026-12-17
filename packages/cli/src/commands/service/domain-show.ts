@@ -13,6 +13,7 @@ import {
 } from "./target";
 
 export const serviceDomainShowCommand = defineCommand({
+  maturity: "preview",
   outputSchema: outputSchemaFor("service domain show"),
   help: {
     summary: "Show custom domain status and certificate details",

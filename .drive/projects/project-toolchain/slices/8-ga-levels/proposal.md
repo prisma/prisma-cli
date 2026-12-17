@@ -106,7 +106,7 @@ The reason is the one Composer ADR-0072 gives for staying `0.x`: the platform se
 
 ## What happens once you decide
 
-1. In this repository: group D's 27 commands declare `maturity: "preview"`. The check counts a lowered level as a break, but it compares with the last release, and today that is `prisma` 8.0.0-rc.43, which runs engine 0.10.4 and prints no command list, so there is nothing to compare and nothing to record. If a release on engine 0.11.0 or later is published first, the same pull request records the 27 lowered levels in `packages/cli/cli-breaks.json`, which is allowed before 8.0.
+1. In this repository: group D's 27 commands declare `maturity: "preview"`, and so does the `deploy` command's wrapper here, whose path for a repository without Composer config calls experimental endpoints (done in the pull request that carries this proposal). The check counts a lowered level as a break, but it compares with the last release, and today that is `prisma` 8.0.0-rc.43, which runs engine 0.10.4 and prints no command list, so there is nothing to compare and nothing to record. If a release on engine 0.11.0 or later is published first, the same pull request records the 27 lowered levels in `packages/cli/cli-breaks.json`, which is allowed before 8.0.
 2. In prisma/composer: its six commands declare `maturity: "preview"` in the release `prisma` 8.0 carries, and ADR-0072 says so. The ORM changes nothing: its commands are GA by default.
 3. The compatibility check refuses a recorded break to a GA command until the ORM's next major. This is already on the project's deferred list.
 4. prisma/web's `versioning-and-support.mdx` changes: the tool's own commands have levels, each stated in help, and Composer's commands show Preview.

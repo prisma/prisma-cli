@@ -9,6 +9,7 @@ import type { ServicePromoteResult } from "./results";
 import { resolveVersionSubject, toServiceSummary } from "./target";
 
 export const serviceVersionPromoteCommand = defineCommand({
+  maturity: "preview",
   outputSchema: outputSchemaFor("service version promote"),
   help: {
     summary:

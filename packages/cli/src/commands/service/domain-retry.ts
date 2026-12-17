@@ -14,6 +14,7 @@ import {
 } from "./target";
 
 export const serviceDomainRetryCommand = defineCommand({
+  maturity: "preview",
   outputSchema: outputSchemaFor("service domain retry"),
   help: {
     summary: "Check a custom domain's DNS again and retry a failed certificate",

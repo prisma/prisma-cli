@@ -89,6 +89,7 @@ function logsPresentations(result: BuildLogsResult): Presentations {
 }
 
 export const buildLogsCommand = defineCommand({
+  maturity: "preview",
   outputSchema: outputSchemaFor("build logs"),
   printsDocument: true,
   help: {

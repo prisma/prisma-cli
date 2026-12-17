@@ -13,6 +13,7 @@ import {
 } from "./target";
 
 export const serviceListCommand = defineCommand({
+  maturity: "preview",
   outputSchema: outputSchemaFor("service list"),
   help: {
     summary: "List the services in a project",

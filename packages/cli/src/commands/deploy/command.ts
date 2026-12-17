@@ -20,6 +20,7 @@ export function createDeployCommand(composerDeploy: AnyCommand) {
   const runComposerDeploy = composerDeploy.handler as ComposerDeployHandler;
 
   return defineCommand({
+    maturity: "preview",
     streams: true,
     exitCodes: composerDeploy.exitCodes,
     help: {

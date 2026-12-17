@@ -1,0 +1,179 @@
+/**
+ * ADR 0008: a command of this repository is Preview when an operation its
+ * result comes from is experimental, and GA otherwise. The generated SDK
+ * keeps the disclaimer pdp-control-plane puts on every operation marked
+ * `x-prisma-stability: experimental`. Lookups that only find an id, such
+ * as resolving an address, are left out of RESULT_OPERATIONS.
+ */
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import {
+  composerCommandFamily,
+  mountedCommands,
+  ormCommandFamily,
+} from "../src/cli";
+
+const RESULT_OPERATIONS: Readonly<Record<string, readonly string[]>> = {
+  "auth login": ["GET /v1/me", "GET /v1/workspaces/{id}"],
+  "auth logout": [],
+  "auth whoami": ["GET /v1/me"],
+  "auth workspace list": [],
+  "auth workspace use": [],
+  "auth workspace logout": [],
+  "project list": ["GET /v1/projects"],
+  "project show": ["GET /v1/projects"],
+  "project create": ["POST /v1/projects"],
+  "project link": ["GET /v1/projects"],
+  "project rename": ["PATCH /v1/projects/{id}"],
+  "project delete": ["DELETE /v1/projects/{id}"],
+  "project transfer": ["POST /v1/projects/{id}/transfer"],
+  "project env add": ["POST /v1/environment-variables"],
+  "project env update": ["PATCH /v1/environment-variables/{envVarId}"],
+  "project env list": ["GET /v1/environment-variables"],
+  "project env delete": ["DELETE /v1/environment-variables/{envVarId}"],
+  "postgres list": ["GET /v1/databases"],
+  "postgres show": [
+    "GET /v1/databases/{databaseId}",
+    "GET /v1/databases/{databaseId}/connections",
+  ],
+  "postgres create": ["POST /v1/databases"],
+  "postgres usage": ["GET /v1/databases/{databaseId}/usage"],
+  "postgres delete": ["DELETE /v1/databases/{databaseId}"],
+  "postgres backup list": [
+    "GET /v1/databases/{databaseId}/backups",
+    "GET /v1/databases/{databaseId}/backups/pitr",
+  ],
+  "postgres backup restore": ["POST /v1/databases/{targetDatabaseId}/restore"],
+  "postgres connection list": ["GET /v1/databases/{databaseId}/connections"],
+  "postgres connection create": ["POST /v1/databases/{databaseId}/connections"],
+  "postgres connection rotate": ["POST /v1/connections/{id}/rotate"],
+  "postgres connection delete": ["DELETE /v1/connections/{id}"],
+  "bucket list": ["GET /v1/buckets"],
+  "bucket create": ["POST /v1/buckets"],
+  "bucket delete": ["DELETE /v1/buckets/{bucketId}"],
+  "bucket key list": ["GET /v1/buckets/{bucketId}/keys"],
+  "bucket key create": ["POST /v1/buckets/{bucketId}/keys"],
+  "bucket key delete": ["DELETE /v1/buckets/{bucketId}/keys/{keyId}"],
+  "branch list": ["GET /v1/projects/{projectId}/branches"],
+  "build list": ["GET /v1/builds"],
+  "build logs": ["GET /v1/builds/{buildId}/logs"],
+  "git connect": ["POST /v1/source-repositories"],
+  "git disconnect": ["DELETE /v1/source-repositories/{id}"],
+  "service list": ["GET /v1/apps"],
+  "service logs": ["GET /v1/deployments/{deploymentId}/logs"],
+  "service create": ["POST /v1/apps"],
+  "service show": ["GET /v1/apps/{appId}", "GET /v1/apps/{appId}/deployments"],
+  "service open": ["GET /v1/apps/{appId}"],
+  "service version list": ["GET /v1/apps/{appId}/deployments"],
+  "service version show": ["GET /v1/deployments/{deploymentId}"],
+  "service version promote": ["POST /v1/apps/{appId}/promote"],
+  "service version rollback": ["POST /v1/apps/{appId}/promote"],
+  "service version start": ["POST /v1/deployments/{deploymentId}/start"],
+  "service version stop": ["POST /v1/deployments/{deploymentId}/stop"],
+  "service version delete": ["DELETE /v1/deployments/{deploymentId}"],
+  "service delete": ["DELETE /v1/apps/{appId}"],
+  "service domain add": ["POST /v1/services/{serviceId}/urls"],
+  "service domain show": ["GET /v1/urls/{id}"],
+  "service domain delete": ["DELETE /v1/urls/{id}"],
+  "service domain retry": ["POST /v1/urls/{id}/check"],
+  "service domain wait": ["GET /v1/urls/{id}"],
+  deploy: ["POST /v1/apps/{appId}/deployments"],
+  init: [],
+  "skills sync": [],
+  "skills list": [],
+  feedback: [],
+  studio: [],
+  "telemetry status": [],
+  "telemetry enable": [],
+  "telemetry disable": [],
+};
+
+const EXPERIMENTAL_DISCLAIMER = "Experimental endpoint:";
+const PATH_LINE = /^ {2}"(\/v1\/[^"]+)": \{/;
+const OPERATION_LINE = /^ {4}(get|post|put|patch|delete): operations/;
+
+interface Operations {
+  readonly all: ReadonlySet<string>;
+  readonly experimental: ReadonlySet<string>;
+}
+
+function sdkOperations(): Operations {
+  const require = createRequire(import.meta.url);
+  const sdkDist = path.dirname(require.resolve("@prisma/management-api-sdk"));
+  const types = readFileSync(path.join(sdkDist, "index.d.ts"), "utf8");
+  const start = types.indexOf("interface paths {");
+  const paths = types.slice(start, types.indexOf("\n}\n", start));
+
+  const all = new Set<string>();
+  const experimental = new Set<string>();
+  let currentPath: string | undefined;
+  let doc = "";
+  for (const line of paths.split("\n")) {
+    const pathLine = PATH_LINE.exec(line);
+    if (pathLine) {
+      currentPath = pathLine[1];
+      doc = "";
+      continue;
+    }
+    if (line.trimStart().startsWith("/**")) doc = "";
+    doc += line;
+    const operation = OPERATION_LINE.exec(line);
+    if (operation && currentPath !== undefined) {
+      const key = `${operation[1]?.toUpperCase()} ${currentPath}`;
+      all.add(key);
+      if (doc.includes(EXPERIMENTAL_DISCLAIMER)) experimental.add(key);
+      doc = "";
+    }
+  }
+  return { all, experimental };
+}
+
+const otherProducts = new Set<unknown>([
+  ...Object.values(ormCommandFamily.commands),
+  ...Object.values(composerCommandFamily.commands),
+]);
+const ownCommands = Object.entries(mountedCommands).filter(
+  ([, command]) => !otherProducts.has(command),
+);
+
+describe("command levels follow the platform's stability", () => {
+  const operations = sdkOperations();
+
+  it("finds the SDK's operations and its experimental ones", () => {
+    expect(operations.all.size).toBeGreaterThan(0);
+    expect(operations.experimental.size).toBeGreaterThan(0);
+  });
+
+  it("lists the result operations of every command of this repository", () => {
+    expect(Object.keys(RESULT_OPERATIONS).sort()).toEqual(
+      ownCommands.map(([commandPath]) => commandPath).sort(),
+    );
+  });
+
+  it("names only operations the SDK has", () => {
+    const unknown = Object.entries(RESULT_OPERATIONS).flatMap(
+      ([commandPath, used]) =>
+        used
+          .filter((operation) => !operations.all.has(operation))
+          .map((operation) => `${commandPath}: ${operation}`),
+    );
+    expect(unknown).toEqual([]);
+  });
+
+  it("makes a command Preview exactly when its result uses an experimental operation", () => {
+    const wrong = ownCommands.flatMap(([commandPath, command]) => {
+      const usesExperimental = (RESULT_OPERATIONS[commandPath] ?? []).some(
+        (operation) => operations.experimental.has(operation),
+      );
+      const expected = usesExperimental ? "preview" : "ga";
+      return command.maturity === expected
+        ? []
+        : [
+            `${commandPath}: declares ${command.maturity}, should be ${expected}`,
+          ];
+    });
+    expect(wrong).toEqual([]);
+  });
+});

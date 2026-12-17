@@ -49,6 +49,7 @@ function deletePresentations(result: EnvRmResult): Presentations {
 }
 
 export const projectEnvDeleteCommand = defineCommand({
+  maturity: "preview",
   outputSchema: outputSchemaFor("project env delete"),
   args: {
     positionals: {

@@ -25,6 +25,7 @@ import {
 } from "./target";
 
 export const serviceVersionRollbackCommand = defineCommand({
+  maturity: "preview",
   outputSchema: outputSchemaFor("service version rollback"),
   help: {
     summary: "Roll back production to a previous service version",

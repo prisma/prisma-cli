@@ -143,6 +143,7 @@ function listPresentations(result: BuildListResult): Presentations {
 }
 
 export const buildListCommand = defineCommand({
+  maturity: "preview",
   outputSchema: outputSchemaFor("build list"),
   help: {
     summary: "List a project's recent builds, newest first",

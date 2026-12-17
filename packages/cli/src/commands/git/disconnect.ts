@@ -54,6 +54,7 @@ function disconnectPresentations(
 }
 
 export const gitDisconnectCommand = defineCommand({
+  maturity: "preview",
   outputSchema: outputSchemaFor("git disconnect"),
   args: { flags: { project: projectFlag } },
   help: {

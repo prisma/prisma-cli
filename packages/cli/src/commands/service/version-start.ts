@@ -4,6 +4,7 @@ import { outputSchemaFor } from "../../result-schemas";
 import { changeVersionRunState } from "./version-run-state";
 
 export const serviceVersionStartCommand = defineCommand({
+  maturity: "preview",
   outputSchema: outputSchemaFor("service version start"),
   help: {
     summary: "Start a stopped service version",

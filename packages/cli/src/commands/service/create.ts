@@ -17,6 +17,7 @@ import {
 } from "./target";
 
 export const serviceCreateCommand = defineCommand({
+  maturity: "preview",
   outputSchema: outputSchemaFor("service create"),
   help: {
     summary: "Create a service in a project",
