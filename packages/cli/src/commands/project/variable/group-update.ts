@@ -58,6 +58,7 @@ function updatePresentations(
 }
 
 export const projectVariableGroupUpdateCommand = defineCommand({
+  maturity: "preview",
   outputSchema: outputSchemaFor("project variable group update"),
   args: {
     positionals: {

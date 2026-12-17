@@ -56,6 +56,7 @@ function createPresentations(
 }
 
 export const projectVariableGroupCreateCommand = defineCommand({
+  maturity: "preview",
   outputSchema: outputSchemaFor("project variable group create"),
   args: {
     positionals: {

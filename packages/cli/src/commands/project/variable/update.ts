@@ -95,6 +95,7 @@ function updateFilePresentations(
 }
 
 export const projectVariableUpdateCommand = defineCommand({
+  maturity: "preview",
   outputSchema: outputSchemaFor("project variable update"),
   args: {
     positionals: {

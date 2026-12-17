@@ -57,6 +57,7 @@ function deletePresentations(result: VariableDeleteJson): Presentations {
 }
 
 export const projectVariableDeleteCommand = defineCommand({
+  maturity: "preview",
   outputSchema: outputSchemaFor("project variable delete"),
   args: {
     positionals: {
