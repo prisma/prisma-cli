@@ -150,6 +150,11 @@ function sdkOperations(): Operations {
   return { all, experimental };
 }
 
+function operationsReason(experimental: readonly string[]): string {
+  if (experimental.length === 0) return "no experimental operation";
+  return `experimental: ${experimental.join(", ")}`;
+}
+
 const otherProducts = new Set<unknown>([
   ...Object.values(ormCommandFamily.commands),
   ...Object.values(composerCommandFamily.commands),
@@ -210,12 +215,7 @@ describe("command levels follow the platform's stability", () => {
       const expected =
         exception?.level ?? (experimental.length > 0 ? "preview" : "ga");
       if (command.maturity === expected) return [];
-      const because =
-        exception !== undefined
-          ? exception.reason
-          : experimental.length > 0
-            ? `experimental: ${experimental.join(", ")}`
-            : "no experimental operation";
+      const because = exception?.reason ?? operationsReason(experimental);
       return [
         `${commandPath}: declares ${command.maturity}, should be ${expected} (${because}). See ADR 0008, "The command list and maturity".`,
       ];
