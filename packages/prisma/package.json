@@ -74,7 +74,7 @@
   "devDependencies": {
     "@prisma/cli": "workspace:8.0.0-rc.44",
     "@prisma/credentials-store": "^7.8.0",
-    "@prisma/studio-core": "0.38.0",
+    "@prisma/studio-core": "0.39.0",
     "@repo/cli-telemetry": "workspace:8.0.0-rc.44",
     "@repo/tsconfig": "workspace:8.0.0-rc.44",
     "@types/node": "^22.19.19",

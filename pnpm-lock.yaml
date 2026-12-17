@@ -91,8 +91,8 @@ importers:
         specifier: ^7.8.0
         version: 7.8.0
       '@prisma/studio-core':
-        specifier: 0.38.0
-        version: 0.38.0(@types/react@19.3.3)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)
+        specifier: 0.39.0
+        version: 0.39.0(@types/react@19.3.3)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)
       '@repo/cli-conformance':
         specifier: workspace:8.0.0-rc.44
         version: link:../cli-conformance
@@ -322,8 +322,8 @@ importers:
         specifier: ^7.8.0
         version: 7.8.0
       '@prisma/studio-core':
-        specifier: 0.38.0
-        version: 0.38.0(@types/react@19.3.3)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)
+        specifier: 0.39.0
+        version: 0.39.0(@types/react@19.3.3)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)
       '@repo/cli-telemetry':
         specifier: workspace:8.0.0-rc.44
         version: link:../cli-telemetry
@@ -1029,8 +1029,8 @@ packages:
     resolution: {integrity: sha512-0TcebL559MByKqTJ+SsrFIEg228iw8UCVRFckzgfRSiJqczhs+MuAgWOF9lnOIV/IVqvu+KMnFTH0eDeTQMpUg==}
     engines: {bun: '>=1.2.0', node: '>=22.0.0'}
 
-  '@prisma/studio-core@0.38.0':
-    resolution: {integrity: sha512-YnlWX2frptHGbyV29JirH30S6hcNiVuozNWSnHI34QX9zQWC4gpSRnCkIIqNDaQ5xCeqLtf7MKVqwXh4ItSBQg==}
+  '@prisma/studio-core@0.39.0':
+    resolution: {integrity: sha512-Oq+Osk/XtoruwduMyljOvNWt8kGb1hTVPxtvkG24jn6pPE3oI1LQY8I3c8V5+KlBluCtgS5MfIpe3JAUA0qMdw==}
     engines: {node: ^20.19 || ^22.12 || >=24.0, pnpm: '8'}
     peerDependencies:
       '@types/react': ^18.0.0 || ^19.0.0
@@ -3833,7 +3833,7 @@ snapshots:
       env-paths: 3.0.0
       proper-lockfile: 4.1.2
 
-  '@prisma/studio-core@0.38.0(@types/react@19.3.3)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)':
+  '@prisma/studio-core@0.39.0(@types/react@19.3.3)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)':
     dependencies:
       '@radix-ui/react-toggle': 1.1.10(@types/react@19.3.3)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)
       '@types/react': 19.3.3
