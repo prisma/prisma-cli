@@ -290,6 +290,12 @@ describe("maturity", () => {
       flags: {
         turbo: flag.boolean({ brief: "Go faster", maturity: "ea" }),
         plain: flag.string({ brief: "A settled flag" }),
+        mode: flag.enum({
+          brief: "How to build",
+          values: ["fast", "safe"],
+          default: "safe",
+          maturity: "ea",
+        }),
       },
     },
     handler: async (_args, ctx) =>
@@ -388,6 +394,9 @@ describe("maturity", () => {
     );
     expect(lines.find((line) => line.includes("--plain"))).not.toContain(
       "Access",
+    );
+    expect(lines.find((line) => line.includes("--mode"))).toContain(
+      "(maturity: Early Access; fast|safe; default: safe)",
     );
   });
 
