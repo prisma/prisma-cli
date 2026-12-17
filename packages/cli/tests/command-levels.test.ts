@@ -76,7 +76,11 @@ const RESULT_OPERATIONS: Readonly<Record<string, readonly string[]>> = {
   "service list": ["GET /v1/apps"],
   "service logs": ["GET /v1/deployments/{deploymentId}/logs"],
   "service create": ["POST /v1/apps", "GET /v1/apps"],
-  "service show": ["GET /v1/apps/{appId}", "GET /v1/apps/{appId}/deployments"],
+  "service show": [
+    "GET /v1/apps/{appId}",
+    "GET /v1/apps/{appId}/deployments",
+    "GET /v1/deployments/{deploymentId}",
+  ],
   "service open": ["GET /v1/apps/{appId}"],
   "service version list": [
     "GET /v1/apps/{appId}",
@@ -87,15 +91,26 @@ const RESULT_OPERATIONS: Readonly<Record<string, readonly string[]>> = {
     "GET /v1/deployments/{deploymentId}",
     "GET /v1/apps/{appId}",
   ],
-  "service version promote": ["POST /v1/apps/{appId}/promote"],
-  "service version rollback": ["POST /v1/apps/{appId}/promote"],
+  "service version promote": [
+    "POST /v1/apps/{appId}/promote",
+    "GET /v1/apps/{appId}",
+    "GET /v1/deployments/{deploymentId}",
+  ],
+  "service version rollback": [
+    "POST /v1/apps/{appId}/promote",
+    "GET /v1/apps/{appId}",
+    "GET /v1/apps/{appId}/deployments",
+    "GET /v1/deployments/{deploymentId}",
+  ],
   "service version start": [
     "POST /v1/deployments/{deploymentId}/start",
     "GET /v1/deployments/{deploymentId}",
+    "GET /v1/apps/{appId}",
   ],
   "service version stop": [
     "POST /v1/deployments/{deploymentId}/stop",
     "GET /v1/deployments/{deploymentId}",
+    "GET /v1/apps/{appId}",
   ],
   "service version delete": ["DELETE /v1/deployments/{deploymentId}"],
   "service delete": [
