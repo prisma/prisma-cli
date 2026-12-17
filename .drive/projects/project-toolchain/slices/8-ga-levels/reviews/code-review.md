@@ -46,6 +46,24 @@ The branch marks 27 of this repository's commands and the `deploy` wrapper as Pr
 - **Issue:** it says "No command's level has been changed in code yet", but `f1649454` changes 28. A reader of the slice folder takes the status line first.
 - **Suggestion:** say the levels and the test landed on this branch, and that Composer's levels and the policy page follow. Optionally note beside the "64 GA, 33 Preview" count that the 33 are 27 of group D, the `deploy` wrapper and Composer's other 5, so it reconciles with `plan.md`'s "38 GA and 28 Preview" for this repository.
 
+### F05 (round 2): the parser sanity check now depends on `/v1/services` staying experimental
+
+- **Location:** `packages/cli/tests/command-levels.test.ts`, the test "finds the SDK's operations and its experimental ones".
+- **Issue:** it asserts `GET /v1/services` is experimental and `GET /v1/databases` is not. That catches a parser that marks everything or nothing experimental, which the old size check missed in one direction. But the expected change, the platform marking `/v1/services` stable, fails this test with a message that reads as "the parser is broken", next to the level check's correct demand to raise the service commands.
+- **Suggestion:** keep `GET /v1/databases` as the known-stable anchor, and for the other side assert that the experimental set is non-empty and smaller than the full set. Or keep both anchors and say in the test name that they are stability facts of the platform to update when it changes.
+
+### F06 (round 2): a level exception is never reported once it stops being needed
+
+- **Location:** `packages/cli/tests/command-levels.test.ts`, `LEVEL_EXCEPTIONS` and the level check.
+- **Issue:** an exception overrides the computed level. If the platform later undoes the change that made it necessary, the exception still matches and stays forever with a stale reason. `level` is also typed `string`, so a typo such as `"GA"` only shows as a confusing mismatch.
+- **Suggestion:** fail when an exception's level equals the computed level ("exception no longer needed, remove it"), and type `level` as the engine's `Maturity`.
+
+### F07 (round 2): the `project env` entries count a branch lookup, which the rule says not to
+
+- **Location:** `packages/cli/tests/command-levels.test.ts`, the four `project env` entries.
+- **Issue:** `GET /v1/projects/{projectId}/branches` is how `--branch <name>` finds the branch id, which ADR 0008 says does not count. Including it keeps these commands Preview even after `/v1/environment-variables` becomes stable. That is the cautious direction, so no promise is at risk, but it contradicts the rule the test header states. `POST .../branches` in `project env add` is different: it creates the branch, so it is a real effect.
+- **Suggestion:** drop the `GET` from `update`, `list` and `delete` (keep it only if the result reports branch data read from it, and then say so), or record the choice in `LEVEL_EXCEPTIONS`-style prose in the header.
+
 ## Deferred (out of scope)
 
 - **Composer's six commands declaring `preview`.** Lives in prisma/composer and its release; this repository cannot set them, and `deploy`'s wrapper already covers the one mounted here.
@@ -55,7 +73,14 @@ The branch marks 27 of this repository's commands and the `deploy` wrapper as Pr
 
 ## Already addressed
 
-None: this is the first review round on this branch.
+Round 2 reviewed `f1649454..028dc3ea`. `command-levels.test.ts` passes at `028dc3ea` (4 tests).
+
+| Finding | Status | Commit | Evidence |
+| --- | --- | --- | --- |
+| F01 | Fixed | `028dc3ea` | `git connect` and `git disconnect` now list `GET /v1/source-repositories`; `build logs` lists `GET /v1/builds`; the `project env` entries list branches; the header says an entry lists every result operation. `GET /v1/scm-installations` is left out as a lookup, which holds: `git connect`'s result comes from the POST response or the existing source repository. New entries overreach in one place (F07). |
+| F02 | Fixed | `028dc3ea` | New `AGENTS.md` section "A Command's Level Follows the Platform's Endpoints" gives the reason and says a change that adds a call updates the entry; its link anchor `#the-command-list-and-maturity` matches the ADR heading. |
+| F03 | Fixed | `028dc3ea` | Failure text names the experimental operations (or the exception's reason) and points at ADR 0008's section. The conflict after 8.0 is handled by `LEVEL_EXCEPTIONS` plus a new ADR sentence: a GA command keeps GA and the platform's change is treated as the platform's break. New gaps in that mechanism: F06. |
+| F04 | Fixed | `028dc3ea` | Proposal status line now says the levels and test are on this branch and reconciles 33 Preview as 28 here plus 5 of Composer's. |
 
 ## Acceptance-criteria verification
 

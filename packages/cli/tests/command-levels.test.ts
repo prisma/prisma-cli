@@ -10,6 +10,7 @@
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
+import type { AnyCommand } from "@prisma/cli-engine";
 import { describe, expect, it } from "vitest";
 import {
   composerCommandFamily,
@@ -32,22 +33,12 @@ const RESULT_OPERATIONS: Readonly<Record<string, readonly string[]>> = {
   "project delete": ["DELETE /v1/projects/{id}"],
   "project transfer": ["POST /v1/projects/{id}/transfer"],
   "project env add": [
-    "GET /v1/projects/{projectId}/branches",
     "POST /v1/projects/{projectId}/branches",
     "POST /v1/environment-variables",
   ],
-  "project env update": [
-    "GET /v1/projects/{projectId}/branches",
-    "PATCH /v1/environment-variables/{envVarId}",
-  ],
-  "project env list": [
-    "GET /v1/projects/{projectId}/branches",
-    "GET /v1/environment-variables",
-  ],
-  "project env delete": [
-    "GET /v1/projects/{projectId}/branches",
-    "DELETE /v1/environment-variables/{envVarId}",
-  ],
+  "project env update": ["PATCH /v1/environment-variables/{envVarId}"],
+  "project env list": ["GET /v1/environment-variables"],
+  "project env delete": ["DELETE /v1/environment-variables/{envVarId}"],
   "postgres list": ["GET /v1/databases"],
   "postgres show": [
     "GET /v1/databases/{databaseId}",
@@ -113,7 +104,10 @@ const RESULT_OPERATIONS: Readonly<Record<string, readonly string[]>> = {
 
 /** Commands whose level differs from their operations', with the reason. */
 const LEVEL_EXCEPTIONS: Readonly<
-  Record<string, { readonly level: string; readonly reason: string }>
+  Record<
+    string,
+    { readonly level: AnyCommand["maturity"]; readonly reason: string }
+  >
 > = {};
 
 const EXPERIMENTAL_DISCLAIMER = "Experimental endpoint:";
@@ -169,14 +163,32 @@ describe("command levels follow the platform's stability", () => {
 
   it("finds the SDK's operations and its experimental ones", () => {
     expect(operations.all.size).toBeGreaterThan(0);
-    expect(operations.experimental.has("GET /v1/services")).toBe(true);
-    expect(operations.experimental.has("GET /v1/databases")).toBe(false);
+    expect(operations.experimental.size).toBeGreaterThan(0);
+    expect(operations.experimental.size).toBeLessThan(operations.all.size);
   });
 
   it("lists the result operations of every command of this repository", () => {
     expect(Object.keys(RESULT_OPERATIONS).sort()).toEqual(
       ownCommands.map(([commandPath]) => commandPath).sort(),
     );
+  });
+
+  it("keeps only exceptions that are still needed", () => {
+    const stale = Object.entries(LEVEL_EXCEPTIONS).flatMap(
+      ([commandPath, exception]) => {
+        const used = RESULT_OPERATIONS[commandPath];
+        if (used === undefined) return [`${commandPath}: not a command`];
+        const fromOperations = used.some((operation) =>
+          operations.experimental.has(operation),
+        )
+          ? "preview"
+          : "ga";
+        return exception.level === fromOperations
+          ? [`${commandPath}: its operations already give ${fromOperations}`]
+          : [];
+      },
+    );
+    expect(stale).toEqual([]);
   });
 
   it("names only operations the SDK has", () => {

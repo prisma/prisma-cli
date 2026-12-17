@@ -68,3 +68,20 @@ Suggestion: in this slice, anchor the parser with a known pair (one operation th
 - Whether the parser handles every layout case, whether the 27 levels are each correct against the code, and the `cli-breaks.json` timing: code-review pass.
 - Whether the help notice reads well to a new user, and the policy page wording in prisma/web: devrel.
 - Whether 38 GA commands is the right product bet versus "only the ORM's commands GA": product; the proposal argues it and the decision records it.
+
+## Round 2: commit 028dc3ea
+
+Read `f1649454..028dc3ea` fresh.
+
+| Finding | Status | Detail |
+| --- | --- | --- |
+| S01 map not tied to code | Resolved for this slice | Entries completed (for example `git disconnect` now lists `GET /v1/source-repositories`; `project env` lists the branch calls). ADR 0008, the test header and a new `AGENTS.md` section all say the list is kept by hand and must be updated when a command reads its result from another operation. Lookups are still left out by omission, not listed; the header now says so, which is acceptable. Recording real calls in the e2e run stays a possible later step. |
+| S02 equality versus ceiling | Resolved | `LEVEL_EXCEPTIONS` (level plus reason) lets a command differ from its operations' level, and failure messages name the reason and the ADR section. |
+| S03 conflict with the compatibility check | Resolved | ADR 0008 now says a GA command stays GA through an exception, and the platform's change is the platform's break to undo. That is a clear position with a reason. |
+| S04 parsing prose | Resolved for this slice | The sanity test now pins `GET /v1/services` as experimental and `GET /v1/databases` as stable. Asking the SDK to keep `x-prisma-stability` remains a deferred improvement. |
+| S05 stale status line | Resolved | Status line now states what this branch changes and reconciles the 28/5 split. |
+
+### New findings
+
+- **S06. An exception that is no longer needed is never noticed.** If the platform undoes the change (S03's intended outcome), the exception still holds the level and the test passes; the exception outlives its reason. Suggestion: fail when an exception's level equals the level the operations give, so the entry is removed once the platform is fixed. Also fail when an exception names a command that is not one of this repository's commands.
+- **S07. `level` is typed `string`.** Type it as the engine's maturity type, so an exception cannot name a level that does not exist.
