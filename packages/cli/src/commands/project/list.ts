@@ -1,4 +1,5 @@
 /** The `project list` command. */
+
 import { defineCommand, type Presentations } from "@prisma/cli-engine";
 import { ok } from "@prisma/cli-engine/protocol";
 import { CLI_NAME } from "../../cli-name";
@@ -9,6 +10,7 @@ import {
 } from "../../lib/project/resolution";
 import { toProjectSummary } from "../../lib/project/setup";
 import { serializeProjectList } from "../../presenters/project";
+import { outputSchemaFor } from "../../result-schemas";
 import type { ProjectListResult } from "../../types/project";
 import { resolveActiveWorkspace } from "../resources-shared/workspace";
 import { listWorkspaceProjects } from "./context";
@@ -74,13 +76,14 @@ function listPresentations(result: ProjectListResult): Presentations {
             } as const,
           ]),
     ],
-    stdout: () => stdoutRows.map((row) => row.join("\t")),
+    stdout: () => stdoutRows,
     json: () => serializeProjectList(result),
     next: () => nextActionsFor(result),
   };
 }
 
 export const projectListCommand = defineCommand({
+  outputSchema: outputSchemaFor("project list"),
   help: {
     summary: "List all projects in your workspace",
     description:

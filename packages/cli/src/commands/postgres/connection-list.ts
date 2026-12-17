@@ -1,4 +1,5 @@
 /** The `postgres connection list` command. */
+
 import {
   type Block,
   defineCommand,
@@ -6,6 +7,7 @@ import {
 } from "@prisma/cli-engine";
 import { ok } from "@prisma/cli-engine/protocol";
 import { serializeDatabaseConnectionList } from "../../presenters/database";
+import { outputSchemaFor } from "../../result-schemas";
 import type { DatabaseConnectionListResult } from "../../types/database";
 import {
   branchFlag,
@@ -64,12 +66,13 @@ function listPresentations(
             },
           ]),
     ],
-    stdout: () => stdoutRows.map((row) => row.join("\t")),
+    stdout: () => stdoutRows,
     json: () => serializeDatabaseConnectionList(result),
   };
 }
 
 export const postgresConnectionListCommand = defineCommand({
+  outputSchema: outputSchemaFor("postgres connection list"),
   args: {
     positionals: { database: databasePositional },
     flags: { project: projectFlag, branch: branchFlag },

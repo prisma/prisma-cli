@@ -47,6 +47,7 @@ export function domainRecord(overrides: Partial<RawDomain> = {}): RawDomain {
     heldBy: null,
     customDomain: null,
     customDomainSyncError: null,
+    certificateLimitResetsAt: null,
     switchboardDns: null,
     setupUrl:
       "https://console.prisma.io/ws_1/proj_1/compute/svc_1/domains?setup=shop.acme.com",

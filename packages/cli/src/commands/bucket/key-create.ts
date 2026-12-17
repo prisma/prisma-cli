@@ -1,4 +1,5 @@
 /** The `bucket key create` command. */
+
 import {
   type Block,
   defineCommand,
@@ -6,6 +7,8 @@ import {
   type Presentations,
 } from "@prisma/cli-engine";
 import { CliStructuredError, ok } from "@prisma/cli-engine/protocol";
+import { serializeBucketKeyCreate } from "../../presenters/bucket";
+import { outputSchemaFor } from "../../result-schemas";
 import type { BucketKeyCreateResult } from "../../types/bucket";
 import {
   bucketPositional,
@@ -20,9 +23,28 @@ function resolveKeyRole(role: string | undefined): "read" | "read_write" {
   return role === "read" ? "read" : "read_write";
 }
 
+const PLAIN = /^[\w@%+=:,./-]*$/;
+const SHELL_SPECIAL = /[\\"$`]/g;
+
+/**
+ * A line of the dotenv document this command prints, for a user to
+ * append to `.env` or source in a shell. A value either reader would
+ * misread goes in single quotes, which both read literally. A value
+ * holding a single quote goes in double quotes escaped for a shell. No
+ * quoting reads back the same in both once such a value also holds a
+ * backslash, `"`, `$` or backquote: a dotenv parser keeps the added
+ * backslashes, so `\` reads back as `\\` and `$` as `\$`, and it turns
+ * `\n` into a newline. S3 credentials hold none of these characters.
+ */
+function dotenvLine(name: string, value: string): string {
+  if (PLAIN.test(value)) return `${name}=${value}`;
+  if (!value.includes("'")) return `${name}='${value}'`;
+  return `${name}="${value.replace(SHELL_SPECIAL, (char) => `\\${char}`)}"`;
+}
+
 function createPresentations(result: BucketKeyCreateResult): Presentations {
   return {
-    json: () => result,
+    json: () => serializeBucketKeyCreate(result),
     next: () => [],
     human: (): Block[] => [
       {
@@ -48,15 +70,17 @@ function createPresentations(result: BucketKeyCreateResult): Presentations {
       },
     ],
     stdout: () => [
-      `S3_ENDPOINT=${result.endpoint}`,
-      `S3_ACCESS_KEY_ID=${result.accessKeyId}`,
-      `S3_SECRET_ACCESS_KEY=${result.secretAccessKey}`,
-      `S3_BUCKET=${result.bucketName}`,
+      dotenvLine("S3_ENDPOINT", result.endpoint),
+      dotenvLine("S3_ACCESS_KEY_ID", result.accessKeyId),
+      dotenvLine("S3_SECRET_ACCESS_KEY", result.secretAccessKey),
+      dotenvLine("S3_BUCKET", result.bucketName),
     ],
   };
 }
 
 export const bucketKeyCreateCommand = defineCommand({
+  outputSchema: outputSchemaFor("bucket key create"),
+  printsDocument: true,
   args: {
     positionals: { bucketId: bucketPositional },
     flags: {

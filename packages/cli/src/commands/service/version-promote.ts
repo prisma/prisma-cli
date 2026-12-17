@@ -1,6 +1,7 @@
 import { defineCommand, positional } from "@prisma/cli-engine";
 import type { Diagnostic } from "@prisma/cli-engine/protocol";
 import { ok } from "@prisma/cli-engine/protocol";
+import { outputSchemaFor } from "../../result-schemas";
 import { deployFailedError, runCommandAction } from "./errors";
 import { promotePresentations } from "./presentation";
 import { promoteProgressReporter } from "./release";
@@ -8,6 +9,8 @@ import type { ServicePromoteResult } from "./results";
 import { resolveVersionSubject, toServiceSummary } from "./target";
 
 export const serviceVersionPromoteCommand = defineCommand({
+  maturity: "preview",
+  outputSchema: outputSchemaFor("service version promote"),
   help: {
     summary:
       "Promote a service version to production by rebuilding with production env vars",
@@ -30,16 +33,17 @@ export const serviceVersionPromoteCommand = defineCommand({
       args.positionals.version,
     );
     const alreadyLive = service.liveDeploymentId === version.id;
+    let promotedUrl: string | undefined;
 
     if (!alreadyLive) {
       ctx.report({ kind: "step-started", step: "promote" });
       try {
-        await provider.promoteDeployment({
+        ({ liveUrl: promotedUrl } = await provider.promoteDeployment({
           appId: service.id,
           deploymentId: version.id,
           signal: ctx.signal,
           progress: promoteProgressReporter(ctx, version.id),
-        });
+        }));
       } catch (error) {
         ctx.report({
           kind: "step-finished",
@@ -59,6 +63,8 @@ export const serviceVersionPromoteCommand = defineCommand({
     const result: ServicePromoteResult = {
       service: toServiceSummary(service),
       version: { ...version, status: "running", live: true },
+      liveUrl: promotedUrl ?? service.liveUrl ?? undefined,
+      changed: !alreadyLive,
     };
     const diagnostics: Diagnostic[] = alreadyLive
       ? [

@@ -1,6 +1,14 @@
 import type { AuthWorkspace } from "../../types/auth";
-import type { BranchKind } from "../../types/branch";
-import type { ProjectSummary } from "../../types/project";
+import type { BranchRole } from "../../types/branch";
+import type { ProjectRef, ProjectSummary } from "../../types/project";
+
+/** The branch a service command acted on: `id` when the branch exists,
+ *  and its role. */
+export interface ServiceBranch {
+  id?: string;
+  name: string;
+  role: BranchRole;
+}
 
 export interface ServiceSummary {
   id: string;
@@ -27,15 +35,14 @@ export interface ServiceListEntry {
 }
 
 export interface ServiceListResult {
-  projectId: string;
-  projectName: string;
-  branch: string;
+  project: ProjectRef;
+  branch: ServiceBranch;
   services: ServiceListEntry[];
 }
 
 export interface ServiceCreateResult {
-  projectId: string;
-  branch: string;
+  project: ProjectRef;
+  branch: ServiceBranch;
   service: ServiceListEntry;
   /** True when a service of that name already existed on the branch and
    *  this run returned it instead of creating a second one. */
@@ -43,7 +50,7 @@ export interface ServiceCreateResult {
 }
 
 export interface ServiceShowResult {
-  projectId: string;
+  project: ProjectRef;
   service: ServiceSummary;
   liveVersion: ServiceVersionSummary | null;
   liveUrl: string | null;
@@ -51,7 +58,7 @@ export interface ServiceShowResult {
 }
 
 export interface ServiceVersionListResult {
-  projectId: string;
+  project: ProjectRef;
   service: ServiceSummary;
   versions: ServiceVersionSummary[];
 }
@@ -62,7 +69,7 @@ export interface ServiceVersionShowResult {
 }
 
 export interface ServiceOpenResult {
-  projectId: string;
+  project: ProjectRef;
   service: ServiceSummary;
   url: string;
   opened: boolean;
@@ -72,14 +79,22 @@ export interface ServiceOpenResult {
 export interface ServicePromoteResult {
   service: ServiceSummary;
   version: ServiceVersionSummary;
+  /** The address the service now serves on, when known. */
+  liveUrl?: string;
+  /** False when the version was already live, and nothing ran. */
+  changed: boolean;
 }
 
 export interface ServiceRollbackResult {
-  projectId: string;
-  branch: string;
+  project: ProjectRef;
+  branch: ServiceBranch;
   service: ServiceSummary;
   version: ServiceVersionSummary;
   previousLiveVersionId: string | null;
+  /** The address the service now serves on, when known. */
+  liveUrl?: string;
+  /** False when the version was already live, and nothing ran. */
+  changed: boolean;
 }
 
 /** What `service version start` and `stop` report. `alreadyInState`
@@ -98,10 +113,12 @@ export interface ServiceVersionDeleteResult {
 }
 
 export interface ServiceDeleteResult {
-  projectId: string;
-  branch: string;
+  project: ProjectRef;
+  branch: ServiceBranch;
   service: ServiceSummary;
   deleted: true;
+  /** How many versions the deletion removed with the service. */
+  versionsDeleted: number;
 }
 
 /** Whether the hostname has gone live. `state` says what it does now. */
@@ -109,6 +126,7 @@ export type ServiceDomainStatus = "pending" | "active";
 
 /** What the hostname is doing now. `active` means it serves the service. */
 export type ServiceDomainState =
+  | "no_domain_ownership"
   | "not_verified"
   | "no_service"
   | "no_live_deployment"
@@ -166,7 +184,9 @@ export interface ServiceDomainTarget {
   project: ProjectSummary;
   branch: {
     name: string;
-    kind: BranchKind;
+    /** Left out when the branch does not exist yet. */
+    id?: string;
+    role: BranchRole;
   };
   service: ServiceSummary;
 }
@@ -190,8 +210,8 @@ export interface ServiceDomainRetryResult extends ServiceDomainTarget {
 }
 
 export interface ServiceDomainWaitResult extends ServiceDomainTarget {
-  hostname: string;
-  status: ServiceDomainStatus;
-  state: "active";
+  domain: { id: string; hostname: string; status: ServiceDomainStatus };
   liveUrl: string;
+  /** How long the command waited, in milliseconds. */
+  waitedMs: number;
 }

@@ -22,7 +22,7 @@ flowchart TD
 ## Command Flow
 
 1. `packages/cli/src/bin.ts` starts the Node process and calls `main`.
-2. `packages/cli/src/main.ts` builds the CLI, runs the update check, hands the engine a runtime assembled from `process`, and after the command has run reports out-of-date agent skills.
+2. `packages/cli/src/main.ts` first checks for a second copy of a Prisma package (`second-copy.ts`): when argv names an ORM or Composer command and the project has its own copy of a package that command loads, other than the copy this CLI loads (looked for from the directory of the config file the command would read first), that family's refused commands are mounted as stand-ins with the same help and arguments that fail with `CLI.SECOND_PACKAGE_COPY`, before the project's config is read. If the check itself fails, nothing is refused. It then builds the CLI, runs the update check, hands the engine a runtime assembled from `process`, and after the command has run reports out-of-date agent skills, except after a run with refused commands, because that notice can evaluate the project's config.
 3. `packages/cli/src/cli.ts` mounts every command and command family.
 4. The engine parses argv, decides interactivity and credentials, dispatches
    the handler, and renders its result.
@@ -50,7 +50,7 @@ implementation.
 
 Local state boundaries are also explicit:
 
-- `.prisma/local.json` stores the linked project ID (a gitignored local pin, not a committed config file).
+- `.prisma/local.json` stores the linked project ID (a gitignored local pin, not a committed config file). Commands find it by walking up from the current directory to the nearest `.prisma/local.json`, so a link covers every directory below it, including directories above the repository; a `.prisma/` directory without that file, such as one holding only a deploy copy, does not stop the walk. The CLI state folder `.prisma/cli` sits beside the link it caches.
 - `.prisma/skills.json` stores whether the agent-skills staleness check is silenced for this project (written by `skills sync --disable`).
 - Active branch and app selection are local CLI state.
 - Secret values must not be printed in human output or structured output.

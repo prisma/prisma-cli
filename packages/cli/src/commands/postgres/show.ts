@@ -1,4 +1,5 @@
 /** The `postgres show` command. */
+
 import {
   type Block,
   defineCommand,
@@ -6,6 +7,8 @@ import {
 } from "@prisma/cli-engine";
 import { ok } from "@prisma/cli-engine/protocol";
 import { fieldLines } from "../../output/data-lines";
+import { serializeDatabaseShow } from "../../presenters/database";
+import { outputSchemaFor } from "../../result-schemas";
 import type { DatabaseShowResult } from "../../types/database";
 import {
   branchFlag,
@@ -52,7 +55,7 @@ function stdoutFieldRows(result: DatabaseShowResult): FieldRow[] {
 function showPresentations(result: DatabaseShowResult): Presentations {
   const rows = fieldRows(result);
   return {
-    json: () => result,
+    json: () => serializeDatabaseShow(result),
     next: () => [],
     human: (): Block[] => [
       { kind: "summary", status: "info", text: TITLE },
@@ -63,6 +66,7 @@ function showPresentations(result: DatabaseShowResult): Presentations {
 }
 
 export const postgresShowCommand = defineCommand({
+  outputSchema: outputSchemaFor("postgres show"),
   args: {
     positionals: { database: databasePositional },
     flags: { project: projectFlag, branch: branchFlag },

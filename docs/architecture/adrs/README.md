@@ -17,6 +17,8 @@ long-term architecture boundaries.
 | [0004](0004-engine-version-pinning.md) | Accepted | One engine per install: product CLI packages declare the engine as an exact peer, product libraries carry no engine relationship. |
 | [0005](0005-config-sections-declare-their-shape.md) | Accepted | A command family declares its config section once as a schema with `path` fields; the engine derives validation, diagnostics, and path resolution from it. |
 | [0006](0006-consent-as-a-statement.md) | Accepted | A command declares the statements it may ask for; the engine parses their flags for that command only and asks for them as consents a human answers by typing the statement. |
+| [0007](0007-no-second-copy-of-a-product.md) | Accepted | `prisma` refuses an ORM or Composer command when the project has its own, separate copy of that product's packages, naming both copies. |
+| [0008](0008-what-scripts-may-depend-on.md) | Proposed | What a script may depend on in `prisma` (flags, exit codes, JSON, data lines, files) and the one set of rules every command's output follows. |
 
 ## ADR Template
 

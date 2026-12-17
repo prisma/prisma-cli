@@ -37,6 +37,7 @@ The long-term command surface grows through workflow groups such as:
 - `db`
 - `app`
 - `git`
+- `build`
 
 The preview implements only `auth`, `project`, `git`, `branch`, `database`, `bucket`, `app`, `skills`, and `init`.
 
@@ -53,6 +54,7 @@ The CLI should keep the meaning of these nouns stable:
 - `service`
 - `version` (always qualified in prose: a service version)
 - `domain`
+- `build` (one run that built and deployed the app from a Git commit, such as a Prisma Builds run on push; its id starts with `bld_`)
 
 If a noun means one thing in docs and a different thing in commands or output, the model is already drifting.
 
@@ -93,6 +95,47 @@ No current branch command uses `use`; branch targeting follows explicit flags or
 
 Build and release an app into a target branch.
 
+`deploy` has two paths, and the repository decides which one runs:
+
+- **Composer deploy.** A loaded `prisma.config.ts` declares a `composer` section. Composer's own `deploy` command runs, unchanged. The test is Composer's own: its section validator decides whether the section is missing.
+- **Service deploy.** No loaded `prisma.config.ts` declares a `composer` section. The CLI works out the repository's own install, build and start commands and deploys them as the `deploy` section `config(name, { web: service({ install, build, start }) })` would. The CLI holds no framework rules.
+
+A repository that shows another sign of a Composer app still takes the Composer path, and fails with the error for a missing `composer` section, as before: `--entry` names a file that exists, or a `prisma-composer.config.*` file is present. A Service deploy ignores an `--entry` that names no file, because prisma/cloud-deploy-action always passes `--entry module.ts`.
+
+Composer releases that rename the section to `deploy` ([prisma/composer#491](https://github.com/prisma/composer/pull/491)) need the `deploy` key, and only with such a release installed does the CLI accept it. The CLI then reads both keys, and hands Composer a `composer` key as `deploy`. A file that sets both keys is refused with `CONFIG.SECTION_TWICE`, because using one would silently ignore the other. With an earlier Composer, `prisma dev` reads the file itself and knows only `composer`, so the CLI leaves `deploy` an unknown section.
+
+A Service deploy works like this:
+
+- **Commands.** `resolveServiceBuildSettings` from `@prisma/compute-sdk/service` works out the install, build and start commands from the repository's files and the Service config. The rules live in the SDK; the CLI adds none.
+- **Deploy section.** The CLI deploys what this `deploy` section deploys, with the commands it worked out written in:
+
+  ```ts
+  deploy: config(name, { web: service({ install, build, start }) })
+  ```
+
+  `config` and `service` come from `@prisma/composer-prisma-cloud/control`. The section goes through Composer's own section validator, and Composer's own `deploy` command runs on it, in the same process. Composer builds the Service with the commands as written, and uploads what that build gives. A static site has `static: dir` in place of `start`. A Service with no build step has `build: null`, and a Service with no dependencies has `install: null`. A `port` in the Service config becomes the `port` of `service()`.
+- **What the user is told.** Before Composer runs, one line per command gives the command and where it came from: `Install command: npm ci (from lockfile)`, `Build command: npm run build (from package.json)`, `Start command: npm run start (from package.json)`. A static site gets `Static files: dist (from config)` in place of the start. A missing install or build command is `none`: `Install command: none (package.json lists no dependencies)`, `Build command: none (package.json has no build script)`. A note of the SDK, such as a `start` script that runs a development server, is printed as a warning first.
+- **A start that only the build shows.** When no `start` script or Service config decides the start, only the build output can: a server file or a static site that the build wrote, as Nuxt writes `.output/server/index.mjs`. The CLI then runs `buildService` once to find the start, and states it in the section: a server's start command, or the static site's folder as `static`. Composer builds the Service again. The build output of the first build is not uploaded. The CLI removes the traced server that it wrote to `.prisma/output`, and leaves a static site where the build wrote it.
+- **Address.** The Service's key is `web`, so its address is `<name>.web`, the address the generated Composer files of earlier releases gave it. A Service deployed by an earlier release keeps its Service, its App and its URL. The build changes from Composer's `node` build to its `commands` build, so the first deploy creates a new Deployment. The section also gives every Service the project variable `WEB_URL`, which holds the Service's URL. Composer does not overwrite a variable of that name that the user set; it stops and says how to delete it.
+- **Where the files go.** Composer runs a deploy from the `@prisma/composer` installed next to the config file, and the Service folder has none. So the deploy writes the section to `.prisma/deploy/prisma.config.ts`, with `dir` pointing back at the Service folder, and links the CLI's own Composer packages into `.prisma/deploy/node_modules`. Composer's `deploy` command runs on that folder. The folder has its own `.gitignore` with `*`. Each deploy writes it again, so the Composer files and the copy of the build output that earlier releases wrote there are removed.
+- **Service config.** The `service` section of `prisma.config.ts`: `install`, `build`, `start`, `static`, `port`. Every field is optional and replaces the rule for that setting. An unknown field is an error.
+- **Build failures.** A failed install, a failed build, a missing start and a server that imports files from outside the Service folder stop the deploy before anything is created, each with its own code: `DEPLOY.SERVICE_INSTALL_FAILED`, `DEPLOY.SERVICE_BUILD_FAILED`, `DEPLOY.SERVICE_NO_START`, `DEPLOY.SERVICE_FILES_OUTSIDE_FOLDER`. When Composer runs the build and it fails, Composer reports it.
+- **Name.** `--name`, else the `name` in `package.json` made valid for Composer (no scope; letters, digits, `-` and `_`), else the folder name. Composer finds or creates the Project by this name.
+- **Environment.** `--environment` is passed to Composer unchanged.
+- **Report.** Composer writes the run report (`--report`, `PRISMA_COMPOSER_REPORT_FILE`) as for any Composer app. A relative report path is resolved against the Service folder.
+- **Region.** The first deploy of a name creates its Project, which needs a region. It comes from the `PRISMA_REGION` environment variable.
+
+#### A Next.js app with no start script
+
+Its start is the server file of the standalone output that only the SDK's own build stages, so a stated start in the deploy section cannot reproduce it. The CLI builds and uploads it itself:
+
+- **Build.** `buildService` from `@prisma/compute-sdk/service` runs install and build and decides the start. The commands and their output are streamed. The result is the standalone output in `.prisma/output` of the Service folder, and the Launcher file that Compute starts in it.
+- **What the user is told.** After the build, one line gives the start, and a second line names the framework: `Build output: the standalone output of Next.js`. The `step-finished` event of the build step carries the build output in `data.output`.
+- **Clean copy.** The CLI copies the build output without `.git` and dotenv files (`.env`, `.env.*`), at every depth. `excludedFromBuildOutput` from the SDK names what is left out. Composer uploads the whole folder it is given, so it is given this copy.
+- **Composer files.** The CLI writes `module.ts` and `service.ts`: a Composer app with one Compute service, `web`, whose build is the clean copy. It links its own `@prisma/composer` and `@prisma/composer-prisma-cloud` packages next to them.
+- **Where the files go.** `.prisma/deploy/` in the Service folder holds the two files and the clean copy. The folder has its own `.gitignore` with `*`, so git ignores it and no tracked file changes. The paths are the same on every deploy of one checkout: Composer uploads the path of `service.ts` and of the copy, so a path that changed would make a new version on every deploy. The folder lies inside the checkout so that Composer finds the commit and the branch to record the deploy under. Composer's `deploy` command runs on that folder.
+- **Port.** A `port` in the Service config becomes the port of the Composer service. Without one, Composer's default applies, and the Service gets it as `PORT`.
+
 ### `init`
 
 Prepare the current repository for Prisma development, entirely locally: add the `postinstall` script that keeps the Prisma agent skills in sync (`prisma skills sync || exit 0`), add `prisma` to `devDependencies` at the CLI's exact version when no dependency field declares it, scaffold a `prisma.config.ts` recording which agents get skills, then sync the skills once now.
@@ -101,13 +144,13 @@ The scaffolded config imports `definePrismaConfig` from `prisma/config` and spel
 
 `init` does not suggest products in its output or provision resources. Database and hosting guidance lives in the platform skill it copies.
 
-`init` calls no platform API, never prompts, and never edits a file the user already owns: a `postinstall` script the user wrote and an existing `prisma.config.ts` are both left alone and reported as diagnostics — the config diagnostic shows the exact `skills: { agents: [...] }` snippet to add by hand. A `prisma` declaration in any dependency field, at any version or range, is likewise left alone; only a project that declares it nowhere gets the dev dependency added. Everything lands in the current directory: the hook in its `package.json`, the config beside it, the skill copies in the agent directories under it. Rerunning is safe; each step reports what is already done and the command exits 0.
+`init` calls no platform API, never prompts, and never edits a file the user already owns: a `postinstall` script the user wrote and an existing `prisma.config.ts` are both left alone and reported as diagnostics — the config diagnostic shows the exact `skills: { agents: [...] }` snippet to add by hand. A config without `skills.agents` already means the default set, so a run without `--skills` has nothing to add and reports no diagnostic. The user's own `postinstall` does not stop the `prisma` dev dependency being added. A `prisma` declaration in any dependency field, at any version or range, is likewise left alone; only a project that declares it nowhere gets the dev dependency added. The hook lands in the current directory's `package.json` and the config beside it. The skill copies land in the agent directories under the skills anchor, which is the current directory except inside a workspace member, where it is the workspace root (see the agent skills section of `output-conventions.md`). Rerunning is safe; each step reports what is already done and the command exits 0.
 
-`init` acts on the directory it runs in, with no special-casing of the scaffold: init at the repository root makes the root config, init in a package directory makes the package config, and config discovery wires them together. When the discovered config chain already holds a file in another directory — an ancestor `prisma.config.ts`, or one an explicit `parent` names — init writes only the config scaffold: the postinstall hook, the `prisma` dev dependency, and the skills sync belong at the repository root, so each is skipped and reported with that reason (`reason: "governing-config"` in the JSON reports). `--postinstall` opts the manifest edits back in and `--skills` opts the sync back in. Init in a directory with no governing config — the root case — is unchanged.
+`init` acts on the directory it runs in, with no special-casing of the scaffold: init at the repository root makes the root config, init in a package directory makes the package config, and config discovery wires them together. When the discovered config chain already holds a file in another directory — an ancestor `prisma.config.ts`, or one an explicit `parent` names — init writes only the config scaffold: the postinstall hook, the `prisma` dev dependency, and the skills sync belong at the repository root, so each is skipped and reported with that reason (`reason: "governing-config"` in the JSON reports). `--postinstall` opts the manifest edits back in and `--skills` opts the sync back in. Init inside a workspace member (a package that a `pnpm-workspace.yaml` or a `package.json` `workspaces` field lists) follows its own rules instead, whether or not an ancestor `prisma.config.ts` also governs it, and reports `reason: "workspace-member"` in both cases, so the JSON names the rules that applied. The workspace root's `prisma` runs the skills hook and keeps the skill copies at the workspace root for every package, so init skips the hook and the sync, and the skipped postinstall line says to run `init` at the root. A member needs its own `prisma` only to run `prisma` commands from inside it, which `prisma orm init` adds, so plain init skips the dev dependency too and `--postinstall` adds only that dependency to the member's `package.json`. Init never writes a member's hook and never puts it in the JSON `script` field: the `postinstall` report keeps `outcome: "skipped"`, `script: null` and the reason, with `dependency` saying what happened to the dev dependency (`"declared"` when the member already declares `prisma`, which plain init then reports without offering `--postinstall`), and the member's own `postinstall` script, whatever it is, does not stop the dependency being added. When that script runs `skills sync`, init (with or without `--postinstall`) reports it as `SKILLS.MEMBER_LEFTOVER`, as `skills sync` and `skills list` there do, because one hook in the workspace root's `package.json` is enough. Its config scaffold carries no `skills` section, because the workspace root's config decides the agents for the whole workspace. `--skills` there turns the sync on: it syncs into the workspace root the agents the root's config names. Init reads the root's config only when the sync runs, so a broken root config fails `init --skills` in a member, before anything is written, but never a plain `init` there. When the flag names other agents, init removes nothing and reports `INIT.CONFIG_KEPT` with the snippet to add to the root's `prisma.config.ts`, which it never edits. Init at the root of a workspace, or outside any workspace, in a directory with no governing config is unchanged.
 
 ### `logs`
 
-Resolve a service version and show or stream its logs.
+Show the logs of one resource. `service logs` resolves a service version and shows or streams what it printed while running. `build logs` shows the CI job log of one build, the newest one when no build id is given. Build logs are a separate group because a build is not owned by one service: one build can deploy several.
 
 ### `delete` and `remove`
 
@@ -167,7 +210,7 @@ A hostname on a service is one thing to the CLI, although the API accepts the sa
 Shared CLI flag rules:
 
 - long flags use kebab-case
-- boolean negation uses `--no-<flag>`
+- a plain boolean flag (`flag.boolean`) takes no `--no-<flag>` form; only a flag declared `flag.optionalBoolean`, and the shared `--interactive` and `--color`, take one. `--json`, `--verbose`, `--quiet` and `--yes` have none
 - short aliases exist only for high-frequency flags
 - flag meaning should stay stable across commands
 

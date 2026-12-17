@@ -9,6 +9,7 @@ import {
   type FlagRuntimeSpec,
   flagRuntime,
   kebabCase,
+  type Maturity,
   type PositionalSpec,
   positionalRuntime,
 } from "../args";
@@ -126,6 +127,15 @@ function resolveTarget(
   return { target: { kind: "node", node }, path };
 }
 
+/** The command path help answers for: as far as argv's leading words
+ *  name a group or a command. */
+export function helpTargetPath(
+  root: CommandTreeNode,
+  argv: readonly string[],
+): readonly string[] {
+  return resolveTarget(root, helpPath(withoutFormatFlags(argv))).path;
+}
+
 /** A BARE group invocation (`prisma-cli project`, or no argv at all)
  *  is a help request; anything carrying flags or extra tokens is not —
  *  `cli --unknown` and `cli project --frobnicate` must reach routing
@@ -177,6 +187,8 @@ export interface HelpCard {
   readonly tagline: string | undefined;
   /** Leaf only. */
   readonly usage: string | undefined;
+  /** Leaf only: the sentence stating a level below GA. */
+  readonly maturity: string | undefined;
   readonly description: string | undefined;
   readonly commands: readonly HelpRow[];
   readonly workflow: readonly HelpStep[];
@@ -230,6 +242,7 @@ function nodeCard(
     name: [spec.name, ...path].join(" "),
     tagline: atRoot ? spec.help?.tagline : group?.brief,
     usage: undefined,
+    maturity: undefined,
     description: atRoot ? spec.help?.description : group?.description,
     commands: nodeRows(spec, node, path),
     workflow: resolvedSteps(
@@ -271,6 +284,7 @@ function leafCard(
     name: [spec.name, ...path].join(" "),
     tagline: def.help.summary,
     usage,
+    maturity: maturityNotice(def.maturity),
     description: def.help.description,
     commands:
       subcommands === undefined ? [] : nodeRows(spec, subcommands, path),
@@ -324,6 +338,10 @@ function renderHelpTerminal(card: HelpCard, paint: Paint): string {
     );
   } else {
     railRows(card.commands, paint, lines);
+  }
+  if (card.maturity !== undefined) {
+    lines.push(rail(paint));
+    proseLines(card.maturity, paint, lines);
   }
   if (card.description !== undefined) {
     lines.push(rail(paint));
@@ -573,8 +591,51 @@ function ownFlagRows(def: AnyCommand): readonly HelpRow[] {
   });
 }
 
+const POLICY_URL = "https://www.prisma.io/docs/versioning-and-support";
+
+const MATURITY_LEVELS: Readonly<
+  Record<Maturity, { label: string; promise: string } | undefined>
+> = {
+  ea: {
+    label: "Early Access",
+    promise: "This command may change or be removed in any release.",
+  },
+  preview: {
+    label: "Preview",
+    promise: "This command may change or be removed in any release.",
+  },
+  rc: {
+    label: "Release Candidate",
+    promise:
+      "No breaking change is expected, but one is still possible before this command reaches GA.",
+  },
+  ga: undefined,
+};
+
+/** The level below GA, or undefined at GA. A definition or flag built by
+ *  an older engine carries no level, and is GA. */
+function maturityLevel(maturity: Maturity | undefined) {
+  return MATURITY_LEVELS[maturity ?? "ga"];
+}
+
+function maturitySuffix(maturity: Maturity | undefined): string | undefined {
+  const level = maturityLevel(maturity);
+  return level === undefined ? undefined : `(maturity: ${level.label})`;
+}
+
+function maturityNotice(maturity: Maturity | undefined): string | undefined {
+  const level = maturityLevel(maturity);
+  return level === undefined
+    ? undefined
+    : `Maturity: ${level.label}. ${level.promise} See ${POLICY_URL}`;
+}
+
 function flagSuffix(runtime: FlagRuntimeSpec): string | undefined {
   const parts: string[] = [];
+  const level = maturityLevel(runtime.maturity);
+  if (level !== undefined) {
+    parts.push(`maturity: ${level.label}`);
+  }
   if (runtime.values !== undefined && runtime.values.length > 0) {
     parts.push(runtime.values.join("|"));
   }
@@ -642,6 +703,7 @@ function nodeRows(
       rows.push({
         name: usageName(name, entry.def),
         brief: entry.def.help.summary,
+        suffix: maturitySuffix(entry.def.maturity),
       });
     } else if (node.children.has(name)) {
       const childPath = depth === 0 ? name : `${groupPath} ${name}`;

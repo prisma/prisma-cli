@@ -1,3 +1,6 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 /**
  * D3: the installsPackages capability — ctx.packages, the structured
  * failure, redaction, and the events both operations frame. Every run
@@ -483,6 +486,196 @@ describe("the events an operation frames", () => {
   });
 });
 
+describe("ctx.packages.installDependencies", () => {
+  // Each may change the lockfile, because the caller just changed
+  // package.json: pnpm refuses to when CI is set unless told. Yarn 1
+  // does not lock in CI; Yarn 2 and later, below.
+  test.each([
+    ["npm", { file: "npm", args: ["install"] }, "npm install"],
+    [
+      "pnpm",
+      { file: "pnpm", args: ["install", "--no-frozen-lockfile"] },
+      "pnpm install --no-frozen-lockfile",
+    ],
+    ["yarn", { file: "yarn", args: ["install"] }, "yarn install"],
+    ["bun", { file: "bun", args: ["install"] }, "bun install"],
+  ] as const)("%s installs what package.json lists, naming no package and allowing the lockfile to change", async (manager, spawned, line) => {
+    const { runs, runner } = recorder();
+    const cli = createTestCli({
+      commands: {
+        toy: installer((packages) => packages.installDependencies({})),
+      },
+      packageManager: manager,
+      packageManagerRunner: runner,
+    });
+
+    const { exitCode, events } = await cli.run(["toy"], { cwd: "/project" });
+
+    expect(exitCode).toBe(0);
+    expect(runs).toEqual([{ ...spawned, cwd: "/project" }]);
+    expect(events[0]).toEqual({ kind: "step-started", step: line });
+  });
+
+  test("takes no request at all, and announces the plain install as its step", async () => {
+    const { runs, runner } = recorder();
+    const cli = createTestCli({
+      commands: {
+        toy: installer((packages) => packages.installDependencies()),
+      },
+      packageManager: "pnpm",
+      packageManagerRunner: runner,
+    });
+
+    const { exitCode, events } = await cli.run(["toy"], { cwd: "/project" });
+
+    expect(exitCode).toBe(0);
+    expect(runs).toEqual([
+      {
+        file: "pnpm",
+        args: ["install", "--no-frozen-lockfile"],
+        cwd: "/project",
+      },
+    ]);
+    expect(events).toEqual<EngineEvent[]>([
+      { kind: "step-started", step: "pnpm install --no-frozen-lockfile" },
+      {
+        kind: "step-finished",
+        step: "pnpm install --no-frozen-lockfile",
+        outcome: "ok",
+      },
+    ]);
+  });
+
+  test("Yarn 2 and later get --no-immutable, which Yarn 1 does not know", async () => {
+    const project = await mkdtemp(join(tmpdir(), "yarn-berry-"));
+    try {
+      await writeFile(
+        join(project, "package.json"),
+        JSON.stringify({ name: "app", packageManager: "yarn@4.5.0" }),
+      );
+      const { runs, runner } = recorder({ exitCode: 1, stderr: "YN0028" });
+      const cli = createTestCli({
+        commands: {
+          toy: installer((packages) => packages.installDependencies()),
+        },
+        packageManager: "yarn",
+        packageManagerRunner: runner,
+      });
+
+      const { envelope } = await cli.run(["toy", "--json"], { cwd: project });
+
+      expect(runs).toEqual([
+        { file: "yarn", args: ["install", "--no-immutable"], cwd: project },
+      ]);
+      expect(envelope).toMatchObject({
+        error: {
+          code: "CLI.PACKAGE_MANAGER_FAILED",
+          meta: { command: "yarn install --no-immutable" },
+          nextActions: [{ command: "yarn install --no-immutable" }],
+        },
+      });
+    } finally {
+      await rm(project, { recursive: true, force: true });
+    }
+  });
+
+  test("runs alone: an install begun while it runs is a caller bug", async () => {
+    const { runner } = recorder();
+    const toy = defineCommand({
+      help: { summary: "Installs twice at once" },
+      installsPackages: true,
+      handler: async (_args, ctx) => {
+        const settled = await Promise.allSettled([
+          ctx.packages.installDependencies(),
+          ctx.packages.install({ packages: ["prisma"] }),
+        ]);
+        const rejected = settled.find(
+          (outcome) => outcome.status === "rejected",
+        );
+        if (rejected !== undefined) {
+          throw rejected.reason;
+        }
+        return ok(
+          ctx.present(
+            { data: null },
+            {
+              human: () => [],
+              stdout: () => [],
+              json: () => null,
+              next: () => [],
+            },
+          ),
+        );
+      },
+    });
+    const cli = createTestCli({
+      commands: { toy },
+      packageManager: "npm",
+      packageManagerRunner: runner,
+    });
+
+    const { exitCode, envelope } = await cli.run(["toy", "--json"]);
+
+    expect(exitCode).toBe(1);
+    expect(envelope).toMatchObject({
+      error: {
+        code: "CLI.INTERNAL_ERROR",
+        summary:
+          "@prisma/cli-engine: ctx.packages runs one operation at a time, so two package managers can never write one project at once",
+      },
+    });
+  });
+
+  test("takes a cwd and a manager of its own", async () => {
+    const { runs, runner } = recorder();
+    const cli = createTestCli({
+      commands: {
+        toy: installer((packages) =>
+          packages.installDependencies({ cwd: "/elsewhere", manager: "npm" }),
+        ),
+      },
+      packageManager: "pnpm",
+      packageManagerRunner: runner,
+    });
+
+    await cli.run(["toy"], { cwd: "/project" });
+
+    expect(runs).toEqual([
+      { file: "npm", args: ["install"], cwd: "/elsewhere" },
+    ]);
+  });
+
+  test("a failure is an install failure whose remedy is the same command", async () => {
+    const { runner } = recorder({ exitCode: 1, stderr: "ERESOLVE" });
+    const cli = createTestCli({
+      commands: {
+        toy: installer((packages) => packages.installDependencies({})),
+      },
+      packageManager: "npm",
+      packageManagerRunner: runner,
+    });
+
+    const { exitCode, envelope } = await cli.run(["toy", "--json"]);
+
+    expect(exitCode).toBe(2);
+    expect(envelope).toMatchObject({
+      ok: false,
+      error: {
+        code: "CLI.PACKAGE_MANAGER_FAILED",
+        summary: "Installing packages with npm failed.",
+        meta: { form: "install", manager: "npm", command: "npm install" },
+        nextActions: [
+          {
+            kind: "run-command",
+            label: "Run the install yourself",
+            command: "npm install",
+          },
+        ],
+      },
+    });
+  });
+});
+
 describe("CLI.PACKAGE_MANAGER_FAILED", () => {
   test("a manager that failed is a value carrying everything the caller needs", async () => {
     const { runner } = recorder({
@@ -500,32 +693,30 @@ describe("CLI.PACKAGE_MANAGER_FAILED", () => {
       packageManagerRunner: runner,
     });
 
-    const { exitCode, json } = await cli.run(["toy", "--json"]);
+    const { exitCode, envelope } = await cli.run(["toy", "--json"]);
 
     expect(exitCode).toBe(2);
-    expect(json.find((frame) => frame.kind === "result")).toMatchObject({
-      envelope: {
-        ok: false,
-        error: {
-          code: "CLI.PACKAGE_MANAGER_FAILED",
-          summary: "Installing packages with pnpm failed.",
-          why: "pnpm exited with code 1.",
-          meta: {
-            form: "install",
-            manager: "pnpm",
-            command: "pnpm add prisma@9",
-            exitCode: 1,
-            stderrTail:
-              "ERR_PNPM_NO_MATCHING_VERSION  registry https://…@registry.acme.dev",
-          },
-          nextActions: [
-            {
-              kind: "run-command",
-              label: "Run the install yourself",
-              command: "pnpm add prisma@9",
-            },
-          ],
+    expect(envelope).toMatchObject({
+      ok: false,
+      error: {
+        code: "CLI.PACKAGE_MANAGER_FAILED",
+        summary: "Installing packages with pnpm failed.",
+        why: "pnpm exited with code 1.",
+        meta: {
+          form: "install",
+          manager: "pnpm",
+          command: "pnpm add prisma@9",
+          exitCode: 1,
+          stderrTail:
+            "ERR_PNPM_NO_MATCHING_VERSION  registry https://…@registry.acme.dev",
         },
+        nextActions: [
+          {
+            kind: "run-command",
+            label: "Run the install yourself",
+            command: "pnpm add prisma@9",
+          },
+        ],
       },
     });
   });
@@ -542,21 +733,19 @@ describe("CLI.PACKAGE_MANAGER_FAILED", () => {
       packageManagerRunner: runner,
     });
 
-    const { json } = await cli.run(["toy", "--json"]);
+    const { envelope } = await cli.run(["toy", "--json"]);
 
-    expect(json.find((frame) => frame.kind === "result")).toMatchObject({
-      envelope: {
-        error: {
-          summary: "Running skills with bun failed.",
-          meta: { form: "run", manager: "bun", exitCode: 127 },
-          nextActions: [
-            {
-              kind: "run-command",
-              label: "Run the command yourself",
-              command: "bunx skills",
-            },
-          ],
-        },
+    expect(envelope).toMatchObject({
+      error: {
+        summary: "Running skills with bun failed.",
+        meta: { form: "run", manager: "bun", exitCode: 127 },
+        nextActions: [
+          {
+            kind: "run-command",
+            label: "Run the command yourself",
+            command: "bunx skills",
+          },
+        ],
       },
     });
   });
@@ -573,10 +762,9 @@ describe("CLI.PACKAGE_MANAGER_FAILED", () => {
       packageManagerRunner: runner,
     });
 
-    const { events, json } = await cli.run(["toy", "--json"], {
+    const { events, envelope } = await cli.run(["toy", "--json"], {
       cwd: "/project",
     });
-    const envelope = json.find((frame) => frame.kind === "result");
 
     expect(runs).toEqual([
       { file: "npm", args: ["add", secret], cwd: "/project" },
@@ -586,11 +774,9 @@ describe("CLI.PACKAGE_MANAGER_FAILED", () => {
       step: redacted,
     });
     expect(envelope).toMatchObject({
-      envelope: {
-        error: {
-          meta: { command: redacted },
-          nextActions: [{ command: redacted }],
-        },
+      error: {
+        meta: { command: redacted },
+        nextActions: [{ command: redacted }],
       },
     });
   });
@@ -605,23 +791,21 @@ describe("CLI.PACKAGE_MANAGER_FAILED", () => {
       packageManager: "npm",
     });
 
-    const { exitCode, events, json } = await cli.run(["toy", "--json"]);
+    const { exitCode, events, envelope } = await cli.run(["toy", "--json"]);
 
     expect(exitCode).toBe(2);
     expect(events).toEqual([]);
-    expect(json.find((frame) => frame.kind === "result")).toMatchObject({
-      envelope: {
-        error: {
-          code: "CLI.PACKAGE_MANAGER_FAILED",
-          why: "This host wires no package-manager runner, so nothing was run.",
-          meta: {
-            form: "install",
-            manager: "npm",
-            command: "npm add prisma",
-            exitCode: 1,
-            stderrTail: "",
-            reason: "runner-unavailable",
-          },
+    expect(envelope).toMatchObject({
+      error: {
+        code: "CLI.PACKAGE_MANAGER_FAILED",
+        why: "This host wires no package-manager runner, so nothing was run.",
+        meta: {
+          form: "install",
+          manager: "npm",
+          command: "npm add prisma",
+          exitCode: 1,
+          stderrTail: "",
+          reason: "runner-unavailable",
         },
       },
     });
@@ -664,16 +848,14 @@ describe("the two ways an operation does not resolve notOk", () => {
       packageManagerRunner: runner,
     });
 
-    const { exitCode, json } = await cli.run(["toy", "--json"]);
+    const { exitCode, envelope } = await cli.run(["toy", "--json"]);
 
     expect(exitCode).toBe(1);
-    expect(json.find((frame) => frame.kind === "result")).toMatchObject({
-      envelope: {
-        error: {
-          code: "CLI.INTERNAL_ERROR",
-          summary:
-            "@prisma/cli-engine: ctx.packages runs one operation at a time, so two package managers can never write one project at once",
-        },
+    expect(envelope).toMatchObject({
+      error: {
+        code: "CLI.INTERNAL_ERROR",
+        summary:
+          "@prisma/cli-engine: ctx.packages runs one operation at a time, so two package managers can never write one project at once",
       },
     });
   });
@@ -694,13 +876,14 @@ describe("the two ways an operation does not resolve notOk", () => {
       packageManagerRunner: runner,
     });
 
-    const { exitCode, json } = await cli.run(["toy", "--json"], {
+    const { exitCode, envelope } = await cli.run(["toy", "--json"], {
       abort: controller.signal,
     });
 
     expect(exitCode).toBe(130);
-    expect(json.find((frame) => frame.kind === "result")).toMatchObject({
-      envelope: { ok: false, error: { code: "CLI.ABORTED" } },
+    expect(envelope).toMatchObject({
+      ok: false,
+      error: { code: "CLI.ABORTED" },
     });
   });
 
@@ -736,15 +919,16 @@ describe("the two ways an operation does not resolve notOk", () => {
       packageManagerRunner: runner,
     });
 
-    const { exitCode, events, json } = await cli.run(["toy", "--json"], {
+    const { exitCode, events, envelope } = await cli.run(["toy", "--json"], {
       abort: controller.signal,
     });
 
     expect(exitCode).toBe(130);
     expect(runs).toEqual([]);
     expect(events).toEqual([]);
-    expect(json.find((frame) => frame.kind === "result")).toMatchObject({
-      envelope: { ok: false, error: { code: "CLI.ABORTED" } },
+    expect(envelope).toMatchObject({
+      ok: false,
+      error: { code: "CLI.ABORTED" },
     });
   });
 

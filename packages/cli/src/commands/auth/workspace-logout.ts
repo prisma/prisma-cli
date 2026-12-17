@@ -1,4 +1,5 @@
 /** The `auth workspace logout` command: ends one workspace session. */
+
 import {
   defineCommand,
   noDataLines,
@@ -8,19 +9,27 @@ import {
 import { ok } from "@prisma/cli-engine/protocol";
 import { environmentCredentialInForce } from "../../auth/service-token";
 import { CLI_NAME } from "../../cli-name";
+import { outputSchemaFor } from "../../result-schemas";
 import { ENVIRONMENT_CREDENTIAL_NOTICE } from "./credential-card";
 import {
   requireSession,
   type SessionUser,
+  type SessionWorkspace,
   sessionLabel,
   sessionUser,
   sessionUserLabel,
+  sessionWorkspace,
 } from "./session-ref";
 
+/** What the command prints under `--json`. */
+export type WorkspaceLogoutJson = WorkspaceLogoutResult;
+
 export interface WorkspaceLogoutResult {
-  readonly workspace: { readonly id: string; readonly name: string | null };
-  readonly user: SessionUser | null;
-  readonly wasSelected: boolean;
+  readonly workspace: SessionWorkspace;
+  readonly user?: SessionUser;
+  /** Whether it was the current workspace, as `auth workspace list`'s
+   *  `current` says. */
+  readonly wasCurrent: boolean;
 }
 
 function logoutPresentations(
@@ -37,7 +46,7 @@ function logoutPresentations(
     ...(spec.user === undefined ? [] : [{ label: "user", value: spec.user }]),
   ];
   return {
-    json: () => result,
+    json: (): WorkspaceLogoutJson => result,
     human: () => [
       {
         kind: "summary",
@@ -85,6 +94,7 @@ function logoutPresentations(
 }
 
 export const authWorkspaceLogoutCommand = defineCommand({
+  outputSchema: outputSchemaFor("auth workspace logout"),
   managesCredentials: true,
   args: {
     positionals: {
@@ -106,12 +116,9 @@ export const authWorkspaceLogoutCommand = defineCommand({
     const wasSelected = session.workspaceId === stored.selectedWorkspaceId;
     await ctx.credentialManager.endSession(session.workspaceId);
     const result: WorkspaceLogoutResult = {
-      workspace: {
-        id: session.workspaceId,
-        name: session.workspaceName ?? null,
-      },
+      workspace: sessionWorkspace(session),
       user: sessionUser(session),
-      wasSelected,
+      wasCurrent: wasSelected,
     };
     return ok(
       ctx.present(

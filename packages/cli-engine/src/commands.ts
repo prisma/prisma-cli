@@ -1,13 +1,16 @@
-import type {
-  Args,
-  ArgsSpec,
-  CommandArgs,
-  FlagSpec,
-  PositionalSpec,
+import {
+  type Args,
+  type ArgsSpec,
+  type CommandArgs,
+  type FlagSpec,
+  flagRuntime,
+  type Maturity,
+  type PositionalSpec,
 } from "./args";
 import type { ConfigSection } from "./config-section";
 import type { CommandContext } from "./context";
 import type { CredentialManager } from "./credential-manager";
+import type { EngineEvent } from "./events";
 import type { PackageOperations } from "./package-manager";
 import type { PresentedResult } from "./presentation";
 import type {
@@ -130,6 +133,26 @@ function normalizeArgs<
   });
 }
 
+function documentFlagNames(
+  spec: { readonly flags?: Record<string, FlagSpec<unknown>> } | undefined,
+): string[] {
+  return Object.entries(spec?.flags ?? {})
+    .filter(([, flagSpec]) => flagRuntime(flagSpec).printsDocument === true)
+    .map(([key]) => key);
+}
+
+function refuseDocumentFlags(
+  spec: { readonly flags?: Record<string, FlagSpec<unknown>> } | undefined,
+  why: string,
+): void {
+  const names = documentFlagNames(spec);
+  if (names.length > 0) {
+    throw new Error(
+      `@prisma/cli-engine: flag '${names[0]}' declares printsDocument, and ${why}`,
+    );
+  }
+}
+
 /**
  * The terminal-handoff declaration, normalized onto every definition
  * (server commands normalize to false: they own stdio already).
@@ -141,6 +164,50 @@ function normalizeArgs<
  */
 export interface SpawnDeclarations {
   readonly maySpawn?: boolean;
+}
+
+/**
+ * How a result command prints JSON. Without either, `--json` prints one
+ * envelope and nothing else. `streams` prints the command's events, one
+ * per line, between a `start` event and a `result` event holding the
+ * envelope. `runsUntilStopped` streams too, and makes SIGINT or SIGTERM
+ * the command's normal end: it settles `ok: true` with 130 or 143.
+ */
+export type EventKind = EngineEvent["kind"];
+
+function normalizePromisedEvents(
+  promised: readonly EventKind[] | undefined,
+  streams: boolean,
+): readonly EventKind[] {
+  if (promised !== undefined && promised.length > 0 && !streams) {
+    throw new Error(
+      "@prisma/cli-engine: a command declares promisedEvents but does not stream; declare streams: true, or runsUntilStopped: true",
+    );
+  }
+  return Object.freeze([...(promised ?? [])]);
+}
+
+export interface OutputDeclarations {
+  readonly streams?: true;
+  readonly runsUntilStopped?: true;
+  /**
+   * The command prints a document raw on stdout, such as a contract,
+   * rather than data lines. Its stdout lines are strings, written as
+   * they are. A command that prints a document only when a flag is
+   * given declares printsDocument on that flag instead.
+   */
+  readonly printsDocument?: true;
+  /**
+   * The event kinds the command promises to print before it ends, such
+   * as `endpoint` for a URL a person must open while the command waits.
+   * Only a command that streams may promise events.
+   */
+  readonly promisedEvents?: readonly EventKind[];
+  /**
+   * The JSON Schema file of the command's result, as the owning package
+   * exports it, such as `@prisma/orm-toolchain/cli/orm-init-output.schema.json`.
+   */
+  readonly outputSchema?: string;
 }
 
 /**
@@ -209,6 +276,17 @@ export interface CommandDefinition<
 
   /** See SpawnDeclarations. */
   readonly maySpawn: boolean;
+
+  /** See OutputDeclarations. True whenever runsUntilStopped is. */
+  readonly streams: boolean;
+  readonly runsUntilStopped: boolean;
+  readonly printsDocument: boolean;
+  readonly outputSchema: string | undefined;
+  /** See OutputDeclarations. */
+  readonly promisedEvents: readonly EventKind[];
+
+  /** How settled the command is; "ga" unless declared. */
+  readonly maturity: Maturity;
 
   /**
    * A CAPABILITY, not a need: when true, ctx.packages appears on the
@@ -293,6 +371,7 @@ export function defineCommand<
     readonly managesCredentials?: TManagesCredentials;
     readonly installsPackages?: TInstallsPackages;
     readonly statements?: Readonly<Record<string, StatementSpec>>;
+    readonly maturity?: Maturity;
     readonly handler: Handler<
       TFlags,
       TPositionals,
@@ -301,7 +380,8 @@ export function defineCommand<
       TManagesCredentials,
       TInstallsPackages
     >;
-  } & SpawnDeclarations,
+  } & SpawnDeclarations &
+    OutputDeclarations,
 ): CommandDefinition<
   TFlags,
   TPositionals,
@@ -310,6 +390,12 @@ export function defineCommand<
   TManagesCredentials,
   TInstallsPackages
 > {
+  if (def.printsDocument === true) {
+    refuseDocumentFlags(
+      def.args,
+      "the command already prints a document whatever its flags",
+    );
+  }
   return Object.freeze({
     kind: "result-command" as const,
     help: normalizeHelp(def.help),
@@ -319,6 +405,15 @@ export function defineCommand<
     managesCredentials: (def.managesCredentials ??
       false) as TManagesCredentials,
     maySpawn: def.maySpawn ?? false,
+    streams: def.streams === true || def.runsUntilStopped === true,
+    runsUntilStopped: def.runsUntilStopped === true,
+    printsDocument: def.printsDocument === true,
+    outputSchema: def.outputSchema,
+    promisedEvents: normalizePromisedEvents(
+      def.promisedEvents,
+      def.streams === true || def.runsUntilStopped === true,
+    ),
+    maturity: def.maturity ?? "ga",
     installsPackages: (def.installsPackages ?? false) as TInstallsPackages,
     statements: Object.freeze({ ...def.statements }),
     handler: def.handler,
@@ -356,6 +451,16 @@ export interface SessionCommandDefinition<
   readonly needs: CommandNeeds<TConfig>;
   /** See SpawnDeclarations. */
   readonly maySpawn: boolean;
+  /** A session always streams and runs until stopped. */
+  readonly streams: true;
+  readonly runsUntilStopped: true;
+  readonly printsDocument: false;
+  readonly maturity: Maturity;
+  /** See OutputDeclarations. */
+  readonly promisedEvents: readonly EventKind[];
+  /** See OutputDeclarations. A session's result is `{}` when a stop
+   *  ends it, so its schema must accept `{}`. */
+  readonly outputSchema: string | undefined;
   readonly handler: (
     args: Args<TFlags, TPositionals>,
     ctx: CommandContext<TConfig>,
@@ -377,6 +482,9 @@ export function defineSessionCommand<
     readonly help: HelpSpec;
     readonly args?: ArgsSpec<TFlags, TPositionals>;
     readonly needs?: NeedsSpec<TConfig>;
+    readonly maturity?: Maturity;
+    readonly promisedEvents?: readonly EventKind[];
+    readonly outputSchema?: string;
     readonly handler: SessionCommandDefinition<
       TFlags,
       TPositionals,
@@ -389,12 +497,19 @@ export function defineSessionCommand<
       "@prisma/cli-engine: a session command cannot declare statements (only a result command asks them)",
     );
   }
+  refuseDocumentFlags(def.args, "a session command prints no data lines");
   return Object.freeze({
     kind: "session-command" as const,
     help: normalizeHelp(def.help),
     args: normalizeArgs(def.args),
     needs: normalizeNeeds(def.needs),
     maySpawn: def.maySpawn ?? false,
+    streams: true as const,
+    runsUntilStopped: true as const,
+    printsDocument: false as const,
+    maturity: def.maturity ?? "ga",
+    promisedEvents: normalizePromisedEvents(def.promisedEvents, true),
+    outputSchema: def.outputSchema,
     handler: def.handler,
   });
 }
@@ -419,6 +534,11 @@ export interface ServerCommandDefinition<
   /** Always false — a server command owns stdio already. Normalized so
    *  every definition carries the field and callers read it directly. */
   readonly maySpawn: false;
+  /** Always false: a server command prints no JSON of the engine's. */
+  readonly streams: false;
+  readonly runsUntilStopped: false;
+  readonly printsDocument: false;
+  readonly maturity: Maturity;
   readonly handler: (
     args: Args<TFlags, Record<never, PositionalSpec<unknown>>>,
     io: {
@@ -443,6 +563,7 @@ export function defineServerCommand<
   readonly help: HelpSpec;
   readonly args?: ArgsSpec<TFlags, Record<never, PositionalSpec<unknown>>>;
   readonly needs?: NeedsSpec<TConfig>;
+  readonly maturity?: Maturity;
   readonly handler: ServerCommandDefinition<TFlags, TConfig>["handler"];
 }): ServerCommandDefinition<TFlags, TConfig> {
   if (Object.hasOwn(def, "statements")) {
@@ -450,12 +571,17 @@ export function defineServerCommand<
       "@prisma/cli-engine: a server command cannot declare statements (it never prompts)",
     );
   }
+  refuseDocumentFlags(def.args, "a server command prints no data lines");
   return Object.freeze({
     kind: "server-command" as const,
     help: normalizeHelp(def.help),
     args: normalizeArgs(def.args),
     needs: normalizeNeeds(def.needs),
     maySpawn: false as const,
+    streams: false as const,
+    runsUntilStopped: false as const,
+    printsDocument: false as const,
+    maturity: def.maturity ?? "ga",
     handler: def.handler,
   });
 }
@@ -491,7 +617,14 @@ export type AnyCommand =
       "handler"
     > & { readonly handler: unknown });
 
+/** The version of the envelope, event and diagnostic shapes. It
+ *  changes only in a major release of the CLI. */
+export const FORMAT_VERSION = 1;
+
+/** Key order in output: formatVersion, ok, commandId, exitCode, result
+ *  or error, diagnostics, nextActions. */
 export interface CompletedEnvelope<T = unknown> {
+  readonly formatVersion: typeof FORMAT_VERSION;
   /**
    * ok = COMPLETED (the command executed to its end). A completed
    * result may still carry findings and a non-zero exit code — bad
@@ -503,17 +636,22 @@ export interface CompletedEnvelope<T = unknown> {
    * ('project.env.add'). The schema-dispatch key for machine consumers.
    */
   readonly commandId: string;
-  readonly result: T;
+  /** The process's exit code. */
   readonly exitCode: number;
+  /** Always an object: a command with nothing to report has `{}`. */
+  readonly result: T;
   /** The recorded findings, verbatim from the presented outcome. */
   readonly diagnostics: readonly Diagnostic[];
   readonly nextActions: readonly NextAction[];
 }
 
 export interface ErroredEnvelope {
+  readonly formatVersion: typeof FORMAT_VERSION;
   /** ok = false: the command did NOT complete. */
   readonly ok: false;
   readonly commandId: string;
+  /** The process's exit code. */
+  readonly exitCode: number;
   /**
    * The PRIMARY error — what aborted the command. Severity 'error' by
    * definition. A thrown CliStructuredError serializes to exactly this
@@ -528,3 +666,5 @@ export interface ErroredEnvelope {
    */
   readonly nextActions: readonly NextAction[];
 }
+
+export type Envelope = CompletedEnvelope | ErroredEnvelope;

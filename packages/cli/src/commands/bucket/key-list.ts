@@ -1,4 +1,5 @@
 /** The `bucket key list` command. */
+
 import {
   type Block,
   defineCommand,
@@ -6,6 +7,7 @@ import {
 } from "@prisma/cli-engine";
 import { CliStructuredError, ok } from "@prisma/cli-engine/protocol";
 import { serializeBucketKeyList } from "../../presenters/bucket";
+import { outputSchemaFor } from "../../result-schemas";
 import type { BucketKeyListResult } from "../../types/bucket";
 import {
   bucketPositional,
@@ -40,12 +42,13 @@ function listPresentations(result: BucketKeyListResult): Presentations {
             },
           ]),
     ],
-    stdout: () => rows.map((row) => row.join("\t")),
+    stdout: () => rows,
     json: () => serializeBucketKeyList(result),
   };
 }
 
 export const bucketKeyListCommand = defineCommand({
+  outputSchema: outputSchemaFor("bucket key list"),
   args: { positionals: { bucketId: bucketPositional } },
   help: {
     summary: "List access keys for a bucket",

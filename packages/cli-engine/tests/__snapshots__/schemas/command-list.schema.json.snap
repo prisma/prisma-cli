@@ -1,0 +1,294 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "commands": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "commandId": {
+            "type": "string"
+          },
+          "commandPath": {
+            "type": "string"
+          },
+          "exitCodes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "number"
+                },
+                "meaning": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "code",
+                "meaning"
+              ]
+            }
+          },
+          "flags": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "brief": {
+                  "type": "string",
+                  "description": "Help text, written for people. Not promised: it may change in any release."
+                },
+                "maturity": {
+                  "enum": [
+                    "ea",
+                    "ga",
+                    "preview",
+                    "rc"
+                  ]
+                },
+                "name": {
+                  "type": "string"
+                },
+                "negatable": {
+                  "type": "boolean"
+                },
+                "optional": {
+                  "type": "boolean"
+                },
+                "printsDocument": {
+                  "type": "boolean"
+                },
+                "repeated": {
+                  "type": "boolean"
+                },
+                "type": {
+                  "type": "string",
+                  "description": "Known values: string, number, boolean, enum, statement. An open set: a reader must expect new types."
+                },
+                "alias": {
+                  "type": "string"
+                },
+                "arity": {
+                  "type": "number"
+                },
+                "default": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "boolean"
+                    }
+                  ]
+                },
+                "values": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "brief",
+                "maturity",
+                "name",
+                "negatable",
+                "optional",
+                "printsDocument",
+                "repeated",
+                "type"
+              ]
+            }
+          },
+          "kind": {
+            "type": "string",
+            "description": "Known values: result, session, server. An open set: a reader must expect new kinds."
+          },
+          "maturity": {
+            "enum": [
+              "ea",
+              "ga",
+              "preview",
+              "rc"
+            ]
+          },
+          "maySpawn": {
+            "type": "boolean"
+          },
+          "positionals": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "optional": {
+                  "type": "boolean"
+                },
+                "type": {
+                  "type": "string",
+                  "description": "Known values: string. An open set: a reader must expect new types."
+                },
+                "variadic": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "name",
+                "optional",
+                "type",
+                "variadic"
+              ]
+            }
+          },
+          "printsDocument": {
+            "type": "boolean"
+          },
+          "promisedEvents": {
+            "type": "array",
+            "description": "Event kinds the command promises to print before it ends.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "runsUntilStopped": {
+            "type": "boolean"
+          },
+          "streams": {
+            "type": "boolean"
+          },
+          "summary": {
+            "type": "string",
+            "description": "Help text, written for people. Not promised: it may change in any release."
+          },
+          "takesSharedFlags": {
+            "type": "boolean"
+          },
+          "outputSchema": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "commandId",
+          "commandPath",
+          "exitCodes",
+          "flags",
+          "kind",
+          "maturity",
+          "maySpawn",
+          "positionals",
+          "printsDocument",
+          "promisedEvents",
+          "runsUntilStopped",
+          "streams",
+          "summary",
+          "takesSharedFlags"
+        ]
+      }
+    },
+    "groups": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "brief": {
+            "type": "string",
+            "description": "Help text, written for people. Not promised: it may change in any release."
+          },
+          "groupPath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "brief",
+          "groupPath"
+        ]
+      }
+    },
+    "sharedFlags": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "brief": {
+            "type": "string",
+            "description": "Help text, written for people. Not promised: it may change in any release."
+          },
+          "maturity": {
+            "enum": [
+              "ea",
+              "ga",
+              "preview",
+              "rc"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "negatable": {
+            "type": "boolean"
+          },
+          "optional": {
+            "type": "boolean"
+          },
+          "printsDocument": {
+            "type": "boolean"
+          },
+          "repeated": {
+            "type": "boolean"
+          },
+          "type": {
+            "type": "string",
+            "description": "Known values: string, number, boolean, enum, statement. An open set: a reader must expect new types."
+          },
+          "alias": {
+            "type": "string"
+          },
+          "arity": {
+            "type": "number"
+          },
+          "default": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "boolean"
+              }
+            ]
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "brief",
+          "maturity",
+          "name",
+          "negatable",
+          "optional",
+          "printsDocument",
+          "repeated",
+          "type"
+        ]
+      }
+    }
+  },
+  "required": [
+    "commands",
+    "groups",
+    "sharedFlags"
+  ]
+}

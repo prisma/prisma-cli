@@ -1,6 +1,7 @@
 import { defineCommand } from "@prisma/cli-engine";
 import { ok } from "@prisma/cli-engine/protocol";
 import { DomainApiError } from "../../lib/app/app-provider";
+import { outputSchemaFor } from "../../result-schemas";
 import { domainTargetArgs } from "./domain-shared";
 import { domainCommandError, domainRetryRateLimitedError } from "./errors";
 import { domainRetryPresentations } from "./presentation";
@@ -13,10 +14,12 @@ import {
 } from "./target";
 
 export const serviceDomainRetryCommand = defineCommand({
+  maturity: "preview",
+  outputSchema: outputSchemaFor("service domain retry"),
   help: {
     summary: "Check a custom domain's DNS again and retry a failed certificate",
     description:
-      "Run it after publishing or fixing the DNS records that 'service domain show' reports. It looks the records up again, has the platform try a failed update again, and when the TLS certificate failed it orders a new one. When the API answers that a limit is reached, the command fails and says when to run it again.",
+      "Looks the hostname's DNS records up once, has the platform try a failed update again, and when the TLS certificate failed it orders a new one. To look the records up until the hostname is active, run 'service domain wait' instead. When the API answers that a limit is reached, the command fails and says when to run it again.",
     examples: ["service domain retry shop.acme.com --service my-service"],
   },
   args: domainTargetArgs(),

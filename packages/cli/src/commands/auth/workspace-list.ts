@@ -1,4 +1,5 @@
 /** The `auth workspace list` command. */
+
 import {
   defineCommand,
   type Presentations,
@@ -8,8 +9,16 @@ import { type NextAction, ok } from "@prisma/cli-engine/protocol";
 import { sessionsForDisplay } from "../../auth/credential-manager";
 import { environmentCredentialInForce } from "../../auth/service-token";
 import { CLI_NAME } from "../../cli-name";
+import { outputSchemaFor } from "../../result-schemas";
 import { ENVIRONMENT_CREDENTIAL_NOTICE } from "./credential-card";
-import { sessionLabel, sessionUser, sessionUserLabel } from "./session-ref";
+import {
+  type SessionUser,
+  type SessionWorkspace,
+  sessionLabel,
+  sessionUser,
+  sessionUserLabel,
+  sessionWorkspace,
+} from "./session-ref";
 
 const LOGIN_NEXT_ACTION: NextAction = {
   kind: "run-command",
@@ -23,20 +32,45 @@ export interface WorkspaceListResult {
   readonly environmentCredentialInForce: boolean;
 }
 
-export function serializeWorkspaceList(result: WorkspaceListResult) {
+export interface WorkspaceListItem {
+  readonly workspace: SessionWorkspace;
+  readonly user?: SessionUser;
+  readonly current: boolean;
+  /** When the session's credential expires, if it says. */
+  readonly expiresAt?: string;
+}
+
+/** What `auth workspace list` prints under `--json`. */
+export interface WorkspaceListJson {
+  /** The sessions are this machine's; nothing scopes the list. */
+  context: object;
+  /** Whether a PRISMA_SERVICE_TOKEN credential overrides the sessions. */
+  environmentCredentialInForce: boolean;
+  /** The workspace commands use now; left out when none is selected. */
+  currentWorkspace?: SessionWorkspace;
+  items: WorkspaceListItem[];
+  count: number;
+}
+
+export function serializeWorkspaceList(
+  result: WorkspaceListResult,
+): WorkspaceListJson {
+  const current = result.sessions.find(
+    (session) => session.workspaceId === result.selectedWorkspaceId,
+  );
   return {
-    context: {
-      scope: "local-sessions" as const,
-      environmentCredentialInForce: result.environmentCredentialInForce,
-      currentWorkspaceId: result.selectedWorkspaceId ?? null,
-    },
-    items: result.sessions.map((session) => ({
-      workspaceId: session.workspaceId,
-      workspaceName: session.workspaceName ?? null,
-      user: sessionUser(session),
-      current: session.workspaceId === result.selectedWorkspaceId,
-      expiresAt: session.expiresAt?.toISOString() ?? null,
-    })),
+    context: {},
+    environmentCredentialInForce: result.environmentCredentialInForce,
+    currentWorkspace:
+      current === undefined ? undefined : sessionWorkspace(current),
+    items: result.sessions.map(
+      (session): WorkspaceListItem => ({
+        workspace: sessionWorkspace(session),
+        user: sessionUser(session),
+        current: session.workspaceId === result.selectedWorkspaceId,
+        expiresAt: session.expiresAt?.toISOString(),
+      }),
+    ),
     count: result.sessions.length,
   };
 }
@@ -76,20 +110,19 @@ function listPresentations(result: WorkspaceListResult): Presentations {
         : [{ kind: "table", columns, rows } as const]),
     ],
     stdout: () =>
-      result.sessions.map((session) =>
-        [
-          sessionLabel(session),
-          sessionUserLabel(session) ?? "",
-          session.workspaceId,
-          session.workspaceId === result.selectedWorkspaceId ? "current" : "",
-        ].join("\t"),
-      ),
+      result.sessions.map((session) => [
+        sessionLabel(session),
+        sessionUserLabel(session) ?? "",
+        session.workspaceId,
+        session.workspaceId === result.selectedWorkspaceId ? "current" : "",
+      ]),
     json: () => serializeWorkspaceList(result),
     next: () => (result.sessions.length === 0 ? [LOGIN_NEXT_ACTION] : []),
   };
 }
 
 export const authWorkspaceListCommand = defineCommand({
+  outputSchema: outputSchemaFor("auth workspace list"),
   managesCredentials: true,
   help: {
     summary: "List your workspace sessions",

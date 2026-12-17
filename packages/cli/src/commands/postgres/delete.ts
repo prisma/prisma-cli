@@ -1,4 +1,5 @@
 /** The `postgres delete` command. */
+
 import {
   type Block,
   defineCommand,
@@ -10,6 +11,8 @@ import {
   type AddressMatch,
   describeEnvironment,
 } from "../../lib/address/address";
+import { serializeDatabaseDelete } from "../../presenters/database";
+import { outputSchemaFor } from "../../result-schemas";
 import type { DatabaseDeleteResult } from "../../types/database";
 import {
   branchFlag,
@@ -30,7 +33,7 @@ function consentQuestion(
 function deletePresentations(result: DatabaseDeleteResult): Presentations {
   return {
     stdout: noDataLines("A delete has no data; its exit code is the result."),
-    json: () => result,
+    json: () => serializeDatabaseDelete(result),
     next: () => [],
     human: (): Block[] => [
       { kind: "summary", status: "ok", text: "Deleting database." },
@@ -51,6 +54,7 @@ function deletePresentations(result: DatabaseDeleteResult): Presentations {
 }
 
 export const postgresDeleteCommand = defineCommand({
+  outputSchema: outputSchemaFor("postgres delete"),
   args: {
     positionals: { database: databasePositional },
     flags: { project: projectFlag, branch: branchFlag },

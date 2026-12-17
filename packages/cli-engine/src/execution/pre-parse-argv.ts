@@ -95,3 +95,14 @@ export function formatFlagGiven(argv: readonly string[]): Format | undefined {
   }
   return tokens.includes("--json") ? "json" : undefined;
 }
+
+/** Whether argv asks for an output format at all, valid or not:
+ *  `--json`, `--format <value>` or `--format=<value>`. */
+export function outputFormatFlagGiven(argv: readonly string[]): boolean {
+  return flagTokens(argv).some(
+    (token) =>
+      token === "--json" ||
+      token === "--format" ||
+      token.startsWith("--format="),
+  );
+}

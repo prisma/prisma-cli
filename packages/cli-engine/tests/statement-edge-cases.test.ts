@@ -48,10 +48,8 @@ function cliWith(
 }
 
 function errorOf(result: Awaited<ReturnType<TestCli["run"]>>) {
-  const last = result.json[result.json.length - 1];
-  return last.kind === "result" && !last.envelope.ok
-    ? last.envelope.error
-    : undefined;
+  const last = result.envelope;
+  return last !== undefined && !last.ok ? last.error : undefined;
 }
 
 function legacy(subject = "Legacy") {
@@ -276,8 +274,7 @@ describe("what each channel sees", () => {
       { onSettled: (summary) => summaries.push(summary) },
     );
 
-    const last = result.json[result.json.length - 1];
-    expect(last.kind === "result" && last.envelope.commandId).toBe("probe");
+    expect(result.envelope?.commandId).toBe("probe");
     expect(summaries).toMatchObject([{ commandId: "probe", exitCode: 2 }]);
   });
 

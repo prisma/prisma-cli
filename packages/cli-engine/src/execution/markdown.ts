@@ -330,6 +330,9 @@ export function renderHelpMarkdown(card: HelpCard): string {
   if (card.usage !== undefined) {
     sections.push(["## Usage"], fenced([card.usage], "bash"));
   }
+  if (card.maturity !== undefined) {
+    sections.push([card.maturity]);
+  }
   if (card.description !== undefined) {
     sections.push([card.description]);
   }

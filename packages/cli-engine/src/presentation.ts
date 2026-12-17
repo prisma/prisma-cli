@@ -63,9 +63,42 @@ export interface PresentedResult<T> {
  */
 export interface Presentations {
   readonly human: (ui: Ui) => readonly Block[];
-  readonly stdout: () => readonly string[];
+  readonly stdout: () => readonly DataLine[];
   readonly json: () => unknown;
   readonly next: () => readonly NextAction[];
+}
+
+/** One field of a data line. `null` and `undefined` print as an empty
+ *  field. */
+export type DataField = string | number | boolean | null | undefined;
+
+/**
+ * One line a command prints on stdout for a pipe. Give it as fields:
+ * the engine escapes backslash, tab, newline and carriage return in
+ * each (`\\`, `\t`, `\n`, `\r`) and joins them with tabs.
+ *
+ * A string is written unchanged. A command that declares
+ * `printsDocument` gives strings. Otherwise the string form is
+ * deprecated: it stays until every command returns fields.
+ */
+export type DataLine = string | readonly DataField[];
+
+const ESCAPES: Readonly<Record<string, string>> = {
+  "\\": "\\\\",
+  "\t": "\\t",
+  "\n": "\\n",
+  "\r": "\\r",
+};
+
+function escapeField(field: DataField): string {
+  return field === null || field === undefined
+    ? ""
+    : String(field).replace(/[\\\t\n\r]/g, (char) => ESCAPES[char] ?? char);
+}
+
+/** The text of a data line as stdout receives it. */
+export function dataLineText(line: DataLine): string {
+  return typeof line === "string" ? line : line.map(escapeField).join("\t");
 }
 
 /** The `stdout` of a command whose only result is that it succeeded,

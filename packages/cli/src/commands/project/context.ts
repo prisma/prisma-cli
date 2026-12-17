@@ -140,7 +140,7 @@ export async function bindDirectoryToProject(
     workspace,
     project,
     directory: `./${path.basename(ctx.cwd)}`,
-    localPin: { path: LOCAL_RESOLUTION_PIN_RELATIVE_PATH, written: true },
+    localPin: { path: LOCAL_RESOLUTION_PIN_RELATIVE_PATH },
     action,
   };
 }

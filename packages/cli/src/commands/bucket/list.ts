@@ -1,4 +1,5 @@
 /** The `bucket list` command. */
+
 import {
   type Block,
   defineCommand,
@@ -6,6 +7,7 @@ import {
 } from "@prisma/cli-engine";
 import { ok } from "@prisma/cli-engine/protocol";
 import { serializeBucketList } from "../../presenters/bucket";
+import { outputSchemaFor } from "../../result-schemas";
 import type { BucketListResult } from "../../types/bucket";
 import { branchFlag, projectFlag, resolveBucketContext } from "./context";
 import { bucketRows, bucketStdoutRows } from "./presentation";
@@ -44,12 +46,13 @@ function listPresentations(result: BucketListResult): Presentations {
             },
           ]),
     ],
-    stdout: () => stdoutRows.map((row) => row.join("\t")),
+    stdout: () => stdoutRows,
     json: () => serializeBucketList(result),
   };
 }
 
 export const bucketListCommand = defineCommand({
+  outputSchema: outputSchemaFor("bucket list"),
   args: { flags: { project: projectFlag, branch: branchFlag } },
   help: {
     summary: "List a project's object-store buckets",

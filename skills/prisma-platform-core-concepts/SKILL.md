@@ -2,7 +2,7 @@
 name: prisma-platform-core-concepts
 metadata:
   library: "prisma"
-  library_version: "8.0.0-rc.36"
+  library_version: "8.0.0-rc.44"
   version: 2026.9.2
 description: >-
   Use when hosting, deploying, or operating an app on the Prisma Platform:
@@ -79,7 +79,7 @@ this install plus `prisma skills sync`, not before.
 
 One config file, `prisma.config.ts`, configures the CLI and every product
 it runs. Each top-level key is a section owned by one product, and this CLI
-recognises exactly three: `orm`, `composer`, and `skills`. The composed
+recognises exactly four: `orm`, `composer`, `service`, and `skills`. The composed
 shape:
 
 ```ts
@@ -103,8 +103,13 @@ export default definePrismaConfig({
 });
 ```
 
-`dev` and `deploy` read the `composer` section and nothing else; what goes
-in it belongs to `prisma-composer-core-concepts`. A separate
+`dev` reads the `composer` section and nothing else; what goes in it belongs
+to `prisma-composer-core-concepts`. `deploy` reads the `composer` section
+when a file declares one. The `deploy` key, the section's new name, needs the
+Composer release that names it; with that release installed, `composer` is
+still read, and a file that sets both is refused with `CONFIG.SECTION_TWICE`.
+When no file declares the section, `deploy` deploys the folder as one
+Service and reads the `service` section (see below). A separate
 `prisma-composer.config.ts` is no longer read, and the old setup is refused,
 never silently ignored: `CONFIG.SECTION_MISSING` when no loaded
 `prisma.config.ts` declares a `composer` section, `CONFIG.FIELD_RETIRED`
@@ -142,9 +147,10 @@ another project or branch explicitly.
 There is no separate "preview environment" object to create or configure. The
 branch is the environment, and branches come into being by deploying to them:
 
-1. **Push a git branch** (with the GitHub integration connected and the
-   deploy workflow in the repository): the workflow builds and deploys, and
-   the platform creates the branch environment on the fly.
+1. **Push a git branch** (with the GitHub integration connected): Prisma
+   Builds builds and deploys it, and the platform creates the branch
+   environment on the fly. A repository on the GitHub Actions builder needs
+   its deploy workflow first; see "Two ways to deploy".
 2. **Deploy an environment from the CLI**: `prisma deploy --environment pr-42`
    creates a branch named `pr-42` and deploys the identical app graph into
    it. An environment name must be a valid git ref name; an invalid name is
@@ -166,48 +172,24 @@ Preview lifecycle rules:
 
 ## Two ways to deploy
 
-**GitHub (recommended).** Two pieces, both required: the Prisma GitHub App
-connected to the repository, and a GitHub Actions workflow in the repository
-that runs `prisma/cloud-deploy-action`. The platform does not build on push.
-The workflow builds in the repository's own Actions and deploys with a
-short-lived credential exchanged from the run's OIDC token; the connection
-is what authorises that exchange, and it also tears a preview down when its
-git branch is deleted. Importing the repository in the Console opens a setup
-pull request that adds the workflow. `prisma git connect` only creates the
-connection, so a repository connected from the CLI adds the workflow itself.
-The minimal `.github/workflows/prisma-deploy.yml`:
-
-```yaml
-name: prisma-deploy
-on:
-  push:
-permissions:
-  contents: read
-  id-token: write
-jobs:
-  deploy:
-    if: github.ref_type == 'branch'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-      - uses: oven-sh/setup-bun@v2
-      - uses: prisma/cloud-deploy-action@v1
-        with:
-          build-command: npm run build
-```
-
-From then on, every push of a branch that carries the workflow file runs
-it; GitHub reads workflows from the pushed commit, so a branch created
-before the file was added deploys nothing until it contains the file. A
+**GitHub (recommended).** Connect the Prisma GitHub App to the repository,
+by importing it in the Console or with `prisma git connect`, and Prisma
+Builds builds and deploys every push. The repository needs no workflow. A
 push to the default branch deploys production; a push to any other branch
 creates or updates that branch's preview environment, so previews come free
-with every branch.
-Opening a pull request does not itself deploy anything; previews track
-branch pushes. A connected repository without the workflow gets branch
-bookkeeping and preview teardown from the platform, and no builds.
+with every branch. Opening a pull request does not itself deploy anything;
+previews track branch pushes.
+
+Prisma Builds works from the root of the repository: it installs with the
+root lockfile, runs the `build` script of a Composer app, and runs the
+repository's own `prisma deploy`. A Composer app needs a lockfile and
+`prisma` in its dependencies. A build has 18 minutes.
+
+A repository connected before Prisma Builds, or with the GitHub Actions
+builder, deploys only through a workflow in the repository that runs
+`prisma/cloud-deploy-action`; see that action's README for the file. Do not
+keep that workflow on a repository Prisma Builds deploys: each push then
+deploys twice.
 
 **CLI.** `prisma deploy` deploys production directly; add `--environment <name>`
 for a preview. It deploys the entry file named by `entry` in the `composer`
@@ -229,6 +211,58 @@ deployable app.
 
 Both paths converge the same declaration, so they are mutually idempotent:
 a repo can be connected to GitHub and still be deployed from the CLI.
+
+**A repository with no `composer` section.** `prisma deploy` deploys the
+current folder as one Service, with no Composer files to write and no
+framework rules. It works out the repository's own commands: install (from
+the lockfile), build (the `build` script), and start. Start is the first of:
+the `start` script unless it runs a development server, a server file or a
+static site the build wrote, an entry file such as `index.ts`. It prints the
+three commands, then deploys exactly what this `deploy` section deploys:
+
+```ts
+import { config, service } from "@prisma/composer-prisma-cloud/control";
+import { definePrismaConfig } from "prisma/config";
+
+export default definePrismaConfig({
+  deploy: config("<name>", {
+    web: service({ install: "npm ci", build: "npm run build", start: "npm run start" }),
+  }),
+});
+```
+
+So the Service's address is `<name>.web`, the same as in earlier releases,
+and every Service gets the project variable `WEB_URL`. Composer stops rather
+than overwrite a `WEB_URL` you set yourself. When only the build output shows
+the start (for example Nuxt's `.output/server/index.mjs`), the folder is built
+once to find it, and the deploy builds it again. A static site gets
+`static: "<folder>"` in place of `start`; a Service with no build step gets
+`build: null`, and one with no dependencies `install: null`. To take over,
+write that section in `prisma.config.ts` yourself. The Service must listen on
+the port in `PORT`. Each setting can be replaced in the `service` section:
+
+```ts
+import { definePrismaConfig } from "prisma/config";
+
+export default definePrismaConfig({
+  service: { build: "npm run docs:build", static: "docs/.vitepress/dist" },
+});
+```
+
+The fields are `install`, `build` (`null` skips the build), `start`,
+`static` (a folder of static files to serve) and `port`. The project is the
+one with the Service's name, created on the first deploy, which needs a
+region in `PRISMA_REGION`. `--name` sets the name (default: the `name` in
+`package.json`, else the folder name), and `--environment <name>` deploys a
+preview. `.git` and dotenv files are never uploaded; set the values the
+Service needs with `prisma project env add`. A Next.js app with no `start`
+script is still built by the CLI itself, with the generated files and a
+copy of what is uploaded in `.prisma/deploy/`, which git ignores. A
+failed install, a failed build and a missing start stop the deploy before
+anything is created: `DEPLOY.SERVICE_INSTALL_FAILED`,
+`DEPLOY.SERVICE_BUILD_FAILED`, `DEPLOY.SERVICE_NO_START`. A member of a
+workspace (monorepo) cannot be deployed as a Service yet:
+`DEPLOY.SERVICE_FILES_OUTSIDE_FOLDER`.
 
 ## Services and versions
 
@@ -407,12 +441,12 @@ Windows is not supported for the local stack yet.
 10. **A deployed service errors on its first timestamp read
     (`RUNTIME.TEMPORAL_UNAVAILABLE`).** The runtime has no global
     `Temporal`; see the Compute runtime section for the polyfill.
-11. **The repository is connected, but a push built nothing.** The platform
-    does not build on push; the repository's own workflow does. Make sure
-    `.github/workflows/prisma-deploy.yml` exists on the pushed branch and
-    that a run appears under the repository's Actions tab. A connected
-    repository with no workflow records the branch and deploys nothing, and
-    no error is raised anywhere.
+11. **The repository is connected, but a push built nothing.** Check the
+    build in the Console or with `prisma build list`. A repository on the
+    GitHub Actions builder builds only through its own
+    `.github/workflows/prisma-deploy.yml`, which must exist on the pushed
+    branch; without it the platform records the branch and deploys nothing,
+    and no error is raised anywhere.
 
 ## What the platform doesn't do yet
 
@@ -429,9 +463,6 @@ Name the gap instead of inventing an API:
    enough to name here.
 4. **No bucket rename** and no bucket-to-branch re-association after
    creation; re-create instead.
-5. **No build on push without a workflow.** The GitHub connection authorises
-   deploys and tears previews down; it never starts a build. The
-   `prisma/cloud-deploy-action` workflow is the build.
 
 For anything else missing, run the nearest group with `--help` before
 concluding it does not exist, and route requests with `prisma feedback`

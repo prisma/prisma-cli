@@ -5,11 +5,11 @@
 
 const NUM = "(0|[1-9]\\d*)";
 const STABLE_BASE_PATTERN = new RegExp(`^${NUM}\\.${NUM}\\.${NUM}$`);
-// The one supported RC line (docs/oss/versioning.md): `8.0.0-rc.N`,
-// counting from rc.1. Deliberately not a general X.Y.Z-rc.N shape — this
-// is a publish guard, and a base like `9.2.3-rc.1` or `8.0.0-rc.0`
-// reaching the pipeline is a mistake to fail on, not a case to support.
-// A future RC line widens this constant.
+// The versions before release 8.0: `8.0.0-rc.N`, counting from rc.1, for
+// `prisma` and for the ORM it pins. Deliberately not a general
+// X.Y.Z-rc.N shape: from release 8.0, `-rc.N` on an ORM package is the
+// Release Candidate maturity level, which `prisma` never pins on the
+// toolchain, and widening this would treat such a pin as pre-8.0.
 const RC_BASE_PATTERN = /^8\.0\.0-rc\.([1-9]\d*)$/;
 const RUN_NUMBER_PATTERN = /^[1-9]\d*$/;
 
@@ -31,34 +31,94 @@ export function parseVersion(version: string): ParsedVersion {
 }
 
 /**
- * Given the current version, computes the next minor's zero-patch
- * form: `0.7.0` -> `0.8.0`, `1.2.5` -> `1.3.0`. Pure / deterministic.
- * Pre-release suffixes on the input are ignored (`0.7.0-foo` -> `0.8.0`).
+ * Asserts that the ORM version `prisma` pins is one release of the ORM:
+ * `8.0.0-rc.N` before release 8.0, or a plain `X.Y.Z` after it.
+ * `@prisma/orm-toolchain` is GA, so a level suffix or a range means the
+ * pin is wrong.
  */
-export function computeNextMinor(current: string): string {
-  const { major, minor } = parseVersion(current);
-  return `${major}.${minor + 1}.0`;
+export function assertOrmRelease(ormVersion: string): void {
+  if (
+    !STABLE_BASE_PATTERN.test(ormVersion) &&
+    !RC_BASE_PATTERN.test(ormVersion)
+  ) {
+    throw new Error(
+      `The ORM version prisma pins, "${ormVersion}", is not one release: expected 8.0.0-rc.N before release 8.0, or a plain version such as 8.4.0 after it`,
+    );
+  }
 }
 
 /**
- * Computes the next release version from the current base
+ * Computes the next release version from the current base and the
+ * version of `@prisma/orm-toolchain` the release pins
  * (see docs/oss/versioning.md):
  *
- * - `8.0.0-rc.N` -> `8.0.0-rc.N+1` — the RC line advances its counter.
- * - pre-8 stable (`0.17.0`) -> `8.0.0-rc.1` — the one-time transition
- *   onto the Prisma 8 RC line; there are no further pre-8 minors.
- * - stable `>= 8` -> next minor.
+ * - Before release 8.0, while the ORM is at `8.0.0-rc.N`, `prisma`
+ *   keeps its own counter: `8.0.0-rc.N` -> `8.0.0-rc.N+1`.
+ * - From release 8.0, `prisma` takes the ORM's major and minor, and its
+ *   patch counts its own releases: the first `prisma` carrying ORM
+ *   8.4.0 is 8.4.0, the next is 8.4.1. The first carrying ORM 8.0.1,
+ *   release 8.0, is 8.0.1.
  */
-export function computeNextReleaseVersion(current: string): string {
+export function computeNextReleaseVersion(
+  current: string,
+  ormVersion: string,
+): string {
   assertCanonicalBase(current);
+  assertOrmRelease(ormVersion);
   const rcMatch = current.match(RC_BASE_PATTERN);
-  if (rcMatch) {
-    return `8.0.0-rc.${Number(rcMatch[1]) + 1}`;
+  if (RC_BASE_PATTERN.test(ormVersion)) {
+    if (rcMatch) {
+      return `8.0.0-rc.${Number(rcMatch[1]) + 1}`;
+    }
+    throw new Error(
+      `prisma is at ${current}, not at 8.0.0-rc.N, while the ORM it pins is ${ormVersion}, from before release 8.0`,
+    );
   }
-  if (parseVersion(current).major < 8) {
-    return "8.0.0-rc.1";
+  const orm = parseVersion(ormVersion);
+  if (!rcMatch) {
+    const prisma = parseVersion(current);
+    if (prisma.major === orm.major && prisma.minor === orm.minor) {
+      return `${prisma.major}.${prisma.minor}.${prisma.patch + 1}`;
+    }
+    if (
+      prisma.major > orm.major ||
+      (prisma.major === orm.major && prisma.minor > orm.minor)
+    ) {
+      throw new Error(
+        `prisma is at ${current}, ahead of the ORM it pins, ${ormVersion}. To roll back, promote the earlier releases with allow-downgrade (docs/oss/versioning.md); do not bump`,
+      );
+    }
   }
-  return computeNextMinor(current);
+  return ormVersion;
+}
+
+/**
+ * Refuses a release whose version does not follow the ORM it pins:
+ * from release 8.0, the same major and minor; before it, both at
+ * `8.0.0-rc.N`.
+ */
+export function assertFollowsOrm(
+  prismaVersion: string,
+  ormVersion: string,
+): void {
+  assertOrmRelease(ormVersion);
+  const ormBefore8 = RC_BASE_PATTERN.test(ormVersion);
+  const prismaBefore8 = RC_BASE_PATTERN.test(prismaVersion);
+  if (ormBefore8 || prismaBefore8) {
+    if (ormBefore8 !== prismaBefore8) {
+      throw new Error(
+        `prisma ${prismaVersion} and the ORM it pins, ${ormVersion}, must both be from before release 8.0 (8.0.0-rc.N) or both from after it`,
+      );
+    }
+    return;
+  }
+  const prisma = parseVersion(prismaVersion);
+  const orm = parseVersion(ormVersion);
+  if (prisma.major !== orm.major || prisma.minor !== orm.minor) {
+    throw new Error(
+      `prisma ${prismaVersion} must have the same major and minor version as the ORM it pins, ${ormVersion}: run \`pnpm bump-version\` after moving the pin`,
+    );
+  }
 }
 
 export interface VersionResult {
@@ -116,19 +176,28 @@ export function assertValidDistTag(tag: string): void {
 }
 
 /**
- * The dist-tag a release-bump push publishes under: `latest`, on the
- * RC line included. This is the rollout plan's step-5 cutover, ruled by
- * the operator on 2026-08-25: `npm install prisma` serves the unified
- * v8 CLI from the first release after this widening. Before it, RC
- * releases went to `next` while `latest` kept serving the pre-8 CLI.
- * `next` is not moved by the publish path anymore: it froze at the
- * last pre-cutover RC, and the operator re-points or retires it by
- * hand — npm has no token permission narrower than package write, so
- * an automated sync would mean a standing publish-capable token.
+ * The dist-tag a release publishes under: `next`. A release reaches npm
+ * without moving `latest`, so it can be checked from the registry, with
+ * the ORM and Composer releases it ships beside, before users get it.
+ * promote.yml moves `latest` afterwards. From the 2026-08-25
+ * cutover until December 2026, releases went straight to `latest`.
  */
-export function releaseDistTag(base: string): "latest" | "next" {
+export function releaseDistTag(base: string): "next" {
   assertCanonicalBase(base);
-  return "latest";
+  return "next";
+}
+
+/**
+ * Asserts that a dispatch's dist-tag is a plain word other than
+ * `latest`: only promote.yml moves `latest`.
+ */
+export function assertDispatchDistTag(tag: string): void {
+  assertValidDistTag(tag);
+  if (tag === "latest") {
+    throw new Error(
+      'A publish dispatch cannot use "latest": a release publishes under "next", and promote.yml moves "latest" afterwards.',
+    );
+  }
 }
 
 /**

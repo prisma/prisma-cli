@@ -4,11 +4,13 @@
  * read-back). Byte pins live in golden-rendering.test.ts and
  * whoami.test.ts.
  */
+
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import {
   type Credential,
   defineCommand,
+  type Envelope,
   type ManagementApiClient,
 } from "@prisma/cli-engine";
 import { ok } from "@prisma/cli-engine/protocol";
@@ -26,6 +28,7 @@ import { authWorkspaceListCommand } from "../src/commands/auth/workspace-list";
 import { authWorkspaceLogoutCommand } from "../src/commands/auth/workspace-logout";
 import { authWorkspaceUseCommand } from "../src/commands/auth/workspace-use";
 import { attachAccountMetadata } from "./helpers/account-aware-credential-manager";
+import { printedResult } from "./helpers/printed-result";
 
 vi.mock("../src/auth/operations", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/auth/operations")>()),
@@ -131,37 +134,25 @@ function makeCli(spec?: {
   return cli;
 }
 
-type ResultFrame = {
-  readonly kind: string;
-  readonly envelope: {
-    readonly ok: boolean;
-    readonly error?: Record<string, unknown>;
-    readonly result?: unknown;
-  };
-};
-
-function envelopeOf(result: { readonly json: readonly unknown[] }) {
-  const frame = (result.json as readonly ResultFrame[]).find(
-    (candidate) => candidate.kind === "result",
-  );
-  if (frame === undefined) {
-    throw new Error("expected a terminal result frame");
+function envelopeOf(result: { readonly envelope: Envelope | undefined }) {
+  if (result.envelope === undefined) {
+    throw new Error("expected an envelope");
   }
-  return frame.envelope;
+  return result.envelope;
 }
 
-function errorOf(result: { readonly json: readonly unknown[] }) {
+function errorOf(result: { readonly envelope: Envelope | undefined }) {
   const envelope = envelopeOf(result);
   if (envelope.ok) {
-    throw new Error("expected an errored result frame");
+    throw new Error("expected an errored envelope");
   }
-  return envelope.error as Record<string, unknown>;
+  return envelope.error as unknown as Record<string, unknown>;
 }
 
-function resultOf(result: { readonly json: readonly unknown[] }) {
+function resultOf(result: { readonly envelope: Envelope | undefined }) {
   const envelope = envelopeOf(result);
   if (!envelope.ok) {
-    throw new Error("expected an ok result frame");
+    throw new Error("expected a completed envelope");
   }
   return envelope.result;
 }
@@ -200,6 +191,33 @@ describe("auth login", () => {
     expect(JSON.stringify(resultOf(result))).not.toContain("uiContext");
   });
 
+  it("under --json, prints the verification URL while it waits, then the result", async () => {
+    vi.mocked(performLogin).mockImplementation(
+      async (_env, _signal, options) => {
+        options?.onVerificationUrl?.("https://auth.test.invalid/verify");
+        return credentialFor("ws_1");
+      },
+    );
+    const result = await makeCli().run(["auth", "login", "--json"]);
+
+    expect(result.exitCode).toBe(0);
+    const lines = result.stdout
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as { kind?: string; url?: string });
+    expect(lines[0]?.kind).toBe("start");
+    expect(lines).toContainEqual(
+      expect.objectContaining({
+        kind: "endpoint",
+        url: "https://auth.test.invalid/verify",
+      }),
+    );
+    expect(lines.at(-1)).toMatchObject({
+      kind: "result",
+      envelope: { ok: true },
+    });
+  });
+
   it.each([
     ["unknown"],
     [],
@@ -224,12 +242,12 @@ describe("auth login", () => {
     const result = await cli.run(["auth", "login", "--json"]);
 
     expect(result.exitCode).toBe(0);
+    printedResult(result.stdout);
     expect(resultOf(result)).toEqual({
-      workspace: { id: "ws_1", name: null },
+      workspace: { id: "ws_1" },
       user: {
         id: "usr_456",
         email: "bob@example.com",
-        name: null,
       },
       environmentCredentialInForce: false,
     });
@@ -299,9 +317,9 @@ describe("auth logout", () => {
     const result = await cli.run(["auth", "logout", "--json"]);
 
     expect(result.exitCode).toBe(0);
+    printedResult(result.stdout);
     expect(resultOf(result)).toEqual({
-      endedCount: 2,
-      workspaceIds: ["ws_1", "ws_2"],
+      workspaces: [{ id: "ws_1" }, { id: "ws_2" }],
     });
     expect(cli.credentialManager?.state()).toEqual({
       sessions: [],
@@ -313,7 +331,8 @@ describe("auth logout", () => {
     const result = await makeCli().run(["auth", "logout", "--json"]);
 
     expect(result.exitCode).toBe(0);
-    expect(resultOf(result)).toEqual({ endedCount: 0, workspaceIds: [] });
+    printedResult(result.stdout);
+    expect(resultOf(result)).toEqual({ workspaces: [] });
   });
 
   /** Design §11.7 and §11.10 test 8. */
@@ -344,7 +363,8 @@ describe("auth logout", () => {
     const result = await cli.run(["auth", "logout", "--json"]);
 
     expect(result.exitCode).toBe(0);
-    expect(resultOf(result)).toEqual({ endedCount: 0, workspaceIds: [] });
+    printedResult(result.stdout);
+    expect(resultOf(result)).toEqual({ workspaces: [] });
   });
 });
 
@@ -518,30 +538,27 @@ describe("auth workspace list", () => {
 
     const result = await cli.run(["auth", "workspace", "list", "--json"]);
 
+    printedResult(result.stdout);
+
     expect(resultOf(result)).toEqual({
-      context: {
-        scope: "local-sessions",
-        environmentCredentialInForce: false,
-        currentWorkspaceId: "ws_1",
-      },
+      context: {},
+      environmentCredentialInForce: false,
+      currentWorkspace: { id: "ws_1", name: "Acme Inc" },
       items: [
         {
-          workspaceId: "ws_1",
-          workspaceName: "Acme Inc",
+          workspace: { id: "ws_1", name: "Acme Inc" },
           user: {
             id: "usr_456",
             email: "bob@example.com",
-            name: null,
           },
           current: true,
-          expiresAt: null,
         },
       ],
       count: 1,
     });
   });
 
-  it("uses null when a legacy session token carries no user identity", async () => {
+  it("leaves out the user when a legacy session token carries no user identity", async () => {
     const cli = makeCli({
       sessions: [
         {
@@ -559,9 +576,14 @@ describe("auth workspace list", () => {
 
     const result = await cli.run(["auth", "workspace", "list", "--json"]);
 
+    printedResult(result.stdout);
+
     expect(resultOf(result)).toMatchObject({
-      items: [{ workspaceId: "ws_legacy", user: null }],
+      items: [{ workspace: { id: "ws_legacy" } }],
     });
+    // What a script reads: the JSON on stdout, where an absent field is
+    // left out.
+    expect(printedResult(result.stdout).items[0]).not.toHaveProperty("user");
     expect(result.stdout).not.toContain("undefined");
   });
 
@@ -574,11 +596,11 @@ describe("auth workspace list", () => {
 
     const result = await cli.run(["auth", "workspace", "list", "--json"]);
 
+    printedResult(result.stdout);
+
     expect(resultOf(result)).toMatchObject({
-      context: {
-        environmentCredentialInForce: true,
-        currentWorkspaceId: "ws_1",
-      },
+      environmentCredentialInForce: true,
+      currentWorkspace: { id: "ws_1" },
     });
   });
 
@@ -612,16 +634,18 @@ describe("auth workspace list", () => {
 
     const result = await cli.run(["auth", "workspace", "list", "--json"]);
 
+    printedResult(result.stdout);
+
     expect(resultOf(result)).toMatchObject({
-      context: { scope: "local-sessions", currentWorkspaceId: "ws_work" },
+      currentWorkspace: { id: "ws_work" },
       items: [
         {
-          workspaceId: "ws_personal",
+          workspace: { id: "ws_personal" },
           user: { id: "usr_personal", email: "personal@example.com" },
           current: false,
         },
         {
-          workspaceId: "ws_work",
+          workspace: { id: "ws_work" },
           user: { id: "usr_work", email: "developer@prisma.io" },
           current: true,
         },
@@ -651,12 +675,12 @@ describe("auth workspace list", () => {
     const result = await cli.run(["auth", "workspace", "list", "--json"]);
 
     expect(enrichSessions).toHaveBeenCalledTimes(1);
+    printedResult(result.stdout);
     expect(resultOf(result)).toMatchObject({
       items: [
         {
-          workspaceId: "ws_legacy",
-          workspaceName: "Acme Inc",
-          user: { id: "usr_1", email: "alice@example.com", name: null },
+          workspace: { id: "ws_legacy", name: "Acme Inc" },
+          user: { id: "usr_1", email: "alice@example.com" },
         },
       ],
     });
@@ -687,14 +711,14 @@ describe("auth workspace use", () => {
     ]);
 
     expect(result.exitCode).toBe(0);
+    printedResult(result.stdout);
     expect(resultOf(result)).toEqual({
       workspace: { id: "ws_2", name: "Globex" },
       user: {
         id: "usr_456",
         email: "bob@example.com",
-        name: null,
       },
-      previousWorkspaceId: "ws_1",
+      previousWorkspace: { id: "ws_1", name: "Acme Inc" },
     });
     expect(cli.credentialManager?.state().selectedWorkspaceId).toBe("ws_2");
   });
@@ -881,14 +905,14 @@ describe("auth workspace logout", () => {
     ]);
 
     expect(result.exitCode).toBe(0);
+    printedResult(result.stdout);
     expect(resultOf(result)).toEqual({
       workspace: { id: "ws_1", name: "Acme Inc" },
       user: {
         id: "usr_456",
         email: "bob@example.com",
-        name: null,
       },
-      wasSelected: false,
+      wasCurrent: false,
     });
     expect(
       cli.credentialManager?.state().sessions.map((s) => s.workspaceId),
@@ -910,7 +934,9 @@ describe("auth workspace logout", () => {
       "--json",
     ]);
 
-    expect(resultOf(result)).toMatchObject({ wasSelected: true });
+    printedResult(result.stdout);
+
+    expect(resultOf(result)).toMatchObject({ wasCurrent: true });
     expect(cli.credentialManager?.state()).toEqual({
       sessions: [],
       selectedWorkspaceId: undefined,
@@ -977,14 +1003,14 @@ describe("auth workspace logout", () => {
     ]);
 
     expect(result.exitCode).toBe(0);
+    printedResult(result.stdout);
     expect(resultOf(result)).toEqual({
       workspace: { id: "ws_1", name: "Acme Inc" },
       user: {
         id: "usr_456",
         email: "bob@example.com",
-        name: null,
       },
-      wasSelected: true,
+      wasCurrent: true,
     });
     expect(manager.state().sessions).toEqual([]);
   });

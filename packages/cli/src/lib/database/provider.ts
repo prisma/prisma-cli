@@ -39,11 +39,13 @@ export interface DatabaseCreateRecord {
   database: DatabaseSummary;
   connection: DatabaseConnectionSummary;
   connectionString: string;
+  directConnectionString?: string;
 }
 
 export interface DatabaseConnectionCreateRecord {
   connection: DatabaseConnectionSummary;
   connectionString: string;
+  directConnectionString?: string;
 }
 
 export interface DatabaseUsageRecord {
@@ -66,10 +68,15 @@ export interface DatabaseBackupListRecord {
   hasMore: boolean;
 }
 
-export interface DatabasePointInTimeRecord {
+/**
+ * Point-in-time recovery: the times a database's data can be restored
+ * to, into a new database. `availableOnPlan` is null when the API did not
+ * say; `window` is null until the first backup completes, when the database
+ * does not support it, or when the plan has no point-in-time recovery.
+ */
+export interface DatabasePitrRecord {
+  availableOnPlan: boolean | null;
   window: { oldest: string; newest: string } | null;
-  retentionDays: number | null;
-  availableOnPlan: boolean;
 }
 
 export interface DatabaseRestoreInput {
@@ -84,6 +91,7 @@ export interface DatabaseConnectionRotateRecord {
   connection: DatabaseConnectionSummary;
   database: { id: string; name: string } | null;
   connectionString: string;
+  directConnectionString?: string;
 }
 
 export interface DatabaseProvider {
@@ -130,10 +138,10 @@ export interface DatabaseProvider {
       signal?: AbortSignal;
     },
   ): Promise<DatabaseBackupListRecord>;
-  getPointInTime(
+  getPitrWindow(
     databaseId: string,
     options?: { signal?: AbortSignal },
-  ): Promise<DatabasePointInTimeRecord>;
+  ): Promise<DatabasePitrRecord>;
   restoreDatabase(options: DatabaseRestoreInput): Promise<DatabaseSummary>;
   rotateConnection(
     connectionId: string,
@@ -197,6 +205,13 @@ interface RawDatabaseBackupListBody {
   data?: RawDatabaseBackupRecord[] | null;
   meta?: { backupRetentionDays?: number | null } | null;
   pagination?: { hasMore?: boolean | null } | null;
+}
+
+interface RawDatabasePitrBody {
+  data?: {
+    window?: { oldest?: string | null; newest?: string | null } | null;
+  } | null;
+  meta?: { availableOnPlan?: boolean | null } | null;
 }
 
 interface RawDatabaseRecord {
@@ -483,39 +498,24 @@ export function createManagementDatabaseProvider(
       return normalizeBackupList(result.data as RawDatabaseBackupListBody);
     },
 
-    async getPointInTime(databaseId, options) {
-      // The published SDK types gain this path when the Management API ships it.
-      const result = (await client.GET(
-        "/v1/databases/{databaseId}/backups/pitr" as never,
+    async getPitrWindow(databaseId, options) {
+      const result = await client.GET(
+        "/v1/databases/{databaseId}/backups/pitr",
         {
           params: { path: { databaseId } },
           signal: options?.signal,
-        } as never,
-      )) as {
-        data?: {
-          data: { window: DatabasePointInTimeRecord["window"] };
-          meta?: {
-            backupRetentionDays?: number | null;
-            availableOnPlan?: boolean;
-          } | null;
-        };
-        error?: ApiErrorBody;
-        response: Response;
-      };
+        },
+      );
       if (result.error || !result.data) {
         throw await toDatabaseApiError(
-          "Failed to read the restorable times",
+          "Failed to read the point-in-time recovery window",
           result.response,
           result.error,
           options?.signal,
         );
       }
 
-      return {
-        window: result.data.data.window,
-        retentionDays: result.data.meta?.backupRetentionDays ?? null,
-        availableOnPlan: result.data.meta?.availableOnPlan ?? true,
-      };
+      return normalizePitrWindow(result.data as RawDatabasePitrBody);
     },
 
     async restoreDatabase(options) {
@@ -674,6 +674,10 @@ export function normalizeCreatedConnection(
   return {
     connection: normalizeConnection(connection, fallbackDatabaseId),
     connectionString,
+    directConnectionString: extractDirectConnectionString(
+      connection,
+      connectionString,
+    ),
   };
 }
 
@@ -713,6 +717,18 @@ function extractConnectionString(
     connection.endpoints?.accelerate?.connectionString ??
     null
   );
+}
+
+/** Only beside a pooled URL: the card calls the other URL the pooled one. */
+function extractDirectConnectionString(
+  connection: RawDatabaseConnectionRecord,
+  connectionString: string,
+): string | undefined {
+  const direct = connection.endpoints?.direct?.connectionString;
+  const pooled = connection.endpoints?.pooled?.connectionString;
+  return pooled === connectionString && direct && direct !== pooled
+    ? direct
+    : undefined;
 }
 
 /** Absence is carried, not filled in. A `0` here reached the card, the
@@ -761,6 +777,22 @@ export function normalizeBackupList(
   };
 }
 
+export function normalizePitrWindow(
+  body: RawDatabasePitrBody,
+): DatabasePitrRecord {
+  const window = body.data?.window;
+  return {
+    availableOnPlan:
+      typeof body.meta?.availableOnPlan === "boolean"
+        ? body.meta.availableOnPlan
+        : null,
+    window:
+      window?.oldest && window.newest
+        ? { oldest: window.oldest, newest: window.newest }
+        : null,
+  };
+}
+
 export function normalizeRotatedConnection(
   connection: RawDatabaseConnectionRecord,
 ): DatabaseConnectionRotateRecord {
@@ -792,6 +824,10 @@ export function normalizeRotatedConnection(
     ),
     database,
     connectionString,
+    directConnectionString: extractDirectConnectionString(
+      connection,
+      connectionString,
+    ),
   };
 }
 

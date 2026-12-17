@@ -1,5 +1,6 @@
 /** The `auth workspace use` command: it SELECTS among the sessions you
  *  have — it never creates one, and never opens a browser. */
+
 import {
   type CredentialManager,
   defineCommand,
@@ -12,21 +13,30 @@ import { CliStructuredError, ok } from "@prisma/cli-engine/protocol";
 import { sessionsForDisplay } from "../../auth/credential-manager";
 import { environmentCredentialInForce } from "../../auth/service-token";
 import { CLI_NAME } from "../../cli-name";
+import { outputSchemaFor } from "../../result-schemas";
 import { ENVIRONMENT_CREDENTIAL_NOTICE } from "./credential-card";
 import {
   requireSession,
   resolveSessionRef,
   type SessionUser,
+  type SessionWorkspace,
   sessionChoiceLabel,
   sessionLabel,
   sessionUser,
   sessionUserLabel,
+  sessionWorkspace,
 } from "./session-ref";
 
+/** What the command prints under `--json`. */
+export type WorkspaceUseJson = WorkspaceUseResult;
+
 export interface WorkspaceUseResult {
+  /** `name` is `null` when unknown: create-prisma reads it as a required
+   *  key until it accepts an absent field. */
   readonly workspace: { readonly id: string; readonly name: string | null };
-  readonly user: SessionUser | null;
-  readonly previousWorkspaceId: string | null;
+  readonly user?: SessionUser;
+  /** Left out when no workspace was current before. */
+  readonly previousWorkspace?: SessionWorkspace;
 }
 
 function noWorkspaceSessionsError(): CliStructuredError {
@@ -62,7 +72,7 @@ function usePresentations(
     ...(user === undefined ? [] : [{ label: "user", value: user }]),
   ];
   return {
-    json: () => result,
+    json: (): WorkspaceUseJson => result,
     human: () => [
       {
         kind: "summary",
@@ -85,7 +95,7 @@ function usePresentations(
           ]
         : []),
     ],
-    stdout: () => [spec.session.workspaceId],
+    stdout: () => [[spec.session.workspaceId]],
     next: () => [
       {
         kind: "run-command",
@@ -102,6 +112,7 @@ function usePresentations(
 }
 
 export const authWorkspaceUseCommand = defineCommand({
+  outputSchema: outputSchemaFor("auth workspace use"),
   managesCredentials: true,
   args: {
     positionals: {
@@ -141,7 +152,8 @@ export const authWorkspaceUseCommand = defineCommand({
         name: session.workspaceName ?? null,
       },
       user: sessionUser(session),
-      previousWorkspaceId: previous?.workspaceId ?? null,
+      previousWorkspace:
+        previous === undefined ? undefined : sessionWorkspace(previous),
     };
     return ok(
       ctx.present(

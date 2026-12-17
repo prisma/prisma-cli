@@ -32,10 +32,8 @@ function cliWith(ask: (prompt: PromptSurface) => Promise<unknown>) {
 }
 
 function errorOf(result: Awaited<ReturnType<TestCli["run"]>>) {
-  const last = result.json[result.json.length - 1];
-  return last.kind === "result" && !last.envelope.ok
-    ? last.envelope.error
-    : undefined;
+  const last = result.envelope;
+  return last !== undefined && !last.ok ? last.error : undefined;
 }
 
 function question(subject: string) {

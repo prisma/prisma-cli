@@ -1,8 +1,8 @@
 # Error reference
 
-Every user-facing error the unified Prisma CLI emits is a structured envelope identified by a dotted `NAMESPACE.SUBCODE` code (see [Error Conventions](../product/error-conventions.md) and [ADR 0003](../architecture/adrs/0003-structured-output-and-errors.md)). This page lists every published code. It is the canonical source for the hosted reference at `https://docs.prisma.io/docs/cli/error-reference` (each code anchors as `#<CODE>`), and CI verifies completeness on every PR: `pnpm check:error-reference` fails if any code in production source is missing from this page.
+Every user-facing error the unified Prisma CLI emits is a structured envelope identified by a dotted `NAMESPACE.SUBCODE` code (see [Error Conventions](../product/error-conventions.md) and [ADR 0003](../architecture/adrs/0003-structured-output-and-errors.md)). This page lists every published code. It is the canonical source for the hosted reference at `https://www.prisma.io/docs/cli/error-reference`, and an error's `docsUrl` is that address followed by `/<CODE>`. CI verifies completeness on every PR: `pnpm check:error-reference` fails if any code in production source is missing from this page.
 
-Recognize an error programmatically by running with `--json` and matching on `error.code` in the emitted envelope — never on message text. Envelopes carry `message`, and optionally `why`, `fix`, `where`, `meta`, `cause`, `nextActions`, and `docsUrl`.
+Recognize an error programmatically by running with `--json` and matching on `error.code` in the emitted envelope — never on message text. The error is a diagnostic nested under the envelope's `error`: it carries `code`, `severity`, `summary` and `nextActions`, and optionally `why`, `where`, `meta` and `docsUrl` (see [JSON Error Shape](../product/error-conventions.md#json-error-shape)).
 
 Most codes on this page are expected failures. Some are warn-severity diagnostics that ride a successful run: the command completes and exits `0`, and the diagnostic carries the code (the entry says so where it applies). The process exit-code contract is in [Error Conventions](../product/error-conventions.md).
 
@@ -18,9 +18,10 @@ Namespaces:
 | `AUTH` | Workspace authentication and sessions (`prisma auth`, credential resolution) |
 | `BRANCH` | Branch listing (`prisma branch`) |
 | `BUCKET` | Bucket and bucket-key management (`prisma bucket`) |
+| `BUILD` | Listing builds and reading a build's log (`prisma build`) |
 | `CLI` | Engine-level invocation: arguments, config loading, prompts, consent, credentials, child processes |
 | `CONFIG` | The `composer` section of `prisma.config.ts` and its `config` and `secrets` adapters (`prisma dev`, `prisma deploy`) |
-| `DEPLOY` | Deploying, listing and destroying a Composer app (`prisma deploy`, `prisma deploy list`, and the `deploy` and `destroy` operations of `@prisma/composer/control`) |
+| `DEPLOY` | Deploying, listing and destroying a Composer app (`prisma deploy`, `prisma deploy list`, and the `deploy` and `destroy` operations of `@prisma/composer/control`), and building the one Service of a repository with no Composer config (`prisma deploy`), whose codes start with `DEPLOY.SERVICE_` |
 | `DEV` | Running an app on this machine with Composer (`prisma dev`, `prisma dev url`, `prisma dev stop`, `prisma emulator list`) |
 | `FEEDBACK` | Sending product feedback (`prisma feedback`) |
 | `GIT` | Git repository connections (`prisma git`) |
@@ -29,6 +30,7 @@ Namespaces:
 | `PROJECT` | Project and environment management (`prisma project`) |
 | `SERVICE` | Deployed service management (`prisma service`) |
 | `SKILLS` | Agent-skill delivery (`prisma skills`) |
+| `STUDIO` | Browsing a database with Prisma Studio (`prisma studio`) |
 
 ## ADDRESS
 
@@ -120,11 +122,25 @@ A bucket Management API request (listing, creating, or deleting buckets or bucke
 
 A bucket subcommand was called without its required id argument: `bucket delete` and `bucket key create`/`bucket key list` need a bucket id, and `bucket key delete` needs both a bucket id and a key id. The nextActions point at `bucket list` (or `bucket key list`) to find the ids. Meta: none.
 
+## BUILD
+
+### BUILD.API_ERROR
+
+A Management API request made by `prisma build list` or `prisma build logs` failed. The `why` carries the API's message or, failing that, the HTTP status. For `build logs` the message says what to do: a build that did not run in GitHub Actions has no log here, a GitHub rate limit says how long to wait (HTTP 503), and a missing GitHub App permission links to where to approve it. For an unknown build id (HTTP 404), the next action is `prisma build list`. Meta: `status`, `apiCode` (the API's own error code, when the response supplied one).
+
+### BUILD.NONE
+
+`prisma build logs` was run without a build id, and the project has no builds yet. A build is reported when a push is built, by Prisma Builds or by the deploy workflow, or when `prisma deploy` runs. Meta: none.
+
+### BUILD.USAGE_ERROR
+
+`prisma build logs` was given a `--tail` that is not a whole number from 1 to 1000. Leave `--tail` out to print every line. Meta: none.
+
 ## CLI
 
 ### CLI.ABORTED
 
-The run's abort signal fired before the command completed — a thrown abort error is recognized in settlement and reported as this code rather than as a bug. When the abort came from a delivered SIGINT/SIGTERM the run exits 130/143; an abort with no recorded signal (an engine-internal abort) exits 3. Meta: none.
+A command that does not run until stopped was stopped by a signal before it finished its job. When SIGINT or SIGTERM was delivered, the run reports this code with exit code 130 or 143, whatever the handler did afterwards: it may have caught the signal and returned a result, or failed. A failure it reported after the signal travels in `diagnostics`, and a plain exception thrown after it travels there as `CLI.INTERNAL_ERROR`. A command that runs until stopped (a session command such as `studio`, or a result command declared `runsUntilStopped`) never reports this code for a signal: being stopped is its normal end, and its envelope says `ok: true` with 130 or 143; if it fails while shutting down, it reports its own error with `ok: false`, still with 130 or 143. A thrown abort with no recorded signal (an engine-internal abort) reports this code with exit code 3. Meta: none.
 
 ### CLI.AUTH_SERVICE_ERROR
 
@@ -210,11 +226,11 @@ The session is not interactive (no TTY stdin, CI, or `--no-interactive`) and the
 
 ### CLI.INTERNAL_ERROR
 
-A bug, not a user error: a non-structured throw from a handler, an engine invariant violation (undocumented exit code, malformed result), or a stricli internal failure that never settled. The summary is the first line of the underlying error message. Exits 1, the taxonomy's bug code, rather than the usual 2. Meta: none.
+A bug, not a user error: a non-structured throw from a handler, an engine invariant violation (undocumented exit code, malformed result, a line of fields from a run that prints a document), or a stricli internal failure that never settled. The summary is the first line of the underlying error message. Exits 1, the taxonomy's bug code, rather than the usual 2. After a signal has stopped a result command, the run reports `CLI.ABORTED` instead and keeps this error in `diagnostics`; a command that runs until stopped and hits a bug while shutting down after a signal reports this code with 130 or 143. Meta: none.
 
 ### CLI.INVALID_ARGUMENTS
 
-The invocation's arguments did not parse or contradict each other. Raise sites: stricli's argument-parse failure mapped at the adapter boundary (its usage text becomes summary and `why`), `--config=` given an empty value, a statement flag (such as `--delete`) given the wrong number of values for its declared arity or an empty value, `prisma init --skills` given `none` combined with agent names or an unknown agent name, and `prisma skills sync` given both `--disable` and `--enable`. Exits 2 as a usage error. Meta: none.
+The invocation's arguments did not parse or contradict each other. Raise sites: stricli's argument-parse failure mapped at the adapter boundary (its usage text becomes summary and `why`), `--config=` given an empty value, a statement flag (such as `--delete`) given the wrong number of values for its declared arity or an empty value, `prisma init --skills` given `none` combined with agent names or an unknown agent name, `prisma skills sync` given both `--disable` and `--enable`, and `--json` or `--format` given to a server command such as `lsp`, which speaks its own protocol on stdout and takes no output format; that refusal is printed in human form on stderr, so nothing reaches the protocol client. Exits 2 as a usage error. Meta: none.
 
 ### CLI.MISSING_DEPENDENCY
 
@@ -222,7 +238,7 @@ A command declared an optional peer dependency in `needs.dependencies` that does
 
 ### CLI.PACKAGE_MANAGER_FAILED
 
-A `ctx.packages` operation (an install, or running a package through the manager) exited non-zero — or nothing ran at all because the host wires no package-manager runner, recorded in `meta.reason`. The redacted command line is offered as a run-command next action so the user can run it themselves. Meta: `form`, `manager`, `command`, `exitCode`, `stderrTail`, `reason` (only when the runner is unavailable).
+A `ctx.packages` operation (adding packages, installing what `package.json` already lists, or running a package through the manager) exited non-zero — or nothing ran at all because the host wires no package-manager runner, recorded in `meta.reason`. The redacted command line is offered as a run-command next action so the user can run it themselves. Meta: `form` (`install` for both kinds of install, or `run`), `manager`, `command`, `exitCode`, `stderrTail`, `reason` (only when the runner is unavailable).
 
 ### CLI.PROMPT_CANCELLED
 
@@ -235,6 +251,10 @@ An answer could not be interpreted: not a yes/no for a confirm, not one of a sel
 ### CLI.PROMPT_REQUIRED
 
 A prompt with no declared default was reached where it cannot be shown — under `--yes` or in a non-interactive session — so the run halts; the fix is to run from an interactive terminal or pass a flag that answers the prompt. Meta: none.
+
+### CLI.SECOND_PACKAGE_COPY
+
+An ORM or Composer command was refused because the project has its own copy of a Prisma package the command loads (`@prisma/orm-toolchain` or `@prisma/orm-framework`, and `@prisma/composer` for Composer commands), and the running `prisma` would load a different copy: another version, or the same version installed in another place, such as a global `prisma`. Values made by one copy are refused by the other, and what the command writes is read later by the project's own copy, so the run stops before the project's `prisma.config.ts` is evaluated. Refused are the commands that read the project's config, plus `orm init` (it loads the project's own ORM packages and writes files the project reads) and `lsp` (it loads the project's config itself); `emulator list` is not refused. The project's copies are looked for from one directory: the directory of the `--config` file (its real path, when it is a link) when one is given, otherwise the directory of the nearest `prisma.config.ts` at or above the current directory within the repository (the first directory with a `.git` entry), otherwise the current directory. From there, the nearest `node_modules/<package>` up to the repository root counts. Config files further up, and `parent` links, are not followed, so a copy beside a repository-wide config does not refuse a package's own command. Nor are files the config points to in another directory, most often the contract source: they load the packages from where they are, so a copy beside them is not compared. A package the project does not install, or whose copy cannot be read, is not checked. The summary names the first package that differs and both versions; `why` gives every differing package with both versions and both locations, and says so when the versions are equal. Next actions: when the project has its own `prisma`, it is not the one running, and it would not be refused, a run-command with the command path, and the `--config` the user gave, in a form that never downloads a package: the package manager's runner (`npx --no-install prisma`, `pnpm exec prisma`, `yarn exec prisma`, `bunx --no-install prisma`) when that `prisma` is installed in the current directory and the directory has a `package.json`, otherwise the path of its bin from the current directory, such as `../../node_modules/.bin/prisma` (`..\..\node_modules\.bin\prisma` on Windows), because the runners do not search parent folders the way Node does; the user adds their other arguments, which are left out because they can hold a database URL; when that `prisma` is reachable only through `--config`, the same advice in words. When the `prisma` the user would run is refused too and the versions differ: first, to update `prisma` and the project's Prisma packages together, with `prisma` listed in `package.json` with the same kind of range as the project's database package (the same `^` or `~`, or an exact version if that package has one), so that the two move together, or, when `@prisma/composer` is one of the packages that differ, with `@prisma/composer` and `prisma` at exact versions and the ORM packages at the exact version that Composer release names; then the versions to change the project's packages to, or the project's versions a `prisma` release must use. For the same version installed twice, to reinstall the project's dependencies. When the project has no `prisma`, to install it in the project, listed with that same kind of range, and run that one. Raised by the shell before the command runs; if the check itself fails, nothing is refused. `--help` is unaffected. Exits 2. Meta: `command` (the command path, such as `db migrate`), `packages` (a list of `{ name, project: { version, path }, cli: { version, path } }`).
 
 ### CLI.SPAWN_FAILED
 
@@ -258,7 +278,7 @@ The user passed a Prisma 7 flag that the same-named Prisma 8 command does not ac
 
 ## CONFIG
 
-These codes come from Composer, the command family behind `prisma dev` and `prisma deploy`. They report a problem with the `composer` section of `prisma.config.ts`, or with what its `config` and `secrets` adapters return, and are raised before Composer starts the app.
+These codes come from Composer, the command family behind `prisma dev` and `prisma deploy`. They report a problem with the `composer` section of `prisma.config.ts` (named `deploy` in the Composer releases that rename it), or with what its `config` and `secrets` adapters return, and are raised before Composer starts the app.
 
 ### CONFIG.ADAPTER_FAILED
 
@@ -312,6 +332,10 @@ A `prisma-composer.config.*` file sits beside `prisma.config.ts`. Composer no lo
 
 A plain value would hold the value of a secret that an `envSecret()` in the app reads: either a field of the root input or a configuration key. Composer writes every plain value it read to a file for the app's process and never writes a secret to a file, so it refuses. The message names where the value is and which secret, never the value. The fix is to read the secret with `envSecret('<NAME>')` where it is used, or to give the plain value text that does not contain the secret. Meta: none.
 
+### CONFIG.SECTION_TWICE
+
+A `prisma.config.ts` sets both `deploy` and `composer`. It is raised only when the installed Composer names its section `deploy`, the name that replaces `composer`, so the file declares the section twice, and using one would silently ignore the other. With an earlier Composer, `deploy` is an unknown section instead (`CLI.CONFIG_UNKNOWN_SECTION`). The summary names the file and both keys, and `where.path` is the file. The fix is to keep `deploy` and delete `composer`. Exits 2. Meta: none.
+
 ## DEPLOY
 
 These codes come from Composer, the command family behind `prisma deploy`, `prisma deploy list`, and the `deploy` and `destroy` operations of `@prisma/composer/control`. The deploy and destroy operations share a pipeline that loads the config and app, assembles each service, connects to the deploy target, runs each extension's preflight (on the Prisma Cloud target, the environment-variable check), and hands the generated stack program to the deploy engine (alchemy).
@@ -355,6 +379,22 @@ Composer starts the deploy engine with Node, and no `node` was found on PATH. Th
 ### DEPLOY.PREFLIGHT_FAILED
 
 An extension's preflight step failed before the engine ran, or the preflight results could not be composed into the engine's environment. On the Prisma Cloud target the preflight is the environment-variable check against the connected project and branch, so this is the code behind a failed `check environment variables` step. The underlying error's message rides in the envelope.
+
+### DEPLOY.SERVICE_BUILD_FAILED
+
+`prisma deploy` in a repository with no `composer` section ran the Service's build command, and it exited with an error. Nothing was deployed. The command's output is printed before the error (in `--json` mode, as `output` events with `source: "build"`), and `meta.output` holds the end of it. The fix is to run the build command in the Service folder and fix what it reports, or to set `build` in the `service` section of `prisma.config.ts`. Meta: `command`, `seconds`, `output`.
+
+### DEPLOY.SERVICE_FILES_OUTSIDE_FOLDER
+
+`prisma deploy` in a repository with no `composer` section built the Service, and its server imports files from outside the Service folder. The build output holds only files of the Service folder, so nothing was deployed. The message names the first such file. This is the case for a member of an npm, pnpm, yarn or Bun workspace, whose packages are installed at the workspace root. A member of a workspace cannot be deployed as a Service yet. The fix is to deploy a Service that installs its packages in its own folder.
+
+### DEPLOY.SERVICE_INSTALL_FAILED
+
+`prisma deploy` in a repository with no `composer` section ran the Service's install command, and it exited with an error. Nothing was built or deployed. The command's output is printed before the error (in `--json` mode, as `output` events with `source: "build"`), and `meta.output` holds the end of it. The fix is to run the install command in the Service folder and fix what it reports, or to set `install` in the `service` section of `prisma.config.ts`. Meta: `command`, `seconds`, `output`.
+
+### DEPLOY.SERVICE_NO_START
+
+`prisma deploy` in a repository with no `composer` section found no way to start the Service, so nothing was deployed. No rule matched: the `start` script is missing or runs a development server, the build wrote no folder with a server file or a static site, and the folder holds no entry file such as `index.ts`. A folder counts when the build created it or wrote a file in it. The fix is to add a `start` script to `package.json`, or to set `start` (a command) or `static` (a folder of static files) in the `service` section of `prisma.config.ts`. Meta: none.
 
 ### DEPLOY.STACK_WRITE_FAILED
 
@@ -452,7 +492,7 @@ The URL given to `prisma git connect` (or read from the local `origin` remote) d
 
 ### INIT.CONFIG_KEPT
 
-A warn diagnostic from `prisma init`: a `prisma.config.ts` already exists that does not configure `skills.agents`, and init never edits an existing config, so it was left untouched. The nextAction carries the exact `skills: { agents: [...] }` snippet to add to the `definePrismaConfig` call; a config that already sets `skills.agents` produces no diagnostic at all. Meta: none.
+A warn diagnostic from `prisma init`: a `prisma.config.ts` already exists that does not configure `skills.agents`, and init never edits an existing config, so it was left untouched. The nextAction carries the exact `skills: { agents: [...] }` snippet to add to the `definePrismaConfig` call; a config that already sets `skills.agents` produces no diagnostic at all, and neither does a run without `--skills`, because a config without `skills.agents` already means the default set. Inside a workspace member the same code reports that `--skills` named other agents than the workspace root's config: init synced the root config's agents, removed nothing, and left that file alone, and the nextAction carries the snippet to add to the root's `prisma.config.ts`. Meta: none.
 
 ### INIT.CONFIG_UNWRITABLE
 
@@ -464,11 +504,11 @@ A warn diagnostic from `prisma init`: the `devDependencies` field in package.jso
 
 ### INIT.NO_PACKAGE_JSON
 
-A warn diagnostic from `prisma init`: there is no package.json in the current directory, so neither the skills-sync postinstall hook nor the `prisma` dev dependency was added. The nextActions are to rerun init from the directory that holds package.json, or to add the dependency by hand. Meta: none.
+A warn diagnostic from `prisma init`: there is no package.json in the current directory, so neither the skills-sync postinstall hook nor the `prisma` dev dependency was added; inside a workspace member, where init never adds the hook, the summary names only the dependency. The nextActions are to rerun init from the directory that holds package.json, or to add the dependency by hand. Meta: none.
 
 ### INIT.PACKAGE_JSON_UNREADABLE
 
-A warn diagnostic from `prisma init`: package.json exists but could not be parsed as JSON, so the postinstall hook and the `prisma` dev dependency were not added. The nextActions give the exact postinstall script and dependency entry to add by hand. Meta: none.
+A warn diagnostic from `prisma init`: package.json exists but could not be parsed as JSON, so the postinstall hook and the `prisma` dev dependency were not added. The nextActions give the exact postinstall script and dependency entry to add by hand. Inside a workspace member, where init never adds the hook, the summary and the nextActions name only the dependency. Meta: none.
 
 ### INIT.PACKAGE_JSON_UNWRITABLE
 
@@ -476,7 +516,7 @@ A warn diagnostic from `prisma init`: the manifest edit was prepared but writing
 
 ### INIT.POSTINSTALL_KEPT
 
-A warn diagnostic from `prisma init`: package.json already has a postinstall script that is not the CLI's own, and init never overwrites a user's script, so it was left alone. The nextAction is to append `prisma skills sync || exit 0` to the existing script yourself so skills resync on every install. Meta: none.
+A warn diagnostic from `prisma init`: package.json already has a postinstall script that is not the CLI's own, and init never overwrites a user's script, so it was left alone. The `prisma` dev dependency is still added when no dependency field declares it. The nextAction is to append `prisma skills sync || exit 0` to the existing script yourself so skills resync on every install. Meta: none.
 
 ### INIT.SCRIPTS_NOT_AN_OBJECT
 
@@ -742,6 +782,14 @@ A service command ran without a credential that names a workspace — either no 
 
 An error diagnostic from validating the `skills` section of `prisma.config.ts`, surfaced by the commands that consume it (`init`, `skills sync`, `skills list`): the section is not an object, `skills.check` is not a boolean, `skills.agents` is not an array of strings, or an agent name is one this CLI does not know. Each variant's nextAction says what to write instead; code that reads the config outside a command handler (the staleness check, the post-login tip) treats an invalid config as absent and falls back to the default agent set rather than silencing the check. Meta: none.
 
+### SKILLS.MEMBER_CONFIG_IGNORED
+
+A warn diagnostic from `skills sync`, `skills list`, and an `init` whose skills sync runs, inside a workspace member: a `prisma.config.ts` on the member's own config chain declares a `skills` section, but the skills settings come from the workspace root's chain, so that section has no effect. The summary names the file; the nextAction names the root config file to move the section to. The staleness notice does not report it. Meta: none.
+
+### SKILLS.MEMBER_LEFTOVER
+
+A warn diagnostic from `skills sync` and `skills list` run inside a workspace member, about what an earlier CLI, which kept skills in the directory it ran in, left in the member. One diagnostic per kind: skill copies this CLI stamped, which nothing updates any more, a `.prisma/skills.json` opt-out that the check no longer reads, and a postinstall script that runs `skills sync`, which one hook at the workspace root makes redundant. `prisma init` in a member reports the postinstall kind too, since it never writes or manages a member's hook. None of these commands removes anything; each nextAction says what to delete or change. Meta: `paths`, the files or directories concerned.
+
 ### SKILLS.UNMANAGED_DIRECTORY
 
 A warn diagnostic from the skills sync (`skills sync`, and the sync step of `init`): a target agent skill directory already holds a skill this CLI does not manage, so sync left it untouched instead of installing the packaged skill there. The nextAction is to move or remove the unmanaged directory and rerun `skills sync`. Meta: none.
@@ -749,3 +797,31 @@ A warn diagnostic from the skills sync (`skills sync`, and the sync step of `ini
 ### SKILLS.VERSION_CONFLICT
 
 A warn diagnostic from the skills sync (`skills sync`, and the sync step of `init`): workspace members install different versions of the same skill-bearing Prisma package, so the skills for the highest version were installed and the members pinning a lower version get a skill describing a version they did not install. The nextAction is to pin one version of the package across the workspace. Meta: none.
+
+## STUDIO
+
+`prisma studio` serves Prisma Studio from a local web server and runs its queries on a PostgreSQL, MySQL or SQLite database, named by `--db` or by `db.connection` in the `orm` section of `prisma.config.ts`. These codes cover the failures before Studio opens. A connection string is never printed whole: where one is reported, its password, in the URL or in a query parameter, is replaced with `****`.
+
+### STUDIO.CONNECTION_FAILED
+
+The database did not answer a first query: it is not running or not reachable from this machine, it refused the connection string's user or password, or, for SQLite, no database file exists at the path. The `why` carries the driver's message. Meta: `connection` (the connection string, password redacted, or the SQLite file's path).
+
+### STUDIO.CONNECTION_REQUIRED
+
+Neither `--db` nor `db.connection` in the `orm` section of `prisma.config.ts` names a database. The nextActions show both ways to name one.
+
+### STUDIO.INVALID_PORT
+
+`--port` is not a whole number from 1 to 65535. Meta: `port`.
+
+### STUDIO.PORT_IN_USE
+
+Another program on this machine is listening on the port `--port` names. Without `--port`, Studio moves to a free port when 5555 is taken, so this code arises only with the flag. Meta: `port`.
+
+### STUDIO.SERVER_FAILED
+
+Studio's local web server could not start listening for a reason other than a taken port. The `why` carries the system's message.
+
+### STUDIO.UNSUPPORTED_DATABASE
+
+The connection string is not one Studio opens: PostgreSQL (`postgres://` or `postgresql://`, Prisma Postgres included), MySQL (`mysql://`) or SQLite (`file:`). Meta: `scheme`, when the string is a URL at all; a string that is not a URL is not echoed, since it can hold a password.

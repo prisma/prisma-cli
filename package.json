@@ -1,6 +1,6 @@
 {
   "name": "prisma-cli",
-  "version": "8.0.0-rc.36",
+  "version": "8.0.0-rc.44",
   "private": true,
   "engines": {
     "node": "^24.11.0 || >=26.0.0"
@@ -11,6 +11,7 @@
     "build:cli": "turbo run build --filter=@prisma/cli",
     "build:compute": "pnpm --filter @prisma/compute build",
     "check:grammar": "turbo run check:grammar",
+    "check:version": "node scripts/check-version.ts",
     "check:error-reference": "node scripts/list-error-codes.mjs --verify docs/reference/error-reference.md",
     "check:skill-packaging": "node scripts/check-skill-packaging.mjs",
     "format": "biome format . --write",
@@ -18,17 +19,19 @@
     "lint:fix": "biome check . --write",
     "bump-version": "node scripts/bump-version.ts",
     "test": "turbo run test",
-    "test:scripts": "node --test scripts/determine-version-utils.test.ts scripts/set-version-utils.test.ts scripts/bump-cli-engine-version-utils.test.ts scripts/resolve-package-version.test.mjs scripts/update-product-versions.test.mjs scripts/verify-published.test.mjs scripts/node-engines.test.mjs scripts/check-cloud-deploy-action.test.mjs",
+    "test:scripts": "node --test scripts/determine-version-utils.test.ts scripts/orm-pin.test.ts scripts/set-version-utils.test.ts scripts/bump-cli-engine-version-utils.test.ts scripts/resolve-package-version.test.mjs scripts/update-product-versions.test.mjs scripts/verify-published.test.mjs scripts/node-engines.test.mjs scripts/check-cloud-deploy-action.test.mjs scripts/promote-release-utils.test.ts scripts/promote-workflow.test.mjs scripts/promote-together.test.mjs",
     "typecheck": "turbo run typecheck",
     "prisma-cli": "tsx packages/cli/src/bin.ts",
     "prisma": "tsx packages/cli/src/bin.ts",
     "check:conformance": "turbo run conformance",
+    "check:compat": "pnpm --filter @prisma/cli compat",
     "bump-cli-engine-version": "node scripts/bump-cli-engine-version.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.4.16",
     "pkg-pr-new": "^0.0.75",
     "tsx": "^4.22.4",
-    "turbo": "^2.10.9"
+    "turbo": "^2.10.9",
+    "yaml": "2.9.1"
   }
 }

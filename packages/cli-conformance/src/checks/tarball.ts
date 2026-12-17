@@ -46,9 +46,12 @@ export interface TarballIo {
     readonly overrides: Readonly<Record<string, string>>;
     readonly timeoutMs: number;
   }): Promise<{ ok: true } | { ok: false; timedOut: boolean; output: string }>;
+  /** The copy of `name` that `from` resolves: its own nested copy when
+   *  npm placed one under it, otherwise the one at the top. */
   readInstalledManifest(
     sandboxDir: string,
     name: string,
+    from: string,
   ): Promise<PackedManifest | undefined>;
   /** Every copy of `name` anywhere in the sandbox's node_modules. */
   listInstalledCopies(
@@ -471,7 +474,11 @@ async function installedPinFindings(
 
   for (const family of input.familyPackages) {
     // biome-ignore lint/performance/noAwaitInLoops: one manifest read per mounted family — two today — keeps findings ordered with the family list
-    const installed = await io.readInstalledManifest(sandboxDir, family);
+    const installed = await io.readInstalledManifest(
+      sandboxDir,
+      family,
+      manifest.name ?? input.shellPackage,
+    );
     if (installed === undefined) continue;
     findings.push(
       ...familyPinFindings(

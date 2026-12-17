@@ -6,6 +6,8 @@ This document defines how commands use stdout and stderr, and how they report su
 
 Use `cli-style-guide.md` for broader presentation rules. This document is the source of truth for stream behavior and structured output.
 
+What a script may rely on in this output (paths, flags, exit codes, JSON, data lines) is recorded in [ADR 0008](../architecture/adrs/0008-what-scripts-may-depend-on.md). Where this document and that record disagree, the record wins and this document is corrected.
+
 ## Stream Model
 
 The CLI follows one stream model:
@@ -31,17 +33,12 @@ Rules:
 
 ### Delegated child processes
 
-Commands that declare `maySpawn` use the same format rules as every other
-command:
+Commands that declare `maySpawn` use the same format rules as every other command:
 
 - in human mode, the child inherits stdin, stdout, and stderr
-- in JSON mode, stdin remains inherited while the child's stdout and stderr
-  are routed to the CLI's diagnostic stderr stream
-- JSON stdout remains an NDJSON event stream with exactly one terminal result
-  frame
-- a non-zero child status is preserved as the process exit code and is
-  represented by `CLI.CHILD_PROCESS_FAILED`, with `exitCode` and `signal` in
-  `error.meta`
+- in JSON mode, stdin remains inherited while the child's stdout and stderr are routed to the CLI's diagnostic stderr stream
+- JSON stdout is one envelope, unless the command declares that it streams; then it is the event stream described under [Streaming JSON Shape](#streaming-json-shape), ending in one `result` event
+- a non-zero child status is preserved as the process exit code and is represented by `CLI.CHILD_PROCESS_FAILED`, with `exitCode` and `signal` in `error.meta`; a child that exits 0 gives an envelope with `ok: true` and the result `{}`
 
 This lets automation consume a command family's structured result without
 having to parse the delegated tool's human output.
@@ -58,7 +55,7 @@ $ prisma project list | cut -f2
 proj_cm3x…
 proj_k91…
 $ curl "$(prisma service domain wait shop.acme.com)"
-$ prisma project list --json | jq '.envelope.result.items[].id'
+$ prisma project list --json | jq '.result.items[].id'
 ```
 
 No widely used CLI switches to JSON when piped (gh, aws, kubectl, gcloud, az,
@@ -110,16 +107,25 @@ takes, with no labels, colour, or prose. Choose by what the command returns:
 - **One value:** a command whose result is one value prints it bare, on its
   own line: a URL, a connection string, the id of a created resource. This
   follows `docker port` and `encore db conn-uri`.
-- **A set of credentials:** a create that hands over several secrets that are
-  used together prints them as dotenv lines, `NAME=value`, so the output can
-  be appended to a `.env` file. `bucket key create` prints its four `S3_*`
-  lines this way.
 - **No data:** a command whose only result is that it succeeded (logout, a
   delete, a stop) writes nothing to stdout. Its exit code is the result. Its
   presentation says why with `noDataLines(reason)`.
 
-Values are written as plain text: a boolean is `true` or `false`, a time is
-the ISO 8601 timestamp, and nothing is padded or coloured.
+Values are written as plain text: a boolean is `true` or `false`, a time is the ISO 8601 timestamp, and nothing is padded or coloured.
+
+A command gives each data line to the engine as a list of fields, and the engine writes it. In each field it escapes a backslash as `\\`, a tab as `\t`, a newline as `\n` and a carriage return as `\r`, so a value can never split a field or a line. It writes an absent field (`undefined` or `null`) as an empty field, and joins the fields with tabs. A line given as one string is written unchanged: commands from Prisma ORM and Composer return strings they have already escaped with their own helpers, and the engine must not escape them twice. Every command moves to fields before 8.0, and a later engine then refuses string lines.
+
+Every command prints data lines, prints a document (below), or prints nothing with `noDataLines(reason)` saying why.
+
+### Documents
+
+A document is text in a format of its own, which the command writes exactly as it is, with no escaping. A command that prints one declares `printsDocument` in its definition; a command that prints one only when a flag is given, such as `migration graph --dot`, declares it on that flag. Its lines are strings; a line of fields from such a command is an engine error (`CLI.INTERNAL_ERROR`). Examples:
+
+- `contract print` prints the contract.
+- `build logs` prints the build's log lines.
+- `bucket key create` prints a dotenv block: its four `S3_*` credentials as `NAME=value` lines, so the output can be appended to a `.env` file or read with a shell's `source`.
+
+The dotenv block writes a value bare when both a dotenv parser and a shell read it unchanged (letters, digits and `_@%+=:,./-`). Any other value goes in single quotes, which both read literally, including a backslash, a tab or a newline. A single quote cannot appear inside single quotes, so a value holding one goes in double quotes, escaped for a shell. A shell reads that value correctly. A dotenv parser does too, unless the value also holds a backslash, `"`, `$` or a backquote: then it keeps the escaping backslashes and reads `\n` as a newline. S3 credentials hold none of these characters.
 
 A single secret the command exists to hand over is a one-value result (see
 [One-Time Secret Output](#one-time-secret-output)). List and show commands
@@ -190,14 +196,14 @@ It is silent when:
 - `PRISMA_SKILLS_CHECK=0` is set
 - CI is detected
 - a `prisma.config.ts` on the discovered config chain sets `skills: { check: false }` — a repository-root config silences it for every subdirectory that does not override the key
-- the project has run `skills sync --disable`, which records the opt-out in `.prisma/skills.json` at the project root
+- the project has run `skills sync --disable`, which records the opt-out in `.prisma/skills.json` at the skills anchor (the workspace root inside a workspace member, otherwise the directory the command runs in; see below)
 - the command being run is itself a `skills` command
 
 This notice covers every project whose install does not resync the skills. `skills sync` itself never edits the user's `package.json` or root `.gitignore`. The synced copies are ordinary files that git tracks like any other file in the repository. Sync removes the `*` ignore file an older CLI wrote into its copies, but leaves a `.gitignore` the user authored in place.
 
-Which agents get skill copies is configuration, never detection: `skills: { agents: [...] }` in `prisma.config.ts` names them, each agent name mapping to its directory — `claude` (`.claude/skills`), `cursor` (`.cursor/skills`), `agents` (`.agents/skills`), `devin` (`.devin/skills`). An unknown name is a config error naming the known agents. When the field or the whole config is absent, the default is every known agent, so a harness adopted later finds the skills already in place. An empty list (`agents: []`, what `prisma init --skills=none` scaffolds) is a recorded choice, not an omission: sync writes nothing and answers `No agents are configured to sync skills for.`, `skills list` reports the same, and the staleness notice never fires. Narrowing the list also removes what an earlier sync wrote: a copy this CLI installed (its `SKILL.md` names an allowlisted package) in the directory of an agent the config no longer names is reported by `skills list` as orphaned and removed by the next sync, along with the `<agent>/skills` and `<agent>` directories when that leaves them empty; `agents: []` after a full sync therefore removes all four directories and answers `Removed 1 skill.`. A skill in those directories that this CLI did not write is never touched. A copy that a symbolic link makes the same directory as a copy sync keeps is not an orphan, and a directory that an agent's skills directory, or its parent, links to is never removed, so the link does not dangle. A skill directory that is a link to a copy this CLI wrote is kept as a link and written through; a link that is dangling or points at a directory without a `SKILL.md` is replaced by a copy, and its target is left alone; a copy that a link at any level puts inside an installed package's files (only its `skills/` directory when the project is itself inside that package), or under a `node_modules` directory in the project, is refused as not managed by this CLI and is never pruned. `prisma init` writes the section into a fresh `prisma.config.ts`; a config that already exists is never edited — init reports the exact snippet to add instead. init also adds `prisma` to `devDependencies` at the CLI's exact version when no dependency field declares it, so the scaffolded config's `prisma/config` import resolves after the next install. Everything anchors at the directory the command runs in: sync, list, and the `.prisma/skills.json` opt-out read from cwd (the postinstall hook runs with cwd at the package root, so the mainline never guesses), and the config resolves over the chain discovered from that anchor — cwd, or the file `--config` names — upward to the repository boundary, so the staleness notice and the skills commands agree on the governing settings from any directory. The notice reads the config only when the discovered chain holds at least one file and the full agent set already looks out of date, and evaluates the chain at most once; discovery is stat-only until a file exists, so a project without a config never pays a TypeScript transpile, uses the default agent set, and leans on the postinstall hook as the primary resync trigger.
+Which agents get skill copies is configuration, never detection: `skills: { agents: [...] }` in `prisma.config.ts` names them, each agent name mapping to its directory — `claude` (`.claude/skills`), `cursor` (`.cursor/skills`), `agents` (`.agents/skills`), `devin` (`.devin/skills`). An unknown name is a config error naming the known agents. When the field or the whole config is absent, the default is every known agent, so a harness adopted later finds the skills already in place. An empty list (`agents: []`, what `prisma init --skills=none` scaffolds) is a recorded choice, not an omission: sync writes nothing and answers `No agents are configured to sync skills for.`, `skills list` reports the same, and the staleness notice never fires. Narrowing the list also removes what an earlier sync wrote: a copy this CLI installed (its `SKILL.md` names an allowlisted package) in the directory of an agent the config no longer names is reported by `skills list` as orphaned and removed by the next sync, along with the `<agent>/skills` and `<agent>` directories when that leaves them empty; `agents: []` after a full sync therefore removes all four directories and answers `Removed 1 skill.`. A skill in those directories that this CLI did not write is never touched. A copy that a symbolic link makes the same directory as a copy sync keeps is not an orphan, and a directory that an agent's skills directory, or its parent, links to is never removed, so the link does not dangle. A skill directory that is a link to a copy this CLI wrote is kept as a link and written through; a link that is dangling or points at a directory without a `SKILL.md` is replaced by a copy, and its target is left alone; a copy that a link at any level puts inside an installed package's files (only its `skills/` directory when the project is itself inside that package), or under a `node_modules` directory in the project, is refused as not managed by this CLI and is never pruned. `prisma init` writes the section into a fresh `prisma.config.ts`; a config that already exists is never edited — init reports the exact snippet to add instead. init also adds `prisma` to `devDependencies` at the CLI's exact version when no dependency field declares it, so the scaffolded config's `prisma/config` import resolves after the next install. Sync, list, the staleness notice, and the `.prisma/skills.json` opt-out all read from one directory, the skills anchor. Inside a workspace member it is the workspace root: walking up from cwd, the first directory that declares a workspace (a `pnpm-workspace.yaml`, or a `package.json` with a `workspaces` field) is the anchor when its declared members include cwd or a directory cwd is inside. Like config discovery, the walk stops at the repository boundary (the nearest directory with a `.git` entry), and outside a repository it looks at cwd alone. Everywhere else — at the workspace root, in a directory the workspace does not list as a member, or outside any workspace — the anchor is cwd. The root is where the copies belong because the root's sync already collects skills from every member's installed packages; so a `skills sync` run in a member, including the postinstall hook a package manager runs there, writes the root's copies, and the notice in a member reads them. A member directory that is itself a symbolic link is not listed by the workspace's globs, so it is not a member and anchors at itself. The skills settings resolve over the config chain discovered from the anchor, upward to the repository boundary, or over the chain of the file `--config` names; a `skills` section in a member's own `prisma.config.ts` therefore has no effect, and `init` in a member scaffolds its config without one. `skills sync`, `skills list`, and an `init` whose skills sync runs report such a section with a `SKILLS.MEMBER_CONFIG_IGNORED` warning naming the root config to move it to; the staleness notice stays silent about it. Those commands still validate the config chain discovered from cwd, as every command that reads config does, so an invalid `skills` section in a member's config fails them even though it would have no effect. So the staleness notice and the skills commands agree on the directory and the governing settings from anywhere in the workspace. Run inside a member, `skills list` and `skills sync` also report, as `SKILLS.MEMBER_LEFTOVER` warnings (and `init` reports the postinstall kind), what an earlier CLI that kept skills in the directory it ran in may have left in the member: skill copies it stamped, a `.prisma/skills.json` opt-out the check no longer reads, and a postinstall script running `skills sync`. They remove nothing; each warning says what to delete. Every member's postinstall hook now syncs the same root, and package managers run those hooks in parallel. The runs write identical content, so the copies normally end complete; a run can fail when another removes the folder it is writing, which the hook's `|| exit 0` hides, and in a rare interleaving a copy can lose a reference file while its `SKILL.md` still reads as current, until the next version change rewrites it. The notice reads the config only when the discovered chain holds at least one file and the full agent set already looks out of date, and evaluates the chain at most once; discovery is stat-only until a file exists, so a project without a config never pays a TypeScript transpile, uses the default agent set, and leans on the postinstall hook as the primary resync trigger.
 
-`Agent skills are up to date.` appears only when installed skills exist and are current — a project with nothing to sync never borrows that line. The three empty states each name themselves: `agents: []` answers `No agents are configured to sync skills for.`; a project with no allowlisted package installed answers `No Prisma packages with agent skills are installed.`; installed packages whose versions ship no skills at all (older releases without a `skills/` directory) answer `No Prisma dependencies in your project ship agent skills to sync.` from sync and `No Prisma dependencies in your project ship agent skills.` from list. The sync JSON result carries a `skills` array naming every skill the installed packages ship, so machine consumers can make the same distinction. `prisma init` reports it in its JSON `skills.outcome`, whose values are `synced`, `up-to-date`, `no-agents`, `no-packages`, `no-skills`, `failed`, and `skipped`; a `skipped` outcome that no flag explains carries `reason: "governing-config"` — another `prisma.config.ts` on the discovered chain governs the directory, so the step belongs at the repository root — and the JSON `postinstall` report carries the same field for the same case. A project where at least one installed package ships skills keeps the ordinary summaries even when another installed package ships none.
+`Agent skills are up to date.` appears only when installed skills exist and are current — a project with nothing to sync never borrows that line. The three empty states each name themselves: `agents: []` answers `No agents are configured to sync skills for.`; a project with no allowlisted package installed answers `No Prisma packages with agent skills are installed.`; installed packages whose versions ship no skills at all (older releases without a `skills/` directory) answer `No Prisma dependencies in your project ship agent skills to sync.` from sync and `No Prisma dependencies in your project ship agent skills.` from list. The sync JSON result carries a `skills` array naming every skill the installed packages ship, so machine consumers can make the same distinction. `prisma init` reports it in its JSON `skills.outcome`, whose values are `synced`, `up-to-date`, `no-agents`, `no-packages`, `no-skills`, `failed`, and `skipped`; a `skipped` outcome that no flag explains carries a `reason`: `"workspace-member"` when the directory is inside a workspace member, whatever else governs it, so the step belongs at the workspace root, and otherwise `"governing-config"` when another `prisma.config.ts` on the discovered chain governs the directory, so the step belongs at the repository root. The JSON `postinstall` report carries the same field for the same cases, and keeps it, with `outcome: "skipped"` and `script: null`, when `--postinstall` in a workspace member adds only the `prisma` dev dependency and leaves the hook to the workspace root; its `dependency` field reports the dependency. A project where at least one installed package ships skills keeps the ordinary summaries even when another installed package ships none.
 
 A target directory that already holds a `SKILL.md` this CLI did not write is `unmanaged`: sync refuses to replace it, reports each refusal as a `SKILLS.UNMANAGED_DIRECTORY` diagnostic and in the `refused` array of the JSON result, and `skills list` shows `unmanaged` in its State column. An unmanaged directory does not count as out of date — the staleness notice stays silent about it — but the human summary of `skills sync` and `skills list` names it instead of over-claiming: `Agent skills are up to date; 1 directory is not managed by this CLI.` A directory that merely exists without a `SKILL.md` is treated as absent and is written by the next sync.
 
@@ -221,10 +227,7 @@ workspace upgrade URL when the subscription lookup succeeds. If that lookup
 fails, the diagnosis remains `PLAN_LIMIT_REACHED` and the CLI gives generic
 Prisma Console guidance without constructing a URL.
 
-In `--json` mode, stdout contains one standard failure envelope. Its
-`error.meta` object always includes `workspaceId`, `blockedFeature`, `planName`,
-`usageBlocked`, and `upgradeUrl`; unavailable optional values are `null`.
-Agents and CI branch on these structured fields, not the human prose.
+In `--json` mode, stdout contains one standard failure envelope. Its `error.meta` object always includes `workspaceId`, `blockedFeature`, `planName`, `usageBlocked`, and `upgradeUrl`; unavailable optional values are `null`. These `null` values change before 8.0: under ADR 0008 an absent value is left out. Agents and CI branch on these structured fields, not the human prose.
 
 ### Pattern Mapping
 
@@ -291,8 +294,7 @@ The plain stdout rows of `auth workspace list` carry the table's four columns,
 tab-separated: workspace, user, id, status. The user and the status are empty
 fields when absent, so scripts can read the columns by position.
 
-Structured output carries a nullable `user` object on every item, and
-`context.scope` is `"local-sessions"`:
+Structured output carries a nullable `user` object on every item, and `context.scope` is `"local-sessions"`. The `null` values here change before 8.0: under ADR 0008 an absent value is left out.
 
 ```json
 {
@@ -328,13 +330,12 @@ Rules:
 - show the bare secret in the human card on stderr
 - write exactly one raw secret value per successful create command to stdout
 - do not wrap the stdout secret in labels such as `DATABASE_URL=`
-- the exception is a set of credentials used together, such as a bucket
-  key's access key id, secret and endpoint: write them as dotenv lines,
-  `NAME=value` (see [Data Lines](#data-lines))
+- the exception is a set of credentials used together, such as a bucket key's access key id, secret and endpoint: write them as a dotenv document (see [Documents](#documents))
 - use `--verbose` for human metadata such as resource ids; keep generated names and opaque ids out of default human output unless they are the user-selected target
 - `--quiet` suppresses successful human stderr output and still writes the raw secret to stdout
 - list and show commands must never print or return secret values
 - in `--json`, include the secret exactly once in the result object
+- when one credential comes as two URLs, such as a Prisma Postgres connection's pooled and direct URLs, stdout gets the one an app connects with, and the card and `--json` show both, each once
 
 ### Shared Patterns
 
@@ -384,7 +385,7 @@ In `--json`, all list commands use this result shape:
 }
 ```
 
-`status` may be `"active"`, `"default"`, or `null`.
+`status` may be `"active"`, `"default"`, or `null`. The `null` changes before 8.0: under ADR 0008 an absent value is left out.
 
 #### `show`
 
@@ -595,11 +596,11 @@ Action commands and data commands follow the same stream rules, but not every co
 
 For automation, commands should prefer explicit `--json` rather than relying on human stderr output.
 
-`--quiet` suppresses successful human output, but it does not change JSON mode and should not hide actionable failures.
+`--quiet` suppresses successful human output and should not hide actionable failures. `--quiet`, `--verbose` and `--log-level` change human output only: they never change JSON output, and a stream under `--json` carries every event whatever the log level.
 
 ## `--json`
 
-Every MVP command supports `--json`.
+Every command except a server command supports `--json`. A server command, such as `lsp`, speaks its own protocol on stdin and stdout, such as the Language Server Protocol. `--json` or `--format` on it is a usage error, `CLI.INVALID_ARGUMENTS` with exit code 2, reported in human form on stderr, because stdout belongs to the client program.
 
 Rules:
 
@@ -607,88 +608,114 @@ Rules:
 - stdout must contain only JSON
 - no human prose may be mixed into stdout in JSON mode
 - human-oriented decoration should be suppressed in JSON mode
-- missing values should be `null`, not placeholder strings
+- an absent value is left out, never `null` and never a placeholder string; an empty collection the command computed is `[]`, and one it did not compute is left out; where a reader needs to know why a value is absent (unknown, or not applicable), a field with named values says so
+- a result is always an object, never a bare array, string or `null`; a command with nothing to report returns `{}`
+
+ADR 0008 lists the other rules each command's result follows: one name for one concept (see [output names](../reference/output-names.md)), one result type per command, and findings in `diagnostics` rather than in the result.
 
 ## `--format markdown`
 
 `--format markdown` renders the same blocks a command describes for human output as plain Markdown: a summary line, `label: value` rows, GFM pipe tables, bullet lists, nested bullets for trees, and fenced code for drawings, followed by `### Next` for the suggested next actions and `### Diagnostics` for any findings. It exists for an agent that reads CLI output as text rather than parsing JSON: every value is labelled, nothing is padded, wrapped, aligned, or coloured, and no tokens go to envelope keys. Every part of the run's output — blocks, next actions, diagnostics, structured errors, help, `--version`, and live events — lands on stdout, and the engine writes nothing to stderr. The out-of-date agent skills notice follows the same rule: under this format it is a trailing `### Notice` section on stdout rather than a stderr line. The format is only ever explicit: without `--format markdown` or `--json`, a terminal and a pipe both get human output.
 
+A script may rely on three parts of the Markdown output: an error starts with a line `[error] CODE: summary`, and the headings `### Next` and `### Diagnostics`. The rest is human text and may change; a reader that needs fields uses `--json`. Markdown output does not include the command's data lines.
+
 ## Non-Streaming JSON Shape
 
-Commands that return one final result should emit one JSON object to stdout.
-
-Recommended envelope:
+A result command (`defineCommand`) that does not declare that it streams prints exactly one JSON object on stdout under `--json`, on one line: the envelope. It prints none of its events. A failure before its handler runs (a usage error, an unknown flag, a missing sign-in) prints the same single envelope. So does a run that reaches no command, such as an unknown command, `--version` or a retired command path.
 
 ```json
 {
+  "formatVersion": 1,
   "ok": true,
-  "command": "app.deploy",
+  "commandId": "project.list",
+  "exitCode": 0,
   "result": {},
-  "warnings": [],
-  "nextSteps": [],
+  "diagnostics": [],
   "nextActions": []
 }
 ```
 
-Required conventions:
+The fields, always in this order:
 
-- `ok` is `true` on success and `false` on failure
-- `command` is a stable command identifier
-- `result` holds command-specific data
-- `warnings` is always present
-- `nextSteps` is always present, even if empty
-- `nextActions` is always present, even if empty
-- human-readable guidance that matters to automation should also be represented in structured fields, not only on stderr
+- `formatVersion` is the version of the envelope, event and diagnostic shapes. It is `1`, and changes only in a major release.
+- `ok` is `true` when the command did its job and `result` holds its answer. It is `false` when the command could not: `result` is absent and `error` holds one diagnostic. A finding the command exists to report, such as drift found by a check, is part of its answer: `ok` stays `true`, and the command exits with the code it declares for that finding.
+- `commandId` is the command's path joined by dots, such as `project.list`. `prisma --help --json` uses `help`, and `prisma --version --json` uses `version`. A run that reached no command, such as an unknown command, reports the words typed joined by dots, which name no command.
+- `exitCode` is the process's exit code. See [error conventions](error-conventions.md#exit-codes).
+- `result`, when `ok` is `true`, is the command's answer. It is always an object, and `{}` when there is nothing to report.
+- `error`, when `ok` is `false`, is the diagnostic that stopped the command, in the shape [error conventions](error-conventions.md#json-error-shape) describes.
+- `diagnostics` holds the command's findings, each in the same diagnostic shape. Always present, even if empty.
+- `nextActions` holds the suggested follow-up actions. Always present, even if empty. On a failure it repeats `error.nextActions`.
 
-`nextSteps` remains a compatibility surface for readable commands. `nextActions`
-is the structured surface for agents and automation:
+Human-readable guidance that matters to automation should also be represented in structured fields, not only on stderr.
+
+A next action has this shape:
 
 ```ts
 type NextAction = {
-  kind: "run-command" | "user-choice" | "edit-file" | "done"
-  journey: "project-setup" | "deploy-app" | "inspect" | "recover"
+  kind: "run-command" | "open-url" | "user-choice" | "edit-file" | "done"
   label: string
   command?: string
   commands?: string[]
+  url?: string
   reason?: string
 }
 ```
 
-Use `user-choice` when the next move requires the caller or user to choose a
-target. Do not encode local package names, directory names, or nearby matches as
-a selected target; put them in command-specific suggestion fields instead.
+`kind` is an open set: a reader must expect new kinds. `label` is text for people and is not promised. An address to visit is an `open-url` action with `url`, never a `command`.
+
+Use `user-choice` when the next move requires the caller or user to choose a target. Do not encode local package names, directory names, or nearby matches as a selected target; put them in command-specific suggestion fields instead.
 
 ## Streaming JSON Shape
 
-True streaming commands should emit newline-delimited JSON events in `--json` mode.
+A command prints a stream of events under `--json` only when its definition says so. It streams for one of two reasons: it runs until stopped, or a reader needs something from it before it ends. These commands stream:
 
-This applies to:
+- a result command declared with `streams: true`, because a reader needs something before it ends: `auth login` and `git connect` report the address the user must visit as an `endpoint` event while they wait, and ADR 0008 names Composer's `deploy`
+- a result command declared with `runsUntilStopped: true`, which runs until a signal stops it, such as Composer's `dev` without `--detach`
+- every session command (`defineSessionCommand`), such as `studio` and `service logs`
 
-- `app deploy`
-- `app logs`
-
-Recommended event shape:
+A stream is one JSON object per line. The first line is a `start` event carrying `formatVersion`, so a reader can check the format before reading on. The last line is a `result` event holding the envelope under the key `envelope`. The lines between are the command's events. A failure before the handler runs, such as a usage error, prints a stream too, so a reader of a command always gets one form.
 
 ```json
-{
-  "type": "progress",
-  "command": "app.deploy",
-  "timestamp": "2026-04-08T12:00:00Z",
-  "data": {}
-}
+{"kind":"start","formatVersion":1,"commandId":"deploy","timestamp":"2026-12-15T09:00:00.000Z"}
+{"kind":"message","severity":"info","text":"Building locally...","commandId":"deploy","timestamp":"2026-12-15T09:00:01.000Z"}
+{"kind":"result","envelope":{"formatVersion":1,"ok":true,"commandId":"deploy","exitCode":0,"result":{},"diagnostics":[],"nextActions":[]},"commandId":"deploy","timestamp":"2026-12-15T09:00:42.000Z"}
 ```
 
 Required conventions:
 
 - one JSON object per line
-- `type` is stable and explicit
-- `timestamp` is ISO 8601 UTC
-- the final event is either success or error
-- non-streaming commands should continue to use a single JSON object rather than NDJSON
+- every event has `kind`, `commandId` and `timestamp` (ISO 8601 UTC)
+- the first event is `start` and the last is `result`
+- `kind` is an open set: a reader ignores a kind it does not know
+- promised: those fields, the `result` event, the shape of each kind of event, and the event kinds a command lists in its `promisedEvents` declaration, which it prints before it ends (`auth login` and `git connect` declare `["endpoint"]`); removing a kind from it is a breaking change; not promised: which other events appear, how many, or in what order, because that follows how the command is built inside
+- a second SIGINT or SIGTERM with no child process running ends the run at once: no `result` event (and, for a command that does not stream, no envelope) is printed, and the exit code is 130 or 143
+- changing whether a command streams is a breaking change
+- a command that does not declare that it streams prints a single envelope, not a stream
 
-In human mode, `app logs` is a special case: raw app log lines are the primary
-streamed payload and go to stdout so they can be piped or redirected. CLI
-context, status, decoration, and errors stay on stderr.
+The event kinds and their fields are listed in [output names](../reference/output-names.md#stream-events).
+
+A command that runs until stopped ends normally when SIGINT or SIGTERM stops it: its envelope says `ok: true`, and the exit code is 130 for SIGINT or 143 for SIGTERM. When a stop ends its handler with the abort, its result is `{}`, so its result schema must accept `{}`. If it fails while shutting down, its envelope says `ok: false` with its own error, and the exit code is still 130 or 143. Any other command stopped by a signal did not finish its job: its envelope says `ok: false` with `CLI.ABORTED` and the same exit code, whatever its handler did afterwards; a failure it reported after the signal is kept in `diagnostics`.
+
+In human mode, `app logs` is a special case: raw app log lines are the primary streamed payload and go to stdout so they can be piped or redirected. CLI context, status, decoration, and errors stay on stderr.
+
+## The Command List and JSON Schemas
+
+`prisma --help --json` prints one envelope, with `commandId` `help`, whose `result` lists the commands as data. Run on a group or a command (`prisma project --help --json`, or a bare group such as `prisma project --json`), it lists only that part. The result has three fields:
+
+- `sharedFlags`: the flags every command except a server command takes, such as `--json`, `--format`, `--quiet` and `--help`, listed once rather than on every command
+- `groups`: each group's `groupPath` and `brief`
+- `commands`: for each command, its `commandPath`, its `commandId` (as on the envelope), its `kind` (`result`, `session` or `server`), its `maturity`, whether it streams, the event kinds it promises (`promisedEvents`), whether it runs until stopped, may start a child process, prints a document, and takes the shared flags, its result schema file (`outputSchema`) when it declares one, its flags, its positional arguments, and the exit codes from 4 to 99 it declares
+
+Each field is listed in [output names](../reference/output-names.md#command-list). Summaries and briefs are help text, written for people, and are not promised. A command's `kind`, and a flag's and a positional's `type`, are open sets: a reader treats an unknown flag type as a string. A plain boolean flag takes no `--no-` form; a flag that does is listed with `negatable: true`.
+
+The engine ships its JSON Schemas (draft 2020-12) as files, so a reader in any language can read them without running code:
+
+- `@prisma/cli-engine/schemas/envelope.schema.json`: a bare envelope, or the `envelope` of a stream's `result` event
+- `@prisma/cli-engine/schemas/stream-event.schema.json`: one line of a stream
+- `@prisma/cli-engine/schemas/diagnostic.schema.json`: one diagnostic
+- `@prisma/cli-engine/schemas/command-list.schema.json`: the `result` of `--help --json`
+
+The same four documents are exported as values from `@prisma/cli-engine/schemas` (`envelopeSchema`, `streamEventSchema`, `diagnosticSchema`, `commandListSchema`). They accept fields they do not declare, because a later 8.x release may add one, and accept any value in the open sets: a diagnostic's `code`, a next action's `kind`, and an event's `kind`. Each command's own result schema is a JSON Schema file that the package owning the command exports, such as `@prisma/orm-toolchain/cli/orm-init-output.schema.json`, and the command list names it in `outputSchema`. This repository's commands publish theirs from both `prisma` and `@prisma/cli`, and each package's `outputSchema` names its own copy, because an install of one holds no other: `prisma/cli/project-list-output.schema.json` from `prisma`, `@prisma/cli/cli/project-list-output.schema.json` from `@prisma/cli` (the `prisma-cli` binary). Each is generated at build from the command's named result type, so it cannot drift from the code: every field's doc comment becomes its description, a field holding platform text for people says it is not promised, a set of values the Management API owns is a plain string, and objects accept fields a later release adds. The unit tests check each command's real `--json` output against a closed copy of its schema, so a field the type does not declare fails, and fail when a schema uses a field name that is not in the first column of the "Command results" tables in [output names](../reference/output-names.md). They cannot tell whether a listed name is used for the concept the list gives it; that stays a job for review. `deploy` (Composer's result), the session commands `studio` and `service logs` (whose result is `{}`), and the engine's `telemetry` commands publish none.
 
 ## Data Conventions
 
@@ -701,37 +728,47 @@ context, status, decoration, and errors stay on stderr.
 
 ## Example Success Payload
 
+`prisma project list --json`, run in a directory not linked to a Project:
+
 ```json
 {
+  "formatVersion": 1,
   "ok": true,
-  "command": "app.deploy",
+  "commandId": "project.list",
+  "exitCode": 0,
   "result": {
-    "projectId": "proj_123",
-    "app": {
-      "id": "app_123",
-      "name": "hello-world"
-    },
-    "deployment": {
-      "id": "dep_045",
-      "status": "ready",
-      "url": "https://hello-world.prisma.app"
-    }
+    "context": { "workspace": "Acme Inc" },
+    "items": [
+      { "name": "billing-api", "id": "proj_cm3x8b2k10001", "status": null }
+    ],
+    "count": 1,
+    "localBinding": null
   },
-  "warnings": [],
-  "nextSteps": [
-    "prisma app list-deploys --app hello-world",
-    "prisma app show-deploy dep_045"
-  ],
+  "diagnostics": [],
   "nextActions": [
     {
+      "kind": "user-choice",
+      "label": "Ask the user whether to link an existing Project or create a new one",
+      "commands": ["prisma project list", "prisma project link <id-or-name>"],
+      "reason": "This directory is not linked to a Prisma Project. Project list shows available Projects, but none is selected for this directory."
+    },
+    {
       "kind": "run-command",
-      "journey": "inspect",
-      "label": "View deployment logs",
-      "command": "prisma app logs"
+      "label": "Link the chosen Project",
+      "command": "prisma project link <id-or-name>",
+      "reason": "Linking writes the durable local Project binding for this directory."
+    },
+    {
+      "kind": "run-command",
+      "label": "Create and link a new Project",
+      "command": "prisma project create <name>",
+      "reason": "Use this when the user wants a new Prisma Project instead of an existing one."
     }
   ]
 }
 ```
+
+The `null` values in this result change before 8.0: under ADR 0008 an absent value is left out.
 
 ## Design Rule
 

@@ -1,8 +1,8 @@
 /**
  * The full event vocabulary (§1 of the draft) through both renderers:
  * human mode writes `output` data lines to stdout and everything else as
- * log-level-filtered commentary on stderr; json mode frames every
- * unfiltered event as a StreamEvent.
+ * log-level-filtered commentary on stderr; under --json a command that
+ * streams frames every event as a StreamEvent.
  */
 import { type Block, defineCommand } from "@prisma/cli-engine";
 import { ok } from "@prisma/cli-engine/protocol";
@@ -13,6 +13,7 @@ const EPOCH = () => new Date(0);
 const T0 = "1970-01-01T00:00:00.000Z";
 
 const noisy = defineCommand({
+  streams: true,
   help: { summary: "Emits the whole vocabulary" },
   handler: async (_args, ctx) => {
     ctx.report({ kind: "step-started", step: "compile", id: "s1" });
@@ -208,11 +209,14 @@ describe("human rendering", () => {
 });
 
 describe("json framing", () => {
-  test("every unfiltered event becomes a StreamEvent with stream metadata", async () => {
+  test("every event becomes a StreamEvent with stream metadata, after the start event", async () => {
     const result = await makeCli().run(["noisy", "--json"]);
+    const frames = result.json.filter((value) => "kind" in value);
 
     expect(result.exitCode).toBe(0);
-    expect(result.json.map((frame) => frame.kind)).toEqual([
+    expect(frames).toHaveLength(result.json.length);
+    expect(frames.map((frame) => frame.kind)).toEqual([
+      "start",
       "step-started",
       "progress",
       "step-finished",
@@ -227,11 +231,11 @@ describe("json framing", () => {
       "artifact",
       "result",
     ]);
-    for (const frame of result.json) {
+    for (const frame of frames) {
       expect(frame.commandId).toBe("noisy");
       expect(frame.timestamp).toBe(T0);
     }
-    expect(result.json[11]).toEqual({
+    expect(frames[12]).toEqual({
       kind: "artifact",
       path: "out/contract.json",
       description: "the contract",
@@ -241,21 +245,16 @@ describe("json framing", () => {
     });
   });
 
-  test("--log-level error keeps only never-filtered data lines and the result", async () => {
-    const result = await makeCli().run([
+  test("--log-level error filters nothing from the stream", async () => {
+    const filtered = await makeCli().run([
       "noisy",
       "--json",
       "--log-level",
       "error",
     ]);
+    const unfiltered = await makeCli().run(["noisy", "--json"]);
 
-    expect(result.json.map((frame) => frame.kind)).toEqual([
-      "output",
-      "result",
-    ]);
-    expect(result.json[0].kind === "output" && result.json[0].channel).toBe(
-      "data",
-    );
+    expect(filtered.json).toEqual(unfiltered.json);
   });
 
   test("the harness still records every emitted event unfiltered", async () => {

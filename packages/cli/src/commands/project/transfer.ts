@@ -1,4 +1,5 @@
 /** The `project transfer` command. */
+
 import {
   type Block,
   defineCommand,
@@ -32,6 +33,8 @@ import {
   resolveProjectForSetup,
   toProjectSummary,
 } from "../../lib/project/setup";
+import { serializeProjectTransfer } from "../../presenters/project";
+import { outputSchemaFor } from "../../result-schemas";
 import type { ProjectTransferResult } from "../../types/project";
 import { resolveActiveWorkspace } from "../resources-shared/workspace";
 import {
@@ -131,7 +134,7 @@ function transferPresentations(
     stdout: noDataLines(
       "A transfer moves the project to another workspace and leaves nothing here to pass on.",
     ),
-    json: () => result,
+    json: () => serializeProjectTransfer(result),
     human: (): Block[] => [
       { kind: "summary", status: "ok", text: "Transferring project." },
       {
@@ -143,8 +146,8 @@ function transferPresentations(
           {
             label: "recipient",
             value:
-              result.recipient.workspaceName ??
-              result.recipient.workspaceId ??
+              result.recipient.workspace?.name ??
+              result.recipient.workspace?.id ??
               "workspace of the provided recipient token",
           },
         ],
@@ -178,6 +181,7 @@ function transferPresentations(
 }
 
 export const projectTransferCommand = defineCommand({
+  outputSchema: outputSchemaFor("project transfer"),
   args: {
     positionals: {
       project: positional.string({
@@ -281,8 +285,13 @@ export const projectTransferCommand = defineCommand({
       workspace,
       project,
       recipient: {
-        workspaceId: recipient.workspaceId,
-        workspaceName: recipient.workspaceName,
+        workspace:
+          recipient.workspaceId === null
+            ? undefined
+            : {
+                id: recipient.workspaceId,
+                name: recipient.workspaceName ?? undefined,
+              },
         source: recipient.source,
       },
       localPin: { action },

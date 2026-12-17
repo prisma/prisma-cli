@@ -1,12 +1,12 @@
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { StreamEvent } from "@prisma/cli-engine";
 import type { NextAction } from "@prisma/cli-engine/protocol";
 import { describe, expect, it } from "vitest";
 import { buildCli, mountedCommands } from "../src/cli";
 import { CLI_DOCS_URL } from "../src/cli-name";
 import { assembleRuntime, type HostProcess } from "../src/runtime";
 import { v7CommandFamily } from "../src/v7-redirects";
+import { envelopeFromStdout } from "./helpers/json-output";
 
 const CONFIG_HOME = join(tmpdir(), "v7-redirects-test-config-home");
 const UPPERCASE_LETTER = /[A-Z]/g;
@@ -70,15 +70,11 @@ async function run(argv: readonly string[], stdoutIsTty = false) {
 }
 
 function failedEnvelope(stdout: string) {
-  const frames = stdout
-    .split("\n")
-    .filter((line) => line !== "")
-    .map((line) => JSON.parse(line) as StreamEvent);
-  const last = frames.at(-1);
-  if (last?.kind !== "result" || last.envelope.ok) {
+  const last = envelopeFromStdout(stdout);
+  if (last === undefined || last.ok) {
     throw new Error(`expected a failed result frame, got: ${stdout}`);
   }
-  return last.envelope;
+  return last;
 }
 
 function step(label: string, command: string): NextAction {
@@ -129,6 +125,8 @@ const INIT_FLAGS: Readonly<Record<string, readonly NextAction[]>> = {
   output: ORM_INIT,
   url: ORM_INIT,
   "with-model": ORM_INIT,
+  prompt: ORM_INIT,
+  vibe: ORM_INIT,
   "no-skills": [
     step("Use the replacement", "prisma init --skills=none"),
     help("init"),
@@ -166,6 +164,9 @@ const PATH_WHY: Readonly<Record<string, string>> = {
 const INIT_SCHEMA_WHY =
   "`init` prepares this repository for Prisma: it writes prisma.config.ts, adds prisma as a dev dependency and installs the AI-agent skills. It sets up no database schema or client; `orm init` does that.";
 
+const PROMPT_WHY =
+  "Prisma 8 does not write a schema from a prompt. `orm init` sets up Prisma ORM with a data model you edit, and a coding agent with the AI-agent skills can write it from your description.";
+
 const INIT_FLAG_WHY: Readonly<Record<string, string>> = {
   db:
     "`init` creates no database. `postgres create` creates a Prisma Postgres database in the Project this directory is linked to." +
@@ -179,6 +180,8 @@ const INIT_FLAG_WHY: Readonly<Record<string, string>> = {
   output: INIT_SCHEMA_WHY + install("init --output <path>"),
   url: INIT_SCHEMA_WHY + install("init --url <url>"),
   "with-model": INIT_SCHEMA_WHY + install("init --with-model"),
+  prompt: PROMPT_WHY + install("init --prompt <prompt>"),
+  vibe: PROMPT_WHY + install("init --vibe <prompt>"),
   "no-skills":
     "`--skills=none` skips installing the AI-agent skills and records in prisma.config.ts that none are wanted, so later installs do not add them." +
     install("init --no-skills"),

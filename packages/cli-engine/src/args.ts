@@ -8,6 +8,12 @@ export type Char<S extends string> = S extends `${string}${infer Rest}`
     : never
   : never;
 
+/**
+ * How settled a command or flag is: Early Access, Preview, Release
+ * Candidate, or generally available. Help states every level below GA.
+ */
+export type Maturity = "ga" | "rc" | "preview" | "ea";
+
 export interface FlagSpec<T> {
   /** Phantom type carrier for inference; never present at runtime. */
   readonly __flag?: T;
@@ -27,6 +33,11 @@ export interface FlagRuntimeSpec {
   readonly alias: string | undefined;
   readonly default: unknown;
   readonly values: readonly string[] | undefined;
+  readonly maturity: Maturity;
+  /** Set on a boolean flag that switches the run to printing a
+   *  document; see OutputDeclarations.printsDocument. Absent from
+   *  specs an older engine built. */
+  readonly printsDocument?: boolean;
 }
 
 export function flagRuntime(spec: FlagSpec<unknown>): FlagRuntimeSpec {
@@ -40,7 +51,14 @@ function brandFlag<T>(spec: {
   readonly alias?: string;
   readonly default?: unknown;
   readonly values?: readonly string[];
+  readonly maturity?: Maturity;
+  readonly printsDocument?: true;
 }): FlagSpec<T> {
+  if (spec.printsDocument === true && spec.type !== "boolean") {
+    throw new Error(
+      `@prisma/cli-engine: a ${spec.type} flag cannot declare printsDocument; only a boolean flag switches a run to printing a document`,
+    );
+  }
   const runtime: FlagRuntimeSpec = {
     type: spec.type,
     brief: spec.brief,
@@ -48,6 +66,8 @@ function brandFlag<T>(spec: {
     alias: spec.alias,
     default: spec.default,
     values: spec.values,
+    maturity: spec.maturity ?? "ga",
+    ...(spec.printsDocument === true ? { printsDocument: true } : {}),
   };
   return Object.freeze(runtime) as FlagSpec<T>;
 }
@@ -62,6 +82,7 @@ function brandFlag<T>(spec: {
 export const flag = {
   string<A extends string = never>(spec: {
     brief: string;
+    maturity?: Maturity;
     placeholder?: string;
     alias?: A & Char<A>;
     default?: string;
@@ -70,6 +91,7 @@ export const flag = {
   },
   requiredString<A extends string = never>(spec: {
     brief: string;
+    maturity?: Maturity;
     placeholder?: string;
     alias?: A & Char<A>;
   }): FlagSpec<string> {
@@ -77,6 +99,7 @@ export const flag = {
   },
   number<A extends string = never>(spec: {
     brief: string;
+    maturity?: Maturity;
     placeholder?: string;
     alias?: A & Char<A>;
     default?: number;
@@ -85,7 +108,15 @@ export const flag = {
   },
   boolean<A extends string = never>(spec: {
     brief: string;
+    maturity?: Maturity;
     alias?: A & Char<A>;
+    /**
+     * When the flag is given, the run prints a document rather than
+     * data lines, as a command declaring printsDocument does: for
+     * `migration graph --dot`. Changing it breaks readers, as changing
+     * a command's printsDocument does.
+     */
+    printsDocument?: true;
   }): FlagSpec<boolean> {
     return brandFlag<boolean>({ type: "boolean", ...spec });
   },
@@ -96,6 +127,7 @@ export const flag = {
    */
   optionalBoolean<A extends string = never>(spec: {
     brief: string;
+    maturity?: Maturity;
     alias?: A & Char<A>;
   }): FlagSpec<boolean | undefined> {
     return brandFlag<boolean | undefined>({
@@ -105,6 +137,7 @@ export const flag = {
   },
   enum<const T extends readonly string[], A extends string = never>(spec: {
     brief: string;
+    maturity?: Maturity;
     values: T;
     alias?: A & Char<A>;
     default?: T[number];
@@ -113,6 +146,7 @@ export const flag = {
   },
   repeated<A extends string = never>(spec: {
     brief: string;
+    maturity?: Maturity;
     placeholder?: string;
     alias?: A & Char<A>;
   }): FlagSpec<readonly string[]> {

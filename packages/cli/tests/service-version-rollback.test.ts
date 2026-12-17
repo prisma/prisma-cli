@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { printedResult } from "./helpers/printed-result";
 
 import {
   DEPLOYMENTS,
@@ -60,7 +61,7 @@ describe("prisma service version rollback", () => {
 
     expect(result.exitCode).toBe(0);
     expect(result.presented?.data).toMatchObject({
-      branch: "main",
+      branch: expect.objectContaining({ name: "main", role: "production" }),
       service: { id: "svc_1", name: "hello-world" },
       version: { id: "dep_1", status: "running", live: true },
       previousLiveVersionId: "dep_2",
@@ -70,6 +71,37 @@ describe("prisma service version rollback", () => {
       status: "ok",
       text: "Rolled hello-world back to dep_1.",
     });
+  });
+
+  it("reports in --json that nothing changed, and the live url, when the target is already live", async () => {
+    const harness = await makeServiceCli({ routes: releaseRoutes() });
+
+    const result = await harness.cli.run(
+      [
+        "service",
+        "version",
+        "rollback",
+        "--to",
+        "dep_2",
+        "--project",
+        "acme-app",
+        "hello-world",
+        "--confirm",
+        "dep_2",
+        "--json",
+      ],
+      { cwd: harness.cwd, env: harness.env },
+    );
+
+    expect(result.exitCode).toBe(0);
+    expect(printedResult(result.stdout)).toMatchObject({
+      version: { id: "dep_2", live: true },
+      liveUrl: "https://hello.prisma.app",
+      changed: false,
+    });
+    expect(JSON.parse(result.stdout).diagnostics).toMatchObject([
+      { code: "SERVICE.VERSION_ALREADY_LIVE" },
+    ]);
   });
 
   it("warns instead of rolling back when the target is already live", async () => {
@@ -190,14 +222,16 @@ describe("prisma service version rollback", () => {
     );
 
     expect(result.exitCode).toBe(0);
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || !frame.envelope.ok) {
+    printedResult(result.stdout);
+    const frame = result.envelope;
+    if (frame === undefined || !frame.ok) {
       throw new Error("expected a completed envelope");
     }
-    expect(frame.envelope.commandId).toBe("service.version.rollback");
-    expect(frame.envelope.result).toMatchObject({
+    expect(frame.commandId).toBe("service.version.rollback");
+    expect(frame.result).toMatchObject({
       version: { id: "dep_1" },
-      previousLiveVersionId: "dep_2",
+      previousLiveVersion: { id: "dep_2" },
+      liveUrl: "https://hello.prisma.app",
     });
   });
 
@@ -276,18 +310,16 @@ describe("prisma service version rollback", () => {
     expect(result.exitCode).toBe(2);
     expect(result.events).toEqual([]);
     expect(promoteCalls.count()).toBe(0);
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.envelope.error.code).toBe("CLI.CONSENT_REQUIRED");
-    expect(frame.envelope.error.why).toBe(
+    expect(frame.error.code).toBe("CLI.CONSENT_REQUIRED");
+    expect(frame.error.why).toBe(
       'Roll back Service "hello-world" (svc_1) in production (branch main) to version dep_1 and make it live?',
     );
-    expect(frame.envelope.error.nextActions?.[0]?.label).toContain(
-      "--confirm dep_1",
-    );
-    expect(frame.envelope.error.meta).toMatchObject({
+    expect(frame.error.nextActions?.[0]?.label).toContain("--confirm dep_1");
+    expect(frame.error.meta).toMatchObject({
       consentToken: "dep_1",
     });
   });
@@ -312,12 +344,12 @@ describe("prisma service version rollback", () => {
 
     expect(result.exitCode).toBe(2);
     expect(result.events).toEqual([]);
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.envelope.error.code).toBe("CLI.CONSENT_REQUIRED");
-    expect(frame.envelope.error.meta).toMatchObject({
+    expect(frame.error.code).toBe("CLI.CONSENT_REQUIRED");
+    expect(frame.error.meta).toMatchObject({
       consentToken: "dep_1",
     });
   });
@@ -341,11 +373,11 @@ describe("prisma service version rollback", () => {
 
     expect(result.exitCode).toBe(2);
     expect(result.events).toEqual([]);
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.envelope.error.code).toBe("CLI.CONSENT_REQUIRED");
+    expect(frame.error.code).toBe("CLI.CONSENT_REQUIRED");
   });
 
   it("refuses to pick a target when nothing names the live deployment", async () => {
@@ -381,12 +413,12 @@ describe("prisma service version rollback", () => {
     // before the command touches the service.
     expect(promoteCalls.count()).toBe(0);
     expect(result.events).toEqual([]);
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.envelope.error.code).toBe("SERVICE.LIVE_VERSION_UNKNOWN");
-    expect(frame.envelope.nextActions).toEqual([
+    expect(frame.error.code).toBe("SERVICE.LIVE_VERSION_UNKNOWN");
+    expect(frame.nextActions).toEqual([
       {
         kind: "run-command",
         label: "Roll back to a named version",
@@ -455,13 +487,13 @@ describe("prisma service version rollback", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.envelope.error.code).toBe("SERVICE.NO_PREVIOUS_VERSION");
+    expect(frame.error.code).toBe("SERVICE.NO_PREVIOUS_VERSION");
     // The advice stays; the `service deploy` action is gone with the command.
-    expect(frame.envelope.nextActions).toEqual([
+    expect(frame.nextActions).toEqual([
       {
         kind: "user-choice",
         label:
@@ -496,13 +528,13 @@ describe("prisma service version rollback", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
     // An empty listing has no live deployment either, and the emptiness
     // is the more useful answer of the two.
-    expect(frame.envelope.error.code).toBe("SERVICE.NO_PREVIOUS_VERSION");
+    expect(frame.error.code).toBe("SERVICE.NO_PREVIOUS_VERSION");
   });
 
   it("settles a failing promote call as SERVICE.DEPLOY_FAILED after a failed step", async () => {
@@ -536,11 +568,11 @@ describe("prisma service version rollback", () => {
       step: "rollback",
       outcome: "failed",
     });
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.envelope.error.code).toBe("SERVICE.DEPLOY_FAILED");
+    expect(frame.error.code).toBe("SERVICE.DEPLOY_FAILED");
   });
 
   it("requires a service argument", async () => {
@@ -554,12 +586,12 @@ describe("prisma service version rollback", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    const frame = result.json[result.json.length - 1];
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = result.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.envelope.error.code).toBe("SERVICE.TARGET_REQUIRED");
-    expect(frame.envelope.error.summary).toBe(
+    expect(frame.error.code).toBe("SERVICE.TARGET_REQUIRED");
+    expect(frame.error.summary).toBe(
       'Command "service version rollback" requires a service',
     );
   });
@@ -597,11 +629,11 @@ describe("prisma service version rollback", () => {
       cwd: harness.cwd,
       env: harness.env,
     });
-    const frame = refused.json.at(-1);
-    if (frame?.kind !== "result" || frame.envelope.ok) {
+    const frame = refused.envelope;
+    if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.envelope.error.why).toBe(
+    expect(frame.error.why).toBe(
       'Roll back Service "hello-world" (svc_1) in production (branch trunk) to version dep_1 and make it live?',
     );
 
@@ -610,7 +642,9 @@ describe("prisma service version rollback", () => {
       env: harness.env,
     });
     expect(rolledBack.exitCode).toBe(0);
-    expect(rolledBack.presented?.data).toMatchObject({ branch: "trunk" });
+    expect(rolledBack.presented?.data).toMatchObject({
+      branch: { name: "trunk" },
+    });
     expect(askedBranches).toEqual(["trunk", "trunk"]);
   });
 });

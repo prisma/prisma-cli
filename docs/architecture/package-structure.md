@@ -9,17 +9,18 @@ The repository is a pnpm workspace. The root owns shared scripts, docs, release 
 | `packages/prisma` | `prisma` | yes, `prisma` binary | A wrapper that publishes the same shell under the unscoped name |
 | `packages/compute` | `@prisma/compute` | yes, on its own version line and workflow | Runtime utilities for applications deployed to Prisma Compute; pending extraction to another repository |
 | `packages/cli-telemetry` | `@repo/cli-telemetry` | no | The telemetry sender, bundled into both bins |
-| `packages/cli-conformance` | `@repo/cli-conformance` | no | The conformance checks the publish workflow runs on the built output and packed tarballs |
+| `packages/cli-conformance` | `@repo/cli-conformance` | no | The conformance checks the publish workflow runs on the built output and packed tarballs, and the comparison behind the pull-request check that `prisma` keeps what its last release promised scripts |
 | `packages/tsconfig` | `@repo/tsconfig` | no | The shared TypeScript base config |
 
 [Versioning](../oss/versioning.md) explains which packages version in lockstep and which do not.
 
 ## The engine
 
-`@prisma/cli-engine` is one library package. Product CLI packages (`@prisma/composer-cli`, `@prisma/orm-toolchain`) build their command families against it and declare it as an exact peer, so one install holds one engine ([ADR 0004](adrs/0004-engine-version-pinning.md)). It has three entry points:
+`@prisma/cli-engine` is one library package. Product CLI packages (`@prisma/composer-cli`, `@prisma/orm-toolchain`) build their command families against it and declare it as an exact peer, so one install holds one engine ([ADR 0004](adrs/0004-engine-version-pinning.md)). It has four entry points:
 
 - `@prisma/cli-engine`: command definitions, flag and positional builders, the context and runtime types, the credential manager contract, and `createCli`.
-- `@prisma/cli-engine/protocol`: the shapes that cross package and process boundaries, for consumers that need them without the engine's runtime. It is a small runtime module, not types only: it exports `CliStructuredError`, `STRUCTURED_ERROR`, and the result constructors `ok`, `notOk`, and `okVoid`, alongside the `Diagnostic`, `NextAction`, `CliErrorEnvelope`, `Ok`, `NotOk`, and `Result` types. Products import `ok`, `notOk`, and `CliStructuredError` from it.
+- `@prisma/cli-engine/protocol`: the shapes that cross package and process boundaries, for consumers that need them without the engine's runtime. It is a small runtime module, not types only: it exports `CliStructuredError`, `STRUCTURED_ERROR`, and the result constructors `ok`, `notOk`, and `okVoid`, alongside the `Diagnostic`, `NextAction`, `Ok`, `NotOk`, and `Result` types. `CliStructuredError.toDiagnostic()` gives the error as a diagnostic; `toEnvelope()` is deprecated and stays because it is how the engine reads an error built by an older copy of the engine. Products import `ok`, `notOk`, and `CliStructuredError` from it.
+- `@prisma/cli-engine/schemas`: JSON Schemas for what a script reads from `--json` (the envelope, a stream event, the diagnostic, and the command list from `--help --json`), as four values. The same documents ship as files: `@prisma/cli-engine/schemas/envelope.schema.json`, `stream-event.schema.json`, `diagnostic.schema.json` and `command-list.schema.json`.
 - `@prisma/cli-engine/testing`: the in-process test harness, the in-memory credential manager, and the JWT minter that seeds it.
 
 Authentication (token storage, refresh, the login flow) lives in this repository's CLI package (`packages/cli/src/auth`), separate from any Prisma Cloud product code. The engine defines the `CredentialManager` contract and consumes it; the CLI supplies the implementation. See [Credentials and sessions](credential-manager.md).
@@ -41,8 +42,9 @@ When a skill's content has to differ per database, split it into separately name
 `packages/cli/src/`:
 
 - `bin.ts`: process entrypoint for the `prisma-cli` binary; the `prisma` bin imports it.
-- `main.ts`: builds the CLI, runs the cached update notice, hands the engine a runtime, and after the command runs reports out-of-date agent skills.
-- `cli.ts`: mounts every command and command family, including composer's and the ORM toolchain's.
+- `main.ts`: runs the second-copy check, builds the CLI, runs the cached update notice, hands the engine a runtime, and after the command runs reports out-of-date agent skills.
+- `second-copy.ts`: before the CLI is built, decides which ORM and Composer commands to refuse because the project has its own copy of a Prisma package they load, and builds the stand-ins and the `CLI.SECOND_PACKAGE_COPY` error. `lib/resolve-package.ts` resolves a package from a directory, for this check and for skills; `lib/package-copies.ts` picks the directory the project's packages are loaded from, finds the project's copies and the CLI's, and compares them; `lib/argv.ts` reads `--config` and the tokens before `--` from argv.
+- `cli.ts`: mounts every command and command family, including composer's and the ORM toolchain's, with any refused commands mounted over their paths.
 - `runtime.ts`: assembles the engine `Runtime` from `process`: streams, the credential manager, the API client config, the spawn and package-manager adapters, and the telemetry sender.
 - `cli-name.ts`, `cli-command.ts`, `command-arguments.ts`, `shell-command.ts`: the CLI's user-facing name and how it renders commands for a user to paste.
 - `commands/<group>/*`: one file per command: flags, help, handler.

@@ -13,6 +13,8 @@ import {
   unreadableBodyDetail,
 } from "../lib/feedback";
 import { getCliVersion } from "../lib/version";
+import { withoutNulls } from "../output/without-nulls";
+import { outputSchemaFor } from "../result-schemas";
 
 const DEFAULT_FEEDBACK_ENDPOINT =
   "https://hiieirp2pwqnjvq9axzyg6d0.fra.prisma.build/feedback";
@@ -29,10 +31,26 @@ interface FeedbackContext {
   arch: string;
 }
 
+/** What `feedback` prints under `--json`. */
+export interface FeedbackJson {
+  /** The feedback's id, when the service returned one. */
+  id?: string;
+  /** The email given with the feedback. */
+  email?: string;
+  /** The client the feedback was sent from. */
+  client: {
+    cliVersion: string;
+    runtime: { name: string; version: string };
+    platform: string;
+    arch: string;
+  };
+}
+
 interface FeedbackResult {
   id: string | null;
   email: string | null;
-  context: FeedbackContext;
+  /** The client the feedback was sent from, as the feedback carried it. */
+  client: FeedbackContext;
 }
 
 function sendFailedError(detail: string): CliStructuredError {
@@ -100,7 +118,7 @@ function feedbackPresentations(result: FeedbackResult): Presentations {
     stdout: noDataLines(
       "Sending feedback has no data; its exit code says whether it was sent.",
     ),
-    json: () => result,
+    json: (): FeedbackJson => withoutNulls(result),
     next: () => [],
     human: () => [
       { kind: "summary", status: "ok", text: "Feedback sent. Thank you!" },
@@ -111,7 +129,7 @@ function feedbackPresentations(result: FeedbackResult): Presentations {
           { label: "sent as", value: result.email ?? "anonymous" },
           {
             label: "included",
-            value: `CLI ${result.context.cliVersion}, ${result.context.runtime.name} ${result.context.runtime.version}, ${result.context.platform} ${result.context.arch}`,
+            value: `CLI ${result.client.cliVersion}, ${result.client.runtime.name} ${result.client.runtime.version}, ${result.client.platform} ${result.client.arch}`,
           },
         ],
       },
@@ -205,6 +223,7 @@ async function postFeedback(
 }
 
 export const feedbackCommand = defineCommand({
+  outputSchema: outputSchemaFor("feedback"),
   help: {
     summary: "Send feedback to the Prisma CLI team",
     description:
@@ -270,7 +289,7 @@ export const feedbackCommand = defineCommand({
     const result: FeedbackResult = {
       id,
       email: email ?? null,
-      context,
+      client: context,
     };
     return ok(ctx.present({ data: result }, feedbackPresentations(result)));
   },

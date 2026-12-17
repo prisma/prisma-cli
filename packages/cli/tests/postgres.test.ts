@@ -1,10 +1,9 @@
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import type { ManagementApiClient, StreamEvent } from "@prisma/cli-engine";
+import type { ManagementApiClient } from "@prisma/cli-engine";
 import { createTestCli, mintTestJwt } from "@prisma/cli-engine/testing";
 import { describe, expect, it } from "vitest";
-
 import { postgresBackupListCommand } from "../src/commands/postgres/backup-list";
 import { postgresBackupRestoreCommand } from "../src/commands/postgres/backup-restore";
 import { postgresConnectionCreateCommand } from "../src/commands/postgres/connection-create";
@@ -22,6 +21,7 @@ import {
   type AddressFixture,
   addressListing,
 } from "./helpers/fake-address-api";
+import { printedResult } from "./helpers/printed-result";
 
 const ACME_SESSION = {
   workspaceId: "ws_1",
@@ -193,14 +193,6 @@ function unpinnedCwd() {
   return mkdtemp(path.join(os.tmpdir(), "postgres-unpinned-"));
 }
 
-function resultFrame(frames: ReadonlyArray<{ kind: string }>) {
-  const frame = frames.at(-1);
-  if (frame === undefined || frame.kind !== "result") {
-    throw new Error("expected a terminal result frame");
-  }
-  return frame as Extract<StreamEvent, { kind: "result" }>;
-}
-
 function blocks(presented: unknown) {
   const value = presented as
     | { presentation: { human: Array<{ kind: string }> } }
@@ -357,18 +349,18 @@ describe("prisma postgres list", () => {
 
     expect(result.exitCode).toBe(0);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    printedResult(result.stdout);
+
+    expect(result.envelope).toMatchObject({
       ok: true,
       commandId: "postgres.list",
       result: {
-        context: { project: "Billing" },
+        context: { project: { id: "proj_1", name: "Billing" } },
         items: [
-          { name: "acme-preview", id: "db_2", status: null },
-          { name: "acme-production", id: "db_1", status: "default" },
+          { name: "acme-preview", id: "db_2", isDefault: false },
+          { name: "acme-production", id: "db_1", isDefault: true },
         ],
         count: 2,
-        projectId: "proj_1",
-        branchName: null,
       },
     });
   });
@@ -382,7 +374,7 @@ describe("prisma postgres list", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "PROJECT.SETUP_REQUIRED",
@@ -404,7 +396,7 @@ describe("prisma postgres list", () => {
     ).run(["postgres", "list", "--json"], { cwd: await pinnedCwd() });
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "POSTGRES.API_ERROR",
@@ -441,7 +433,7 @@ describe("prisma postgres list", () => {
     ).run(["postgres", "list", "--json"], { cwd: await pinnedCwd() });
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "POSTGRES.PLAN_LIMIT_REACHED",
@@ -474,7 +466,7 @@ describe("prisma postgres list", () => {
     ]);
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.CREDENTIALS_REQUIRED" },
     });
@@ -581,7 +573,7 @@ describe("prisma postgres show", () => {
     ).run(["postgres", "show", "db_1", "--json"], { cwd: await pinnedCwd() });
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "POSTGRES.NOT_FOUND",
@@ -598,7 +590,7 @@ describe("prisma postgres show", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "POSTGRES.NOT_FOUND",
@@ -628,7 +620,7 @@ describe("prisma postgres show", () => {
     });
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "POSTGRES.AMBIGUOUS",
@@ -651,12 +643,13 @@ describe("prisma postgres show", () => {
 
     expect(result.exitCode).toBe(0);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    printedResult(result.stdout);
+
+    expect(result.envelope).toMatchObject({
       ok: true,
       commandId: "postgres.show",
       result: {
-        projectId: "proj_1",
-        projectName: "Billing",
+        project: { id: "proj_1", name: "Billing" },
         database: { id: "db_1" },
         connections: [],
       },
@@ -673,7 +666,7 @@ describe("prisma postgres show", () => {
 
     expect(result.exitCode).toBe(2);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.CREDENTIALS_REQUIRED" },
     });
@@ -764,7 +757,7 @@ describe("prisma postgres create", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "POSTGRES.USAGE_ERROR",
@@ -795,7 +788,7 @@ describe("prisma postgres create", () => {
     });
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "POSTGRES.CONNECTION_MISSING",
@@ -835,7 +828,7 @@ describe("prisma postgres create", () => {
     });
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "POSTGRES.CONNECTION_STRING_MISSING",
@@ -857,7 +850,7 @@ describe("prisma postgres create", () => {
     });
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "POSTGRES.PLAN_LIMIT_REACHED",
@@ -886,11 +879,13 @@ describe("prisma postgres create", () => {
 
     expect(result.exitCode).toBe(0);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    printedResult(result.stdout);
+
+    expect(result.envelope).toMatchObject({
       ok: true,
       commandId: "postgres.create",
       result: {
-        projectId: "proj_1",
+        project: { id: "proj_1", name: "Billing" },
         database: { id: "db_new", name: "my-db" },
         connection: { id: "conn_new", name: "primary" },
         connectionString: "postgres://user:pass@host/db",
@@ -908,7 +903,7 @@ describe("prisma postgres create", () => {
 
     expect(result.exitCode).toBe(2);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.CREDENTIALS_REQUIRED" },
     });
@@ -1012,7 +1007,7 @@ describe("prisma postgres usage", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "POSTGRES.USAGE_ERROR",
@@ -1041,7 +1036,7 @@ describe("prisma postgres usage", () => {
 
     expect(result.exitCode).toBe(2);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "POSTGRES.USAGE_ERROR",
@@ -1067,7 +1062,7 @@ describe("prisma postgres usage", () => {
 
     expect(result.exitCode).toBe(2);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "POSTGRES.USAGE_ERROR",
@@ -1088,11 +1083,13 @@ describe("prisma postgres usage", () => {
 
     expect(result.exitCode).toBe(0);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    printedResult(result.stdout);
+
+    expect(result.envelope).toMatchObject({
       ok: true,
       commandId: "postgres.usage",
       result: {
-        projectId: "proj_1",
+        project: { id: "proj_1", name: "Billing" },
         database: { id: "db_1" },
         period: USAGE_BODY.period,
         metrics: USAGE_BODY.metrics,
@@ -1182,17 +1179,17 @@ describe("prisma postgres usage", () => {
     ).run(["postgres", "usage", "db_1", "--json"], { cwd: await pinnedCwd() });
 
     expect(result.exitCode).toBe(0);
-    expect(resultFrame(result.json).envelope).toMatchObject({
-      ok: true,
-      result: {
-        period: { start: null, end: null },
-        metrics: {
-          operations: { used: null, unit: null },
-          storage: { used: null, unit: null },
-        },
-        generatedAt: null,
-      },
+    // An unreported value is left out of the JSON a script reads, so a
+    // script tells "not reported" from zero by the field's absence.
+    const printed = printedResult(result.stdout);
+    expect(printed).toMatchObject({
+      period: {},
+      metrics: { operations: {}, storage: {} },
     });
+    expect(printed).not.toHaveProperty("generatedAt");
+    expect(printed.period).toEqual({});
+    expect(printed.metrics.operations).toEqual({});
+    expect(printed.metrics.storage).toEqual({});
   });
 
   it("requires credentials", async () => {
@@ -1205,7 +1202,7 @@ describe("prisma postgres usage", () => {
 
     expect(result.exitCode).toBe(2);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.CREDENTIALS_REQUIRED" },
     });
@@ -1329,7 +1326,7 @@ describe("prisma postgres backup restore", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "POSTGRES.USAGE_ERROR",
@@ -1357,7 +1354,7 @@ describe("prisma postgres backup restore", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.CONSENT_REQUIRED" },
     });
@@ -1380,7 +1377,7 @@ describe("prisma postgres backup restore", () => {
 
     expect(result.exitCode).toBe(2);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.CONSENT_REQUIRED" },
     });
@@ -1415,7 +1412,7 @@ describe("prisma postgres backup restore", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.PROMPT_INVALID" },
     });
@@ -1445,7 +1442,7 @@ describe("prisma postgres backup restore", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "POSTGRES.RESTORE_CONFLICT",
@@ -1487,7 +1484,7 @@ describe("prisma postgres backup restore", () => {
 
     expect(result.exitCode).toBe(2);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "POSTGRES.BACKUP_NOT_FOUND",
@@ -1532,13 +1529,15 @@ describe("prisma postgres backup restore", () => {
 
     expect(result.exitCode).toBe(0);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    printedResult(result.stdout);
+
+    expect(result.envelope).toMatchObject({
       ok: true,
       commandId: "postgres.backup.restore",
       result: {
-        projectId: "proj_1",
+        project: { id: "proj_1", name: "Billing" },
         database: { id: "db_1", status: "recovering" },
-        source: { databaseId: "db_1", backupId: "bkp_1" },
+        restoredFrom: { database: { id: "db_1" }, backup: { id: "bkp_1" } },
       },
       nextActions: [
         {
@@ -1564,7 +1563,7 @@ describe("prisma postgres backup restore", () => {
 
     expect(result.exitCode).toBe(2);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.CREDENTIALS_REQUIRED" },
     });
@@ -1584,7 +1583,7 @@ describe("prisma postgres delete", () => {
     });
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { summary: "Failed to delete database" },
     });
@@ -1629,7 +1628,7 @@ describe("prisma postgres delete", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.CONSENT_REQUIRED" },
     });
@@ -1643,7 +1642,7 @@ describe("prisma postgres delete", () => {
 
     expect(result.exitCode).toBe(2);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.CONSENT_REQUIRED" },
     });
@@ -1673,7 +1672,7 @@ describe("prisma postgres delete", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.PROMPT_INVALID" },
     });
@@ -1687,7 +1686,7 @@ describe("prisma postgres delete", () => {
 
     expect(result.exitCode).toBe(2);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "POSTGRES.NOT_FOUND" },
     });
@@ -1712,7 +1711,7 @@ describe("prisma postgres delete", () => {
 
     expect(result.exitCode).toBe(2);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "POSTGRES.AMBIGUOUS" },
     });
@@ -1726,15 +1725,21 @@ describe("prisma postgres delete", () => {
 
     expect(result.exitCode).toBe(0);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    printedResult(result.stdout);
+
+    expect(result.envelope).toMatchObject({
       ok: true,
       commandId: "postgres.delete",
       result: {
-        projectId: "proj_1",
-        projectName: "Billing",
+        project: { id: "proj_1", name: "Billing" },
         database: { id: "db_1" },
       },
       nextActions: [],
+    });
+    // A delete names what it deleted, and nothing more.
+    expect(printedResult(result.stdout).database).toEqual({
+      id: "db_1",
+      name: "acme-production",
     });
   });
 
@@ -1750,7 +1755,7 @@ describe("prisma postgres delete", () => {
 
     expect(result.exitCode).toBe(2);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.CREDENTIALS_REQUIRED" },
     });
@@ -1772,6 +1777,16 @@ const BACKUP_BODY = {
   ],
   meta: { backupRetentionDays: 7 },
   pagination: { hasMore: false },
+};
+
+const PITR_BODY = {
+  data: {
+    window: {
+      oldest: "2026-06-01T00:00:00.000Z",
+      newest: "2026-06-02T11:50:00.000Z",
+    },
+  },
+  meta: { backupRetentionDays: 7, availableOnPlan: true },
 };
 
 describe("prisma postgres backup list", () => {
@@ -1846,6 +1861,206 @@ describe("prisma postgres backup list", () => {
     });
   });
 
+  it("shows the point-in-time recovery window beside the backups", async () => {
+    const result = await makeCli(
+      postgresClient({
+        routes: {
+          "GET /v1/databases/{databaseId}/backups": () => ({
+            data: BACKUP_BODY,
+          }),
+          "GET /v1/databases/{databaseId}/backups/pitr": () => ({
+            data: PITR_BODY,
+          }),
+        },
+      }),
+    ).run(["postgres", "backup", "list", "db_1"], {
+      cwd: await pinnedCwd(),
+      isTty: { stdout: true },
+    });
+
+    expect(result.exitCode).toBe(0);
+    expect(
+      blocks(result.presented).find((block) => block.kind === "fields"),
+    ).toEqual({
+      kind: "fields",
+      rows: [
+        { label: "database", value: "acme-production" },
+        { label: "retention", value: "7 days" },
+        {
+          label: "point-in-time recovery",
+          value: "2026-06-01T00:00:00.000Z to 2026-06-02T11:50:00.000Z",
+        },
+      ],
+    });
+    const guidance = blocks(result.presented).find(
+      (block) => block.kind === "list",
+    ) as { items: string[] } | undefined;
+    expect(guidance?.items[0]).toContain(
+      "A point-in-time restore creates a new database",
+    );
+    expect(guidance?.items.join("\n")).toContain('source of type "pitr"');
+  });
+
+  it("points a plan without daily backups at point-in-time recovery", async () => {
+    const result = await makeCli(
+      postgresClient({
+        routes: {
+          "GET /v1/databases/{databaseId}/backups": () => ({
+            data: {
+              data: [],
+              meta: { backupRetentionDays: 0 },
+              pagination: { hasMore: false },
+            },
+          }),
+          "GET /v1/databases/{databaseId}/backups/pitr": () => ({
+            data: {
+              ...PITR_BODY,
+              meta: { backupRetentionDays: 0, availableOnPlan: true },
+            },
+          }),
+        },
+      }),
+    ).run(["postgres", "backup", "list", "db_1"], {
+      cwd: await pinnedCwd(),
+      isTty: { stdout: true },
+    });
+
+    expect(result.exitCode).toBe(0);
+    const guidance = blocks(result.presented).find(
+      (block) => block.kind === "list",
+    ) as { items: string[] } | undefined;
+    expect(guidance?.items[0]).toContain(
+      "No daily backups does not mean nothing can be restored",
+    );
+    expect(guidance?.items.at(-1)).toContain(
+      "https://www.prisma.io/docs/postgres/database/point-in-time-recovery",
+    );
+  });
+
+  it("says when the point-in-time recovery window has not opened yet", async () => {
+    const result = await makeCli(
+      postgresClient({
+        routes: {
+          "GET /v1/databases/{databaseId}/backups": () => ({
+            data: { data: [], meta: {}, pagination: { hasMore: false } },
+          }),
+          "GET /v1/databases/{databaseId}/backups/pitr": () => ({
+            data: { ...PITR_BODY, data: { window: null } },
+          }),
+        },
+      }),
+    ).run(["postgres", "backup", "list", "db_1", "--json"], {
+      cwd: await pinnedCwd(),
+    });
+
+    expect(result.exitCode).toBe(0);
+    expect(result.envelope).toMatchObject({
+      ok: true,
+      result: { pointInTimeRecovery: { availableOnPlan: true } },
+    });
+    // The printed result leaves the absent window out rather than
+    // writing null, and matches the command's schema.
+    expect(printedResult(result.stdout).pointInTimeRecovery).toEqual({
+      availableOnPlan: true,
+    });
+  });
+
+  it("does not point at a window that has not opened yet", async () => {
+    const result = await makeCli(
+      postgresClient({
+        routes: {
+          "GET /v1/databases/{databaseId}/backups": () => ({
+            data: { data: [], meta: {}, pagination: { hasMore: false } },
+          }),
+          "GET /v1/databases/{databaseId}/backups/pitr": () => ({
+            data: { ...PITR_BODY, data: { window: null } },
+          }),
+        },
+      }),
+    ).run(["postgres", "backup", "list", "db_1"], {
+      cwd: await pinnedCwd(),
+      isTty: { stdout: true },
+    });
+
+    expect(result.exitCode).toBe(0);
+    const items =
+      (
+        blocks(result.presented).find((block) => block.kind === "list") as
+          | { items: string[] }
+          | undefined
+      )?.items ?? [];
+    expect(items[0]).toContain(
+      "If this database supports point-in-time recovery, its window opens",
+    );
+    expect(items.join("\n")).not.toContain("window above");
+    expect(items.join("\n")).toContain("creates a new database");
+  });
+
+  it("still lists backups when the window cannot be read", async () => {
+    const result = await makeCli(
+      postgresClient({
+        routes: {
+          "GET /v1/databases/{databaseId}/backups": () => ({
+            data: BACKUP_BODY,
+          }),
+          "GET /v1/databases/{databaseId}/backups/pitr": () => apiFailure(500),
+        },
+      }),
+    ).run(["postgres", "backup", "list", "db_1"], {
+      cwd: await pinnedCwd(),
+      isTty: { stdout: true },
+    });
+
+    expect(result.exitCode).toBe(0);
+    expect(
+      blocks(result.presented).some((block) => block.kind === "table"),
+    ).toBe(true);
+    expect(
+      blocks(result.presented).find((block) => block.kind === "fields"),
+    ).toMatchObject({
+      rows: expect.arrayContaining([
+        {
+          label: "point-in-time recovery",
+          value: "unknown; the window could not be read",
+        },
+      ]),
+    });
+  });
+
+  it("gives no point-in-time recovery guidance when the plan has none", async () => {
+    const result = await makeCli(
+      postgresClient({
+        routes: {
+          "GET /v1/databases/{databaseId}/backups": () => ({
+            data: { data: [], meta: {}, pagination: { hasMore: false } },
+          }),
+          "GET /v1/databases/{databaseId}/backups/pitr": () => ({
+            data: {
+              data: { window: null },
+              meta: { backupRetentionDays: 0, availableOnPlan: false },
+            },
+          }),
+        },
+      }),
+    ).run(["postgres", "backup", "list", "db_1"], {
+      cwd: await pinnedCwd(),
+      isTty: { stdout: true },
+    });
+
+    expect(
+      blocks(result.presented).find((block) => block.kind === "fields"),
+    ).toEqual({
+      kind: "fields",
+      rows: [
+        { label: "database", value: "acme-production" },
+        { label: "point-in-time recovery", value: "not included in this plan" },
+      ],
+    });
+    expect(
+      blocks(result.presented).some((block) => block.kind === "list"),
+    ).toBe(false);
+  });
+
   it("says when more backups exist", async () => {
     const calls: Call[] = [];
     const result = await makeCli(
@@ -1879,7 +2094,7 @@ describe("prisma postgres backup list", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "POSTGRES.USAGE_ERROR",
@@ -1908,7 +2123,7 @@ describe("prisma postgres backup list", () => {
     });
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "POSTGRES.BACKUPS_UNSUPPORTED",
@@ -1931,6 +2146,9 @@ describe("prisma postgres backup list", () => {
           "GET /v1/databases/{databaseId}/backups": () => ({
             data: BACKUP_BODY,
           }),
+          "GET /v1/databases/{databaseId}/backups/pitr": () => ({
+            data: PITR_BODY,
+          }),
         },
       }),
     ).run(["postgres", "backup", "list", "db_1", "--json"], {
@@ -1939,18 +2157,27 @@ describe("prisma postgres backup list", () => {
 
     expect(result.exitCode).toBe(0);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    printedResult(result.stdout);
+
+    expect(result.envelope).toMatchObject({
       ok: true,
       commandId: "postgres.backup.list",
       result: {
-        context: { project: "Billing", database: "acme-production" },
-        items: [
-          { name: "bkp_1", id: "bkp_1", status: null },
-          { name: "bkp_2", id: "bkp_2", status: null },
-        ],
+        context: {
+          project: { id: "proj_1", name: "Billing" },
+          database: { id: "db_1", name: "acme-production" },
+        },
+        items: [{ id: "bkp_1" }, { id: "bkp_2" }],
         count: 2,
         retentionDays: 7,
         hasMore: false,
+        pointInTimeRecovery: {
+          availableOnPlan: true,
+          window: {
+            oldest: "2026-06-01T00:00:00.000Z",
+            newest: "2026-06-02T11:50:00.000Z",
+          },
+        },
       },
     });
   });
@@ -1966,7 +2193,7 @@ describe("prisma postgres backup list", () => {
 
     expect(result.exitCode).toBe(2);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.CREDENTIALS_REQUIRED" },
     });
@@ -2029,7 +2256,7 @@ describe("prisma postgres connection list", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "POSTGRES.NOT_FOUND" },
     });
@@ -2046,14 +2273,18 @@ describe("prisma postgres connection list", () => {
 
     expect(result.exitCode).toBe(0);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    printedResult(result.stdout);
+
+    expect(result.envelope).toMatchObject({
       ok: true,
       commandId: "postgres.connection.list",
       result: {
-        context: { project: "Billing", database: "acme-production" },
-        items: [{ name: "primary", id: "conn_1", status: null }],
+        context: {
+          project: { id: "proj_1", name: "Billing" },
+          database: { id: "db_1", name: "acme-production" },
+        },
+        items: [{ name: "primary", id: "conn_1" }],
         count: 1,
-        projectId: "proj_1",
       },
     });
   });
@@ -2069,7 +2300,7 @@ describe("prisma postgres connection list", () => {
 
     expect(result.exitCode).toBe(2);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.CREDENTIALS_REQUIRED" },
     });
@@ -2162,7 +2393,7 @@ describe("prisma postgres connection create", () => {
     });
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "POSTGRES.CONNECTION_STRING_MISSING",
@@ -2197,7 +2428,9 @@ describe("prisma postgres connection create", () => {
 
     expect(result.exitCode).toBe(0);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    printedResult(result.stdout);
+
+    expect(result.envelope).toMatchObject({
       ok: true,
       commandId: "postgres.connection.create",
       result: {
@@ -2206,6 +2439,71 @@ describe("prisma postgres connection create", () => {
         connectionString: "postgres://pooled/db",
       },
     });
+  });
+
+  it("shows the direct URL beside the pooled one, and keeps stdout to the pooled one", async () => {
+    const connection = {
+      ...CREATED_CONNECTION,
+      endpoints: {
+        pooled: { connectionString: "postgres://pooled.db.prisma.io/db" },
+        direct: { connectionString: "postgres://db.prisma.io/db" },
+      },
+    };
+    const cwd = await pinnedCwd();
+    const run = (argv: string[]) =>
+      makeCli(
+        postgresClient({
+          routes: {
+            "POST /v1/databases/{databaseId}/connections": () => ({
+              data: { data: connection },
+            }),
+          },
+        }),
+      ).run(["postgres", "connection", "create", "db_1", ...argv], {
+        cwd,
+        isTty: { stdout: true },
+      });
+
+    const human = await run([]);
+    expect(human.presented?.presentation.stdout).toEqual([
+      "postgres://pooled.db.prisma.io/db",
+    ]);
+    expect(
+      blocks(human.presented).find((block) => block.kind === "fields"),
+    ).toEqual({
+      kind: "fields",
+      rows: [
+        { label: "connection URL", value: "postgres://pooled.db.prisma.io/db" },
+        { label: "direct connection URL", value: "postgres://db.prisma.io/db" },
+      ],
+    });
+
+    const json = await run(["--json"]);
+    expect(json.envelope).toMatchObject({
+      ok: true,
+      result: {
+        connectionString: "postgres://pooled.db.prisma.io/db",
+        directConnectionString: "postgres://db.prisma.io/db",
+      },
+    });
+  });
+
+  it("leaves out the direct URL when the API returns only one", async () => {
+    const result = await makeCli(
+      postgresClient({
+        routes: {
+          "POST /v1/databases/{databaseId}/connections": () => ({
+            data: { data: CREATED_CONNECTION },
+          }),
+        },
+      }),
+    ).run(["postgres", "connection", "create", "db_1", "--json"], {
+      cwd: await pinnedCwd(),
+    });
+
+    expect(printedResult(result.stdout)).not.toHaveProperty(
+      "directConnectionString",
+    );
   });
 
   it("requires credentials", async () => {
@@ -2219,7 +2517,7 @@ describe("prisma postgres connection create", () => {
 
     expect(result.exitCode).toBe(2);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.CREDENTIALS_REQUIRED" },
     });
@@ -2299,7 +2597,7 @@ describe("prisma postgres connection rotate", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "POSTGRES.USAGE_ERROR",
@@ -2324,7 +2622,7 @@ describe("prisma postgres connection rotate", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.CONSENT_REQUIRED" },
     });
@@ -2338,7 +2636,7 @@ describe("prisma postgres connection rotate", () => {
 
     expect(result.exitCode).toBe(2);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.CONSENT_REQUIRED" },
     });
@@ -2373,7 +2671,7 @@ describe("prisma postgres connection rotate", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.PROMPT_INVALID" },
     });
@@ -2402,7 +2700,7 @@ describe("prisma postgres connection rotate", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "POSTGRES.CONNECTION_STRING_MISSING",
@@ -2436,7 +2734,7 @@ describe("prisma postgres connection rotate", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "POSTGRES.API_ERROR",
@@ -2471,7 +2769,9 @@ describe("prisma postgres connection rotate", () => {
 
     expect(result.exitCode).toBe(0);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    printedResult(result.stdout);
+
+    expect(result.envelope).toMatchObject({
       ok: true,
       commandId: "postgres.connection.rotate",
       result: {
@@ -2495,7 +2795,7 @@ describe("prisma postgres connection rotate", () => {
 
     expect(result.exitCode).toBe(2);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.CREDENTIALS_REQUIRED" },
     });
@@ -2539,7 +2839,7 @@ describe("prisma postgres connection delete", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "POSTGRES.USAGE_ERROR",
@@ -2564,7 +2864,7 @@ describe("prisma postgres connection delete", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.CONSENT_REQUIRED" },
     });
@@ -2578,7 +2878,7 @@ describe("prisma postgres connection delete", () => {
 
     expect(result.exitCode).toBe(2);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.CONSENT_REQUIRED" },
     });
@@ -2608,7 +2908,7 @@ describe("prisma postgres connection delete", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.PROMPT_INVALID" },
     });
@@ -2630,7 +2930,9 @@ describe("prisma postgres connection delete", () => {
 
     expect(result.exitCode).toBe(0);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    printedResult(result.stdout);
+
+    expect(result.envelope).toMatchObject({
       ok: true,
       commandId: "postgres.connection.delete",
       result: { connection: { id: "conn_1" } },
@@ -2651,7 +2953,7 @@ describe("prisma postgres connection delete", () => {
 
     expect(result.exitCode).toBe(2);
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: { code: "CLI.CREDENTIALS_REQUIRED" },
     });
@@ -2777,7 +3079,7 @@ describe("postgres commands given an address", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "CLI.CONSENT_REQUIRED",
@@ -2797,7 +3099,7 @@ describe("postgres commands given an address", () => {
       { cwd: await unpinnedCwd() },
     );
 
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "CLI.CONSENT_REQUIRED",
@@ -2830,9 +3132,13 @@ describe("postgres commands given an address", () => {
     );
 
     expect(result.exitCode).toBe(0);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    printedResult(result.stdout);
+    expect(result.envelope).toMatchObject({
       ok: true,
-      result: { projectId: "proj_1", database: { id: "db_catalog_main" } },
+      result: {
+        project: { id: "proj_1" },
+        database: { id: "db_catalog_main" },
+      },
     });
   });
 
@@ -2849,7 +3155,7 @@ describe("postgres commands given an address", () => {
       );
 
       expect(result.exitCode).toBe(2);
-      expect(resultFrame(result.json).envelope).toMatchObject({
+      expect(result.envelope).toMatchObject({
         ok: false,
         error: { code: "ADDRESS.USAGE_ERROR" },
       });
@@ -2864,13 +3170,107 @@ describe("postgres commands given an address", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(resultFrame(result.json).envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       ok: false,
       error: {
         code: "ADDRESS.WRONG_KIND",
         meta: { expected: "database", actual: "service" },
       },
     });
+  });
+});
+
+describe("the direct connection URL", () => {
+  const POOLED = "postgres://pooled.db.prisma.io/db";
+  const DIRECT = "postgres://db.prisma.io/db";
+  const BOTH = {
+    pooled: { connectionString: POOLED },
+    direct: { connectionString: DIRECT },
+  };
+
+  const commands = [
+    {
+      name: "postgres create",
+      argv: ["postgres", "create", "my-db"],
+      route: "POST /v1/databases",
+      body: (endpoints: object) => ({
+        ...CREATED_DATABASE,
+        connections: [
+          {
+            ...CREATED_DATABASE.connections[0],
+            connectionString: undefined,
+            endpoints,
+          },
+        ],
+      }),
+    },
+    {
+      name: "connection rotate",
+      argv: [
+        "postgres",
+        "connection",
+        "rotate",
+        "conn_1",
+        "--confirm",
+        "conn_1",
+      ],
+      route: "POST /v1/connections/{id}/rotate",
+      body: (endpoints: object) => ({
+        ...ROTATED_CONNECTION,
+        connectionString: undefined,
+        endpoints,
+      }),
+    },
+  ];
+
+  it.each(commands)("$name gives the direct URL in --json", async (command) => {
+    const result = await makeCli(
+      postgresClient({
+        routes: {
+          [command.route]: () => ({ data: { data: command.body(BOTH) } }),
+        },
+      }),
+    ).run([...command.argv, "--json"], { cwd: await pinnedCwd() });
+
+    expect(result.exitCode).toBe(0);
+    expect(printedResult(result.stdout)).toMatchObject({
+      connectionString: POOLED,
+      directConnectionString: DIRECT,
+    });
+  });
+
+  it.each([
+    ["equals the pooled one", BOTH.pooled, { connectionString: POOLED }],
+    ["comes with no pooled one", undefined, BOTH.direct],
+    [
+      "comes beside a top-level URL and no pooled one",
+      undefined,
+      BOTH.direct,
+      { connectionString: "postgres://legacy.db.prisma.io/db" },
+    ],
+  ])("is left out when it %s", async (_, pooled, direct, topLevel?: object) => {
+    const result = await makeCli(
+      postgresClient({
+        routes: {
+          "POST /v1/databases/{databaseId}/connections": () => ({
+            data: {
+              data: {
+                ...CREATED_CONNECTION,
+                ...topLevel,
+                endpoints: { pooled, direct },
+              },
+            },
+          }),
+        },
+      }),
+    ).run(["postgres", "connection", "create", "db_1", "--json"], {
+      cwd: await pinnedCwd(),
+    });
+
+    expect(result.exitCode).toBe(0);
+    expect(printedResult(result.stdout)).not.toHaveProperty(
+      "directConnectionString",
+    );
   });
 });
 

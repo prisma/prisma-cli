@@ -1,4 +1,5 @@
 /** The `project show` command. */
+
 import {
   defineCommand,
   type Presentations,
@@ -12,6 +13,8 @@ import {
   projectResolutionErrorToStructured,
 } from "../../lib/project/resolution";
 import { fieldLines } from "../../output/data-lines";
+import { serializeProjectShow } from "../../presenters/project";
+import { outputSchemaFor } from "../../result-schemas";
 import type { ProjectShowResult } from "../../types/project";
 import { resolveActiveWorkspace } from "../resources-shared/workspace";
 import {
@@ -79,7 +82,7 @@ function showPresentations(
 ): Presentations {
   const rows = fieldRows(result, cwd, env);
   return {
-    json: () => result,
+    json: () => serializeProjectShow(result),
     human: () => [
       result.project === null
         ? {
@@ -112,6 +115,7 @@ function showPresentations(
 }
 
 export const projectShowCommand = defineCommand({
+  outputSchema: outputSchemaFor("project show"),
   args: {
     positionals: {
       project: positional.optionalString({

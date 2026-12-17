@@ -111,9 +111,9 @@ describe("prompt defaults", () => {
   test("a non-TTY json run resolves a defaulted prompt to its default", async () => {
     const result = await cliWith(confirmDefaultTrue).run(["probe", "--json"]);
 
-    const last = result.json[result.json.length - 1];
+    const last = result.envelope;
     expect(result.exitCode).toBe(0);
-    expect(last.kind === "result" && last.envelope.ok).toBe(true);
+    expect(last?.ok).toBe(true);
   });
 
   test("CI suppresses interactivity even on a TTY", async () => {
@@ -166,10 +166,8 @@ describe("prompts with no default halt", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    const last = result.json[result.json.length - 1];
-    expect(
-      last.kind === "result" && !last.envelope.ok && last.envelope.error,
-    ).toEqual({
+    const last = result.envelope;
+    expect(last !== undefined && !last.ok && last.error).toEqual({
       code: "CLI.PROMPT_REQUIRED",
       severity: "error",
       summary:
@@ -209,20 +207,20 @@ describe("prompts with no default halt", () => {
 
     expect(caught).toHaveLength(1);
     expect(result.exitCode).toBe(2);
-    const last = result.json[result.json.length - 1];
-    expect(
-      last.kind === "result" && !last.envelope.ok && last.envelope.error.code,
-    ).toBe("CLI.PROMPT_REQUIRED");
+    const last = result.envelope;
+    expect(last !== undefined && !last.ok && last.error.code).toBe(
+      "CLI.PROMPT_REQUIRED",
+    );
   });
 
   test("json format with a non-TTY stdin halts a prompt with no default", async () => {
     const result = await cliWith(confirmNoDefault).run(["probe", "--json"]);
 
     expect(result.exitCode).toBe(2);
-    const last = result.json[result.json.length - 1];
-    expect(
-      last.kind === "result" && !last.envelope.ok && last.envelope.error.code,
-    ).toBe("CLI.PROMPT_REQUIRED");
+    const last = result.envelope;
+    expect(last !== undefined && !last.ok && last.error.code).toBe(
+      "CLI.PROMPT_REQUIRED",
+    );
   });
 });
 
@@ -251,8 +249,8 @@ describe("format and interactivity are independent axes", () => {
     for (const line of lines) {
       expect(() => JSON.parse(line)).not.toThrow();
     }
-    const last = result.json[result.json.length - 1];
-    expect(last.kind === "result" && last.envelope.ok).toBe(true);
+    const last = result.envelope;
+    expect(last?.ok).toBe(true);
   });
 });
 
@@ -267,10 +265,8 @@ describe("consent", () => {
     );
 
     expect(result.exitCode).toBe(2);
-    const last = result.json[result.json.length - 1];
-    expect(
-      last.kind === "result" && !last.envelope.ok && last.envelope.error,
-    ).toEqual({
+    const last = result.envelope;
+    expect(last !== undefined && !last.ok && last.error).toEqual({
       code: "CLI.CONSENT_REQUIRED",
       severity: "error",
       summary:
@@ -290,10 +286,8 @@ describe("consent", () => {
     const result = await cliWith(consenting).run(["probe", "--json"]);
 
     expect(result.exitCode).toBe(2);
-    const last = result.json[result.json.length - 1];
-    expect(
-      last.kind === "result" && !last.envelope.ok && last.envelope.error,
-    ).toMatchObject({
+    const last = result.envelope;
+    expect(last !== undefined && !last.ok && last.error).toMatchObject({
       code: "CLI.CONSENT_REQUIRED",
       summary:
         "This command requires explicit consent, but it was not provided.",
@@ -458,10 +452,8 @@ describe("needs.interaction", () => {
 
     expect(result.exitCode).toBe(2);
     expect(wasRun()).toBe(false);
-    const last = result.json[result.json.length - 1];
-    expect(
-      last.kind === "result" && !last.envelope.ok && last.envelope.error,
-    ).toEqual({
+    const last = result.envelope;
+    expect(last !== undefined && !last.ok && last.error).toEqual({
       code: "CLI.INTERACTION_REQUIRED",
       severity: "error",
       summary: "This command requires an interactive terminal.",

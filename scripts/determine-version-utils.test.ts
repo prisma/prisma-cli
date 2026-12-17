@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   assertCanonicalBase,
+  assertDispatchDistTag,
+  assertFollowsOrm,
   assertValidDistTag,
-  computeNextMinor,
   computeNextReleaseVersion,
   devVersion,
   isReleasePublish,
@@ -12,7 +13,13 @@ import {
 } from "./determine-version-utils.ts";
 
 const NOT_CANONICAL = /not canonical/;
+const NOT_ONE_RELEASE = /is not one release/;
+const PAST_8 = /not at 8\.0\.0-rc\.N/;
+const AHEAD = /ahead of the ORM/;
+const SAME_MAJOR_MINOR = /same major and minor/;
+const BEFORE_8 = /before release 8\.0/;
 const NOT_A_DIST_TAG = /not a valid dist-tag/;
+const LATEST_REFUSED = /cannot use "latest"/;
 
 describe("parseVersion", () => {
   it("parses a clean release", () => {
@@ -41,54 +48,76 @@ describe("parseVersion", () => {
   });
 });
 
-describe("computeNextMinor", () => {
-  it("advances 0.7.0 to 0.8.0", () => {
-    assert.equal(computeNextMinor("0.7.0"), "0.8.0");
-  });
-
-  it("zeros the patch component", () => {
-    assert.equal(computeNextMinor("1.2.5"), "1.3.0");
-  });
-
-  it("ignores pre-release suffixes on the input", () => {
-    assert.equal(computeNextMinor("0.7.0-dev.5"), "0.8.0");
-  });
-});
-
 describe("computeNextReleaseVersion", () => {
-  it("advances an rc base to the next rc", () => {
-    assert.equal(computeNextReleaseVersion("8.0.0-rc.1"), "8.0.0-rc.2");
+  const ORM_RC = "8.0.0-rc.28";
+
+  it("advances an rc base to the next rc while the ORM is on the rc line", () => {
+    assert.equal(computeNextReleaseVersion("8.0.0-rc.1", ORM_RC), "8.0.0-rc.2");
+    assert.equal(
+      computeNextReleaseVersion("8.0.0-rc.41", ORM_RC),
+      "8.0.0-rc.42",
+    );
   });
 
-  it("advances a multi-digit rc counter", () => {
-    assert.equal(computeNextReleaseVersion("8.0.0-rc.9"), "8.0.0-rc.10");
-    assert.equal(computeNextReleaseVersion("8.0.0-rc.41"), "8.0.0-rc.42");
+  it("takes the ORM's version at release 8.0", () => {
+    assert.equal(computeNextReleaseVersion("8.0.0-rc.43", "8.0.1"), "8.0.1");
   });
 
-  it("transitions a pre-8 stable base onto the Prisma 8 rc line", () => {
-    assert.equal(computeNextReleaseVersion("0.17.0"), "8.0.0-rc.1");
-    assert.equal(computeNextReleaseVersion("0.18.0"), "8.0.0-rc.1");
+  it("counts its own releases in the patch while the ORM's minor holds", () => {
+    assert.equal(computeNextReleaseVersion("8.0.1", "8.0.1"), "8.0.2");
+    assert.equal(computeNextReleaseVersion("8.4.2", "8.4.0"), "8.4.3");
   });
 
-  it("advances a stable 8.x base to the next minor", () => {
-    assert.equal(computeNextReleaseVersion("8.0.0"), "8.1.0");
-    assert.equal(computeNextReleaseVersion("8.1.0"), "8.2.0");
+  it("starts the ORM's new minor at the ORM's patch", () => {
+    assert.equal(computeNextReleaseVersion("8.3.4", "8.4.0"), "8.4.0");
+    assert.equal(computeNextReleaseVersion("8.9.1", "9.0.0"), "9.0.0");
+  });
+
+  it("refuses an ORM pin that is not one release", () => {
+    for (const pin of ["8.4.0-ea.0", "8.0.1-rc.0", "^8.4.0", "~8.0.0-rc.28"]) {
+      assert.throws(
+        () => computeNextReleaseVersion("8.3.4", pin),
+        NOT_ONE_RELEASE,
+      );
+      assert.throws(() => assertFollowsOrm("8.4.0", pin), NOT_ONE_RELEASE);
+    }
+  });
+
+  it("refuses to run ahead of the ORM", () => {
+    assert.throws(() => computeNextReleaseVersion("8.5.0", "8.4.0"), AHEAD);
+    assert.throws(() => computeNextReleaseVersion("8.0.1", ORM_RC), PAST_8);
   });
 
   it("rejects a non-canonical base", () => {
     assert.throws(
-      () => computeNextReleaseVersion("8.0.0-dev.1"),
+      () => computeNextReleaseVersion("8.0.0-dev.1", ORM_RC),
+      NOT_CANONICAL,
+    );
+    assert.throws(
+      () => computeNextReleaseVersion("8.0.1-rc.1", "8.0.1"),
       NOT_CANONICAL,
     );
   });
+});
 
-  it("rejects rc bases outside the 8.0.0 line", () => {
-    assert.throws(
-      () => computeNextReleaseVersion("0.17.0-rc.1"),
-      NOT_CANONICAL,
-    );
-    assert.throws(() => computeNextReleaseVersion("8.0.1-rc.1"), NOT_CANONICAL);
-    assert.throws(() => computeNextReleaseVersion("9.0.0-rc.1"), NOT_CANONICAL);
+describe("assertFollowsOrm", () => {
+  it("accepts both on the rc line", () => {
+    assert.doesNotThrow(() => assertFollowsOrm("8.0.0-rc.43", "8.0.0-rc.28"));
+  });
+
+  it("accepts the same major and minor", () => {
+    assert.doesNotThrow(() => assertFollowsOrm("8.4.3", "8.4.0"));
+    assert.doesNotThrow(() => assertFollowsOrm("8.0.1", "8.0.1"));
+  });
+
+  it("refuses another major or minor", () => {
+    assert.throws(() => assertFollowsOrm("8.3.4", "8.4.0"), SAME_MAJOR_MINOR);
+    assert.throws(() => assertFollowsOrm("9.0.0", "8.4.0"), SAME_MAJOR_MINOR);
+  });
+
+  it("refuses one on the rc line and one past it", () => {
+    assert.throws(() => assertFollowsOrm("8.0.0-rc.44", "8.0.1"), BEFORE_8);
+    assert.throws(() => assertFollowsOrm("8.0.1", "8.0.0-rc.28"), BEFORE_8);
   });
 });
 
@@ -142,14 +171,14 @@ describe("assertCanonicalBase", () => {
 });
 
 describe("releaseDistTag", () => {
-  it("sends an RC-line bump to latest — the cutover ruling of 2026-08-25", () => {
-    assert.equal(releaseDistTag("8.0.0-rc.1"), "latest");
-    assert.equal(releaseDistTag("8.0.0-rc.12"), "latest");
+  it("sends an RC-line bump to next, never latest", () => {
+    assert.equal(releaseDistTag("8.0.0-rc.1"), "next");
+    assert.equal(releaseDistTag("8.0.0-rc.12"), "next");
   });
 
-  it("sends a stable bump to latest", () => {
-    assert.equal(releaseDistTag("8.0.0"), "latest");
-    assert.equal(releaseDistTag("8.1.0"), "latest");
+  it("sends a stable bump to next, never latest", () => {
+    assert.equal(releaseDistTag("8.0.0"), "next");
+    assert.equal(releaseDistTag("8.1.0"), "next");
   });
 
   it("refuses a non-canonical base", () => {
@@ -180,13 +209,30 @@ describe("isReleasePublish", () => {
   });
 
   it("a publish under the base's canonical tag is a release", () => {
-    assert.equal(isReleasePublish("8.0.0-rc.2", "latest"), true);
-    assert.equal(isReleasePublish("8.1.0", "latest"), true);
+    assert.equal(isReleasePublish("8.0.0-rc.2", "next"), true);
+    assert.equal(isReleasePublish("8.1.0", "next"), true);
   });
 
   it("a beta or off-tag publish is not a release", () => {
     assert.equal(isReleasePublish("8.0.0-rc.2", "beta"), false);
-    assert.equal(isReleasePublish("8.0.0-rc.2", "next"), false);
+    assert.equal(isReleasePublish("8.0.0-rc.2", "latest"), false);
+    assert.equal(isReleasePublish("8.0.0-rc.2", "rc"), false);
+  });
+});
+
+describe("assertDispatchDistTag", () => {
+  it("refuses latest, which only the promote workflow moves", () => {
+    assert.throws(() => assertDispatchDistTag("latest"), LATEST_REFUSED);
+  });
+
+  it("accepts next and a hand-cut preview tag", () => {
+    for (const tag of ["next", "beta"]) {
+      assert.doesNotThrow(() => assertDispatchDistTag(tag));
+    }
+  });
+
+  it("refuses anything that is not a plain lowercase word", () => {
+    assert.throws(() => assertDispatchDistTag("a tag"), NOT_A_DIST_TAG);
   });
 });
 

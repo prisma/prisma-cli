@@ -1,5 +1,6 @@
 import { defineCommand } from "@prisma/cli-engine";
 import { ok } from "@prisma/cli-engine/protocol";
+import { outputSchemaFor } from "../../result-schemas";
 import { domainTargetArgs } from "./domain-shared";
 import { domainCommandError } from "./errors";
 import { domainShowPresentations } from "./presentation";
@@ -12,6 +13,8 @@ import {
 } from "./target";
 
 export const serviceDomainShowCommand = defineCommand({
+  maturity: "preview",
+  outputSchema: outputSchemaFor("service domain show"),
   help: {
     summary: "Show custom domain status and certificate details",
     description:

@@ -620,6 +620,34 @@ describe("checkTarball", () => {
     ).toBe(true);
   });
 
+  test("a family is read where the shell resolves it, not from the top of node_modules", async () => {
+    // npm nests the shell's own copy when its engine peer conflicts with
+    // the shell's engine, and another dependent's copy sits at the top.
+    const io = fakeIo({
+      readInstalledManifest: (_s, name, from) => {
+        if (name !== "@prisma/composer") return Promise.resolve(undefined);
+        return Promise.resolve(
+          from === "@prisma/cli"
+            ? {
+                version: "0.6.0-dev.16",
+                peerDependencies: { "@prisma/cli-engine": "8.0.0-rc.1" },
+              }
+            : {
+                version: "0.5.0",
+                peerDependencies: { "@prisma/cli-engine": "8.0.0-rc.1" },
+              },
+        );
+      },
+    });
+    const findings = await checkTarball(input(), io);
+    expect(
+      findings.filter(
+        (f) =>
+          f.kind === "engine-pin-mismatch" && f.summary.includes("declares"),
+      ),
+    ).toEqual([]);
+  });
+
   test("a family whose engine peer equals the shell's pin reports nothing", async () => {
     const io = fakeIo({
       readInstalledManifest: (_s, name) =>

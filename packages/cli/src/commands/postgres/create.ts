@@ -1,13 +1,17 @@
 /** The `postgres create` command. */
+
 import { defineCommand, flag, positional } from "@prisma/cli-engine";
 import { CliStructuredError, ok } from "@prisma/cli-engine/protocol";
 import { CLI_NAME } from "../../cli-name";
 import { ensureProjectId } from "../../controllers/database";
+import { serializeDatabaseCreate } from "../../presenters/database";
+import { outputSchemaFor } from "../../result-schemas";
 import type { DatabaseCreateResult } from "../../types/database";
 import { branchFlag, projectFlag, resolvePostgresContext } from "./context";
 import { postgresTargetLabel, secretBlocks } from "./presentation";
 
 export const postgresCreateCommand = defineCommand({
+  outputSchema: outputSchemaFor("postgres create"),
   args: {
     positionals: {
       name: positional.string({
@@ -29,7 +33,7 @@ export const postgresCreateCommand = defineCommand({
     summary:
       "Create a Prisma Postgres database and print its one-time connection URL",
     description:
-      "Creates a database in a Branch of the project and prints its connection URL exactly once; store it now, nothing prints it again. Mint further URLs for other consumers with 'postgres connection create'.",
+      "Creates a database in a Branch of the project and prints its connection URL exactly once; store it now, nothing prints it again. Mint further URLs for other consumers with 'postgres connection create'. stdout gets the pooled URL your app connects with; the human output on stderr and --json (directConnectionString) also give a direct URL that skips the pooler, for pg_dump and pg_restore.",
     examples: [
       "postgres create my-db",
       "postgres create my-db --branch feature/foo --region eu-central-1",
@@ -72,6 +76,7 @@ export const postgresCreateCommand = defineCommand({
       database: ensureProjectId(created.database, projectId),
       connection: created.connection,
       connectionString: created.connectionString,
+      directConnectionString: created.directConnectionString,
     };
     return ok(
       ctx.present(
@@ -80,10 +85,10 @@ export const postgresCreateCommand = defineCommand({
           human: () =>
             secretBlocks(
               `Created database "${result.database.name}" in ${postgresTargetLabel(projectName, result.database.branchName)}.`,
-              result.connectionString,
+              result,
             ),
-          stdout: () => [result.connectionString],
-          json: () => result,
+          stdout: () => [[result.connectionString]],
+          json: () => serializeDatabaseCreate(result),
           next: () => [],
         },
       ),

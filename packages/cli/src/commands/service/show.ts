@@ -1,5 +1,7 @@
 import { defineCommand, flag } from "@prisma/cli-engine";
 import { ok } from "@prisma/cli-engine/protocol";
+import { outputSchemaFor } from "../../result-schemas";
+import { projectRef } from "../../types/project";
 import { deployFailedError, runCommandAction } from "./errors";
 import { showPresentations } from "./presentation";
 import type { ServiceShowResult } from "./results";
@@ -13,6 +15,8 @@ import {
 } from "./target";
 
 export const serviceShowCommand = defineCommand({
+  maturity: "preview",
+  outputSchema: outputSchemaFor("service show"),
   help: {
     summary: "Show a service and the version currently serving traffic",
     description:
@@ -73,7 +77,7 @@ export const serviceShowCommand = defineCommand({
       : null;
 
     const result: ServiceShowResult = {
-      projectId: state.projectId,
+      project: projectRef(state.target.project),
       service: toServiceSummary(deploymentsResult.app),
       liveVersion,
       // A service that was never promoted still carries an endpoint

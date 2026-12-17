@@ -5,6 +5,10 @@
       "dependsOn": ["^build"],
       "inputs": [
         "src/**",
+        // The studio command's browser bundle and the scripts that build
+        // and copy it (packages/cli and packages/prisma).
+        "studio-client/**",
+        "scripts/**",
         "package.json",
         "tsconfig.json",
         "tsdown.config.ts",

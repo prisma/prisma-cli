@@ -7,6 +7,7 @@ import {
   loadConfig,
   type Runtime,
 } from "@prisma/cli-engine";
+import { composerSection } from "@prisma/composer-cli/family";
 import { runTelemetry } from "@repo/cli-telemetry";
 import open from "open";
 import {
@@ -108,11 +109,63 @@ function memoizedConfigLoader(
   return (configPath) => {
     let load = loads.get(configPath);
     if (load === undefined) {
-      load = loadConfig(proc.cwd(), configPath, getCliVersion());
+      load = loadConfig(proc.cwd(), configPath, getCliVersion()).then(
+        (loaded) => presentComposerSection(loaded, composerSection.name),
+      );
       loads.set(configPath, load);
     }
     return load;
   };
+}
+
+/**
+ * Composer releases that name their section token `deploy` read
+ * prisma.config.ts's section under `deploy`, and `composer` is its
+ * former name. With such a Composer, a file's `composer` key is handed on
+ * as `deploy`, and a file that sets both keys is refused, because using
+ * one would silently ignore the other. An older Composer reads only
+ * `composer`, including in `prisma dev`'s worker, which imports the file
+ * itself, so its config is left as loaded and `deploy` stays an unknown
+ * section.
+ */
+export function presentComposerSection(
+  loaded: LoadedConfig,
+  name: string,
+): LoadedConfig {
+  if (name !== "deploy") {
+    return loaded;
+  }
+
+  const twice: LoadedConfig["diagnostics"][number][] = [];
+  const files = loaded.files.map((file) => {
+    if (!("composer" in file.sections)) {
+      return file;
+    }
+
+    const { deploy: _, composer, ...rest } = file.sections;
+    if ("deploy" in file.sections) {
+      twice.push({
+        section: null,
+        diagnostic: {
+          code: "CONFIG.SECTION_TWICE",
+          severity: "error",
+          summary: `${file.path} sets both \`deploy\` and \`composer\`, so it declares the deploy section twice.`,
+          why: "`composer` is the former name of the `deploy` section.",
+          nextActions: [
+            {
+              kind: "user-choice",
+              label: "Keep `deploy` and delete `composer`.",
+            },
+          ],
+          where: { path: file.path },
+        },
+      });
+      return { path: file.path, sections: rest };
+    }
+
+    return { path: file.path, sections: { ...rest, deploy: composer } };
+  });
+  return { files, diagnostics: [...loaded.diagnostics, ...twice] };
 }
 
 /**

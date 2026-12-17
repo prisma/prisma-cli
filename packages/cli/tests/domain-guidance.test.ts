@@ -41,11 +41,11 @@ function input(overrides: Partial<GuidanceInput>): GuidanceInput {
   };
 }
 
-const RETRY =
-  "prisma service domain retry shop.acme.com --service svc_1 --project proj_1 --branch main";
+const WAIT =
+  "prisma service domain wait shop.acme.com --service svc_1 --project proj_1 --branch main";
 
 function guidance(domain: GuidanceInput) {
-  return domainStateGuidance(domain, RETRY);
+  return domainStateGuidance(domain, WAIT);
 }
 
 describe("domainStateGuidance", () => {
@@ -59,7 +59,15 @@ describe("domainStateGuidance", () => {
     ).toEqual({
       failed: false,
       waitingOn: "Proof in DNS that this workspace owns the domain.",
-      fix: `Publish TXT _prisma-verification.shop.acme.com -> prisma-verification=3f9a and CNAME shop.acme.com -> switchboard.cdg.prisma.build at your DNS provider, then run prisma service domain retry shop.acme.com --service svc_1 --project proj_1 --branch main. ${APEX_NOTE}`,
+      fix: `Publish TXT _prisma-verification.shop.acme.com -> prisma-verification=3f9a and CNAME shop.acme.com -> switchboard.cdg.prisma.build at your DNS provider, then run prisma service domain wait shop.acme.com --service svc_1 --project proj_1 --branch main. ${APEX_NOTE}`,
+    });
+  });
+
+  it("asks to add the hostname again when no domain ownership covers it", () => {
+    expect(guidance(input({ state: "no_domain_ownership" }))).toEqual({
+      failed: false,
+      waitingOn: "No domain ownership in this workspace covers the hostname.",
+      fix: "Delete the hostname, then add it again: adding it creates the domain ownership.",
     });
   });
 
@@ -170,7 +178,7 @@ describe("domainStateGuidance", () => {
       failed: false,
       waitingOn:
         "The hostname's DNS does not point at Prisma. The platform reported: the CNAME points at old.example.net",
-      fix: `Publish CNAME shop.acme.com -> switchboard.cdg.prisma.build at your DNS provider, then run prisma service domain retry shop.acme.com --service svc_1 --project proj_1 --branch main. ${APEX_NOTE}`,
+      fix: `Publish CNAME shop.acme.com -> switchboard.cdg.prisma.build at your DNS provider, then run prisma service domain wait shop.acme.com --service svc_1 --project proj_1 --branch main. ${APEX_NOTE}`,
     });
   });
 
@@ -180,7 +188,7 @@ describe("domainStateGuidance", () => {
     ).toEqual({
       failed: false,
       waitingOn: "The hostname's DNS does not point at Prisma.",
-      fix: "Point the hostname at Prisma, then run prisma service domain retry shop.acme.com --service svc_1 --project proj_1 --branch main.",
+      fix: "Point the hostname at Prisma, then run prisma service domain wait shop.acme.com --service svc_1 --project proj_1 --branch main.",
     });
   });
 
@@ -197,13 +205,13 @@ describe("domainStateGuidance", () => {
       guidance(
         input({
           state: "certificate_failed",
-          failureReason: "CAA record forbids the issuer",
+          failureReason: "dns: the CNAME points at old.example.net",
         }),
       ),
     ).toEqual({
       failed: true,
       waitingOn:
-        "Provisioning failed. The platform reported: CAA record forbids the issuer",
+        "Provisioning failed. The platform reported: dns: the CNAME points at old.example.net",
       fix: null,
     });
   });
@@ -257,6 +265,12 @@ const STATES: ReadonlyArray<{
   waitsOnPlatform: boolean;
   stuck: boolean;
 }> = [
+  {
+    state: "no_domain_ownership",
+    waitsForDns: false,
+    waitsOnPlatform: false,
+    stuck: true,
+  },
   {
     state: "not_verified",
     waitsForDns: true,

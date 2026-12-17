@@ -8,6 +8,8 @@ import type {
 import type { ManagementApiClient } from "../management-api";
 import { resolvePackageManager } from "../package-manager";
 import {
+  type DataLine,
+  dataLineText,
   PRESENTED,
   type Presentations,
   type PresentedResult,
@@ -106,10 +108,24 @@ function materializePresentation(
   }
   return {
     human: presentations.human(ui),
-    stdout: presentations.stdout?.() ?? [],
+    stdout: dataLines(state, presentations.stdout?.() ?? []),
     json: undefined,
     next: presentations.next?.() ?? [],
   };
+}
+
+/** A command that prints a document writes its lines raw, so a line
+ *  of fields from it cannot be what it meant. */
+function dataLines(
+  state: RunState,
+  lines: readonly DataLine[],
+): readonly string[] {
+  if (state.printsDocument && lines.some((line) => Array.isArray(line))) {
+    throw new Error(
+      `@prisma/cli-engine: command '${state.commandId}' prints a document in this run, and its stdout presentation returned a line of fields; a document's lines are strings`,
+    );
+  }
+  return lines.map(dataLineText);
 }
 
 /** The capability flags the command declared: each one adds a surface

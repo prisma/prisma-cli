@@ -6,6 +6,7 @@ import {
 import { type NextAction, ok } from "@prisma/cli-engine/protocol";
 import { environmentCredentialInForce } from "../../auth/service-token";
 import { CLI_NAME } from "../../cli-name";
+import { outputSchemaFor } from "../../result-schemas";
 import { ENVIRONMENT_CREDENTIAL_NOTICE } from "./credential-card";
 
 const SIGN_IN: NextAction = {
@@ -14,21 +15,25 @@ const SIGN_IN: NextAction = {
   command: `${CLI_NAME} auth login`,
 };
 
+/** What the command prints under `--json`. */
+export type AuthLogoutJson = LogoutResult;
+
 export interface LogoutResult {
-  readonly endedCount: number;
-  readonly workspaceIds: readonly string[];
+  /** The workspaces whose sessions this run ended. */
+  readonly workspaces: readonly { readonly id: string }[];
 }
 
 function presentationsFor(
   result: LogoutResult,
   environmentInForce: boolean,
 ): Presentations {
+  const ended = result.workspaces.length;
   const summary =
-    result.endedCount === 0
+    ended === 0
       ? "No workspace sessions to end."
-      : `Ended ${result.endedCount} workspace ${result.endedCount === 1 ? "session" : "sessions"}.`;
+      : `Ended ${ended} workspace ${ended === 1 ? "session" : "sessions"}.`;
   return {
-    json: () => result,
+    json: (): AuthLogoutJson => result,
     human: () => [
       { kind: "summary", status: "ok", text: summary },
       ...(environmentInForce
@@ -49,6 +54,7 @@ function presentationsFor(
 }
 
 export const authLogoutCommand = defineCommand({
+  outputSchema: outputSchemaFor("auth logout"),
   managesCredentials: true,
   help: {
     summary: "Clear stored authentication credentials",
@@ -60,8 +66,9 @@ export const authLogoutCommand = defineCommand({
     const stored = await ctx.credentialManager.sessions();
     await ctx.credentialManager.endAllSessions();
     const result: LogoutResult = {
-      endedCount: stored.sessions.length,
-      workspaceIds: stored.sessions.map((session) => session.workspaceId),
+      workspaces: stored.sessions.map((session) => ({
+        id: session.workspaceId,
+      })),
     };
     return ok(
       ctx.present(

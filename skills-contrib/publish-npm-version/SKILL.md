@@ -2,11 +2,12 @@
 name: publish-npm-version
 description: >-
   Cuts the next release of the unified Prisma CLI: bumps the root
-  package.json version (on the Prisma 8 RC line: 8.0.0-rc.N → rc.N+1),
+  package.json version (on the Prisma 8 RC line: 8.0.0-rc.N → rc.N+1;
+  from release 8.0, the pinned ORM's major and minor with the next patch),
   propagates it to every lockstep workspace package, and opens a PR
   titled "chore(release): bump to <next-version>". When the maintainer
-  merges the PR, the `Publish to npm` workflow ships @prisma/cli-engine
-  and @prisma/cli under dist-tag `latest` (RC versions get a
+  merges the PR, the `Publish to npm` workflow ships prisma and
+  @prisma/cli under dist-tag `next` (RC versions get a
   pre-release GitHub Release). Use when a maintainer asks to "cut the
   next RC", "cut the next release", "bump to the next version", "open
   a release PR", or "prepare a publish PR".
@@ -43,7 +44,8 @@ succeeds; if not, stop and surface the issue.
    ```bash
    git fetch origin main
    CURRENT=$(git show origin/main:package.json | node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(0,"utf8")).version)')
-   NEXT=$(node -e "import('./scripts/determine-version-utils.ts').then(m => process.stdout.write(m.computeNextReleaseVersion(process.argv[1])))" "$CURRENT")
+   ORM=$(git show origin/main:packages/prisma/package.json | node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(0,"utf8")).dependencies["@prisma/orm-toolchain"])')
+   NEXT=$(node -e "import('./scripts/determine-version-utils.ts').then(m => process.stdout.write(m.computeNextReleaseVersion(process.argv[1], process.argv[2])))" "$CURRENT" "$ORM")
    echo "$CURRENT → $NEXT"
    ```
 
@@ -91,8 +93,8 @@ succeeds; if not, stop and surface the issue.
    [`docs/oss/versioning.md`](../../docs/oss/versioning.md); note that
    **merging this PR ships the release** — the squashed push to `main`
    changes the root version with the release marker, the `Publish to
-   npm` workflow publishes `@prisma/cli-engine` then `@prisma/cli`
-   under `latest`, and a GitHub Release (pre-release on the RC line) is
+   npm` workflow publishes `@prisma/cli` and `prisma` under `next`
+   (the engine, at a new version only, under `latest`), and a GitHub Release (pre-release on the RC line) is
    created with generated notes. This repo has no committed
    release-notes file gate; review the generated notes on the Release
    after merge.
@@ -101,6 +103,10 @@ succeeds; if not, stop and surface the issue.
    the merge is the human gate that triggers the publish. The
    maintainer removes the worktree after merge
    (`git worktree remove ../release-<version>`).
+10. **After the publish, the release is on `next` only.** `npm install
+    prisma` keeps the previous release until a maintainer checks the
+    new one and promotes it with `promote.yml`; see "Procedure: promote
+    a release to `latest`" in `docs/oss/versioning.md`.
 
 ## Idempotency
 
@@ -115,7 +121,9 @@ Do not stack bumps.
 ## Out of scope
 
 - **Merging the PR** (human gate; merging is the publish trigger).
-- **Patch releases.** On the RC line a fix is just the next `rc.N`.
+- **Choosing the version by hand.** On the RC line a fix is just the
+  next `rc.N`; from release 8.0 a release for a change here alone is the
+  next patch of the ORM's major and minor, which `bump-version` computes.
 - **Beta tags** — hand-cut via `workflow_dispatch` of `Publish to npm`
   with the `beta` dist-tag; this skill always advances the release
   version.

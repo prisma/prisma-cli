@@ -5,9 +5,16 @@
  * CI, in a directory with no skill-bearing Prisma packages, when the
  * copies are current, and when the check is opted out.
  */
+import { detectCI } from "@prisma/cli-engine";
+
 import { resolvePrismaCliPackageCommand } from "../../lib/agent/cli-command";
+import { resolveSkillsAnchor } from "../../lib/skills/anchor";
 import { readSkillsStatus } from "../../lib/skills/status";
-import { projectConfigLoader, readProjectSkillsConfig } from "../skills/config";
+import {
+  loadSkillsConfig,
+  projectConfigLoader,
+  skillsConfigLoader,
+} from "../skills/config";
 
 const SKILLS_SYNC_ARGS = ["skills", "sync"] as const;
 
@@ -23,7 +30,7 @@ export interface AgentSetupTipContext {
 export async function resolveAgentSetupTipCommand(
   ctx: AgentSetupTipContext,
 ): Promise<string | null> {
-  if (ctx.env.CI) {
+  if (detectCI(ctx.env)) {
     return null;
   }
 
@@ -31,16 +38,20 @@ export async function resolveAgentSetupTipCommand(
   // status scan or command resolver cannot read must not fail a login
   // that succeeded.
   try {
-    const config = await readProjectSkillsConfig(
-      projectConfigLoader(ctx.cwd),
+    const anchor = await resolveSkillsAnchor(ctx.cwd);
+    // A broken config falls back to the default agent set; the skills
+    // commands report it.
+    const loaded = await loadSkillsConfig(
+      skillsConfigLoader(anchor, ctx.configPath, projectConfigLoader(ctx.cwd)),
       ctx.configPath,
     );
-    if (config !== null && !config.check) {
+    if (loaded.isOk() && !loaded.value.config.check) {
       return null;
     }
-    const status = await readSkillsStatus(ctx.cwd, {
+    const status = await readSkillsStatus(anchor.dir, {
       orphans: false,
-      agents: config?.agents,
+      agents: loaded.isOk() ? loaded.value.config.agents : undefined,
+      members: anchor.members,
     });
     if (
       status.packages.length === 0 ||

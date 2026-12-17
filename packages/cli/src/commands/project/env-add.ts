@@ -1,4 +1,5 @@
 /** The `project env add` command. */
+
 import {
   type Block,
   defineCommand,
@@ -20,7 +21,10 @@ import {
 import { runEnvAddFile } from "../../controllers/app-env-file";
 import { formatScopeLabel } from "../../lib/app/env-config";
 import { runCommand, userChoice } from "../../lib/app/env-errors";
+import { serializeEnvWrite } from "../../presenters/app-env";
+import { outputSchemaFor } from "../../result-schemas";
 import type { EnvAddResult, EnvSingleWriteResult } from "../../types/app-env";
+import { projectRef } from "../../types/project";
 import { operationContext } from "./context";
 import {
   branchFlag,
@@ -38,15 +42,15 @@ const TITLE = "Setting a new environment variable.";
 
 function singlePresentations(result: EnvSingleWriteResult): Presentations {
   return {
-    stdout: () => [result.variable.id],
-    json: () => result,
+    stdout: () => [[result.variable.id]],
+    json: () => serializeEnvWrite(result),
     next: () => [],
     human: (): Block[] => [
       { kind: "summary", status: "info", text: TITLE },
       {
         kind: "fields",
         rows: variableFieldRows(
-          result.projectId,
+          result.project.id,
           result.scope,
           result.variable,
         ),
@@ -56,6 +60,8 @@ function singlePresentations(result: EnvSingleWriteResult): Presentations {
 }
 
 export const projectEnvAddCommand = defineCommand({
+  maturity: "preview",
+  outputSchema: outputSchemaFor("project env add"),
   args: {
     positionals: {
       assignment: positional.optionalString({
@@ -117,7 +123,7 @@ export const projectEnvAddCommand = defineCommand({
         verboseContext,
       );
       const result: EnvAddResult = {
-        projectId,
+        project: projectRef(verboseContext.project),
         scope: resolved.descriptor,
         // biome-ignore lint/style/noNonNullAssertion: the file branch always carries the variables.
         variables: written.result.variables!,
@@ -206,7 +212,7 @@ export const projectEnvAddCommand = defineCommand({
     }
 
     const result: EnvSingleWriteResult = {
-      projectId,
+      project: projectRef(verboseContext.project),
       scope: resolved.descriptor,
       variable: toMetadata(
         data.data as RawEnvironmentVariable,

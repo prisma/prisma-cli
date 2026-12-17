@@ -1,4 +1,5 @@
 /** The `project rename` command. */
+
 import {
   defineCommand,
   flag,
@@ -12,6 +13,7 @@ import {
   isValidProjectSetupName,
   projectSetupNameRequiredError,
 } from "../../lib/project/setup";
+import { outputSchemaFor } from "../../result-schemas";
 import type { ProjectRenameResult } from "../../types/project";
 import { resolveActiveWorkspace } from "../resources-shared/workspace";
 import { resolvePinnedProject } from "./context";
@@ -44,6 +46,7 @@ function renamePresentations(result: ProjectRenameResult): Presentations {
 }
 
 export const projectRenameCommand = defineCommand({
+  outputSchema: outputSchemaFor("project rename"),
   args: {
     positionals: {
       name: positional.string({

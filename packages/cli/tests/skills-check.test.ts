@@ -11,6 +11,8 @@ import path from "node:path";
 import { PRISMA_CONFIG_VERSION } from "@prisma/cli-engine";
 import { describe, expect, it } from "vitest";
 
+import { readSkillsStatus } from "../src/lib/skills/status";
+import { syncSkills } from "../src/lib/skills/sync";
 import { main } from "../src/main";
 import type { HostProcess } from "../src/runtime";
 import {
@@ -18,6 +20,9 @@ import {
   isolateModuleResolution,
   makeProjectRoot,
   seedSyncedSkill,
+  writeConfigFile,
+  writeMember,
+  writeWorkspaceConfig,
 } from "./helpers/skills-fixture";
 
 isolateModuleResolution();
@@ -557,5 +562,81 @@ describe("the skills check off switches", () => {
     await main(proc, stubCli());
 
     expect(proc.stderrText).toContain(NOTICE);
+  });
+});
+
+describe("the skills check inside a workspace member", () => {
+  /** A pnpm workspace whose member installs the package and has its
+   *  own config that ends the chain and names another agent; the
+   *  root's config names claude, and the root was synced once. */
+  async function makeSyncedWorkspace(): Promise<{
+    root: string;
+    member: string;
+  }> {
+    const root = await makeProjectRoot("check-");
+    await mkdir(path.join(root, ".git"), { recursive: true });
+    await writeWorkspaceConfig(root, ["packages/*"]);
+    await writeMember(root, "packages/api");
+    const member = path.join(root, "packages", "api");
+    await installPackage(root, {
+      name: "@prisma/orm-postgres",
+      version: "8.1.0",
+      skills: ["prisma-8"],
+      member: "packages/api",
+    });
+    await writeConfigFile(root, { skills: { agents: ["claude"] } });
+    await writeConfigFile(member, {
+      parent: false,
+      skills: { agents: ["cursor"] },
+    });
+    await syncSkills(await readSkillsStatus(root, { agents: ["claude"] }));
+    return { root, member };
+  }
+
+  async function upgradeInstalledPackage(root: string): Promise<void> {
+    await installPackage(root, {
+      name: "@prisma/orm-postgres",
+      version: "8.2.0",
+      skills: ["prisma-8"],
+      member: "packages/api",
+    });
+  }
+
+  it("is silent in a member after the root was synced", async () => {
+    const { member } = await makeSyncedWorkspace();
+    const proc = makeProcess({ cwd: member });
+
+    await main(proc, stubCli());
+
+    expect(proc.stderrText).toBe("");
+    expect(existsSync(path.join(member, ".claude"))).toBe(false);
+  });
+
+  it("reports in a member when the root's copies are stale", async () => {
+    const { root, member } = await makeSyncedWorkspace();
+    await upgradeInstalledPackage(root);
+    const proc = makeProcess({ cwd: member });
+
+    await main(proc, stubCli());
+
+    expect(proc.stderrText).toContain(
+      "(installed @prisma/orm-postgres 8.2.0, synced 8.1.0)",
+    );
+  });
+
+  it("honors the opt-out recorded at the workspace root", async () => {
+    const { root, member } = await makeSyncedWorkspace();
+    await upgradeInstalledPackage(root);
+    await mkdir(path.join(root, ".prisma"), { recursive: true });
+    await writeFile(
+      path.join(root, ".prisma", "skills.json"),
+      `${JSON.stringify({ check: false })}\n`,
+      "utf8",
+    );
+    const proc = makeProcess({ cwd: member });
+
+    await main(proc, stubCli());
+
+    expect(proc.stderrText).toBe("");
   });
 });

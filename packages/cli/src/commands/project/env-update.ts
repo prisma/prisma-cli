@@ -1,4 +1,5 @@
 /** The `project env update` command. */
+
 import {
   type Block,
   defineCommand,
@@ -21,7 +22,10 @@ import {
 import { runEnvUpdateFile } from "../../controllers/app-env-file";
 import { formatScopeLabel } from "../../lib/app/env-config";
 import { runCommand, userChoice } from "../../lib/app/env-errors";
+import { serializeEnvWrite } from "../../presenters/app-env";
+import { outputSchemaFor } from "../../result-schemas";
 import type { EnvUpdateResult } from "../../types/app-env";
+import { projectRef } from "../../types/project";
 import { operationContext } from "./context";
 import {
   branchFlag,
@@ -41,14 +45,14 @@ function singlePresentations(result: EnvUpdateResult): Presentations {
     stdout: noDataLines(
       "Replacing a value has no data; the variable keeps its key and id.",
     ),
-    json: () => result,
+    json: () => serializeEnvWrite(result),
     next: () => [],
     human: (): Block[] => [
       { kind: "summary", status: "info", text: TITLE },
       {
         kind: "fields",
         rows: variableFieldRows(
-          result.projectId,
+          result.project.id,
           result.scope,
           // biome-ignore lint/style/noNonNullAssertion: the single-write branch always carries the variable.
           result.variable!,
@@ -59,6 +63,8 @@ function singlePresentations(result: EnvUpdateResult): Presentations {
 }
 
 export const projectEnvUpdateCommand = defineCommand({
+  maturity: "preview",
+  outputSchema: outputSchemaFor("project env update"),
   args: {
     positionals: {
       assignment: positional.optionalString({
@@ -117,7 +123,7 @@ export const projectEnvUpdateCommand = defineCommand({
         verboseContext,
       );
       const result: EnvUpdateResult = {
-        projectId,
+        project: projectRef(verboseContext.project),
         scope: resolved.descriptor,
         // biome-ignore lint/style/noNonNullAssertion: the file branch always carries the variables.
         variables: written.result.variables!,
@@ -183,7 +189,7 @@ export const projectEnvUpdateCommand = defineCommand({
     }
 
     const result: EnvUpdateResult = {
-      projectId,
+      project: projectRef(verboseContext.project),
       scope: resolved.descriptor,
       variable: toMetadata(
         data.data as RawEnvironmentVariable,

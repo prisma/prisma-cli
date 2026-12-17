@@ -14,21 +14,27 @@ import { performLogin } from "../../auth/operations";
 import { environmentCredentialInForce } from "../../auth/service-token";
 import { CLI_NAME } from "../../cli-name";
 import { fieldLines } from "../../output/data-lines";
+import { outputSchemaFor } from "../../result-schemas";
 import { resolveAgentSetupTipCommand } from "./agent-setup-tip";
 import { ENVIRONMENT_CREDENTIAL_NOTICE } from "./credential-card";
 import {
   type SessionUser,
+  type SessionWorkspace,
   sessionLabel,
   sessionUser,
   sessionUserLabel,
+  sessionWorkspace,
 } from "./session-ref";
 
 const TITLE = "Starting an authenticated CLI session.";
 const LOGIN_STEP = "Sign in via your browser";
 
+/** What the command prints under `--json`. */
+export type AuthLoginJson = LoginResult;
+
 export interface LoginResult {
-  readonly workspace: { readonly id: string; readonly name: string | null };
-  readonly user: SessionUser | null;
+  readonly workspace: SessionWorkspace;
+  readonly user?: SessionUser;
   readonly environmentCredentialInForce: boolean;
 }
 
@@ -92,7 +98,7 @@ function presentationsFor(
     { label: "workspace", value: sessionLabel(spec.session) },
   ];
   return {
-    json: () => result,
+    json: (): AuthLoginJson => result,
     human: () => [
       { kind: "summary", status: "info", text: TITLE },
       { kind: "fields", rows },
@@ -121,7 +127,12 @@ function presentationsFor(
 }
 
 export const authLoginCommand = defineCommand({
+  outputSchema: outputSchemaFor("auth login"),
   managesCredentials: true,
+  // The person signs in at a URL while the command waits; a script
+  // without a browser must be able to read it from the stream.
+  streams: true,
+  promisedEvents: ["endpoint"],
   args: {
     flags: {
       uiContext: flag.enum({
@@ -169,10 +180,7 @@ export const authLoginCommand = defineCommand({
 
     const agentSetupTipCommand = await resolveAgentSetupTipCommand(ctx);
     const result: LoginResult = {
-      workspace: {
-        id: session.workspaceId,
-        name: session.workspaceName ?? null,
-      },
+      workspace: sessionWorkspace(session),
       user: sessionUser(session),
       environmentCredentialInForce: environmentSession,
     };

@@ -1,4 +1,5 @@
 /** The `postgres usage` command. */
+
 import {
   type Block,
   defineCommand,
@@ -11,6 +12,8 @@ import {
   USAGE_PERIOD_EXAMPLE_COMMAND,
 } from "../../controllers/database";
 import { fieldLines } from "../../output/data-lines";
+import { serializeDatabaseUsage } from "../../presenters/database";
+import { outputSchemaFor } from "../../result-schemas";
 import type { DatabaseUsageResult } from "../../types/database";
 import {
   branchFlag,
@@ -68,7 +71,7 @@ function stdoutFieldRows(result: DatabaseUsageResult): FieldRow[] {
 function usagePresentations(result: DatabaseUsageResult): Presentations {
   const rows = fieldRows(result);
   return {
-    json: () => result,
+    json: () => serializeDatabaseUsage(result),
     next: () => [],
     human: (): Block[] => [
       { kind: "summary", status: "info", text: TITLE },
@@ -79,6 +82,7 @@ function usagePresentations(result: DatabaseUsageResult): Presentations {
 }
 
 export const postgresUsageCommand = defineCommand({
+  outputSchema: outputSchemaFor("postgres usage"),
   args: {
     positionals: { database: databasePositional },
     flags: {

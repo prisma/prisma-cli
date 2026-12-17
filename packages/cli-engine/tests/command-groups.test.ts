@@ -121,11 +121,11 @@ function devCli(
 const TERMINAL = { isTty: { stdout: true } };
 
 function lastEnvelope(result: Awaited<ReturnType<TestCli["run"]>>) {
-  const last = result.json[result.json.length - 1];
-  if (last.kind !== "result") {
+  const last = result.envelope;
+  if (last === undefined) {
     throw new Error("expected a result frame");
   }
-  return last.envelope;
+  return last;
 }
 
 describe("routing", () => {

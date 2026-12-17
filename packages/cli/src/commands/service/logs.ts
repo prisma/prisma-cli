@@ -380,6 +380,7 @@ async function resolveLogsTarget(
 }
 
 export const serviceLogsCommand = defineSessionCommand({
+  maturity: "preview",
   help: {
     summary: "Read logs for a version of the service",
     description:

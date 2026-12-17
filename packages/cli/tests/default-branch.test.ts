@@ -36,7 +36,7 @@ describe("resolveDefaultBranch", () => {
 
     expect(result).toEqual({
       kind: "found",
-      branch: { id: "b_trunk", name: "trunk", kind: "production" },
+      branch: { id: "b_trunk", name: "trunk", role: "production" },
     });
   });
 
@@ -106,7 +106,7 @@ describe("resolveDefaultBranch", () => {
 
     expect(result).toEqual({
       kind: "found",
-      branch: { id: "b_main", name: "main", kind: "production" },
+      branch: { id: "b_main", name: "main", role: "production" },
     });
     expect(GET).toHaveBeenCalledTimes(2);
     expect(GET).toHaveBeenNthCalledWith(

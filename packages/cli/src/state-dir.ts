@@ -1,6 +1,9 @@
 import path from "node:path";
 import { findComputeConfigDir } from "@prisma/compute-sdk/config";
-import { findNearestPrismaDir } from "./lib/project/prisma-dir";
+import {
+  findNearestPrismaDir,
+  findNearestPrismaFile,
+} from "./lib/project/prisma-dir";
 
 export const DEFAULT_STATE_DIR_NAME = path.join(".prisma", "cli");
 
@@ -17,11 +20,11 @@ export async function resolveStateDir(inputs: StateDirInputs): Promise<string> {
     return explicitStateDir;
   }
 
-  // The nearest ancestor with a `.prisma/` directory marks the project
-  // root, so the local state cache lives there instead of fragmenting
-  // across invocation directories. Pure filesystem check; nothing is
-  // parsed or evaluated.
-  const anchor = await findNearestPrismaDir(inputs.cwd);
+  // State lives beside the link it caches, else at the nearest
+  // `.prisma/`, so it does not fragment across invocation directories.
+  const anchor =
+    (await findNearestPrismaFile(inputs.cwd, "local.json")) ??
+    (await findNearestPrismaDir(inputs.cwd));
   if (anchor) {
     return path.join(anchor, DEFAULT_STATE_DIR_NAME);
   }

@@ -78,21 +78,25 @@ export function waitsForUserDns(domain: Pick<DomainRecord, "state">): boolean {
 /**
  * States a wait stops at. A failed certificate is only retried when the
  * user asks, and a hostname whose service is deleted has to be added
- * again. In the other states where the user has to act, such as
+ * again, and so does one that no domain ownership covers. In the other states where the user has to act, such as
  * publishing DNS or deploying, the hostname goes on by itself once they
  * have, so a wait keeps going.
  */
 export function cannotBecomeActive(
   domain: Pick<DomainRecord, "state">,
 ): boolean {
-  return domain.state === "certificate_failed" || domain.state === "no_service";
+  return (
+    domain.state === "certificate_failed" ||
+    domain.state === "no_service" ||
+    domain.state === "no_domain_ownership"
+  );
 }
 
 /** What a hostname that is not serving yet waits on. Null once it serves. */
 export function domainStateGuidance(
   domain: DomainGuidanceInput,
-  /** The full `service domain retry` command for this hostname's service. */
-  retry: string,
+  /** The full `service domain wait` command for this hostname's service. */
+  wait: string,
 ): DomainStateGuidance | null {
   const records = formatRecords(domain.dnsRecords);
   const routingRecords = formatRecords(
@@ -104,11 +108,17 @@ export function domainStateGuidance(
   switch (domain.state) {
     case "active":
       return null;
+    case "no_domain_ownership":
+      return {
+        failed: false,
+        waitingOn: "No domain ownership in this workspace covers the hostname.",
+        fix: "Delete the hostname, then add it again: adding it creates the domain ownership.",
+      };
     case "not_verified":
       return {
         failed: false,
         waitingOn: "Proof in DNS that this workspace owns the domain.",
-        fix: `Publish ${records} at your DNS provider, then run ${retry}. ${apexNote}`,
+        fix: `Publish ${records} at your DNS provider, then run ${wait}. ${apexNote}`,
       };
     case "no_service":
       return {
@@ -138,8 +148,8 @@ export function domainStateGuidance(
           ? `The hostname's DNS does not point at Prisma. The platform reported: ${domain.dnsDetail}`
           : "The hostname's DNS does not point at Prisma.",
         fix: routingRecords
-          ? `Publish ${routingRecords} at your DNS provider, then run ${retry}. ${apexNote}`
-          : `Point the hostname at Prisma, then run ${retry}.`,
+          ? `Publish ${routingRecords} at your DNS provider, then run ${wait}. ${apexNote}`
+          : `Point the hostname at Prisma, then run ${wait}.`,
       };
     case "provisioning_certificate":
       return {

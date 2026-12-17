@@ -1,15 +1,17 @@
+import { readFileSync, statSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { detect } from "package-manager-detector/detect";
 import type { CliStructuredError, Result } from "./protocol";
 
 /** The package managers the engine knows how to drive. */
-export type PackageManagerId = "npm" | "pnpm" | "yarn" | "bun" | "deno";
+export type PackageManagerId = "npm" | "pnpm" | "yarn" | "bun";
 
 /**
  * ctx.packages: what a command declaring `installsPackages` may do to
- * the user's project. Both operations resolve — a manager that failed
+ * the user's project. Every operation resolves — a manager that failed
  * is a value, not a throw — except under cancellation, which throws the
  * abort reason so the run settles the way Ctrl-C settles everywhere
- * else. Neither may be called while the other is still running.
+ * else. None may be called while another is still running.
  *
  * Success carries nothing back: the command line stays with the engine,
  * which announces it, streams the manager's output under it, and puts
@@ -21,6 +23,25 @@ export interface PackageOperations {
     /** Specifiers as the user would type them, e.g. "prisma@latest". */
     readonly packages: readonly string[];
     readonly dev?: boolean;
+    /** Defaults to ctx.cwd. */
+    readonly cwd?: string;
+    /** Overrides detection, so a caller can retry with another manager. */
+    readonly manager?: PackageManagerId;
+  }): Promise<Result<void, CliStructuredError>>;
+
+  /**
+   * Installs the dependencies package.json already lists, as they are
+   * written: `npm install`, `pnpm install`, `yarn install` or
+   * `bun install`. A command that needs exact lines writes them into
+   * package.json and then calls this, because `install` hands the
+   * specifiers to the manager's `add`, which saves each with the
+   * manager's own range prefix. In a member of a workspace, the
+   * manager installs the whole workspace, as it does when a person runs
+   * the same command there. It updates the lockfile to match, also in
+   * CI and in a project that freezes it, because the caller has just
+   * changed package.json and a frozen install could only fail.
+   */
+  installDependencies(request?: {
     /** Defaults to ctx.cwd. */
     readonly cwd?: string;
     /** Overrides detection, so a caller can retry with another manager. */
@@ -80,7 +101,6 @@ const MANAGERS: ReadonlySet<string> = new Set<PackageManagerId>([
   "pnpm",
   "yarn",
   "bun",
-  "deno",
 ]);
 
 function isManager(name: string): name is PackageManagerId {
@@ -137,6 +157,7 @@ interface Spelling {
     packages: readonly string[],
     dev: boolean,
   ) => PackageManagerCommand;
+  readonly installDependencies: PackageManagerCommand;
   readonly run: (
     packageName: string,
     args: readonly string[],
@@ -182,29 +203,28 @@ function addSpelling(file: string): Spelling["install"] {
 const SPELLINGS: Readonly<Record<PackageManagerId, Spelling>> = {
   npm: {
     install: addSpelling("npm"),
+    installDependencies: spell("npm", ["install"]),
     run: (packageName, args) => spell("npx", [packageName, ...args]),
   },
   pnpm: {
     install: addSpelling("pnpm"),
+    // With CI set, pnpm refuses to change the lockfile unless told to,
+    // and this runs after the caller changed package.json.
+    installDependencies: spell("pnpm", ["install", "--no-frozen-lockfile"]),
     run: (packageName, args) => spell("pnpm", ["dlx", packageName, ...args]),
   },
   yarn: {
     install: addSpelling("yarn"),
+    // Yarn 2 and later refuse the same way, and take --no-immutable;
+    // Yarn 1 does not lock in CI and does not know that flag. See
+    // installDependenciesCommand.
+    installDependencies: spell("yarn", ["install"]),
     run: (packageName, args) => spell("yarn", ["dlx", packageName, ...args]),
   },
   bun: {
     install: addSpelling("bun"),
+    installDependencies: spell("bun", ["install"]),
     run: (packageName, args) => spell("bunx", [packageName, ...args]),
-  },
-  deno: {
-    install: (packages, dev) =>
-      spell("deno", [
-        "add",
-        ...(dev ? ["--dev"] : []),
-        ...packages.map((specifier) => `npm:${specifier}`),
-      ]),
-    run: (packageName, args) =>
-      spell("deno", ["run", "-A", `npm:${packageName}`, ...args]),
   },
 };
 
@@ -217,6 +237,104 @@ export function installCommand(
   },
 ): PackageManagerCommand {
   return SPELLINGS[manager].install(request.packages, request.dev ?? false);
+}
+
+/** Installs what package.json already lists, allowing the lockfile to
+ *  change. `yarnBerry` says the project uses Yarn 2 or later. */
+export function installDependenciesCommand(
+  manager: PackageManagerId,
+  options: { readonly yarnBerry?: boolean } = {},
+): PackageManagerCommand {
+  if (manager === "yarn" && options.yarnBerry === true) {
+    return spell("yarn", ["install", "--no-immutable"]);
+  }
+  return SPELLINGS[manager].installDependencies;
+}
+
+/**
+ * Whether the Yarn that will run is Yarn 2 or later. The Yarn that
+ * invoked this process decides first. Otherwise, walking up from `cwd`,
+ * the nearest directory with a sign decides, as Corepack picks the Yarn
+ * from the nearest `packageManager` field: in each directory, that
+ * field (or `devEngines.packageManager`), then a `.yarnrc.yml`, which
+ * only Yarn 2+ reads, then a `yarn.lock`, which Yarn 2+ writes with a
+ * `__metadata:` section. With no sign, Yarn 1: sending Yarn 1 the flag
+ * only Yarn 2+ knows would fail everywhere, while the plain form fails
+ * Yarn 2+ only in CI.
+ */
+export function usesYarnBerry(
+  cwd: string,
+  env: Readonly<Record<string, string | undefined>>,
+): boolean {
+  const invoking = env.npm_config_user_agent?.match(YARN_USER_AGENT);
+  if (invoking) {
+    return Number(invoking[1]) >= 2;
+  }
+  for (let dir = resolve(cwd); ; dir = dirname(dir)) {
+    const declared = declaredYarnMajor(join(dir, "package.json"));
+    if (declared !== undefined) {
+      return declared >= 2;
+    }
+    if (isFile(join(dir, ".yarnrc.yml"))) {
+      return true;
+    }
+    const lockfile = readIfFile(join(dir, "yarn.lock"));
+    if (lockfile !== undefined) {
+      return BERRY_LOCKFILE.test(lockfile);
+    }
+    if (dirname(dir) === dir) {
+      return false;
+    }
+  }
+}
+
+/** The Yarn major a package.json names, if it names Yarn. */
+function declaredYarnMajor(path: string): number | undefined {
+  const text = readIfFile(path);
+  if (text === undefined) {
+    return undefined;
+  }
+  let manifest: {
+    packageManager?: unknown;
+    devEngines?: { packageManager?: { name?: unknown; version?: unknown } };
+  };
+  try {
+    manifest = JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+  const field = declaredField(manifest);
+  const match = field?.match(YARN_FIELD);
+  return match ? Number(match[1]) : undefined;
+}
+
+function declaredField(manifest: {
+  packageManager?: unknown;
+  devEngines?: { packageManager?: { name?: unknown; version?: unknown } };
+}): string | undefined {
+  if (typeof manifest.packageManager === "string") {
+    return manifest.packageManager;
+  }
+  const engine = manifest.devEngines?.packageManager;
+  return engine?.name === "yarn" && typeof engine.version === "string"
+    ? `yarn@${engine.version}`
+    : undefined;
+}
+
+const YARN_FIELD = /^yarn@\D*(\d+)/;
+const YARN_USER_AGENT = /^yarn\/(\d+)\./;
+const BERRY_LOCKFILE = /^__metadata:/m;
+
+function isFile(path: string): boolean {
+  return statSync(path, { throwIfNoEntry: false })?.isFile() === true;
+}
+
+function readIfFile(path: string): string | undefined {
+  try {
+    return readFileSync(path, "utf8");
+  } catch {
+    return undefined;
+  }
 }
 
 /** Runs a package's bin once, without adding a dependency. */

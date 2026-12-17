@@ -745,8 +745,8 @@ function toProjectSummary(
     id: project.id,
     name: project.name,
     ...(project.url ? { url: project.url } : {}),
-    ...(project.defaultRegion != null
-      ? { defaultRegion: project.defaultRegion }
-      : {}),
+    ...(project.defaultRegion === undefined
+      ? {}
+      : { defaultRegion: project.defaultRegion }),
   };
 }

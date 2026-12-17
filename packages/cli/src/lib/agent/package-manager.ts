@@ -168,6 +168,25 @@ function installCommandForPackageManager(
   }
 }
 
+/** How the project's package manager runs a bin the project already
+ *  installed. None of these downloads a package that is not installed,
+ *  and none runs a package.json script of the same name in its place,
+ *  as `yarn run` and `bun run` would. */
+export function installedBinRunner(
+  packageManager: AgentPackageManager,
+): string {
+  switch (packageManager) {
+    case "bun":
+      return "bunx --no-install";
+    case "pnpm":
+      return "pnpm exec";
+    case "yarn":
+      return "yarn exec";
+    case "npm":
+      return "npx --no-install";
+  }
+}
+
 function packageRunnerForPackageManager(
   packageManager: AgentPackageManager,
 ): string[] {

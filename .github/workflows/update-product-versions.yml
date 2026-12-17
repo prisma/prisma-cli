@@ -117,7 +117,7 @@ jobs:
           git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$BRANCH"
           PR_URL=$(gh pr create \
             --title "$TITLE" \
-            --body "Opened automatically by update-product-versions.yml, following the products' release dist-tags ($SUMMARY). Merging releases \`prisma@$VERSION\` under \`latest\`; the checks on this pull request are what stand between a product release and that CLI release." \
+            --body "Opened automatically by update-product-versions.yml, following the products' release dist-tags ($SUMMARY). Merging publishes \`prisma@$VERSION\` under \`next\`, and \`latest\` moves when a maintainer runs promote.yml; the checks on this pull request are what stand between a product release and that CLI release." \
             --base main --head "$BRANCH")
           gh pr merge --auto --squash "$PR_URL"
           echo "Opened $PR_URL with auto-merge armed."
