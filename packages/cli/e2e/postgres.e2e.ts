@@ -245,6 +245,38 @@ describeCommand("postgres backup list", () => {
   });
 });
 
+describeCommand("postgres pitr show", () => {
+  it("reports the database's point-in-time recovery window", async () => {
+    const run = await scratch.run([
+      "postgres",
+      "pitr",
+      "show",
+      requireDatabase(),
+    ]);
+    const shown = run.envelope.result as {
+      readonly project: { readonly id: string };
+      readonly database: { readonly id: string };
+      readonly pointInTimeRecovery: {
+        readonly availableOnPlan?: boolean;
+        readonly window?: { readonly oldest: string; readonly newest: string };
+      };
+    };
+
+    expect(shown.project.id).toBe(scratch.project().id);
+    expect(shown.database.id).toBe(requireDatabase());
+    // Point-in-time recovery is on every plan. A minutes-old database has
+    // no completed backup yet, so its window may not be open; when it is,
+    // both ends are times and the oldest comes first. A time that does not
+    // parse is NaN, which fails the comparison.
+    expect(shown.pointInTimeRecovery.availableOnPlan).toBe(true);
+    const window = shown.pointInTimeRecovery.window;
+    expect(
+      window === undefined ||
+        Date.parse(window.newest) >= Date.parse(window.oldest),
+    ).toBe(true);
+  });
+});
+
 describeCommand("postgres connection create", () => {
   it("mints a connection string", async () => {
     const name = scratchName("conn");
