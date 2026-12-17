@@ -8,7 +8,7 @@ import {
   positional,
 } from "@prisma/cli-engine";
 import { CliStructuredError, ok } from "@prisma/cli-engine/protocol";
-import { formatScopeFlag } from "../../controllers/app-env";
+import { listScopeCommand } from "../../controllers/app-env";
 import {
   apiCallError,
   findVariableByNaturalKey,
@@ -21,6 +21,7 @@ import type { EnvRmResult } from "../../types/app-env";
 import { projectRef } from "../../types/project";
 import {
   branchFlag,
+  envDeprecationDiagnostic,
   projectFlag,
   requireEnvScope,
   resolveEnvTarget,
@@ -39,7 +40,7 @@ function deletePresentations(result: EnvRmResult): Presentations {
       {
         kind: "fields",
         rows: [
-          { label: "project", value: result.project.id },
+          { label: "project", value: result.project.name },
           { label: "scope", value: scopeLabel(result.variable.scope) },
           { label: "key", value: result.variable.key },
         ],
@@ -102,9 +103,15 @@ export const projectEnvDeleteCommand = defineCommand({
           why: "No variable with this key exists in the targeted scope, so there is nothing to delete.",
           nextActions: [
             userChoice(
-              "Run prisma project env list with the same scope to see the available variables.",
+              "List the variables in the same scope with the command below.",
             ),
-            runCommand(`prisma project env list ${formatScopeFlag(scope)}`),
+            runCommand(
+              listScopeCommand(
+                scope,
+                resolved.variableGroup,
+                args.flags.project,
+              ),
+            ),
           ],
         },
       );
@@ -130,6 +137,21 @@ export const projectEnvDeleteCommand = defineCommand({
       project: projectRef(verboseContext.project),
       variable: { id: existing.id, key, scope: resolved.descriptor },
     };
-    return ok(ctx.present({ data: result }, deletePresentations(result)));
+    return ok(
+      ctx.present(
+        {
+          data: result,
+          diagnostics: [
+            envDeprecationDiagnostic(
+              "delete",
+              scope,
+              args.flags.project,
+              resolved.variableGroup,
+            ),
+          ],
+        },
+        deletePresentations(result),
+      ),
+    );
   },
 });

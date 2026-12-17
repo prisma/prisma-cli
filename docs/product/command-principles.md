@@ -205,6 +205,18 @@ The platform looks DNS up when a hostname is added or checked, not on a timer. S
 
 A hostname on a service is one thing to the CLI, although the API accepts the same hostname on a service more than once. So `add` first looks for the hostname and shows the existing entry; `show`, `retry` and `wait` follow the entry that holds the hostname, which is the one that serves it or will; and `delete` removes every entry the service lists for it. Adding a hostname also creates the workspace's domain ownership for it, which no CLI command shows or removes.
 
+## Variables
+
+`prisma project variable` manages branch variables. A branch variable is stored in a variable group, and every branch that receives the group gets it.
+
+1. Every project has two built-in groups, `production` and `preview`. A custom group has one rule on a branch's git name: `--equals <branch-name>` matches that one branch, and `--starts-with <prefix>` matches every branch whose name starts with the prefix. Two custom groups cannot have the same rule. A rule's value uses letters, digits, `.`, `_`, `-` and `/`, does not contain `..`, and is at most 255 characters long. The CLI checks it before it calls the platform, which applies the same rule.
+2. The platform decides which group a branch receives. The production branch receives `production`. A preview branch receives the custom group whose `equals` rule matches its name. If none matches, it receives the custom group with the longest matching `starts-with` prefix. If none matches, it receives `preview`. Groups do not inherit from each other.
+3. Every write names its group with `--group <name>`. No write picks a group by default, so a value cannot reach production by accident, and no write targets a single branch.
+4. `add` and `update` check every key before they write anything: `add` refuses a key that already exists in the group, and `update` refuses a key that does not. `--file` reads the file as dotenv reads it, and refuses a key set twice. It writes the keys one at a time, in file order, and stops at the first failure or cancellation. A failed write keeps its own error code. Either way, a warning names the keys already written and, after a cancellation or a write that got no answer, the key that was being written, which may have been written too.
+5. `add`, `update` and `delete` read the group first and then address it by its id, so `--group` also takes a group's `vgrp_` id, and the result names the group by its `id` and `name`. `delete` then reads the key and asks for consent: the key is the token, so a run that is not interactive passes `--confirm <KEY>`. `--yes` does not count. `group delete` works the same way with the group's name, and deletes the group it read by its id.
+6. Values are write-only: `list` shows keys, never values. `list --branch <git-name>` shows the group that branch receives and where each key comes from, and `--service` adds that service's service variables.
+7. `prisma project env` still manages the older scopes and branch overrides. Every successful `project env` run warns that it will soon be deprecated, and names the command that replaces it. A branch that receives a custom group does not receive the preview variables, so `project env list --branch` refuses it and names `prisma project variable list --branch`, and `project env add --branch` does not warn that a key is missing from preview.
+
 ## Shared Flag Conventions
 
 Shared CLI flag rules:

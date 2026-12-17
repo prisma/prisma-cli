@@ -28,6 +28,7 @@ import { projectRef } from "../../types/project";
 import { operationContext } from "./context";
 import {
   branchFlag,
+  envDeprecationDiagnostic,
   fileFlag,
   fileWritePresentations,
   previewDefaultDiagnostics,
@@ -50,7 +51,7 @@ function singlePresentations(result: EnvSingleWriteResult): Presentations {
       {
         kind: "fields",
         rows: variableFieldRows(
-          result.project.id,
+          result.project.name,
           result.scope,
           result.variable,
         ),
@@ -88,7 +89,7 @@ export const projectEnvAddCommand = defineCommand({
       "project env add --file .env --role preview",
       "project env add DATABASE_URL=postgresql://branch --branch feature/foo",
       "project env add --file .env.local --branch feature/foo",
-      "API_URL=https://api.example prisma project env add API_URL --project proj_123 --role preview",
+      "IFS= read -rs API_URL && export API_URL && {bin} project env add API_URL --project proj_123 --role preview",
     ],
   },
   needs: { credentials: true },
@@ -121,6 +122,7 @@ export const projectEnvAddCommand = defineCommand({
         input.filePath,
         input.assignments,
         verboseContext,
+        args.flags.project,
       );
       const result: EnvAddResult = {
         project: projectRef(verboseContext.project),
@@ -134,7 +136,15 @@ export const projectEnvAddCommand = defineCommand({
         ctx.present(
           {
             data: result,
-            diagnostics: previewDefaultDiagnostics(written.warnings),
+            diagnostics: [
+              ...previewDefaultDiagnostics(written.warnings),
+              envDeprecationDiagnostic(
+                "add",
+                scope,
+                args.flags.project,
+                resolved.variableGroup,
+              ),
+            ],
           },
           fileWritePresentations(
             {
@@ -177,6 +187,7 @@ export const projectEnvAddCommand = defineCommand({
 
     const warnings =
       scope.kind === "branch" &&
+      resolved.variableGroup?.class !== "custom" &&
       !(await findVariableByNaturalKey(
         ctx.api,
         projectId,
@@ -223,7 +234,15 @@ export const projectEnvAddCommand = defineCommand({
       ctx.present(
         {
           data: result,
-          diagnostics: previewDefaultDiagnostics(warnings),
+          diagnostics: [
+            ...previewDefaultDiagnostics(warnings),
+            envDeprecationDiagnostic(
+              "add",
+              scope,
+              args.flags.project,
+              resolved.variableGroup,
+            ),
+          ],
         },
         singlePresentations(result),
       ),

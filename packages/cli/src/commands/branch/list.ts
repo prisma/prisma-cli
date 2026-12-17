@@ -30,9 +30,7 @@ function listPresentations(result: BranchListResult): Presentations {
   const rows = result.branches.map((branch) => [
     branch.name,
     branch.role,
-    // The env-map column repeats the role: a branch reads the variables
-    // of its role.
-    branch.role,
+    branch.variableGroup?.name ?? branch.role,
   ]);
   return {
     json: (): BranchListJson => ({
@@ -60,7 +58,7 @@ function listPresentations(result: BranchListResult): Presentations {
         : [
             {
               kind: "table" as const,
-              columns: ["Name", "Role", "Env map"],
+              columns: ["Name", "Role", "Variable group"],
               rows,
             },
           ]),

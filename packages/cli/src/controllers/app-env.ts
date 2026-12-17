@@ -2,6 +2,7 @@
 
 import { CliStructuredError } from "@prisma/cli-engine/protocol";
 import type { ManagementApiClient } from "@prisma/management-api-sdk";
+import { formatCommandArgument, projectArgument } from "../command-arguments";
 import {
   type EnvScope,
   type EnvVarRole,
@@ -31,6 +32,7 @@ type ResolvedListScope =
       target: EnvListTarget;
       apiTarget: { class: EnvVarRole; branchId: string | null };
       addScope: EnvScope;
+      variableGroup?: { name: string; class: string };
     }
   | {
       kind: "overview";
@@ -52,6 +54,7 @@ interface RawBranchRecord {
   gitName: string;
   role: EnvVarRole;
   isDefault: boolean;
+  variableGroup?: { id: string; name: string; class: string };
 }
 
 export function resolveEnvWriteSource(
@@ -175,6 +178,14 @@ export async function resolveScopeToApi(
       branchId: branch.id,
     },
     apiTarget: { class: "preview", branchId: branch.id },
+    ...(branch.variableGroup === undefined
+      ? {}
+      : {
+          variableGroup: {
+            name: branch.variableGroup.name,
+            class: branch.variableGroup.class,
+          },
+        }),
   };
 }
 
@@ -197,6 +208,9 @@ export async function resolveListScopeToApi(
       target: targetFromExplicitScope(resolved.descriptor),
       apiTarget: resolved.apiTarget,
       addScope: resolved.scope,
+      ...(resolved.variableGroup === undefined
+        ? {}
+        : { variableGroup: resolved.variableGroup }),
     };
   }
 
@@ -241,6 +255,19 @@ export function formatScopeFlag(scope: EnvScope): string {
     return `--role ${scope.role}`;
   }
   return `--branch ${scope.branchName}`;
+}
+
+/** The command that lists a scope's variables. `prisma project env list`
+ *  refuses a branch that receives a custom group, so such a branch gets
+ *  `prisma project variable list --branch` instead. */
+export function listScopeCommand(
+  scope: EnvScope,
+  variableGroup: { readonly class: string } | undefined,
+  project?: string,
+): string {
+  return scope.kind === "branch" && variableGroup?.class === "custom"
+    ? `prisma project variable list --branch ${formatCommandArgument(scope.branchName)}${projectArgument(project)}`
+    : `prisma project env list ${formatScopeFlag(scope)}${projectArgument(project)}`;
 }
 
 async function listBranchesByName(

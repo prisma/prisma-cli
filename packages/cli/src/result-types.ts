@@ -14,6 +14,14 @@ export type { BuildListJson } from "./commands/build/list";
 export type { BuildLogsJson } from "./commands/build/logs";
 export type { FeedbackJson } from "./commands/feedback";
 export type { InitJson } from "./commands/init";
+export type { VariableDeleteJson } from "./commands/project/variable/delete";
+export type { VariableGroupDeleteJson } from "./commands/project/variable/group-delete";
+export type { VariableGroupListJson } from "./commands/project/variable/group-list";
+export type { VariableListJson } from "./commands/project/variable/list";
+export type {
+  VariableGroupJson,
+  VariableWriteJson,
+} from "./commands/project/variable/shared";
 export type {
   DomainAddJson,
   DomainDeleteJson,

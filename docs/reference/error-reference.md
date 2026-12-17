@@ -31,6 +31,7 @@ Namespaces:
 | `SERVICE` | Deployed service management (`prisma service`) |
 | `SKILLS` | Agent-skill delivery (`prisma skills`) |
 | `STUDIO` | Browsing a database with Prisma Studio (`prisma studio`) |
+| `VARIABLE` | Variables and variable groups (`prisma project variable`) |
 
 ## ADDRESS
 
@@ -84,7 +85,7 @@ The `PRISMA_SERVICE_TOKEN` environment variable is set but blank; a blank token 
 
 ### AUTH.SERVICE_TOKEN_REJECTED
 
-The management API rejected (401) the service token supplied through `PRISMA_SERVICE_TOKEN`; such a token carries no refresh token and can never be renewed, and nothing stored is cleared. Built only through the shared `credentialRejectedError` dispatcher in the engine's API request path — the one place wording differs by credential origin (a stored session with the same failure gets `CLI.CREDENTIALS_REQUIRED` instead). `prisma auth whoami` fails with this code too rather than reporting the rejected token as signed in. The suggested action is to replace the variable with a valid service token or unset it to fall back to stored sessions. Meta: none.
+The management API rejected (401) the service token supplied through `PRISMA_SERVICE_TOKEN`; such a token carries no refresh token and can never be renewed, and nothing stored is cleared. Built only through the shared `credentialRejectedError` dispatcher in the engine's API request path — the one place wording differs by credential origin (a stored session with the same failure gets `CLI.CREDENTIALS_REQUIRED` instead). `prisma auth whoami` fails with this code too rather than reporting the rejected token as signed in. The resource and service commands ask the API about a token whose claims name no workspace, so a token the API rejects gets this code there too. The suggested action is to replace the variable with a valid service token or unset it to fall back to stored sessions. Meta: none.
 
 ### AUTH.SESSIONS_UNSUPPORTED
 
@@ -92,7 +93,7 @@ A session mutation (`createSession`, `selectSession`, `endSession`, `endAllSessi
 
 ### AUTH.USAGE_ERROR
 
-A command that needs an active workspace found an authenticated credential that names no workspace — raised by the resource commands' `resolveActiveWorkspace` and the service commands' `requireWorkspace`, which read the engine's pinned credential; an environment token whose claims carry no workspace id is the usual cause. The suggested fix is to run `prisma auth login` and choose a workspace. Meta: none.
+A command that needs an active workspace found an authenticated credential that names no workspace. For a stored session, the resource commands' `resolveActiveWorkspace` raises it, and the suggested fix is to run `prisma auth login` and choose a workspace. For a token in `PRISMA_SERVICE_TOKEN` whose claims name no workspace, the resource and service commands first ask the API about the token, and a token the API rejects fails with `AUTH.SERVICE_TOKEN_REJECTED`. A token the API accepts gets this code, and the suggested fix is to set `PRISMA_SERVICE_TOKEN` to a service token for the workspace, or unset it. Signing in cannot help while the variable is set, because it overrides stored sessions. Meta: none.
 
 ### AUTH.WORKSPACE_AMBIGUOUS
 
@@ -586,6 +587,8 @@ The platform rejected creating a project — raised by `prisma project create` a
 
 The Management API answered `prisma project delete` with HTTP 400, which typically means the project still has active deployments; the fix is to delete the project's services first (`prisma service delete --service <name>`) and retry. The API's own message replaces the default `why` when present. Meta: none.
 
+The `PROJECT.ENV_*` codes below come from the `prisma project env` commands. `prisma project variable` raises `VARIABLE.*` codes instead.
+
 ### PROJECT.ENV_API_ERROR
 
 A Management API call made by the `prisma project env` commands (reading, writing, or deleting variables, or resolving and creating branches for a scope) failed. The summary names the call that failed, for example "Failed to add STRIPE_KEY". An HTTP 401 or 403 raises this code too, with a `why` saying the API rejected the request as unauthorized and a `prisma auth login` next action. Meta: `status`, `apiCode` (the API's own error code, when the response supplied one).
@@ -593,6 +596,10 @@ A Management API call made by the `prisma project env` commands (reading, writin
 ### PROJECT.ENV_BRANCH_CREATE_REQUIRES_DEFAULT_BRANCH
 
 `prisma project env add --branch <git-name>` will create a missing preview branch, but the project has no default branch yet, and creating the first branch would make it the default while branch env overrides are preview-only. The fix is to create or deploy the default branch first, for example via `prisma git connect`. Meta: none.
+
+### PROJECT.ENV_BRANCH_IN_CUSTOM_GROUP
+
+`prisma project env list --branch <git-name>` named a preview branch that receives a custom variable group instead of `preview`. `prisma project env` lists the preview variables and the branch's overrides, which is not what that branch receives, so the command fails instead of listing them. The next action is `prisma project variable list --branch <git-name>`, which shows the branch's group and where each key comes from. Meta: none.
 
 ### PROJECT.ENV_BRANCH_NOT_FOUND
 
@@ -606,9 +613,17 @@ A `prisma project env` command's `--branch` flag resolved to the project's produ
 
 `prisma project env add --file` or `update --file` failed while writing one of the file's keys, after zero or more earlier keys were already written. The `why` names the keys written before the failure and the underlying cause, and the next actions include a retry command scoped to a file of the remaining keys. Meta: `file`, `failedKey`, `writtenKeys`.
 
+### PROJECT.ENV_OVERRIDE_SOON_DEPRECATED
+
+Not an error: a warn diagnostic on a successful `prisma project env add`, `update` or `delete` that names a branch scope (`--branch <git-name>`), so it changes a branch override. Branch overrides and `prisma project env` will soon be deprecated. The `why` describes the two replacements: a branch variable, stored in a variable group, and a service variable, stored on one service. The next actions are `user-choice` actions, because the commands they name need a group name and a value only the user has: create a variable group for the branch with `prisma project variable group create <group-name> --equals <git-name>`, add a branch variable to it, and, for a value that only one service reads, set a service variable on the service's Variables page in Console. The first action lists the keys the branch receives now with `prisma project variable list --branch <git-name>` before it creates the group, because the branch then receives only the new group's variables, and values are never shown. A new group is offered only for a branch that receives a built-in group and has a name a group rule can hold. A branch that receives a custom group, such as one whose `--equals` rule names it, is pointed to that group instead: the actions list the group's keys with `prisma project variable list --group <group-name>`, add a key it does not have with `prisma project variable add`, and change a key it has with `prisma project variable update`, which changes the value for every branch that receives the group. For a name a rule cannot hold, the actions name the group the branch receives, with the same choice between `add` and `update`. Every value in the suggested commands is quoted for the shell, and `--project` is repeated when the run had it. The command still runs as before. Meta: none.
+
 ### PROJECT.ENV_PREVIEW_DEFAULT_MISSING
 
-Not an error: a warn diagnostic emitted on a successful `prisma project env add` to a branch scope (single key or `--file`) for each key that has no preview-level default, meaning the variable will exist only on that branch. Meta: none.
+Not an error: a warn diagnostic emitted on a successful `prisma project env add` to a branch scope (single key or `--file`) for each key that has no preview-level default, meaning the variable will exist only on that branch. A branch that receives a custom variable group does not receive the preview variables, so it gets no such warning. Meta: none.
+
+### PROJECT.ENV_SOON_DEPRECATED
+
+Not an error: a warn diagnostic on every successful `prisma project env` command, except an `add`, `update` or `delete` with `--branch`, which carries `PROJECT.ENV_OVERRIDE_SOON_DEPRECATED` instead. `prisma project env` will soon be deprecated. The summary names the `prisma project variable` command that replaces this one, with the same scope: `--role <role>` becomes `--group <role>`, and `list --branch <git-name>` keeps `--branch`. The next action is that command's `--help`. The command still runs as before. Meta: none.
 
 ### PROJECT.ENV_VARIABLE_ALREADY_EXISTS
 
@@ -774,7 +789,7 @@ The requested service version does not exist or is not available — raised when
 
 ### SERVICE.WORKSPACE_REQUIRED
 
-A service command ran without a credential that names a workspace — either no authenticated session, or an environment token whose claims carry no workspace, which cannot scope these commands and is treated the same as having no credential. The fix is `auth login`. Meta: none.
+A service command found no credential that names a workspace. The fix is `auth login`. A token in `PRISMA_SERVICE_TOKEN` whose claims name no workspace gets `AUTH.SERVICE_TOKEN_REJECTED` or `AUTH.USAGE_ERROR` instead, because signing in cannot replace it. Meta: none.
 
 ## SKILLS
 
@@ -825,3 +840,97 @@ Studio's local web server could not start listening for a reason other than a ta
 ### STUDIO.UNSUPPORTED_DATABASE
 
 The connection string is not one Studio opens: PostgreSQL (`postgres://` or `postgresql://`, Prisma Postgres included), MySQL (`mysql://`) or SQLite (`file:`). Meta: `scheme`, when the string is a URL at all; a string that is not a URL is not echoed, since it can hold a password.
+
+## VARIABLE
+
+### VARIABLE.ALREADY_EXISTS
+
+`prisma project variable add` named a key that already exists in the target group. With `--file`, every key in the file is checked before anything is written, and the error lists all keys that already exist. Nothing is written. The fix is `prisma project variable update` for those keys. Meta: `keys`.
+
+### VARIABLE.API_ERROR
+
+A Management API call made by the `prisma project variable` commands (listing groups, reading, writing, or deleting variables, listing a branch's services for `list --service`, or reading what a branch receives) failed. The summary names the call that failed, for example "Failed to add STRIPE_KEY". Meta: `status`, `apiCode` (the API's own error code, when the response supplied one).
+
+### VARIABLE.AUTH_ERROR
+
+A Management API call returned HTTP 401. The request was rejected as unauthorized. The fix is `prisma auth login` to refresh the session token. Meta: `status`.
+
+### VARIABLE.BRANCH_NOT_FOUND
+
+`prisma project variable list --branch <git-name>` named a branch that the project does not have. The `why` says that no branch with that git name was found. The fix is to check the name with `prisma branch list`. Meta: none.
+
+### VARIABLE.BUILTIN_GROUP_DELETE
+
+`prisma project variable group delete` named `production` or `preview`. Every project has these two groups and they cannot be deleted. The fix is to delete a custom group instead; `prisma project variable group list` shows them. Meta: none.
+
+### VARIABLE.BUILTIN_GROUP_UPDATE
+
+`prisma project variable group update` named `production` or `preview`. These groups cannot be renamed or given a rule. The fix is to create a custom group with `prisma project variable group create`. Meta: none.
+
+### VARIABLE.CONFLICTING_FLAGS
+
+Two inputs that cannot be combined were given together: `--branch` and `--group` in `prisma project variable list`, `--equals` and `--starts-with` in `group create` or `group update`, or `KEY=VALUE` and `--file` in `add` or `update`. Each pair gives two answers to one question, so pass one. Nothing is called or written. Meta: none.
+
+### VARIABLE.FILE_APPLY_FAILED
+
+A write in `prisma project variable add --file` or `update --file` failed with an error that has no code of its own, such as a network failure. Keys are written one at a time in file order, and the import stops at the first failure. The `why` is the cause, and a `VARIABLE.FILE_IMPORT_STOPPED` warning beside the error names the keys already written. The CLI cannot tell whether that write finished, so the warning also names the failed key as one that may have been written. A write that fails with a code of its own, such as `VARIABLE.API_ERROR` or `CLI.CREDENTIALS_REQUIRED`, keeps that code and its next actions, and carries the same warning. Meta: `file`, `failedKey`.
+
+### VARIABLE.FILE_IMPORT_STOPPED
+
+Not an error: a warn diagnostic on a `prisma project variable add --file` or `update --file` that stopped before it wrote every key, because a write failed or the command was cancelled. It is reported beside the failure's own error, or beside `CLI.ABORTED` after a cancellation, so it is in the `--json` envelope too. The summary names the keys already written. After a cancellation, a write whose request got no answer, or a write a gateway answered with 502 or 504, it also names the key that was being written, which may have been written too. A cancellation stops the import at once, even while a write has not answered. The fix depends on the command. After `add`, remove the keys the group now has from the file, fix the cause of a failure, and run the command again. After `update`, run the command again with the same file: every key in it already existed, and writing a key again sets the same value. Meta: `file`, `writtenKeys`, and `failedKey` (the key whose write failed with an error of its own) or `unconfirmedKey` (the key that was being written when the command was cancelled, or whose request got no answer or a gateway's 502 or 504).
+
+### VARIABLE.FORBIDDEN
+
+A Management API call returned HTTP 403. The API rejected the request as forbidden — the token does not have permission for this action. The `why` carries the API's message when present. Meta: `status`.
+
+### VARIABLE.GROUP_ALREADY_EXISTS
+
+`prisma project variable group create` or `update --name` named a group whose name is already taken in the project. The API answers 409 with the code `name-taken`. Any other 409 except `quota-exceeded` and `rule-taken` maps here too, which includes a rule clash from an API that does not say which part clashed. The `why` is the API's message when it has one. The fix is to choose a different name or rule, or delete the conflicting group first. Meta: none.
+
+### VARIABLE.GROUP_INVALID_NAME
+
+`prisma project variable group create` or `update --name` supplied a name that is not allowed. A group name uses lowercase letters and digits only, with a single `-` between segments, is at most 64 characters long, and is not `production` or `preview`. Examples: `staging`, `feat-eu`, `preview-v2`. Meta: none.
+
+### VARIABLE.GROUP_LIMIT
+
+`prisma project variable group create` would exceed the per-project limit of custom groups. Delete an unused group with `prisma project variable group delete` before creating a new one. Meta: none.
+
+### VARIABLE.GROUP_NOT_FOUND
+
+A `prisma project variable` command named a group that does not exist in the project. The fix is to run `prisma project variable group list`, with the command's `--project` when it had one, and use one of the listed names. Meta: none.
+
+### VARIABLE.GROUP_NOTHING_TO_UPDATE
+
+`prisma project variable group update` was run without `--name`, `--equals`, or `--starts-with`, so there was nothing to change. Meta: none.
+
+### VARIABLE.GROUP_RULE_CONFLICT
+
+`prisma project variable group create` or `update` gave a rule that another group in the project already has. The API answers 409 with the code `rule-taken`, and the `why` is its message, which names the group that has the rule. The fix is to choose another rule, or change the other group's rule first. Passing both `--equals` and `--starts-with` is `VARIABLE.CONFLICTING_FLAGS`. Meta: none.
+
+### VARIABLE.GROUP_RULE_INVALID
+
+`prisma project variable group create` or `update` gave `--equals` or `--starts-with` a value that is not allowed. A rule's value uses letters, digits, and `.`, `_`, `-` and `/` only, does not contain `..`, and is at most 255 characters long. The CLI checks it before it calls the API, which applies the same rule. Meta: none.
+
+### VARIABLE.GROUP_RULE_MISSING
+
+`prisma project variable group create` was run without `--equals` or `--starts-with`. A custom group needs a rule that says which branches receive it. Meta: none.
+
+### VARIABLE.GROUPS_NOT_ENABLED
+
+A `prisma project variable` or `group` command reached an API endpoint that requires variable groups, but variable groups are not enabled for this workspace. The `why` carries the API's message. Next actions carry the early-access contact hint from the API. Meta: none.
+
+### VARIABLE.MISSING_GROUP
+
+A `prisma project variable` write was run without `--group`. Writes never pick a group by default, so a value cannot reach production by accident. Meta: none.
+
+### VARIABLE.NOT_FOUND
+
+`prisma project variable update` or `delete` named a key that does not exist in the target group. With `update --file`, every key in the file is checked before anything is written, and the error lists all missing keys. Nothing is written. The fix for update is `prisma project variable add`; for delete, list the group's keys with `prisma project variable list --group <name>`. Meta: `keys` (update only).
+
+### VARIABLE.SERVICE_NOT_FOUND
+
+`prisma project variable list --branch <name> --service <name>` named a service that does not exist on the branch. The fix is to pass the service's id instead of its name, or check with `prisma service list`. Meta: none.
+
+### VARIABLE.USAGE_ERROR
+
+`prisma project variable add`, `update`, `delete` or `list` got input it cannot use. For `add`, `update` and `delete`: no `KEY=VALUE` and no `--file`, a key that is not valid (keys contain only uppercase letters, digits, and underscores, do not start with a digit, and are at most 256 characters long), an empty value, a value that exceeds 8,192 bytes (UTF-8), a key given alone that is not set in the shell, or a dotenv file that cannot be read, has no assignments, sets a key twice, sets an empty value, or sets a value that exceeds 8,192 bytes. A file is read as dotenv reads it, so a `KEY: value` line is an assignment too, and a key set twice is refused rather than given its last value. For `list`: `--service` without `--branch`, or a `--service` name that matches more than one service on the branch, which the service's id avoids. The `why` says which. Nothing is written. Meta: none.

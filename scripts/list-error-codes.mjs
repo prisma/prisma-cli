@@ -41,6 +41,7 @@ const NAMESPACES = [
   "SERVICE",
   "SKILLS",
   "STUDIO",
+  "VARIABLE",
 ];
 
 const CODE_RE = new RegExp(

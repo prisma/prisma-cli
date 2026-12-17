@@ -25,7 +25,7 @@ export interface BuildSummary {
   readonly id: string;
   readonly state: (typeof BUILD_STATES)[number];
   /** `ci` is a GitHub Actions run, the only source 'build logs' reads. */
-  readonly source: "webhook" | "setup" | "manual" | "ci" | "cli";
+  readonly source: "webhook" | "setup" | "manual" | "ci" | "cli" | "vercel";
   readonly branchName: string;
   readonly commitSha: string;
   readonly createdAt: string;
@@ -40,7 +40,8 @@ export interface BuildOutput {
   readonly state: string;
   /** What started the build: the Management API's `source`. Known
    *  values: webhook, setup, manual, ci (a GitHub Actions run, the only
-   *  kind 'build logs' reads), cli. The Management API owns the set. */
+   *  kind 'build logs' reads), cli, vercel. The Management API owns the
+   *  set. */
   readonly trigger: string;
   readonly branch: { readonly name: string };
   readonly commitSha: string;

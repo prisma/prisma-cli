@@ -8,6 +8,9 @@ import type { EnvScopeDescriptor, EnvVariableMetadata } from "../types/app-env";
 export interface ResolvedEnvApiScope {
   descriptor: EnvScopeDescriptor;
   apiTarget: { class: EnvVarRole; branchId: string | null };
+  /** For a branch scope, the variable group the branch receives. A branch
+   *  in a custom group does not receive the preview variables. */
+  variableGroup?: { name: string; class: string };
 }
 
 export interface RawEnvironmentVariable {

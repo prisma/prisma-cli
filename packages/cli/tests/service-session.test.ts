@@ -275,13 +275,15 @@ describe("prisma service — the workspace comes from the engine session", () =>
     });
   });
 
-  it("refuses a service token whose claims name no workspace", async () => {
+  it("refuses a service token whose claims name no workspace, and says to replace or unset it", async () => {
     expect(credentialWorkspaceId(UNSCOPED_SERVICE_TOKEN)).toBeUndefined();
 
     const harness = await makeServiceCli({
       authenticated: false,
       environmentToken: UNSCOPED_SERVICE_TOKEN,
-      routes: workspaceRoutes(),
+      routes: workspaceRoutes({
+        "GET /v1/me": () => ({ data: { data: {} } }),
+      }),
     });
 
     const result = await harness.cli.run(
@@ -294,6 +296,13 @@ describe("prisma service — the workspace comes from the engine session", () =>
     if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.error.code).toBe("SERVICE.WORKSPACE_REQUIRED");
+    expect(frame.error.code).toBe("AUTH.USAGE_ERROR");
+    expect(frame.error.nextActions).toEqual([
+      {
+        kind: "user-choice",
+        label:
+          "Set PRISMA_SERVICE_TOKEN to a service token for your workspace, or unset it to use your stored sessions.",
+      },
+    ]);
   });
 });
