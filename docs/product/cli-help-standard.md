@@ -28,7 +28,7 @@ Definitions of each surface: a group's *brief* is the one-line text on its paren
 
 ## Maturity
 
-A command or a flag below general availability (GA) declares its level with `maturity`: `"ea"`, `"preview"` or `"rc"`. Without it, the level is GA. The levels are the ones the Prisma versioning and support policy (`https://www.prisma.io/docs/versioning-and-support`) defines, and a command's or flag's level can be no higher than its package's. Help states every level below GA, in the same words everywhere, and says nothing for GA. It always names the level as a maturity level, because a bare "Preview" reads like something else in this CLI, such as a preview branch or a preview deployment. The line on a command's card names the level, says what it promises in the policy's terms, and links the policy:
+A command or a flag below general availability (GA) declares its level with `maturity`: `"ea"`, `"preview"` or `"rc"`. Without it, the level is GA. The levels are the ones the Prisma versioning and support policy (`https://www.prisma.io/docs/versioning-and-support`) defines, and a command's or flag's level can be no higher than its package's. Help states every level below GA, in the same words everywhere, and says nothing for GA. It always names the level as a maturity level, because a bare "Preview" reads like something else in this CLI, such as a preview branch. The line on a command's card names the level, says what it promises in the policy's terms, and links the policy:
 
 | Level | Help says | Line on the command's card |
 | --- | --- | --- |
