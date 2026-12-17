@@ -16,6 +16,7 @@ import { postgresListCommand } from "../src/commands/postgres/list";
 import {
   parseTargetTime,
   postgresPitrRestoreCommand,
+  TargetTimeInvalidError,
 } from "../src/commands/postgres/pitr-restore";
 import { postgresPitrShowCommand } from "../src/commands/postgres/pitr-show";
 import { postgresShowCommand } from "../src/commands/postgres/show";
@@ -3539,9 +3540,26 @@ describe("prisma postgres pitr restore", () => {
     expect(createBody(calls)).not.toHaveProperty("branchId");
   });
 
+  it("names the Branch the API gave when the source has no Branch id", async () => {
+    const calls: Call[] = [];
+    const result = await makeCli(
+      postgresClient({
+        calls,
+        databases: [{ ...SOURCE, branchId: null, branchGitName: "pr-42" }],
+        routes: {
+          "POST /v1/databases": () => ({ data: { data: CREATED_DATABASE } }),
+        },
+      }),
+    ).run(restoreArgv, { cwd: await pinnedCwd(), isTty: { stdout: true } });
+
+    expect(result.exitCode).toBe(0);
+    expect(createBody(calls)).toMatchObject({ branchGitName: "pr-42" });
+    expect(createBody(calls)).not.toHaveProperty("branchId");
+  });
+
   // The API puts a database created with no Branch on the project's
   // default Branch, which serves production.
-  it("refuses a source on no Branch before creating anything", async () => {
+  it("refuses a source whose Branch is unknown before creating anything", async () => {
     const calls: Call[] = [];
     const result = await makeCli(
       postgresClient({
@@ -3556,7 +3574,10 @@ describe("prisma postgres pitr restore", () => {
     expect(result.exitCode).not.toBe(0);
     expect(result.envelope).toMatchObject({
       ok: false,
-      error: { code: "POSTGRES.RESTORE_BRANCH_UNKNOWN" },
+      error: {
+        code: "POSTGRES.RESTORE_BRANCH_UNKNOWN",
+        summary: "The source database's Branch is unknown",
+      },
     });
     expect(createBody(calls)).toBeUndefined();
   });
@@ -3669,7 +3690,8 @@ describe("parseTargetTime", () => {
     ["2026-11-30T12:00:00.123456Z", "2026-11-30T12:00:00.123Z"],
     ["2028-02-29T12:00:00Z", "2028-02-29T12:00:00.000Z"],
   ])("reads %s as %s", (value, utc) => {
-    expect(parseTargetTime(value)).toBe(utc);
+    const parsed = parseTargetTime(value);
+    expect(parsed.isOk() && parsed.value).toBe(utc);
   });
 
   it.each([
@@ -3684,6 +3706,9 @@ describe("parseTargetTime", () => {
     ["a date in another format", "Mon, 30 Nov 2026 13:00:00 +0100"],
     ["text", "yesterdayZ"],
   ])("refuses %s", (_, value) => {
-    expect(parseTargetTime(value)).toBeNull();
+    const parsed = parseTargetTime(value);
+    expect(parsed.isErr() && parsed.error).toBeInstanceOf(
+      TargetTimeInvalidError,
+    );
   });
 });

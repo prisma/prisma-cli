@@ -562,7 +562,7 @@ A database operation was blocked because the workspace has used up the operation
 
 ### POSTGRES.RESTORE_BRANCH_UNKNOWN
 
-`prisma postgres pitr restore` refused before creating anything because the source database belongs to no Branch. The restore puts the new database on the source's Branch; without one, the API would put it on the project's default Branch, which serves production. The nextAction is to restore it from the database's "Point in time" page in the Console. Meta: none.
+`prisma postgres pitr restore` refused before creating anything because the source database's Branch is unknown: the API gave neither a Branch id nor a Branch name for it, and no `--branch` named one. The restore puts the new database on the source's Branch; without one, the API would put it on the project's default Branch, which serves production. The nextAction is to restore it from the database's "Point in time" page in the Console. Meta: none.
 
 ### POSTGRES.RESTORE_CONFLICT
 

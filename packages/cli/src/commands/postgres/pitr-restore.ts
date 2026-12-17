@@ -1,6 +1,7 @@
 /** The `postgres pitr restore` command. */
 import { defineCommand, flag } from "@prisma/cli-engine";
 import { CliStructuredError, ok } from "@prisma/cli-engine/protocol";
+import { matchError, Result, TaggedError } from "better-result";
 import { CLI_NAME } from "../../cli-name";
 import { ensureProjectId } from "../../controllers/database";
 import { serializePitrRestore } from "../../presenters/database";
@@ -22,16 +23,51 @@ import { postgresTargetLabel, secretBlocks } from "./presentation";
 const ISO_TIME =
   /^(?<year>\d{4})-(?<month>\d{2})-(?<day>\d{2})[T ](?<hour>\d{2}):(?<minute>\d{2})(?::(?<second>\d{2})(?:\.(?<fraction>\d+))?)?(?:Z|(?<sign>[+-])(?<offsetHour>\d{2}):?(?<offsetMinute>\d{2}))$/i;
 
+/** A --to that is missing, or is not a date and time that exists with a
+ *  time zone. */
+export class TargetTimeInvalidError extends TaggedError(
+  "TargetTimeInvalidError",
+)<{
+  message: string;
+  value: string;
+}>() {
+  constructor(value: string) {
+    super({
+      message: value
+        ? `"${value}" is not an ISO 8601 date and time with a time zone.`
+        : "No restore time was given.",
+      value,
+    });
+  }
+}
+
+/** A source database whose Branch the API does not report, looked up
+ *  without --branch. */
+class SourceBranchUnknownError extends TaggedError("SourceBranchUnknownError")<{
+  message: string;
+  databaseName: string;
+}>() {
+  constructor(databaseName: string) {
+    super({
+      message: `The API reports no Branch for database "${databaseName}".`,
+      databaseName,
+    });
+  }
+}
+
 /**
- * The --to time in UTC, or null when it is not a date and time that
- * exists, with a time zone. A time without a time zone would be read in
- * this machine's, which may not be the one the user means. Date.parse is
- * not used: it rolls a day that does not exist into the next month, so a
- * mistyped 2026-11-31 would restore to 1 December.
+ * The --to time in UTC. A time without a time zone is refused: it would be
+ * read in this machine's, which may not be the one the user means.
+ * Date.parse is not used: it rolls a day that does not exist into the next
+ * month, so a mistyped 2026-11-31 would restore to 1 December.
  */
-export function parseTargetTime(value: string): string | null {
+export function parseTargetTime(
+  value: string,
+): Result<string, TargetTimeInvalidError> {
   const groups = ISO_TIME.exec(value)?.groups;
-  if (groups === undefined) return null;
+  if (groups === undefined) {
+    return Result.err(new TargetTimeInvalidError(value));
+  }
   const field = (name: string): number => Number(groups[name] ?? 0);
   const milliseconds = Number(
     (groups.fraction ?? "").padEnd(3, "0").slice(0, 3),
@@ -57,41 +93,81 @@ export function parseTargetTime(value: string): string | null {
     written.getUTCMinutes() === field("minute") &&
     written.getUTCSeconds() === field("second");
   if (!exists || field("offsetHour") > 23 || field("offsetMinute") > 59) {
-    return null;
+    return Result.err(new TargetTimeInvalidError(value));
   }
   const offsetMinutes =
     (groups.sign === "-" ? -1 : 1) *
     (field("offsetHour") * 60 + field("offsetMinute"));
-  return new Date(written.getTime() - offsetMinutes * 60_000).toISOString();
+  return Result.ok(
+    new Date(written.getTime() - offsetMinutes * 60_000).toISOString(),
+  );
 }
 
 /**
  * The source's Branch, which the new database goes on. A database read by
- * id carries its Branch's id but not its git name; the git name the
- * database was looked up on is the fallback. A source on no known Branch
- * is refused: the API would put the new database on the project's default
- * Branch, which serves production.
+ * id carries its Branch's id but not its git name. The fallbacks are the
+ * git name the database was looked up on, then any Branch name the API
+ * gave. A source on no known Branch is refused: the API would put the new
+ * database on the project's default Branch, which serves production.
  */
 function sourceBranch(
   database: DatabaseSummary,
   lookupBranch: string | undefined,
-): { branchId: string } | { branchName: string } {
-  if (database.branchId !== null) return { branchId: database.branchId };
-  if (lookupBranch !== undefined) return { branchName: lookupBranch };
-  throw new CliStructuredError(
-    "POSTGRES.RESTORE_BRANCH_UNKNOWN",
-    "The source database belongs to no Branch",
-    {
-      why: `A point-in-time restore puts the new database on the source's Branch. Database "${database.name}" has none, so the new database would go to the project's default Branch, which serves production.`,
-      nextActions: [
+): Result<
+  { branchId: string } | { branchName: string },
+  SourceBranchUnknownError
+> {
+  if (database.branchId !== null) {
+    return Result.ok({ branchId: database.branchId });
+  }
+  if (lookupBranch !== undefined) {
+    return Result.ok({ branchName: lookupBranch });
+  }
+  if (database.branchName !== null) {
+    return Result.ok({ branchName: database.branchName });
+  }
+  return Result.err(new SourceBranchUnknownError(database.name));
+}
+
+/** The CLI error for a restore refused before anything is created. */
+function restoreRefusal(
+  error: TargetTimeInvalidError | SourceBranchUnknownError,
+  databaseRef: string,
+): CliStructuredError {
+  return matchError(error, {
+    TargetTimeInvalidError: (error) => {
+      const show = `${CLI_NAME} postgres pitr show ${databaseRef}`;
+      return new CliStructuredError(
+        "POSTGRES.USAGE_ERROR",
+        "Restore time required",
         {
-          kind: "user-choice",
-          label:
-            'Restore it from the database\'s "Point in time" page in the Console.',
+          why: `A restore needs --to: a valid ISO 8601 date and time with a time zone, such as 2026-11-30T12:00:00Z${error.value ? `. "${error.value}" is not one` : ""}.`,
+          nextActions: [
+            {
+              kind: "user-choice",
+              label: `Pass --to with a time from ${show}.`,
+            },
+            { kind: "run-command", label: show, command: show },
+          ],
         },
-      ],
+      );
     },
-  );
+    SourceBranchUnknownError: (error) =>
+      new CliStructuredError(
+        "POSTGRES.RESTORE_BRANCH_UNKNOWN",
+        "The source database's Branch is unknown",
+        {
+          why: `A point-in-time restore puts the new database on the source database's Branch. The API reports no Branch for database "${error.databaseName}". Without one, the new database would go to the project's default Branch, which serves production.`,
+          nextActions: [
+            {
+              kind: "user-choice",
+              label:
+                'Restore it from the database\'s "Point in time" page in the Console.',
+            },
+          ],
+        },
+      ),
+  });
 }
 
 export const postgresPitrRestoreCommand = defineCommand({
@@ -124,25 +200,11 @@ export const postgresPitrRestoreCommand = defineCommand({
   needs: { credentials: true },
   handler: async (args, ctx) => {
     const databaseRef = args.positionals.database.trim() || "<database>";
-    const to = args.flags.to?.trim() ?? "";
-    const targetTime = parseTargetTime(to);
-    if (targetTime === null) {
-      const show = `${CLI_NAME} postgres pitr show ${databaseRef}`;
-      throw new CliStructuredError(
-        "POSTGRES.USAGE_ERROR",
-        "Restore time required",
-        {
-          why: `A restore needs --to: a valid ISO 8601 date and time with a time zone, such as 2026-11-30T12:00:00Z${to ? `. "${to}" is not one` : ""}.`,
-          nextActions: [
-            {
-              kind: "user-choice",
-              label: `Pass --to with a time from ${show}.`,
-            },
-            { kind: "run-command", label: show, command: show },
-          ],
-        },
-      );
+    const parsedTime = parseTargetTime(args.flags.to?.trim() ?? "");
+    if (parsedTime.isErr()) {
+      throw restoreRefusal(parsedTime.error, databaseRef);
     }
+    const targetTime = parsedTime.value;
 
     const name = args.flags.name?.trim();
     if (!name) {
@@ -164,10 +226,14 @@ export const postgresPitrRestoreCommand = defineCommand({
         args.positionals.database,
         "postgres pitr restore",
       );
+    const branch = sourceBranch(database, branchName);
+    if (branch.isErr()) {
+      throw restoreRefusal(branch.error, databaseRef);
+    }
     const created = await provider.createDatabase({
       projectId,
       name,
-      ...sourceBranch(database, branchName),
+      ...branch.value,
       region: database.region ?? undefined,
       pointInTime: { databaseId: database.id, targetTime },
       signal: ctx.signal,
