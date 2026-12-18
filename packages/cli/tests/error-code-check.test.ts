@@ -222,6 +222,11 @@ describe("parseRemovedCodes", () => {
       [record({ lastRelease: "07.0.0" })],
       '"lastRelease"',
     ],
+    [
+      "a lastRelease with a leading zero in its pre-release number",
+      [record({ lastRelease: "8.0.0-rc.049" })],
+      '"lastRelease"',
+    ],
     ["an unknown field", [{ ...record(), note: "x" }], '"note"'],
   ])("refuses %s", (_name, value, says) => {
     const parsed = parseRemovedCodes(value);
