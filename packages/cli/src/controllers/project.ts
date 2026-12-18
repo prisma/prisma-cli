@@ -11,7 +11,11 @@ import { matchError } from "better-result";
 
 import type { GitHubRepositoryReference } from "../adapters/git";
 import type { PrismaCliPackageCommandFormatter } from "../lib/agent/cli-command";
-import { type ApiErrorBody, apiErrorDetail } from "../lib/management-api-error";
+import {
+  type ApiErrorBody,
+  apiErrorDetail,
+  apiFailure,
+} from "../lib/management-api-error";
 import {
   LOCAL_RESOLUTION_PIN_RELATIVE_PATH,
   type LocalResolutionPinReadError,
@@ -718,23 +722,18 @@ export function repoConnectionApiError(
   error: SourceRepositoryApiError | undefined,
 ): CliStructuredError {
   const status = response?.status ?? 0;
-  const apiCode = apiErrorDetail(error).code;
-  const apiMessage = apiErrorDetail(error).message;
-  const apiHint = apiErrorDetail(error).hint;
+  const detail = apiErrorDetail(error);
+  const failure = apiFailure(status, detail);
   const unauthorized = status === 401 || status === 403;
 
   return new CliStructuredError("GIT.REPO_CONNECTION_FAILED", summary, {
     why:
-      apiMessage ??
-      (unauthorized
+      unauthorized && detail.message === undefined
         ? `The Management API rejected the request as unauthorized (HTTP ${status}).`
-        : `The Management API returned status ${status || "unknown"}.`),
-    meta: {
-      status,
-      ...(apiCode ? { apiCode } : {}),
-    },
+        : failure.why,
+    meta: failure.meta ?? { status },
     nextActions: [
-      userChoice(apiHint ?? repoConnectionFixForStatus(status)),
+      userChoice(failure.hint ?? repoConnectionFixForStatus(status)),
       runCommand(unauthorized ? "prisma auth login" : "prisma project show"),
     ],
   });

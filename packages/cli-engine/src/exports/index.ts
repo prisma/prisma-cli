@@ -175,6 +175,7 @@ export {
   type SpawnRequest,
 } from "../spawn";
 export {
+  type TelemetryPreference,
   type TelemetryStatus,
   telemetryCommandGroup,
 } from "../telemetry/commands";

@@ -2,9 +2,11 @@ import {
   CliStructuredError,
   type NextAction,
 } from "@prisma/cli-engine/protocol";
+import { ApiError } from "@prisma/compute-sdk";
 import { matchError } from "better-result";
 import type { AuthWorkspace } from "../../types/auth";
 import type { ProjectSummary } from "../../types/project";
+import { type ApiFailure, apiFailure } from "../management-api-error";
 import {
   LOCAL_RESOLUTION_PIN_RELATIVE_PATH,
   type LocalResolutionPinGitignoreUpdateError,
@@ -143,7 +145,7 @@ export function projectCreateFailedError(
 ): CliStructuredError {
   const status = extractHttpStatus(error);
   const permissionRejection = status === 401 || status === 403;
-  const message = error instanceof Error ? error.message : String(error);
+  const failure = apiFailure(status ?? 0, { code: extractApiCode(error) });
 
   const nextActions: NextAction[] = [
     {
@@ -161,13 +163,31 @@ export function projectCreateFailedError(
     "PROJECT.CREATE_FAILED",
     `Could not create Project "${projectName}"`,
     {
-      why: permissionRejection
-        ? `The platform rejected the Project create in workspace "${workspace.name}" (HTTP ${status}).`
-        : message,
+      why: projectCreateWhy(error, status, failure, workspace),
+      ...(failure.meta === undefined ? {} : { meta: failure.meta }),
       cause: error,
       nextActions,
     },
   );
+}
+
+function projectCreateWhy(
+  error: unknown,
+  status: number | null,
+  failure: ApiFailure,
+  workspace: AuthWorkspace,
+): string {
+  if (status === 401 || status === 403) {
+    return `The platform rejected the Project create in workspace "${workspace.name}" (HTTP ${status}).`;
+  }
+  if (status !== null && status >= 500) {
+    return failure.why;
+  }
+  return error instanceof Error ? error.message : String(error);
+}
+
+function extractApiCode(error: unknown): string | undefined {
+  return ApiError.is(error) ? error.code : undefined;
 }
 
 const HTTP_STATUS_IN_MESSAGE = /\(HTTP (\d{3})\)/;

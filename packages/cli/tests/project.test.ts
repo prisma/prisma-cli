@@ -638,6 +638,7 @@ describe("prisma project create", () => {
         code: "PROJECT.CREATE_FAILED",
         summary: 'Could not create Project "my-app"',
         why: 'The platform rejected the Project create in workspace "Acme Inc" (HTTP 403).',
+        meta: { status: 403 },
         nextActions: [
           {
             kind: "user-choice",
@@ -2323,7 +2324,7 @@ describe("prisma project env list", () => {
       error: {
         code: "PROJECT.ENV_API_ERROR",
         summary: "Failed to list environment variables",
-        why: "boom",
+        why: "The Management API failed with status 500, for reasons we are not sure about. You can try again, or contact support.",
         meta: { status: 500 },
         nextActions: [
           {

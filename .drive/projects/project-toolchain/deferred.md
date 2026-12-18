@@ -13,11 +13,8 @@ Since engine 0.11.0 a result command prints no event lines under `--json`. These
 
 ## Found while building slice 3
 
-- **`telemetry status` data lines are not escaped by the engine.** The engine's own `telemetry` commands still return strings, not fields. Moving them to fields is an engine change, so it waits for the next engine release instead of forcing one on the ORM and Composer; their values practically never contain a tab or newline. When it moves, the tests that put the config path in its data line (`packages/cli/tests/telemetry.test.ts` and `packages/cli-engine/tests/telemetry-commands.test.ts`) must expect the path escaped, or they fail on Windows as two `project show` tests did after prisma/prisma-cli#452.
 - **`deploy`'s warnings about settings are `message` events, not diagnostics.** The shell cannot add diagnostics to the result Composer presents. Settle with slice 5 (Composer).
 - **`deploy`'s start command and build output are only in `message` events.** For one Service, the shell chooses a start command (`start.value.command` or a static folder, and where it came from) and a kind of build output (`traced server`, `standalone output`, a folder), and reports them only as `message` events, whose text ADR 0008 does not promise. The audit proposed `service{startCommand | staticDir, from}` and `buildOutput{kind}` in the result. The result is Composer's deploy result, which the shell cannot add to yet. Settle with slice 5, or a later pass once the shell can add fields to Composer's result.
-- **`studio` and `service logs` publish no result schema yet.** The next engine version takes `outputSchema` on a session command. Each needs a schema written and declared once this repository is on that engine. Their schemas must accept `{}`: a command that runs until stopped reports `{}` when a stop ends it (ADR 0008, "Schemas").
-- **`deploy` names no `outputSchema` yet.** The pinned Composer ships no `@prisma/composer-cli/cli/deploy-output.schema.json`, and the compatibility check stops when a declared schema cannot be read. The pull request that pins the Composer release with that schema adds `outputSchema` to the wrapper in `packages/cli/src/commands/deploy/command.ts`.
 
 ## Found while building slice 4 (the ORM's commands; recorded here because the ORM keeps no deferred list)
 
@@ -35,3 +32,7 @@ Since engine 0.11.0 a result command prints no event lines under `--json`. These
 ## Found while splitting the catch-all error codes (2026-12-18)
 
 - **Nothing checks that an error code survives a release.** ADR 0008 promises `error.code`, but the CLI Compatibility check compares only the command list and result schemas, which carry no codes. After 8.0, removing or renaming a code would pass CI. One way to close it: compare the codes in the last release's error reference with what `scripts/list-error-codes.mjs` finds in the build, and let `cli-breaks.json` record a removed code like any other break. The codes removed before 8.0 are listed in the error reference's "Codes removed before 8.0" section instead.
+
+## Found while bringing result schemas and API failure meta in line (2026-12-18)
+
+- **`project env --file` and `project variable --file` report a failed write differently.** When one write of `project env add --file` or `update --file` fails, `PROJECT.ENV_FILE_APPLY_FAILED` replaces the write's own `PROJECT.ENV_API_ERROR`: the code is rewritten on the way out, which the error conventions' "assign at origin" rule forbids, and the inner error's `prisma auth login` next action is lost (its `status` and `apiCode` are now copied into the outer meta). `project variable --file` keeps the failed write's own code and adds a `VARIABLE.FILE_IMPORT_STOPPED` diagnostic for what was and was not written. `project env` is Preview and is being replaced by `project variable`, so this is not urgent before 8.0: either align `project env` with `project variable`, or retire the command.

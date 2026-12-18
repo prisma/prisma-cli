@@ -2,11 +2,16 @@ import type { NextAction } from "@prisma/cli-engine/protocol";
 import { CliStructuredError } from "@prisma/cli-engine/protocol";
 import { CLI_NAME } from "../../cli-name";
 import { formatCommandArgument } from "../../command-arguments";
-import { DomainApiError, type DomainRecord } from "../../lib/app/app-provider";
+import {
+  DomainApiError,
+  type DomainRecord,
+  ServiceTeardownError,
+} from "../../lib/app/app-provider";
 import {
   domainStateGuidance,
   waitsForPlatform,
 } from "../../lib/app/domain-guidance";
+import { ApiAnswerError } from "../../lib/management-api-error";
 import type { ServiceDomainTarget } from "./results";
 
 export type DomainCommand = "add" | "show" | "delete" | "retry" | "wait";
@@ -78,14 +83,43 @@ export function projectNotFoundError(projectId: string): CliStructuredError {
   });
 }
 
+/** The `why`, and for a failed Management API answer its `meta` and the
+ *  hint as a next action, of an error the provider threw. */
+function causeDetail(cause: unknown): {
+  why: string;
+  meta?: Record<string, unknown>;
+  hintActions: NextAction[];
+} {
+  if (ApiAnswerError.is(cause)) {
+    const { why, meta, hint } = cause.failure;
+    return {
+      why: cause.summary === undefined ? why : `${cause.summary}: ${why}`,
+      ...(meta === undefined ? {} : { meta }),
+      hintActions: hint === undefined ? [] : [adviceAction(hint)],
+    };
+  }
+  if (ServiceTeardownError.is(cause)) {
+    return {
+      why: cause.message,
+      meta: { failures: cause.failures },
+      hintActions: cause.hint === undefined ? [] : [adviceAction(cause.hint)],
+    };
+  }
+  return {
+    why: cause instanceof Error ? cause.message : String(cause),
+    hintActions: [],
+  };
+}
+
 export function deployFailedError(
   summary: string,
   cause: unknown,
   nextActions: NextAction[],
 ): CliStructuredError {
+  const { hintActions, ...detail } = causeDetail(cause);
   return new CliStructuredError("SERVICE.DEPLOY_FAILED", summary, {
-    why: cause instanceof Error ? cause.message : String(cause),
-    nextActions,
+    ...detail,
+    nextActions: [...hintActions, ...nextActions],
     cause,
   });
 }
@@ -243,9 +277,11 @@ export function deleteFailedError(
   cause: unknown,
   serviceName: string,
 ): CliStructuredError {
+  const { hintActions, ...detail } = causeDetail(cause);
   return new CliStructuredError("SERVICE.DELETE_FAILED", summary, {
-    why: cause instanceof Error ? cause.message : String(cause),
+    ...detail,
     nextActions: [
+      ...hintActions,
       runCommandAction("Inspect the service", `service show ${serviceName}`),
       runCommandAction("List versions", `service version list ${serviceName}`),
     ],
@@ -468,11 +504,11 @@ export function timeoutInvalidError(
   );
 }
 
-function debugMeta(error: unknown): Record<string, unknown> {
-  if (error instanceof DomainApiError) {
-    return { status: error.status, apiCode: error.code, hint: error.hint };
-  }
-  return {};
+function domainApiMeta(error: DomainApiError): Record<string, unknown> {
+  return {
+    status: error.status,
+    ...(error.code === null ? {} : { apiCode: error.code }),
+  };
 }
 
 export function domainCommandError(
@@ -494,10 +530,19 @@ export function domainCommandError(
       meta: { status: error.status },
     });
   }
-  return domainCommandFailed(command, hostname, target, error, {
-    why: error instanceof Error ? error.message : String(error),
-    meta: debugMeta(error),
-  });
+  if (error instanceof DomainApiError) {
+    return domainCommandFailed(command, hostname, target, error, {
+      why: error.message,
+      meta: domainApiMeta(error),
+    });
+  }
+  return domainCommandFailed(
+    command,
+    hostname,
+    target,
+    error,
+    causeDetail(error),
+  );
 }
 
 function domainCommandFailed(
@@ -505,14 +550,20 @@ function domainCommandFailed(
   hostname: string,
   target: ServiceDomainTarget,
   cause: unknown,
-  detail: { why: string; meta: Record<string, unknown> },
+  detail: {
+    why: string;
+    meta?: Record<string, unknown> | undefined;
+    hintActions?: NextAction[];
+  },
 ): CliStructuredError {
   return new CliStructuredError(
     "SERVICE.DEPLOY_FAILED",
     `Custom domain ${command} failed`,
     {
-      ...detail,
+      why: detail.why,
+      ...(detail.meta === undefined ? {} : { meta: detail.meta }),
       nextActions: [
+        ...(detail.hintActions ?? []),
         runCommandAction(
           "Show the domain",
           domainRecoveryCommand("show", hostname, target),
@@ -562,7 +613,7 @@ function domainHostnameRejectedError(
     `Invalid custom domain "${hostname}"`,
     {
       why: error.message,
-      meta: debugMeta(error),
+      meta: domainApiMeta(error),
       nextActions: [
         adviceAction("Pass a hostname like shop.acme.com."),
         runCommandAction(
@@ -583,7 +634,7 @@ function domainQuotaExceededError(
     "Custom domain quota exceeded",
     {
       why: error.message,
-      meta: debugMeta(error),
+      meta: domainApiMeta(error),
       nextActions: error.hint
         ? [adviceAction(error.hint)]
         : [
@@ -619,7 +670,7 @@ export function domainRetryRateLimitedError(
     {
       why: error.apiMessage,
       meta: {
-        ...debugMeta(error),
+        ...domainApiMeta(error),
         retryAfterSeconds: error.retryAfterSeconds,
       },
       nextActions: [

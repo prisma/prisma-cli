@@ -34,7 +34,7 @@ describe("formatPrismaCliCommand", () => {
 
 describe("projectDeleteBlockedError", () => {
   it("suggests a service delete command that runs the latest package", () => {
-    const error = projectDeleteBlockedError("proj_1", undefined);
+    const error = projectDeleteBlockedError("proj_1", undefined, undefined);
 
     expect(error.nextActions).toContainEqual({
       kind: "run-command",

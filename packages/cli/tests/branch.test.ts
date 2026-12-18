@@ -210,7 +210,7 @@ describe("prisma branch list", () => {
     expect(result.presented?.presentation.stdout).toEqual([]);
   });
 
-  it("reports an API failure as BRANCH.API_ERROR carrying the API code in meta", async () => {
+  it("reports a 5xx answer as BRANCH.API_ERROR with its status only, and nothing from the answer", async () => {
     const result = await makeCli(
       branchClient({
         routes: {
@@ -228,8 +228,8 @@ describe("prisma branch list", () => {
       error: {
         code: "BRANCH.API_ERROR",
         summary: "Failed to list branches",
-        why: "Backend exploded.",
-        meta: { status: 500, apiCode: "internalError" },
+        why: "The Management API failed with status 500, for reasons we are not sure about. You can try again, or contact support.",
+        meta: { status: 500 },
         nextActions: [
           {
             kind: "user-choice",

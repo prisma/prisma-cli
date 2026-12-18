@@ -1,6 +1,6 @@
 {
   "name": "@prisma/cli-engine",
-  "version": "0.12.4",
+  "version": "0.12.5",
   "description": "The execution engine of the unified Prisma CLI.",
   "type": "module",
   "exports": {
@@ -21,6 +21,9 @@
     "./schemas/stream-event.schema.json": "./dist/schemas/stream-event.schema.json",
     "./schemas/diagnostic.schema.json": "./dist/schemas/diagnostic.schema.json",
     "./schemas/command-list.schema.json": "./dist/schemas/command-list.schema.json",
+    "./cli/telemetry-status-output.schema.json": "./dist/cli/telemetry-status-output.schema.json",
+    "./cli/telemetry-enable-output.schema.json": "./dist/cli/telemetry-enable-output.schema.json",
+    "./cli/telemetry-disable-output.schema.json": "./dist/cli/telemetry-disable-output.schema.json",
     "./testing": {
       "types": "./dist/testing.d.ts",
       "import": "./dist/testing.js"

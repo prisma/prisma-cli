@@ -43,7 +43,7 @@ An address matched more than one row: more than one Project in the workspace car
 
 ### ADDRESS.API_ERROR
 
-A Management API request made to look up an address (listing Projects, services, databases or buckets by logical id) failed. The `why` carries the API's message or HTTP status, and the fix is the API's hint when it sent one. A failed branch listing raises `BRANCH.API_ERROR` instead. Meta: `status`, `apiCode` (the API's own error code, when the response supplied one).
+A Management API request made to look up an address (listing Projects, services, databases or buckets by logical id) failed. For a 4xx answer the `why` carries the API's message or HTTP status, and the fix is the API's hint when it sent one. A 5xx answer shows nothing from the answer: the `why` says only that the request failed with that status, for reasons we are not sure about, and meta carries the status alone. A failed branch listing raises `BRANCH.API_ERROR` instead. Meta: `status`, and for an answer in the 4xx range `apiCode` (the API's own error code, when it sent one).
 
 ### ADDRESS.CONFLICTING_FLAGS
 
@@ -119,13 +119,13 @@ A user-typed workspace name matched more than one workspace, from two raise site
 
 ### BRANCH.API_ERROR
 
-A Management API call made by `prisma branch list` failed. The `why` carries the API's message or, failing that, the HTTP status, and the fix suggests rerunning with `--log-level verbose` for the response details. Meta: `status`, `apiCode` (the API's own error code, when the response supplied one).
+A Management API call made by `prisma branch list` failed. For a 4xx answer the `why` carries the API's message or, failing that, the HTTP status, and the fix is the API's hint or suggests rerunning with `--log-level verbose` for the response details. A 5xx answer shows nothing from the answer: the `why` says only that the request failed with that status, for reasons we are not sure about, and meta carries the status alone. Meta: `status`, and for an answer in the 4xx range `apiCode` (the API's own error code, when it sent one).
 
 ## BUCKET
 
 ### BUCKET.API_ERROR
 
-A bucket Management API request (listing, creating, or deleting buckets or bucket keys) failed — raised by the provider (`lib/bucket/provider.ts`). The `why` carries the API's message or HTTP status, and the fix is the API's hint when it sent one. An HTTP 401 or 403 raises this code too, with a `why` saying the API rejected the request as unauthorized and a `prisma auth login` next action. Meta: `status`, `apiCode` (the API's own error code, when the response supplied one).
+A bucket Management API request (listing, creating, or deleting buckets or bucket keys) failed — raised by the provider (`lib/bucket/provider.ts`). For a 4xx answer the `why` carries the API's message or HTTP status, and the fix is the API's hint when it sent one. An HTTP 401 or 403 raises this code too, with a `why` saying the API rejected the request as unauthorized and a `prisma auth login` next action. A 5xx answer shows nothing from the answer: the `why` says only that the request failed with that status, for reasons we are not sure about, and meta carries the status alone. Meta: `status`, and for an answer in the 4xx range `apiCode` (the API's own error code, when it sent one).
 
 ### BUCKET.ID_REQUIRED
 
@@ -143,7 +143,7 @@ A bucket Management API request (listing, creating, or deleting buckets or bucke
 
 ### BUILD.API_ERROR
 
-A Management API request made by `prisma build list` or `prisma build logs` failed. The `why` carries the API's message or, failing that, the HTTP status. For `build logs` the message says what to do: a build that did not run in GitHub Actions has no log here, a GitHub rate limit says how long to wait (HTTP 503), and a missing GitHub App permission links to where to approve it. For an unknown build id (HTTP 404), the next action is `prisma build list`. Meta: `status`, `apiCode` (the API's own error code, when the response supplied one).
+A Management API request made by `prisma build list` or `prisma build logs` failed. For a 4xx answer the `why` carries the API's message or, failing that, the HTTP status. For `build logs` the message says what to do: a build that did not run in GitHub Actions has no log here, a GitHub rate limit says how long to wait (HTTP 503), and a missing GitHub App permission links to where to approve it. For an unknown build id (HTTP 404), the next action is `prisma build list`. A 5xx answer shows nothing from the answer: the `why` says only that the request failed with that status, for reasons we are not sure about, and meta carries the status alone. The one exception is `build logs`' 503, whose message the API documents as saying when to retry: it is relayed as the `why`, and meta still carries the status alone. Meta: `status`, and for an answer in the 4xx range `apiCode` (the API's own error code, when it sent one).
 
 ### BUILD.NONE
 
@@ -483,7 +483,7 @@ The `prisma feedback` message exceeds 4000 characters, the feedback service's li
 
 ### GIT.REPO_CONNECTION_FAILED
 
-A management API call in the `prisma git connect`/`disconnect` flow failed — creating the install intent, listing installations or repositories, reading or writing the source-repository connection, or a pagination cursor that stopped advancing; the API's message and hint, when present, become `why` and the suggested fix, and a 401/403 is routed to the auth error path instead. Meta: `status`, `apiCode` (when the API supplied one).
+A management API call in the `prisma git connect`/`disconnect` flow failed — creating the install intent, listing installations or repositories, reading or writing the source-repository connection, or a pagination cursor that stopped advancing; for a 4xx answer the API's message and hint, when present, become `why` and the suggested fix. A 5xx answer shows nothing from the answer: the `why` says only that the request failed with that status, for reasons we are not sure about, and meta carries the status alone. Meta: `status`, and for an answer in the 4xx range `apiCode` (the API's own error code, when it sent one). A failure with no answer, such as the stopped pagination cursor, carries `status` 0.
 
 ### GIT.REPO_INSTALLATION_REQUIRED
 
@@ -551,7 +551,7 @@ A database name passed to a `prisma postgres` subcommand matched more than one d
 
 ### POSTGRES.API_ERROR
 
-A database Management API request failed without a more specific code — the generic fallback for every `prisma postgres` operation, raised by the provider (`lib/database/provider.ts`). A successful response that omits the database's project id raises `POSTGRES.RESPONSE_INVALID` instead. The `why` carries the API's message or HTTP status, and the fix is the API's hint when it sent one. An HTTP 401 or 403 raises this code too, with a `why` saying the API rejected the request as unauthorized and a `prisma auth login` next action. Meta: `status`, `apiCode` (the API's own error code, when the response supplied one).
+A database Management API request failed without a more specific code — the generic fallback for every `prisma postgres` operation, raised by the provider (`lib/database/provider.ts`). A successful response that omits the database's project id raises `POSTGRES.RESPONSE_INVALID` instead. For a 4xx answer the `why` carries the API's message or HTTP status, and the fix is the API's hint when it sent one. An HTTP 401 or 403 raises this code too, with a `why` saying the API rejected the request as unauthorized and a `prisma auth login` next action. A 5xx answer shows nothing from the answer: the `why` says only that the request failed with that status, for reasons we are not sure about, and meta carries the status alone. Meta: `status`, and for an answer in the 4xx range `apiCode` (the API's own error code, when it sent one).
 
 ### POSTGRES.BACKUP_ID_REQUIRED
 
@@ -563,11 +563,11 @@ A database Management API request failed without a more specific code — the ge
 
 ### POSTGRES.BACKUP_NOT_FOUND
 
-`prisma postgres backup restore` got a 404 from the restore endpoint; the source and target databases are resolved before the call, so the 404 identifies the backup id. The fix is to pass a backup id from `prisma postgres backup list <database>`. Meta: none.
+`prisma postgres backup restore` got a 404 from the restore endpoint; the source and target databases are resolved before the call, so the 404 identifies the backup id. The fix is to pass a backup id from `prisma postgres backup list <database>`. Meta: `status`, and `apiCode` (the API's own error code, when it sent one).
 
 ### POSTGRES.BACKUPS_UNSUPPORTED
 
-Listing backups returned a 422 because the platform does not manage backups for this database — for example a remote/BYO database (raised by `prisma postgres backup list`). The fix is to use your own backup tooling for externally managed databases. Meta: none.
+Listing backups returned a 422 because the platform does not manage backups for this database — for example a remote/BYO database (raised by `prisma postgres backup list`). The fix is to use your own backup tooling for externally managed databases. Meta: `status`, and `apiCode` (the API's own error code, when it sent one).
 
 ### POSTGRES.CONNECTION_ID_REQUIRED
 
@@ -607,7 +607,7 @@ The Management API answered a database request successfully, but the database it
 
 ### POSTGRES.RESTORE_CONFLICT
 
-`prisma postgres backup restore` got a 409 because the target database is provisioning or already recovering. The fix is to wait for the database to become ready — check with `prisma postgres show <database>` — then retry. Meta: none.
+`prisma postgres backup restore` got a 409 because the target database is provisioning or already recovering. The fix is to wait for the database to become ready — check with `prisma postgres show <database>` — then retry. Meta: `status`, and `apiCode` (the API's own error code, when it sent one).
 
 ### POSTGRES.RESTORE_TIME_INVALID
 
@@ -633,7 +633,7 @@ Project resolution matched more than one project: an explicit project reference 
 
 ### PROJECT.API_ERROR
 
-A Management API project operation (list, rename, delete, or transfer) failed. Listing projects deliberately throws this rather than returning an empty list, so a rejected request is distinguishable from a workspace that genuinely has no projects. The `why` carries the API's message or HTTP status, and the API's own error code, when it sent one, is in `meta.apiCode`. Meta: `status`, `apiCode` (each present only when the response supplied it).
+A Management API project operation (list, rename, delete, or transfer) failed. Listing projects deliberately throws this rather than returning an empty list, so a rejected request is distinguishable from a workspace that genuinely has no projects. For a 4xx answer the `why` carries the API's message or HTTP status, and the fix is the API's hint when it sent one. A 5xx answer shows nothing from the answer: the `why` says only that the request failed with that status, for reasons we are not sure about, and meta carries the status alone. Meta: `status`, and for an answer in the 4xx range `apiCode` (the API's own error code, when it sent one).
 
 ### PROJECT.CONFLICTING_FLAGS
 
@@ -641,17 +641,17 @@ A Management API project operation (list, rename, delete, or transfer) failed. L
 
 ### PROJECT.CREATE_FAILED
 
-The platform rejected creating a project — raised by `prisma project create` and by the create-a-new-project path of `prisma project link`. An HTTP 401/403 gets a permissions-focused fix; any other failure surfaces the underlying error message as the `why`. Meta: none.
+The platform rejected creating a project — raised by `prisma project create` and by the create-a-new-project path of `prisma project link`. An HTTP 401/403 gets a permissions-focused fix; any other 4xx answer, or a failure with no answer, surfaces the underlying error message as the `why`. A 5xx answer shows nothing from the answer: the `why` says only that the request failed with that status, for reasons we are not sure about, and meta carries the status alone. Meta: `status`, and for an answer in the 4xx range `apiCode` (the API's own error code, when it sent one). A failure with no answer carries no meta.
 
 ### PROJECT.DELETE_BLOCKED
 
-The Management API answered `prisma project delete` with HTTP 400, which typically means the project still has active deployments; the fix is to delete the project's services first (`prisma service delete --service <name>`) and retry. The API's own message replaces the default `why` when present. Meta: none.
+The Management API answered `prisma project delete` with HTTP 400, which typically means the project still has active deployments; the fix is to delete the project's services first (`prisma service delete --service <name>`) and retry. The API's own message replaces the default `why` when present. Meta: `status`, and `apiCode` (the API's own error code, when it sent one).
 
 The `PROJECT.ENV_*` codes below come from the `prisma project env` commands. `prisma project variable` raises `VARIABLE.*` codes instead.
 
 ### PROJECT.ENV_API_ERROR
 
-A Management API call made by the `prisma project env` commands (reading, writing, or deleting variables, or resolving and creating branches for a scope) failed. The summary names the call that failed, for example "Failed to add STRIPE_KEY". An HTTP 401 or 403 raises this code too, with a `why` saying the API rejected the request as unauthorized and a `prisma auth login` next action. Meta: `status`, `apiCode` (the API's own error code, when the response supplied one).
+A Management API call made by the `prisma project env` commands (reading, writing, or deleting variables, or resolving and creating branches for a scope) failed. The summary names the call that failed, for example "Failed to add STRIPE_KEY". For a 4xx answer the `why` carries the API's message or HTTP status, and the fix is the API's hint when it sent one. An HTTP 401 or 403 raises this code too, with a `why` saying the API rejected the request as unauthorized and a `prisma auth login` next action. A 5xx answer shows nothing from the answer: the `why` says only that the request failed with that status, for reasons we are not sure about, and meta carries the status alone. Meta: `status`, and for an answer in the 4xx range `apiCode` (the API's own error code, when it sent one).
 
 ### PROJECT.ENV_ASSIGNMENT_INVALID
 
@@ -683,7 +683,7 @@ A `project env` command was given two inputs that cannot be combined: `--role` a
 
 ### PROJECT.ENV_FILE_APPLY_FAILED
 
-`prisma project env add --file` or `update --file` failed while writing one of the file's keys, after zero or more earlier keys were already written. The `why` names the keys written before the failure and the underlying cause, and the next actions include a retry command scoped to a file of the remaining keys. Meta: `file`, `failedKey`, `writtenKeys`.
+`prisma project env add --file` or `update --file` failed while writing one of the file's keys, after zero or more earlier keys were already written. The `why` names the keys written before the failure and the underlying cause, and the next actions include a retry command scoped to a file of the remaining keys. Meta: `file`, `failedKey`, `writtenKeys`, and, when the write failed on a Management API answer, that answer's `status` and, for an answer in the 4xx range, `apiCode` (as `PROJECT.ENV_API_ERROR` carries them).
 
 ### PROJECT.ENV_FILE_DUPLICATE_KEY
 
@@ -763,7 +763,7 @@ An explicit project reference matched no project in the active workspace, either
 
 ### PROJECT.RENAME_FAILED
 
-The Management API answered `prisma project rename` with HTTP 400 or 422, meaning the platform rejected the new name; the API's message and hint replace the default `why` and fix when present, and the fallback fix is to retry with a different name. Meta: none.
+The Management API answered `prisma project rename` with HTTP 400 or 422, meaning the platform rejected the new name; the API's message and hint replace the default `why` and fix when present, and the fallback fix is to retry with a different name. Meta: `status`, and for an answer in the 4xx range `apiCode` (the API's own error code, when it sent one).
 
 ### PROJECT.SETUP_REQUIRED
 
@@ -779,7 +779,7 @@ A command needed a project but the directory is not linked and no `--project` fl
 
 ### PROJECT.TRANSFER_REJECTED
 
-The Management API answered `prisma project transfer` with HTTP 400 — for example because the recipient token is invalid or expired; the API's message replaces the default `why` when present, and the fix is to check the recipient session or token and retry. Meta: none.
+The Management API answered `prisma project transfer` with HTTP 400 — for example because the recipient token is invalid or expired; the API's message replaces the default `why` when present, and the fix is to check the recipient session or token and retry. Meta: `status`, and `apiCode` (the API's own error code, when it sent one).
 
 ## SERVICE
 
@@ -797,11 +797,11 @@ A `service` command was run without `--branch` on a project that has branches bu
 
 ### SERVICE.DELETE_FAILED
 
-`service delete` called the platform's app-teardown API and it rejected; the underlying error's message becomes `why` and the original error is carried in `cause`. Next actions point at `service show` and `service version list` for the service. Meta: none.
+`service delete` failed. The meta's shape depends on which step failed, not on how many versions failed. A single request before the teardown (reading the service) is reported as any API answer is: a 4xx answer's message is the `why` and its hint, when it sent one, the first next action; a 5xx answer shows nothing from the answer, only that the request failed with that status; meta carries `status`, and for a 4xx `apiCode`. The teardown of the service's versions is reported with `meta.failures`, one entry per version it could not stop or delete, even when there is only one: `versionId`, and when the failure was an API answer its `status` and, for a 4xx, `apiCode`. When one version failed, the `why` is "Could not delete version <id>: " followed by that answer's `why` under the same rule, and its hint, for a 4xx, is the first next action; when several failed, the `why` lists their ids. The original error is carried in `cause`. Next actions point at `service show` and `service version list` for the service. Meta: `status` and `apiCode` (a failed request before the teardown), or `failures`: `[{versionId, status, apiCode}]` (the teardown of versions); otherwise none.
 
 ### SERVICE.DEPLOY_FAILED
 
-The general "Management API call failed" wrapper for the `service` command family — despite the name there is no deploy command here: it wraps failures to create a service, list services or versions, show/promote/roll back/delete/start/stop a version, resolve a service URL, and unrecognized custom-domain API failures. The underlying error's message becomes `why` and the original error is carried in `cause`; each raise site attaches its own next actions. On the domain fallback path only, a `DomainApiError` adds debug meta, and a 5xx answer is treated as internal: `why` says only that the operation failed for reasons we are not sure about and that the user can try again or contact support, and meta carries the status alone. Meta: `status`, `apiCode`, `hint` (domain fallback path only; otherwise none).
+The general "Management API call failed" wrapper for the `service` command family — despite the name there is no deploy command here: it wraps failures to create a service, list services or versions, show/promote/roll back/delete/start/stop a version, resolve a service URL, and unrecognized custom-domain API failures. The underlying error's message becomes `why` and the original error is carried in `cause`; each raise site attaches its own next actions. When the failure was a Management API answer, from the compute SDK, the provider's own requests or the custom-domain API, a 4xx answer's message is the `why` and its hint, when it sent one, the first next action, and a 5xx answer is treated as internal: `why` says only that the operation failed for reasons we are not sure about and that the user can try again or contact support, and meta carries the status alone. Meta: for a failed Management API answer, `status`, and for an answer in the 4xx range `apiCode` (the API's own error code, when it sent one); otherwise none.
 
 ### SERVICE.DOMAIN_HOSTNAME_INVALID
 
@@ -837,7 +837,7 @@ A `service domain` command targeted a hostname that is not attached to the resol
 
 ### SERVICE.LOGS_FAILED
 
-`service logs` could not read the log — either the logs endpoint answered with a non-OK HTTP status (other than 404, which becomes SERVICE.VERSION_NOT_FOUND), or a page's closing terminal record reported `kind: "error"`, meaning the platform itself says the log read failed. The meta differs by path: the HTTP path carries `status`; the terminal-record path carries the platform's error `code`, `retryable`, and the resume `cursor` when present (in `--follow` mode one retryable terminal error is retried once before this settles the run). Meta: `status` (HTTP path) or `code`, `retryable`, `cursor` (stream path).
+`service logs` could not read the log — either the logs endpoint answered with a non-OK HTTP status (other than 404, which becomes SERVICE.VERSION_NOT_FOUND), or a page's closing terminal record reported `kind: "error"`, meaning the platform itself says the log read failed. The meta differs by path: the HTTP path carries `status`, and for an answer in the 4xx range `apiCode` (the API's own error code, when it sent one), with the API's message as the `why` and its hint, when it sent one, as the suggested fix; a 5xx answer shows nothing from the answer and suggests retrying. The terminal-record path carries the platform's error `code`, `retryable`, and the resume `cursor` when present (in `--follow` mode one retryable terminal error is retried once before this settles the run). Meta: `status` and `apiCode` (HTTP path) or `code`, `retryable`, `cursor` (stream path).
 
 ### SERVICE.LOGS_INCOMPLETE
 
@@ -953,7 +953,7 @@ The connection string is not one Studio opens: PostgreSQL (`postgres://` or `pos
 
 ### VARIABLE.API_ERROR
 
-A Management API call made by the `prisma project variable` commands (listing groups, reading, writing, or deleting variables, listing a branch's services for `list --service`, or reading what a branch receives) failed. The summary names the call that failed, for example "Failed to add STRIPE_KEY". Meta: `status`, `apiCode` (the API's own error code, when the response supplied one).
+A Management API call made by the `prisma project variable` commands (listing groups, reading, writing, or deleting variables, listing a branch's services for `list --service`, or reading what a branch receives) failed. The summary names the call that failed, for example "Failed to add STRIPE_KEY". For a 4xx answer the `why` carries the API's message or HTTP status, and the fix is the API's hint when it sent one. A 5xx answer shows nothing from the answer: the `why` says only that the request failed with that status, for reasons we are not sure about, and meta carries the status alone. Meta: `status`, and for an answer in the 4xx range `apiCode` (the API's own error code, when it sent one).
 
 ### VARIABLE.ASSIGNMENT_REQUIRED
 
@@ -1005,11 +1005,11 @@ The dotenv file given to `prisma project variable add` or `update` with `--file`
 
 ### VARIABLE.FORBIDDEN
 
-A Management API call returned HTTP 403. The API rejected the request as forbidden — the token does not have permission for this action. The `why` carries the API's message when present. Meta: `status`.
+A Management API call returned HTTP 403. The API rejected the request as forbidden — the token does not have permission for this action. The `why` carries the API's message when present. Meta: `status`, `apiCode` (the API's own error code, when the response supplied one).
 
 ### VARIABLE.GROUP_ALREADY_EXISTS
 
-`prisma project variable group create` or `update --name` named a group whose name is already taken in the project. The API answers 409 with the code `name-taken`. Any other 409 except `quota-exceeded` and `rule-taken` maps here too, which includes a rule clash from an API that does not say which part clashed. The `why` is the API's message when it has one. The fix is to choose a different name or rule, or delete the conflicting group first. Meta: none.
+`prisma project variable group create` or `update --name` named a group whose name is already taken in the project. The API answers 409 with the code `name-taken`. Any other 409 except `quota-exceeded` and `rule-taken` maps here too, which includes a rule clash from an API that does not say which part clashed. The `why` is the API's message when it has one. The fix is to choose a different name or rule, or delete the conflicting group first. Meta: `status`, and `apiCode` (the API's own error code, when it sent one).
 
 ### VARIABLE.GROUP_INVALID_NAME
 
@@ -1017,11 +1017,11 @@ A Management API call returned HTTP 403. The API rejected the request as forbidd
 
 ### VARIABLE.GROUP_LIMIT
 
-`prisma project variable group create` would exceed the per-project limit of custom groups. Delete an unused group with `prisma project variable group delete` before creating a new one. Meta: none.
+`prisma project variable group create` would exceed the per-project limit of custom groups. Delete an unused group with `prisma project variable group delete` before creating a new one. Meta: `status`, and `apiCode` (the API's own error code, when it sent one).
 
 ### VARIABLE.GROUP_NOT_FOUND
 
-A `prisma project variable` command named a group that does not exist in the project. The fix is to run `prisma project variable group list`, with the command's `--project` when it had one, and use one of the listed names. Meta: none.
+A `prisma project variable` command named a group that does not exist in the project. The fix is to run `prisma project variable group list`, with the command's `--project` when it had one, and use one of the listed names. Meta: `status`, and `apiCode` (the API's own error code, when it sent one).
 
 ### VARIABLE.GROUP_NOTHING_TO_UPDATE
 
@@ -1029,7 +1029,7 @@ A `prisma project variable` command named a group that does not exist in the pro
 
 ### VARIABLE.GROUP_RULE_CONFLICT
 
-`prisma project variable group create` or `update` gave a rule that another group in the project already has. The API answers 409 with the code `rule-taken`, and the `why` is its message, which names the group that has the rule. The fix is to choose another rule, or change the other group's rule first. Passing both `--equals` and `--starts-with` is `VARIABLE.CONFLICTING_FLAGS`. Meta: none.
+`prisma project variable group create` or `update` gave a rule that another group in the project already has. The API answers 409 with the code `rule-taken`, and the `why` is its message, which names the group that has the rule. The fix is to choose another rule, or change the other group's rule first. Passing both `--equals` and `--starts-with` is `VARIABLE.CONFLICTING_FLAGS`. Meta: `status`, and `apiCode` (the API's own error code, when it sent one).
 
 ### VARIABLE.GROUP_RULE_INVALID
 
@@ -1041,7 +1041,7 @@ A `prisma project variable` command named a group that does not exist in the pro
 
 ### VARIABLE.GROUPS_NOT_ENABLED
 
-A `prisma project variable` or `group` command reached an API endpoint that requires variable groups, but variable groups are not enabled for this workspace. The `why` carries the API's message. Next actions carry the early-access contact hint from the API. Meta: none.
+A `prisma project variable` or `group` command reached an API endpoint that requires variable groups, but variable groups are not enabled for this workspace. The `why` carries the API's message. Next actions carry the early-access contact hint from the API. Meta: `status`, and `apiCode` (the API's own error code, when it sent one).
 
 ### VARIABLE.KEY_INVALID
 
