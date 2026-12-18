@@ -19,11 +19,32 @@ const workflow = parse(
   ),
 );
 const moveStep = workflow.jobs.promote.steps.find((step) => step.id === "move");
+const markStep = workflow.jobs["mark-latest"].steps.at(-1);
+const semverLt = workflow.env.SEMVER_LT;
+
+function read(file) {
+  try {
+    return readFileSync(file, "utf8");
+  } catch {
+    return "";
+  }
+}
 
 // Runs the move step against a stand-in registry client that logs its calls. `latest` gives a
 // package's current latest; `missing` lists name@version the registry lacks; `failing` lists
-// name@version whose tag move fails.
-function runMove(plan, { latest = {}, missing = [], failing = [] } = {}) {
+// name@version whose move of latest fails; `unticked` lists packages whose trusted publisher
+// refuses every tag move; `lookupFailsOnce` lists packages whose first lookup fails.
+function runMove(
+  plan,
+  {
+    latest = {},
+    missing = [],
+    failing = [],
+    unticked = [],
+    allowDowngrade = false,
+    lookupFailsOnce = [],
+  } = {},
+) {
   const dir = mkdtempSync(join(tmpdir(), "promote-move-"));
   try {
     const calls = join(dir, "calls");
@@ -38,13 +59,16 @@ function runMove(plan, { latest = {}, missing = [], failing = [] } = {}) {
         '  echo "$' + '{2##*@}"; exit 0',
         "fi",
         'if [ "$1" = view ]; then',
+        `  for f in ${list(lookupFailsOnce)}; do [ "$f" = "$2" ] && [ ! -e "${dir}/lookup-failed" ] && touch "${dir}/lookup-failed" && exit 1; done`,
         ...Object.entries(latest).map(
           ([name, version]) =>
             `  [ "$2" = "${name}" ] && echo "${version}" && exit 0`,
         ),
         "  echo 0.0.0; exit 0",
         "fi",
-        `for f in ${list(failing)}; do [ "$f" = "$3" ] && exit 1; done`,
+        `for u in ${list(unticked)}; do [ "$1" = dist-tag ] && [ "$` +
+          `{3%@*}" = "$u" ] && exit 1; done`,
+        `for f in ${list(failing)}; do [ "$f" = "$3" ] && [ "$4" = latest ] && exit 1; done`,
         "exit 0",
         "",
       ].join("\n"),
@@ -59,21 +83,18 @@ function runMove(plan, { latest = {}, missing = [], failing = [] } = {}) {
         PLAN: JSON.stringify(plan),
         RUNNER_TEMP: dir,
         GITHUB_OUTPUT: output,
+        SEMVER_LT: semverLt,
+        ALLOW_DOWNGRADE: String(allowDowngrade),
       },
     });
-    const read = (file) => {
-      try {
-        return readFileSync(file, "utf8");
-      } catch {
-        return "";
-      }
-    };
+    const logged = read(calls).split("\n");
     return {
       status: result.status,
       log: `${result.stdout}${result.stderr}`,
-      moves: read(calls)
-        .split("\n")
-        .filter((line) => line.startsWith("dist-tag")),
+      moves: logged.filter(
+        (line) => line.startsWith("dist-tag add") && line.endsWith(" latest"),
+      ),
+      probes: logged.filter((line) => line.endsWith(" promote-check")),
       output: read(output).trim(),
     };
   } finally {
@@ -87,10 +108,20 @@ const ON_MAIN = /refs\/heads\/main/;
 const NOT_DRY_RUN = /!inputs\.dry-run/;
 const PROMOTING = /inputs\.promote-version != ''/;
 const PUBLISHING = /inputs\.promote-version == ''/;
-const STORED_TOKEN = /secrets\.|NODE_AUTH_TOKEN/;
+const CREDENTIAL_ENV = /NODE_AUTH_TOKEN|NPM_.*TOKEN|NPM_CONFIG/;
+const CREDENTIAL_USE = /secrets\.|_authToken|NPM_CONFIG_USERCONFIG|\.npmrc/;
+const EXACT_NPM = /npm@\d+\.\d+\.\d+ *$/m;
+const NO_SCRIPTS = /--ignore-scripts/;
 const NOT_ON_REGISTRY = /prisma@8\.1\.0 is not on the registry/;
 const RERUN_FINISHES =
-  /Moved in this run: @prisma\/cli\. If npm says this trusted publisher cannot manage dist-tags, tick "Allow npm dist-tag".*Then run the workflow again to move the rest/;
+  /Moved in this run: @prisma\/cli\. Run the workflow again to move the rest/;
+const REFUSED_TAG_MOVE =
+  /npm refused a tag move on: @prisma\/cli prisma\. Nothing moved\. Tick "Allow npm dist-tag"/;
+const MOVE_BACK = /from 8\.2\.0 back to 8\.1\.0.*allow-downgrade/;
+const LOOKUP_FAILED = /Reading the current latest of prisma failed/;
+const MARK_BACK = /v8\.2\.0, newer than v8\.1\.0.*allow-downgrade/;
+const DIST_TAG_REFUSED = /a promotion always moves latest/;
+const DOWNGRADE_REFUSED = /allow-downgrade applies only to a promotion/;
 
 const plan = {
   version: "8.1.0",
@@ -112,6 +143,7 @@ describe("the promotion jobs of publish.yml", () => {
     });
     assert.match(promote.if, ON_MAIN);
     assert.match(promote.if, NOT_DRY_RUN);
+    assert.match(promote.if, PROMOTING);
   });
 
   it("run only for a promotion, and the publish jobs never do", () => {
@@ -121,10 +153,56 @@ describe("the promotion jobs of publish.yml", () => {
     assert.equal(workflow.jobs.release.needs, "version");
   });
 
-  it("use no stored token", () => {
-    for (const name of ["check", "promote", "mark-latest"]) {
-      assert.doesNotMatch(JSON.stringify(workflow.jobs[name]), STORED_TOKEN);
+  it("use no stored npm token and write no npm credentials", () => {
+    const jobs = ["check", "promote", "mark-latest"].map(
+      (name) => workflow.jobs[name],
+    );
+    const envKeys = [
+      workflow.env,
+      ...jobs.flatMap((job) => [job.env, ...job.steps.map((step) => step.env)]),
+    ].flatMap((env) => Object.keys(env ?? {}));
+    assert.ok(
+      !envKeys.some((key) => CREDENTIAL_ENV.test(key)),
+      envKeys.join(", "),
+    );
+    for (const job of jobs) {
+      assert.doesNotMatch(JSON.stringify(job), CREDENTIAL_USE);
     }
+  });
+
+  it("install an exact npm version for the promotion", () => {
+    const install = workflow.jobs.promote.steps.find(
+      (step) => step.name === "Install npm",
+    );
+    assert.match(install.run, EXACT_NPM);
+    assert.match(install.run, NO_SCRIPTS);
+  });
+});
+
+describe("the inputs", () => {
+  function runStep(step, env) {
+    return spawnSync("bash", ["-e", "-c", step.run], {
+      encoding: "utf8",
+      env: { PATH: process.env.PATH, ...env },
+    });
+  }
+
+  it("a promotion refuses a dist-tag other than the default", () => {
+    const step = workflow.jobs.check.steps[0];
+    const promote = { VERSION: "8.1.0", DRY_RUN: "true" };
+    assert.equal(runStep(step, { ...promote, DIST_TAG: "" }).status, 0);
+    assert.equal(runStep(step, { ...promote, DIST_TAG: "next" }).status, 0);
+    const result = runStep(step, { ...promote, DIST_TAG: "beta" });
+    assert.notEqual(result.status, 0);
+    assert.match(result.stdout, DIST_TAG_REFUSED);
+  });
+
+  it("a publish refuses allow-downgrade", () => {
+    const step = workflow.jobs.version.steps[0];
+    assert.equal(step.if, "${{ inputs.allow-downgrade }}");
+    const result = runStep(step, {});
+    assert.notEqual(result.status, 0);
+    assert.match(result.stdout, DOWNGRADE_REFUSED);
   });
 });
 
@@ -147,10 +225,7 @@ describe("the npm version check", () => {
       chmodSync(join(dir, "npm"), 0o755);
       const result = spawnSync("bash", ["-e", "-c", step.run], {
         encoding: "utf8",
-        env: {
-          PATH: `${dir}:${process.env.PATH}`,
-          SEMVER_LT: workflow.jobs.promote.env.SEMVER_LT,
-        },
+        env: { PATH: `${dir}:${process.env.PATH}`, SEMVER_LT: semverLt },
       });
       return result.status === 0;
     } finally {
@@ -180,6 +255,32 @@ describe("the npm version check", () => {
         "13.0.0": true,
       },
     );
+  });
+});
+
+describe("the permission check before any move", () => {
+  it("adds and removes a throwaway tag on every package, even when latest is already there", () => {
+    const result = runMove(plan, {
+      latest: { "@prisma/cli": "8.1.0", prisma: "8.1.0" },
+    });
+    assert.equal(result.status, 0, result.log);
+    assert.deepEqual(
+      { moves: result.moves, probes: result.probes },
+      {
+        moves: [],
+        probes: ["@prisma/cli", "prisma"].flatMap((name) => [
+          `dist-tag add ${name}@8.1.0 promote-check`,
+          `dist-tag rm ${name} promote-check`,
+        ]),
+      },
+    );
+  });
+
+  it("moves nothing and names every package whose trusted publisher cannot move tags", () => {
+    const result = runMove(plan, { unticked: ["@prisma/cli", "prisma"] });
+    assert.notEqual(result.status, 0);
+    assert.deepEqual(result.moves, []);
+    assert.match(result.log, REFUSED_TAG_MOVE);
   });
 });
 
@@ -238,5 +339,158 @@ describe("the move step", () => {
       "dist-tag add prisma@8.1.0 latest",
       "dist-tag add prisma@8.1.0 latest",
     ]);
+  });
+});
+
+describe("semver_lt", () => {
+  it("orders versions by Semantic Versioning precedence, prerelease identifiers included", () => {
+    const ordered = [
+      "8.0.0-rc.9",
+      "8.0.0-rc.10",
+      "8.0.1-dev.40",
+      "8.0.1-ea.0",
+      "8.0.1-preview.2",
+      "8.0.1-rc.0",
+      "8.0.1",
+      "8.1.0",
+      "8.10.0",
+      "10.0.0",
+    ];
+    const pairs = ordered.flatMap((lower, index) =>
+      ordered.slice(index + 1).map((higher) => [lower, higher]),
+    );
+    const script = [
+      semverLt,
+      ...pairs.map(
+        ([lower, higher]) =>
+          `semver_lt ${lower} ${higher} && ! semver_lt ${higher} ${lower} || echo "wrong: ${lower} ${higher}"`,
+      ),
+      ...ordered.map(
+        (version) =>
+          `! semver_lt ${version} ${version} || echo "wrong: ${version}"`,
+      ),
+    ].join("\n");
+    const result = spawnSync("bash", ["-c", script], {
+      encoding: "utf8",
+      env: { LC_ALL: "C" },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout, "");
+  });
+});
+
+describe("the move step and a plan older than latest", () => {
+  const stale = {
+    version: "8.1.0",
+    packages: [{ name: "prisma", version: "8.1.0" }],
+  };
+
+  it("refuses to move latest back, and moves nothing, when the plan is from an earlier run", () => {
+    const result = runMove(stale, { latest: { prisma: "8.2.0" } });
+    assert.notEqual(result.status, 0);
+    assert.deepEqual(result.moves, []);
+    assert.match(result.log, MOVE_BACK);
+  });
+
+  it("moves latest back with allow-downgrade on", () => {
+    const result = runMove(stale, {
+      latest: { prisma: "8.2.0" },
+      allowDowngrade: true,
+    });
+    assert.equal(result.status, 0, result.log);
+    assert.deepEqual(result.moves, ["dist-tag add prisma@8.1.0 latest"]);
+  });
+
+  it("moves nothing when reading the current latest fails, since a move back cannot be ruled out", () => {
+    const result = runMove(stale, {
+      latest: { prisma: "8.2.0" },
+      lookupFailsOnce: ["prisma"],
+    });
+    assert.notEqual(result.status, 0);
+    assert.deepEqual(result.moves, []);
+    assert.match(result.log, LOOKUP_FAILED);
+  });
+
+  it("treats a latest on a development build as no release, so moving off it is not back", () => {
+    const result = runMove(stale, { latest: { prisma: "8.2.0-dev.3" } });
+    assert.equal(result.status, 0, result.log);
+    assert.deepEqual(result.moves, ["dist-tag add prisma@8.1.0 latest"]);
+  });
+});
+
+// Runs the mark-latest step against a stand-in GitHub client. `prerelease` says whether the
+// release is a pre-release; `latest` is the tag of GitHub's current Latest release, if any.
+function runMark(
+  version,
+  { prerelease = false, latest, allowDowngrade = false } = {},
+) {
+  const dir = mkdtempSync(join(tmpdir(), "promote-mark-"));
+  try {
+    const calls = join(dir, "calls");
+    writeFileSync(
+      join(dir, "gh"),
+      [
+        "#!/bin/bash",
+        `echo "$*" >> "${calls}"`,
+        `if [ "$1 $2" = "release view" ]; then echo ${prerelease}; exit 0; fi`,
+        latest === undefined
+          ? 'if [ "$1" = api ]; then exit 1; fi'
+          : `if [ "$1" = api ]; then echo ${latest}; exit 0; fi`,
+        "exit 0",
+        "",
+      ].join("\n"),
+    );
+    chmodSync(join(dir, "gh"), 0o755);
+    const result = spawnSync("bash", ["-e", "-c", markStep.run], {
+      encoding: "utf8",
+      env: {
+        PATH: `${dir}:${process.env.PATH}`,
+        VERSION: version,
+        GITHUB_REPOSITORY: "prisma/prisma-cli",
+        SEMVER_LT: semverLt,
+        ALLOW_DOWNGRADE: String(allowDowngrade),
+      },
+    });
+    return {
+      status: result.status,
+      log: `${result.stdout}${result.stderr}`,
+      edits: read(calls)
+        .split("\n")
+        .filter((line) => line.startsWith("release edit")),
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+describe("the mark-latest step", () => {
+  const edit = ["release edit v8.1.0 --repo prisma/prisma-cli --latest"];
+
+  it("marks a stable release Latest when it is newer than the current one, or there is none", () => {
+    assert.deepEqual(runMark("8.1.0", { latest: "v8.0.1" }).edits, edit);
+    assert.deepEqual(runMark("8.1.0").edits, edit);
+  });
+
+  it("leaves a pre-release unmarked", () => {
+    const result = runMark("8.0.0-rc.37", {
+      prerelease: true,
+      latest: "v8.0.0-rc.36",
+    });
+    assert.equal(result.status, 0, result.log);
+    assert.deepEqual(result.edits, []);
+  });
+
+  it("refuses to mark an older release Latest, as a rerun of an earlier run would", () => {
+    const result = runMark("8.1.0", { latest: "v8.2.0" });
+    assert.notEqual(result.status, 0);
+    assert.deepEqual(result.edits, []);
+    assert.match(result.log, MARK_BACK);
+  });
+
+  it("marks an older release Latest with allow-downgrade on", () => {
+    assert.deepEqual(
+      runMark("8.1.0", { latest: "v8.2.0", allowDowngrade: true }).edits,
+      edit,
+    );
   });
 });

@@ -53,6 +53,41 @@ concurrency:
 
 permissions: {}
 
+# A rerun of one failed job reuses the outputs of the jobs before it, which can
+# be a plan or a version older than what is now at latest. So the promote and
+# mark-latest jobs check the direction of each move themselves, without the
+# repository's code. semver_lt A B succeeds when A sorts below B by Semantic
+# Versioning precedence.
+env:
+  SEMVER_LT: |
+    semver_lt() {
+      local a="$1" b="$2" a_pre="" b_pre="" i x y
+      [[ $a == *-* ]] && a_pre="${a#*-}"
+      [[ $b == *-* ]] && b_pre="${b#*-}"
+      local -a a_core b_core a_ids b_ids
+      IFS=. read -ra a_core <<<"${a%%-*}"
+      IFS=. read -ra b_core <<<"${b%%-*}"
+      for i in 0 1 2; do
+        x=$((10#${a_core[i]})); y=$((10#${b_core[i]}))
+        if ((x < y)); then return 0; elif ((x > y)); then return 1; fi
+      done
+      [ -z "$a_pre" ] && return 1
+      [ -z "$b_pre" ] && return 0
+      IFS=. read -ra a_ids <<<"$a_pre"
+      IFS=. read -ra b_ids <<<"$b_pre"
+      for ((i = 0; i < ${#a_ids[@]} && i < ${#b_ids[@]}; i++)); do
+        x="${a_ids[i]}"; y="${b_ids[i]}"
+        if [[ $x =~ ^[0-9]+$ && $y =~ ^[0-9]+$ ]]; then
+          if ((10#$x < 10#$y)); then return 0; elif ((10#$x > 10#$y)); then return 1; fi
+        elif [[ $x =~ ^[0-9]+$ ]]; then return 0
+        elif [[ $y =~ ^[0-9]+$ ]]; then return 1
+        elif [[ $x < $y ]]; then return 0
+        elif [[ $x > $y ]]; then return 1
+        fi
+      done
+      ((${#a_ids[@]} < ${#b_ids[@]}))
+    }
+
 jobs:
   version:
     name: Determine the version
@@ -69,6 +104,12 @@ jobs:
       releaseTag: ${{ steps.version.outputs.releaseTag }}
       githubRelease: ${{ steps.version.outputs.githubRelease }}
     steps:
+      - name: Check the inputs
+        if: ${{ inputs.allow-downgrade }}
+        run: |
+          echo "::error::allow-downgrade applies only to a promotion, with promote-version set."
+          exit 1
+
       - name: Checkout
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
         with:
@@ -334,10 +375,12 @@ jobs:
   #   - promote: main only, not a dry run. Moves the tags through npm
   #     trusted publishing (OIDC), which allows it for each package whose
   #     trusted publisher has "Allow npm dist-tag" ticked. Checks out
-  #     nothing and has no repository permissions.
+  #     nothing and has no repository permissions. npm grants that
+  #     permission to this whole file, so the dev and release jobs could
+  #     move tags too; see docs/oss/versioning.md.
   #   - mark-latest: marks the GitHub Release as Latest, for a stable release.
   check:
-    name: Check the release
+    name: Check the promotion
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.promote-version != '' }}
     runs-on: ubuntu-latest
     permissions:
@@ -350,7 +393,12 @@ jobs:
         env:
           VERSION: ${{ inputs.promote-version }}
           DRY_RUN: ${{ inputs.dry-run }}
+          DIST_TAG: ${{ inputs.dist-tag }}
         run: |
+          if [ -n "$DIST_TAG" ] && [ "$DIST_TAG" != "next" ]; then
+            echo "::error::dist-tag is for publishing; a promotion always moves latest. Leave dist-tag empty."
+            exit 1
+          fi
           if ! printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$'; then
             echo "::error::\"$VERSION\" is not a release version, such as 8.0.0-rc.37 or 8.1.0."
             exit 1
@@ -420,52 +468,26 @@ jobs:
   promote:
     name: Move latest to the release
     needs: check
-    if: ${{ github.ref == 'refs/heads/main' && !inputs.dry-run }}
+    if: ${{ github.ref == 'refs/heads/main' && !inputs.dry-run && inputs.promote-version != '' }}
     runs-on: ubuntu-latest
     environment: npm-promote
     permissions:
       id-token: write # npm trusted publishing (OIDC)
     outputs:
       version: ${{ steps.move.outputs.version }}
-    # semver_lt A B succeeds when A sorts below B by Semantic Versioning precedence.
-    env:
-      SEMVER_LT: |
-        semver_lt() {
-          local a="$1" b="$2" a_pre="" b_pre="" i x y
-          [[ $a == *-* ]] && a_pre="${a#*-}"
-          [[ $b == *-* ]] && b_pre="${b#*-}"
-          local -a a_core b_core a_ids b_ids
-          IFS=. read -ra a_core <<<"${a%%-*}"
-          IFS=. read -ra b_core <<<"${b%%-*}"
-          for i in 0 1 2; do
-            x=$((10#${a_core[i]})); y=$((10#${b_core[i]}))
-            if ((x < y)); then return 0; elif ((x > y)); then return 1; fi
-          done
-          [ -z "$a_pre" ] && return 1
-          [ -z "$b_pre" ] && return 0
-          IFS=. read -ra a_ids <<<"$a_pre"
-          IFS=. read -ra b_ids <<<"$b_pre"
-          for ((i = 0; i < ${#a_ids[@]} && i < ${#b_ids[@]}; i++)); do
-            x="${a_ids[i]}"; y="${b_ids[i]}"
-            if [[ $x =~ ^[0-9]+$ && $y =~ ^[0-9]+$ ]]; then
-              if ((10#$x < 10#$y)); then return 0; elif ((10#$x > 10#$y)); then return 1; fi
-            elif [[ $x =~ ^[0-9]+$ ]]; then return 0
-            elif [[ $y =~ ^[0-9]+$ ]]; then return 1
-            elif [[ $x < $y ]]; then return 0
-            elif [[ $x > $y ]]; then return 1
-            fi
-          done
-          ((${#a_ids[@]} < ${#b_ids[@]}))
-        }
 
     steps:
-      # A move through OIDC needs npm 11.21.0 or later on the 11 line, or
-      # 12.2.0 or later. The runner's Node.js ships it; this says so plainly
-      # if a runner image ever does not.
+      # A move through OIDC needs npm 11.21.0 or later on the 11 line, or 12.2.0
+      # or later, which the runner's own Node.js may not ship. The exact
+      # version is pinned and installed outside any checkout, with no scripts.
+      - name: Install npm
+        run: |
+          npm install --prefix "$RUNNER_TEMP/npm" --no-save --no-audit --no-fund --ignore-scripts npm@11.21.3
+          echo "$RUNNER_TEMP/npm/node_modules/.bin" >> "$GITHUB_PATH"
+
       - name: Check the npm version
         run: |
           set -euo pipefail
-          export LC_ALL=C
           eval "$SEMVER_LT"
           version="$(npm --version)"
           if semver_lt "$version" 11.21.0 || { [ "${version%%.*}" = 12 ] && semver_lt "$version" 12.2.0; }; then
@@ -474,18 +496,20 @@ jobs:
           fi
           echo "npm $version"
 
-      # Runs no code from the repository: the plan comes from the check job,
-      # and each name and version in it is checked before use. npm signs in
-      # through trusted publishing (OIDC): it exchanges this job's GitHub
-      # identity token for a short-lived npm token per package. No npm token
-      # is stored anywhere, and NODE_AUTH_TOKEN must stay unset, since any
-      # value blocks OIDC.
+      # Runs no code from the repository: the plan comes from the check job, and
+      # each name and version in it is checked before use. npm signs in through
+      # trusted publishing (OIDC): it exchanges this job's GitHub identity token
+      # for a short-lived npm token per package. No npm token is stored anywhere,
+      # and NODE_AUTH_TOKEN must stay unset, since any value blocks OIDC.
       - name: Move latest
         id: move
         env:
           PLAN: ${{ needs.check.outputs.plan }}
+          ALLOW_DOWNGRADE: ${{ inputs.allow-downgrade }}
         run: |
           set -euo pipefail
+          export LC_ALL=C
+          eval "$SEMVER_LT"
           version_re='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'
           name_re='^(prisma|@prisma/cli)$'
           release="$(jq -r '.version' <<<"$PLAN")"
@@ -497,12 +521,40 @@ jobs:
             [[ $version =~ $version_re ]] || { echo "::error::The plan gives $name \"$version\", which is not a version."; exit 1; }
           done 3<<<"$entries"
 
+          # A latest on a development build, which a package's first publish
+          # leaves, is not a release, so moving off it is never a move back.
           while read -r name version <&3; do
             if [ "$(npm view "$name@$version" version 2>/dev/null || true)" != "$version" ]; then
               echo "::error::$name@$version is not on the registry. Nothing moved."
               exit 1
             fi
+            if ! current="$(npm view "$name" dist-tags.latest 2>/dev/null)"; then
+              echo "::error::Reading the current latest of $name failed, so a move back cannot be ruled out. Nothing moved. Run the workflow again."
+              exit 1
+            fi
+            if [ -n "$current" ] && [[ ! $current =~ -dev\.[0-9]+$ ]] && semver_lt "$version" "$current" && [ "$ALLOW_DOWNGRADE" != "true" ]; then
+              echo "::error::Moving latest for $name from $current back to $version would go back to an older release. Nothing moved. The plan may be from an earlier run; to roll latest back on purpose, run the workflow with allow-downgrade on."
+              exit 1
+            fi
           done 3<<<"$entries"
+
+          # A package whose trusted publisher cannot move tags would stop the
+          # run part-way, leaving latest split across releases. So every package
+          # proves the permission first, by adding and removing a throwaway tag
+          # on the release's version. Promoting the release latest already names
+          # therefore checks every package and moves nothing.
+          unticked=()
+          while read -r name version <&3; do
+            if npm dist-tag add "$name@$version" promote-check; then
+              npm dist-tag rm "$name" promote-check || echo "::warning::Could not remove the promote-check tag from $name; remove it by hand."
+            else
+              unticked+=("$name")
+            fi
+          done 3<<<"$entries"
+          if [ ${#unticked[@]} -gt 0 ]; then
+            echo "::error::npm refused a tag move on: ${unticked[*]}. Nothing moved. Tick \"Allow npm dist-tag\" on each one's publish.yml trusted publisher on npmjs.com (docs/oss/versioning.md), then run the workflow again."
+            exit 1
+          fi
 
           moved=()
           while read -r name version <&3; do
@@ -514,7 +566,7 @@ jobs:
               moved+=("$name")
               echo "$name: latest moved to $version"
             else
-              echo "::error::Moving latest failed for $name@$version. Moved in this run: ${moved[*]:-none}. If npm says this trusted publisher cannot manage dist-tags, tick \"Allow npm dist-tag\" on the package's publish.yml trusted publisher on npmjs.com (docs/oss/versioning.md). Then run the workflow again to move the rest; packages already moved are left alone."
+              echo "::error::Moving latest failed for $name@$version. Moved in this run: ${moved[*]:-none}. Run the workflow again to move the rest; packages already moved are left alone."
               exit 1
             fi
           done 3<<<"$entries"
@@ -534,9 +586,19 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.promote.outputs.version }}
+          ALLOW_DOWNGRADE: ${{ inputs.allow-downgrade }}
         run: |
+          set -euo pipefail
+          export LC_ALL=C
+          eval "$SEMVER_LT"
           if [ "$(gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" --json isPrerelease --jq .isPrerelease)" = "true" ]; then
             echo "v$VERSION is a pre-release, which GitHub does not let be Latest; leaving it as it is."
-          else
-            gh release edit "v$VERSION" --repo "$GITHUB_REPOSITORY" --latest
+            exit 0
           fi
+          current="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>/dev/null || true)"
+          current="${current#v}"
+          if [ -n "$current" ] && semver_lt "$VERSION" "$current" && [ "$ALLOW_DOWNGRADE" != "true" ]; then
+            echo "::error::The Latest release is v$current, newer than v$VERSION, so it stays. To mark an older release Latest on purpose, run the workflow with allow-downgrade on."
+            exit 1
+          fi
+          gh release edit "v$VERSION" --repo "$GITHUB_REPOSITORY" --latest
