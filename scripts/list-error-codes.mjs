@@ -28,33 +28,9 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { argv, exit, stderr, stdout } from "node:process";
 import { fileURLToPath } from "node:url";
+import { CODE } from "./error-code-patterns.mjs";
 
-export const NAMESPACES = [
-  "ADDRESS",
-  "AUTH",
-  "BRANCH",
-  "BUCKET",
-  "BUILD",
-  "CLI",
-  "DEPLOY",
-  "FEEDBACK",
-  "GIT",
-  "INIT",
-  "POSTGRES",
-  "PROJECT",
-  "SERVICE",
-  "SKILLS",
-  "STUDIO",
-  "VARIABLE",
-];
-
-const CODE = `(?:${NAMESPACES.join("|")})\\.[A-Z][A-Z0-9_]*`;
 const CODE_RE = new RegExp(`["'](${CODE})["']`, "g");
-const BUILT_CODE_RE = new RegExp(`(["'\`])(${CODE})\\1`, "g");
-
-export function codesInBuiltText(text) {
-  return [...text.matchAll(BUILT_CODE_RE)].map((match) => match[2]);
-}
 
 const TEST_FILE_RE = /\.(test|test-d)\.ts$/;
 

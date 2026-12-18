@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
-import { codesInBuiltText } from "../../../scripts/list-error-codes.mjs";
+import { codesInBuiltText } from "../../../scripts/error-code-patterns.mjs";
 import { CheckCannotRun } from "./compat-check-core";
 
 const JAVASCRIPT_FILE = /\.[cm]?js$/;

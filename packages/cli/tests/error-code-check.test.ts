@@ -17,7 +17,7 @@ import { describe, expect, test } from "vitest";
 import {
   codesInBuiltText,
   NAMESPACES,
-} from "../../../scripts/list-error-codes.mjs";
+} from "../../../scripts/error-code-patterns.mjs";
 import {
   compareErrorCodes,
   errorCodesExitCode,
@@ -294,7 +294,7 @@ describe("the closed list of namespaces", () => {
     }
     expect(
       [...unlisted],
-      "add the namespace to NAMESPACES in scripts/list-error-codes.mjs, or name the code here with the reason it is left out",
+      "add the namespace to NAMESPACES in scripts/error-code-patterns.mjs, or name the code here with the reason it is left out",
     ).toEqual([]);
   });
 
