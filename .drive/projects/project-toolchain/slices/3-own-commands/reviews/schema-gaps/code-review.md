@@ -1,10 +1,10 @@
 # Code review: every command but `lsp` names a result schema
 
-Range: `origin/main...HEAD` on `claude/result-schema-gaps`. Round 6 reviews tip 3a154e39 (earlier rounds: 7af38e11, 8c7e911d, d0279f14, 623482fb, 8afa7852). Spec: [spec.md](spec.md). No pull request yet.
+Range: `origin/main...HEAD` on `claude/result-schema-gaps`. Round 8 reviews tip de648b8c (earlier rounds: 73da8a61, 3a154e39, 7af38e11, 8c7e911d, d0279f14, 623482fb, 8afa7852). Spec: [spec.md](spec.md). No pull request yet.
 
 ## Summary
 
-The change does what the spec asks. `deploy` names Composer's schema, the engine generates and exports closed-form schemas for the three `telemetry` commands, and a new test fails when a mounted command names no schema. Rounds 2 to 6 fixed F02 to F08. Only F01 is open: the placeholder pull request number, to be filled in once the pull request exists.
+The change does what the spec asks. `deploy` names Composer's schema, the engine generates and exports closed-form schemas for the three `telemetry` commands, and a new test fails when a mounted command names no schema. Rounds 2 to 8 fixed F01 to F09. Round 8 (de648b8c) builds the `VARIABLE.GROUP*` test rows from a `Response`. It also makes a failed teardown always report `meta.failures` with each failed `versionId`, and the CLI now writes the `why` itself. No findings are open.
 
 ## What looks solid
 
@@ -18,11 +18,7 @@ The change does what the spec asks. `deploy` names Composer's schema, the engine
 
 ## Findings
 
-### F01: placeholder pull request numbers in the plan
-
-- **Location:** `.drive/projects/project-toolchain/plan.md` lines 25 and 27.
-- **Issue:** Both rows say `prisma/prisma-cli#PRNUM`. If the pull request merges like this, the plan points nowhere.
-- **Suggestion:** Replace `#PRNUM` with the real number once the pull request is opened, before marking it ready.
+None open.
 
 ## Deferred (out of scope)
 
@@ -34,6 +30,8 @@ The change does what the spec asks. `deploy` names Composer's schema, the engine
 | --- | --- | --- |
 | F02: engine README missing the telemetry schema files | 623482fb | README lists the three `cli/telemetry-*-output.schema.json` entry points. |
 | F06: the error conventions said every command follows the 5xx rule; the compute provider's errors did not | 8c7e911d | `ApiAnswerError` in `lib/management-api-error.ts` takes its message from `apiFailure`. Both `apiCallError` functions and the 17 compute SDK error paths (`computeSdkError`) throw it, and `SERVICE.DEPLOY_FAILED` and `SERVICE.DELETE_FAILED` read `meta` from it. `SERVICE.LOGS_FAILED` and `PROJECT.ENV_FILE_APPLY_FAILED` carry the answer's meta. The 404 check for a missing project now reads the status, not the text "Resource Not Found". `build logs` relays only its documented 503; other 5xx answers from `build list` and `build logs` are internal. |
+| F01: placeholder pull request numbers in the plan | 04474eb9 | The plan names prisma/prisma-cli#483. |
+| F09: the `VARIABLE.GROUP*` rows did not test reading `status` and `apiCode` from the answer | de648b8c | `groupRouteError` and `groupWriteError` are exported, and the rows are built from a `Response` and an error body through them. |
 | F08: the service errors' `why` no longer said which request failed | 3a154e39 | `ApiAnswerError` keeps the request's summary, and `causeDetail` builds the `why` as `${summary}: ${failure.why}`. The test asserts `Failed: <message>` for a request; a compute SDK error has no summary and keeps the message alone. |
 | F07: `PROJECT.CREATE_FAILED` took any `code` property as the API's code | 8c7e911d | `extractApiCode` reads only the SDK's `ApiError`; a test checks an `ECONNREFUSED` error gets no meta. |
 | F04: the API-failure test pinned `meta.apiCode` on 5xx answers, against the error conventions | d0279f14 | `apiFailure` in `lib/management-api-error.ts`: a 5xx answer gives a generic `why`, `meta: { status }` and no hint; a 4xx answer gives the API's message, `status`, `apiCode` when sent, and the hint. Every covered builder uses it. `BUILD.API_ERROR` still shows a 5xx message (GitHub rate-limit wait for `build logs`), with status-only meta; documented in the error reference and the test. |
@@ -85,6 +83,24 @@ All through the machine lock, one file at a time.
 ### Round 6 (3a154e39)
 
 - `packages/cli`: `vitest run tests/api-error-meta.test.ts`: 46 passed.
+
+### Round 7 (73da8a61)
+
+- `packages/cli`: `vitest run` on `api-error-meta`, `cli-command`, `service-logs`, `service-delete`, `postgres`, `project` and `variable`: 575 passed in 7 files. `tsc --noEmit`: clean.
+- Planted defects, each reverted:
+  - Dropped each failure's meta in the `ServiceTeardownError` mapping: "keeps each failure's status, and apiCode for a 4xx, under meta.failures" failed.
+  - Disabled the unwrapping of a single failure: `SERVICE.DELETE_FAILED` failed at 409 and 503.
+  - Dropped `meta` from `PROJECT.TRANSFER_REJECTED`: its row failed.
+  - Set `apiCode: undefined` in `groupNotFound`: no test failed (F09).
+- `ServiceTeardownError`'s `why` is the SDK's message, which lists only the deployment ids, so no 5xx text reaches the user. A failure that is not an API answer, such as a timeout, carries only its `deploymentId`. The service logs advice now uses the API's hint for a 4xx answer and keeps the retry advice for 5xx. `ApiAnswerError` is a better-result tagged error, and no `instanceof ApiAnswerError` check is left.
+
+### Round 8 (de648b8c)
+
+- `packages/cli`: `vitest run tests/api-error-meta.test.ts tests/service-delete.test.ts tests/variable.test.ts`: 237 passed. `tsc --noEmit`: clean.
+- Planted defects, each reverted:
+  - Set `apiCode: undefined` in `groupNotFound`: the `VARIABLE.GROUP_NOT_FOUND` row failed. This is the defect that went uncaught in round 7.
+  - Dropped `apiCode` from `groupWriteError`'s 409 answer: the `GROUP_ALREADY_EXISTS`, `GROUP_LIMIT` and `GROUP_RULE_CONFLICT` rows failed.
+- `ServiceTeardownError` now always carries `meta.failures`, one entry per failed `versionId`. For a single failure, the `why` and the hint come from that version's answer under the 4xx/5xx rule. For several failures, the `why` lists the version ids. No text from a 5xx answer reaches the `why`.
 
 ## Acceptance-criteria verification
 

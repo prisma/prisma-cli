@@ -1,6 +1,6 @@
 # System-design review: every command but `lsp` names a result schema
 
-Branch `claude/result-schema-gaps` against `origin/main`, reviewed as `git diff origin/main...HEAD`. Round 1 reviewed tip `8afa7852`, round 2 `623482fb`, round 3 `d0279f14`, round 4 `8c7e911d`, and round 5 reviews tip `7af38e11`. Spec: `wip/review-code/schema-gaps/spec.md`. Read: ADR 0008 (all, with care for "Schemas", rule 6 and the command list), ADR 0004 (the "while the products catch up" paragraph), `docs/product/output-conventions.md`, `docs/product/error-conventions.md` ("A server's code is data" and "Errors from the systems below the API"), `docs/reference/output-names.md`, `docs/reference/error-reference.md` (the API failure entries), `docs/architecture/package-structure.md`. The repository has no `.drive/CODE-REVIEW.md`.
+Branch `claude/result-schema-gaps` against `origin/main`, reviewed as `git diff origin/main...HEAD`. Round 1 reviewed tip `8afa7852`, round 2 `623482fb`, round 3 `d0279f14`, round 4 `8c7e911d`, round 5 `7af38e11`, round 6 `73da8a61`, and round 7 reviews tip `de648b8c`. Spec: `wip/review-code/schema-gaps/spec.md`. Read: ADR 0008 (all, with care for "Schemas", rule 6 and the command list), ADR 0004 (the "while the products catch up" paragraph), `docs/product/output-conventions.md`, `docs/product/error-conventions.md` ("A server's code is data" and "Errors from the systems below the API"), `docs/reference/output-names.md`, `docs/reference/error-reference.md` (the API failure entries), `docs/architecture/package-structure.md`. The repository has no `.drive/CODE-REVIEW.md`.
 
 ## What the change does, as system shape
 
@@ -99,6 +99,54 @@ Suggestion: align `project env --file` with that pattern before 8.0, or record w
 | F02 | Two identical `apiCallError` helpers | Fixed: one `ApiAnswerError.fromResponse` |
 | F03 | `PROJECT.ENV_FILE_APPLY_FAILED` replaces the failed write's own code | Recorded in `.drive/projects/project-toolchain/deferred.md`, with the reason it can wait: `project env` is Preview and is being replaced. Agreed: a Preview command makes no promise, so 8.0 does not lock the divergence in |
 
+## Round 6 findings (73da8a61, answering review comments on prisma/prisma-cli#483)
+
+What fits: `ApiAnswerError` is now a `TaggedError`, like the repository's other provider errors (`better-result`), and is checked with `.is`. Its `summary` is back in the `why`, so the `why` names the request that failed, while the hint stays a next action. `service logs` gives a 4xx answer's hint as the fix. The eight codes that gain `status` and `apiCode` (backup not found, restore conflict, backups unsupported, project delete blocked, project transfer rejected, and the variable group codes) are each raised from exactly one API answer, so their meta is always present and means one thing. The compute SDK's `DestroyAggregateError` message lists only ids, so the 5xx rule holds for the teardown `why`.
+
+### G01. `SERVICE.DELETE_FAILED`'s meta has two shapes, chosen by how many versions failed
+
+Location: `packages/cli/src/lib/app/app-provider.ts` (`computeSdkError`, the `DestroyAggregateError` branch; `ServiceTeardownError`); `packages/cli/src/commands/service/errors.ts` (`causeDetail`); `docs/reference/error-reference.md`, `SERVICE.DELETE_FAILED`.
+
+When one version's teardown fails, the error is unwrapped, and meta is `{ status, apiCode }`. When two fail, meta is `{ failures: [{ deploymentId, status, apiCode }] }`, with no top-level status. So a script that reads `meta.status` gets it when one version failed and not when two did. To read this code safely, it has to know about both shapes, and the choice between them depends on how many versions the service happened to have, not on what kind of failure it was. That is an accidental distinction, and it becomes a promise at 8.0.
+
+The structural line is which step failed:
+
+- A single request before the teardown (`showApp`, or `destroyApp` refused outright) failed: top-level `status` and `apiCode`, as at every other site.
+- The teardown of versions failed: `failures` always, with one entry or more.
+
+The `why` and the hint can still come from the only failure when there is one. Suggestion: let only the meta follow that line, and say so in the error reference. A script then checks `failures` for a partial teardown, and `status` for anything else, with no count to think about.
+
+### G02. The meta field says `deploymentId`, though this repository calls it a version
+
+Location: `ServiceTeardownError.failures` in `app-provider.ts`; the `SERVICE.DELETE_FAILED` entry.
+
+`output-names.md` defines `version` as "A version of a service (the Management API calls it a deployment)". The `why` and the error reference already say "version ids". Scripts read meta under ADR 0008 as they read results, so a newly promised meta field should use the repository's name: `failures[].versionId`. Two smaller points in the same place:
+
+- The `why` is the SDK's text ("Failed to destroy 2 deployment(s): …"), which uses the API's word. Write the CLI's own sentence, naming versions.
+- The field's type is `{ deploymentId: string } & Record<string, unknown>`, which is looser than what it promises. Give it a named type: `{ versionId: string; status?: number; apiCode?: string }`.
+
+### G03. The plain not-found codes should not carry `status`, and the conventions should say why
+
+Codes: `SERVICE.VERSION_NOT_FOUND`, `SERVICE.DOMAIN_NOT_FOUND`, `PROJECT.NOT_FOUND`.
+
+My recommendation is no. These codes are the "Modelled" kind: the code itself says everything a script needs. More importantly, each one is mostly raised without any answer to report:
+
+- `PROJECT.NOT_FOUND` comes from a name lookup in `project/resolution.ts`.
+- `SERVICE.DOMAIN_NOT_FOUND` comes from a list in `service/target.ts`, which does not hold the hostname.
+- `SERVICE.VERSION_NOT_FOUND` comes from `showDeployment` returning nothing, and only on `service logs` from a 404.
+
+If these codes carried `status` where an answer happened to exist, their meta would depend on how the failure was detected, which a script cannot know. The eight codes above are different, because each is always raised from one answer.
+
+The rule that settles this case belongs in the conventions, because the current sentence ("Every command that raises an error from a Management API answer follows this section… meta carries `status`…") read literally covers `SERVICE.VERSION_NOT_FOUND` on the logs path. Suggestion: add one clause to `docs/product/error-conventions.md`. "A code that is always raised from one API answer carries that answer's `status` and `apiCode`. A modelled code that the CLI also reaches without an answer, such as a not-found found by lookup, carries neither, so its meta does not depend on how it was detected."
+
+## Round 6 findings: status at de648b8c
+
+| ID | Finding | Status |
+| --- | --- | --- |
+| G01 | `SERVICE.DELETE_FAILED` meta changed shape with the number of failed versions | Fixed: a failed teardown always reports `meta.failures`, even with one entry. A single request before the teardown reports top-level `status` and `apiCode`. A lone teardown failure still gives its `why` and, for a 4xx, its hint |
+| G02 | `deploymentId`, the SDK's `why`, and a loose type | Fixed: `versionId`, the CLI's own `why` ("Could not delete version …"), and the named type `VersionTeardownFailure` |
+| G03 | Whether the plain not-found codes carry `status` | Left unchanged, as recommended. The error conventions now say that a code always raised from one answer carries its `status` and `apiCode`, and a modelled code the CLI can reach without an answer carries neither |
+
 ## Verdict
 
-The result-schema design is sound, and every architect-class finding is fixed or recorded. Nothing architect-class is open. Two items remain, outside this lens: N02 needs a line in the pull request description, and the plan's `#PRNUM` placeholders need filling.
+The result-schema design is sound, and every architect-class finding from all rounds is fixed or recorded (F03 in `deferred.md`). Nothing architect-class is open. Outside this lens, N02 still needs a line in the pull request description.
