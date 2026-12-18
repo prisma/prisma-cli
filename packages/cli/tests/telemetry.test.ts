@@ -78,7 +78,7 @@ describe("prisma telemetry status", () => {
     expect(result.stdout).toBe(
       "enabled\ttrue\n" +
         "reason\tdefault-on\n" +
-        `config file\t${configPath}\n` +
+        `config file\t${configPath.replaceAll("\\", "\\\\")}\n` +
         "installation id stored\tfalse\n",
     );
     expect(result.stderr).toContain("ℹ Telemetry is enabled");
