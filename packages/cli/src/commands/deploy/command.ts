@@ -23,6 +23,7 @@ export function createDeployCommand(composerDeploy: AnyCommand) {
     maturity: "preview",
     streams: true,
     exitCodes: composerDeploy.exitCodes,
+    outputSchema: composerDeploy.outputSchema,
     help: {
       summary:
         "Deploy the app in this folder to Prisma Cloud: build it, upload it and start it",

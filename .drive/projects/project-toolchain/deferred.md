@@ -13,11 +13,8 @@ Since engine 0.11.0 a result command prints no event lines under `--json`. These
 
 ## Found while building slice 3
 
-- **`telemetry status` data lines are not escaped by the engine.** The engine's own `telemetry` commands still return strings, not fields. Moving them to fields is an engine change, so it waits for the next engine release instead of forcing one on the ORM and Composer; their values practically never contain a tab or newline. When it moves, the tests that put the config path in its data line (`packages/cli/tests/telemetry.test.ts` and `packages/cli-engine/tests/telemetry-commands.test.ts`) must expect the path escaped, or they fail on Windows as two `project show` tests did after prisma/prisma-cli#452.
 - **`deploy`'s warnings about settings are `message` events, not diagnostics.** The shell cannot add diagnostics to the result Composer presents. Settle with slice 5 (Composer).
 - **`deploy`'s start command and build output are only in `message` events.** For one Service, the shell chooses a start command (`start.value.command` or a static folder, and where it came from) and a kind of build output (`traced server`, `standalone output`, a folder), and reports them only as `message` events, whose text ADR 0008 does not promise. The audit proposed `service{startCommand | staticDir, from}` and `buildOutput{kind}` in the result. The result is Composer's deploy result, which the shell cannot add to yet. Settle with slice 5, or a later pass once the shell can add fields to Composer's result.
-- **`studio` and `service logs` publish no result schema yet.** The next engine version takes `outputSchema` on a session command. Each needs a schema written and declared once this repository is on that engine. Their schemas must accept `{}`: a command that runs until stopped reports `{}` when a stop ends it (ADR 0008, "Schemas").
-- **`deploy` names no `outputSchema` yet.** The pinned Composer ships no `@prisma/composer-cli/cli/deploy-output.schema.json`, and the compatibility check stops when a declared schema cannot be read. The pull request that pins the Composer release with that schema adds `outputSchema` to the wrapper in `packages/cli/src/commands/deploy/command.ts`.
 
 ## Found while building slice 4 (the ORM's commands; recorded here because the ORM keeps no deferred list)
 

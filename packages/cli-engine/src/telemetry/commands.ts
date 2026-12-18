@@ -12,6 +12,7 @@ import {
 } from "../presentation";
 import { CliStructuredError, notOk, ok } from "../protocol";
 import { resolveGating, type TelemetryStatusReason } from "./gating";
+import { telemetryOutputSchema } from "./output-schemas";
 import { readUserConfig, userConfigPath, writeUserConfig } from "./user-config";
 
 /**
@@ -34,6 +35,12 @@ export interface TelemetryStatus {
   readonly reason: TelemetryStatusReason;
   readonly configPath: string;
   readonly installationIdStored: boolean;
+}
+
+/** What `telemetry enable` and `telemetry disable` report. */
+export interface TelemetryDecision {
+  readonly enableTelemetry: boolean;
+  readonly configPath: string;
 }
 
 /**
@@ -111,7 +118,10 @@ function statusPresentations(status: TelemetryStatus): Presentations {
 }
 
 /** One confirmation line, with the stored decision as the json result. */
-function consentPresentations(line: string, json: unknown): Presentations {
+function consentPresentations(
+  line: string,
+  json: TelemetryDecision,
+): Presentations {
   return {
     human: () => [{ kind: "summary", status: "ok", text: line }],
     stdout: noDataLines(
@@ -123,6 +133,7 @@ function consentPresentations(line: string, json: unknown): Presentations {
 }
 
 export const telemetryStatusCommand = defineCommand({
+  outputSchema: telemetryOutputSchema("telemetry status"),
   help: {
     summary: "Show whether anonymous CLI telemetry is enabled and why",
     description:
@@ -144,6 +155,7 @@ export const telemetryStatusCommand = defineCommand({
 });
 
 export const telemetryEnableCommand = defineCommand({
+  outputSchema: telemetryOutputSchema("telemetry enable"),
   help: {
     summary: "Enable anonymous CLI telemetry",
     description:
@@ -156,7 +168,7 @@ export const telemetryEnableCommand = defineCommand({
       return notOk(preferenceUnavailableError());
     }
     writeUserConfig(ctx.env, { enableTelemetry: true });
-    const decision = { enableTelemetry: true, configPath };
+    const decision: TelemetryDecision = { enableTelemetry: true, configPath };
     return ok(
       ctx.present(
         { data: decision },
@@ -170,6 +182,7 @@ export const telemetryEnableCommand = defineCommand({
 });
 
 export const telemetryDisableCommand = defineCommand({
+  outputSchema: telemetryOutputSchema("telemetry disable"),
   help: {
     summary: "Disable anonymous CLI telemetry",
     description:
@@ -182,7 +195,7 @@ export const telemetryDisableCommand = defineCommand({
       return notOk(preferenceUnavailableError());
     }
     writeUserConfig(ctx.env, { enableTelemetry: false });
-    const decision = { enableTelemetry: false, configPath };
+    const decision: TelemetryDecision = { enableTelemetry: false, configPath };
     return ok(
       ctx.present(
         { data: decision },

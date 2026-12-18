@@ -16,6 +16,8 @@ import type {
   CompletedEnvelope,
   ErroredEnvelope,
   StreamEvent,
+  TelemetryDecision,
+  TelemetryStatus,
 } from "@prisma/cli-engine";
 import type { Diagnostic, NextAction } from "@prisma/cli-engine/protocol";
 import type {
@@ -27,6 +29,10 @@ import type {
   streamEventType,
   unknownStreamEventType,
 } from "../src/schemas";
+import type {
+  telemetryDecisionResultType,
+  telemetryStatusResultType,
+} from "../src/telemetry/result-types";
 
 type Plain<T> = T extends readonly (infer U)[]
   ? Plain<U>[]
@@ -114,6 +120,16 @@ type WireFlag = Omit<CommandListFlag, "type"> & { readonly type: string };
 export const commandListMatches: Equal<
   typeof commandListType.infer,
   WireCommandList
+> = true;
+
+export const telemetryStatusMatches: Equal<
+  typeof telemetryStatusResultType.infer,
+  TelemetryStatus
+> = true;
+
+export const telemetryDecisionMatches: Equal<
+  typeof telemetryDecisionResultType.infer,
+  TelemetryDecision
 > = true;
 
 // The comparison is not vacuous: a field missing on either side fails.

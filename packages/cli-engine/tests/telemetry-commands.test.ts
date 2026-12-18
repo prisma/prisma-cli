@@ -12,10 +12,13 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { type Envelope, telemetryCommandGroup } from "@prisma/cli-engine";
 import { createTestCli } from "@prisma/cli-engine/testing";
+import Ajv2020 from "ajv/dist/2020";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { readUserConfig } from "../src/telemetry/user-config";
 
@@ -314,5 +317,33 @@ describe("the mount fragment", () => {
     expect(disabled.stderr).toContain("Telemetry is disabled");
     expect(enabled.stderr).toContain("Telemetry is enabled");
     expect(readUserConfig(isolatedEnv()).installationId).toMatch(V4_UUID);
+  });
+});
+
+describe("the result schemas", () => {
+  const ajv = new Ajv2020({ strict: false });
+
+  it.each([
+    ["status"],
+    ["enable"],
+    ["disable"],
+  ])("telemetry %s names its exported schema, and its result has exactly that schema's fields", async (verb) => {
+    const command = telemetry.commands[`telemetry ${verb}`] as {
+      outputSchema?: string;
+    };
+    const file = createRequire(import.meta.url).resolve(
+      command.outputSchema ?? "",
+    );
+    const schema = JSON.parse(await readFile(file, "utf8")) as {
+      properties: Record<string, unknown>;
+    };
+
+    const result = jsonResult(await run(["telemetry", verb, "--json"]));
+
+    const validate = ajv.compile(schema);
+    expect(validate(result), ajv.errorsText(validate.errors)).toBe(true);
+    expect(Object.keys(result as object).sort()).toEqual(
+      Object.keys(schema.properties).sort(),
+    );
   });
 });
