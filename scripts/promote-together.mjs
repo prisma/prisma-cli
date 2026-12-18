@@ -116,29 +116,36 @@ function listRuns(repository) {
       "--branch",
       "main",
       "--json",
-      "databaseId,url",
+      "databaseId,url,displayTitle",
       "--limit",
       "20",
     ]),
   );
 }
 
+/** The title publish.yml's run-name gives a promotion. */
+function promotionTitle(version, dryRun) {
+  return `Promote ${version} to latest${dryRun ? " (dry run)" : ""}`;
+}
+
 /**
- * When gh prints no URL, the run the dispatch started: the one run that
- * was not listed before it. Another new run could be someone else's,
- * so two stop the promotion rather than guess.
+ * When gh prints no URL, the run the dispatch started: the one new run
+ * titled as this promotion. Ordinary publish dispatches of the same
+ * workflow have other titles. Another new promotion of the same version
+ * could be someone else's, so two stop the promotion rather than guess.
  */
-function findRun(repository, before) {
+function findRun(repository, before, title) {
   for (let attempt = 0; attempt < POLL_ATTEMPTS; attempt++) {
     const added = listRuns(repository).filter(
-      (candidate) => !before.has(candidate.databaseId),
+      (candidate) =>
+        !before.has(candidate.databaseId) && candidate.displayTitle === title,
     );
     if (added.length === 1) {
       return added[0];
     }
     if (added.length > 1) {
       fail(
-        `Started ${repository}'s ${WORKFLOW}, and found ${added.length} new ${WORKFLOW} runs: ${added.map((candidate) => candidate.url).join(", ")}. Check them by hand.`,
+        `Started ${repository}'s ${WORKFLOW}, and found ${added.length} new runs titled "${title}": ${added.map((candidate) => candidate.url).join(", ")}. Check them by hand.`,
       );
     }
     sleep(POLL_INTERVAL_MS);
@@ -203,7 +210,9 @@ function promote(step, dryRun, moved) {
       `Could not start ${step.repository}'s ${WORKFLOW}. Check that \`gh auth status\` shows a login that can run workflows there. ${movedSoFar(moved, dryRun)}`,
     );
   }
-  const started = startedRun(dispatched) ?? findRun(step.repository, before);
+  const started =
+    startedRun(dispatched) ??
+    findRun(step.repository, before, promotionTitle(step.version, dryRun));
   if (started === undefined) {
     fail(
       `Started ${step.repository}'s ${WORKFLOW}, but could not find its run. ${movedSoFar(moved, dryRun)}`,

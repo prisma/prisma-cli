@@ -20,7 +20,7 @@ const NOTHING_PROMOTED = /Nothing was promoted/;
 const USAGE = /Usage: pnpm promote-together <prisma version> \[--no-dry-run\]/;
 const NOT_ON_NPM = /prisma 8\.4\.1 is not on npm/;
 const NOT_A_RELEASE = /not a release version/;
-const TWO_RUNS = /found 2 new publish\.yml runs/;
+const TWO_RUNS = /found 2 new runs titled "Promote 8\.4\.0 to latest"/;
 const NO_RUN = /could not find its run/;
 const BOTH_ALREADY_MOVED =
   /Already promoted: the ORM 8\.4\.0, Composer 0\.44\.0/;
@@ -31,8 +31,9 @@ const script = new URL("./promote-together.mjs", import.meta.url).pathname;
 /**
  * Runs the script against stand-in `npm` and `gh` that log their calls.
  * Before any dispatch, `gh run list` reports one older run. After it,
- * `runs` decides what is new: "one", "two" or "none". `failing` names a
- * repository whose promotion run fails.
+ * `runs` decides what is new: "one" promotion, "two" promotions, "none",
+ * or "publishFirst", an ordinary publish run listed before the one
+ * promotion. `failing` names a repository whose promotion run fails.
  * `latest` is what npm reports at `latest` for every package.
  */
 function promote(
@@ -66,13 +67,21 @@ function promote(
       [
         "#!/bin/bash",
         `echo "gh $*" >> "${calls}"`,
-        `if [ "$1 $2" = "workflow run" ]; then touch "${dir}/dispatched-\${5////_}"; fi`,
+        'if [ "$1 $2" = "workflow run" ]; then',
+        '  title="Promote $' + '{9#promote-version=} to latest"',
+        '  [ "$' + '{11#dry-run=}" = true ] && title="$title (dry run)"',
+        `  echo "$title" > "${dir}/dispatched-\${5////_}"`,
+        "fi",
         'if [ "$1 $2" = "run list" ]; then',
-        `  if [ ! -f "${dir}/dispatched-\${4////_}" ]; then echo '[{"databaseId":6,"url":"https://run/6"}]'; exit 0; fi`,
+        `  old='{"databaseId":6,"url":"https://run/6","displayTitle":"Publish to npm"}'`,
+        `  if [ ! -f "${dir}/dispatched-\${4////_}" ]; then echo "[$old]"; exit 0; fi`,
+        `  title="$(cat "${dir}/dispatched-\${4////_}")"`,
+        `  run() { printf '{"databaseId":%s,"url":"https://run/%s","displayTitle":"%s"}' "$1" "$1" "$2"; }`,
         `  case "${runs}" in`,
-        `    one) echo '[{"databaseId":7,"url":"https://run/7"},{"databaseId":6,"url":"https://run/6"}]';;`,
-        `    two) echo '[{"databaseId":8,"url":"https://run/8"},{"databaseId":7,"url":"https://run/7"},{"databaseId":6,"url":"https://run/6"}]';;`,
-        `    none) echo '[{"databaseId":6,"url":"https://run/6"}]';;`,
+        `    one) echo "[$(run 7 "$title"),$old]";;`,
+        `    two) echo "[$(run 8 "$title"),$(run 7 "$title"),$old]";;`,
+        `    publishFirst) echo "[$(run 9 "Publish to npm"),$(run 7 "$title"),$old]";;`,
+        `    none) echo "[$old]";;`,
         "  esac",
         "  exit 0",
         "fi",
@@ -172,6 +181,29 @@ describe("promote-together", () => {
     assert.equal(dispatches(result.calls).length, 2);
     assert.match(result.stderr, ORM_NOT_LATEST);
     assert.match(result.stderr, BOTH_ALREADY_MOVED);
+  });
+
+  it("follows its own promotion, not an ordinary publish run started meanwhile", () => {
+    const result = promote(REAL, { runs: "publishFirst" });
+
+    assert.equal(result.status, 0, result.stderr);
+    assert.ok(
+      result.calls.some((call) =>
+        call.startsWith("gh run watch 7 --repo prisma/orm"),
+      ),
+    );
+    assert.ok(!result.calls.some((call) => call.startsWith("gh run watch 9")));
+  });
+
+  it("finds a dry run by its dry-run title", () => {
+    const result = promote(["8.4.1"]);
+
+    assert.equal(result.status, 0, result.stderr);
+    assert.ok(
+      result.calls.some((call) =>
+        call.startsWith("gh run watch 7 --repo prisma/composer"),
+      ),
+    );
   });
 
   it("stops rather than guess between two runs started together", () => {
