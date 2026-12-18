@@ -5,8 +5,8 @@
  * `@prisma/cli`. A command names its schema in `outputSchema`, which
  * `prisma --help --json` lists and the compatibility check reads.
  *
- * Not here: `deploy` (its result is Composer's), `service logs` (a
- * Preview session command), and the engine's own `telemetry` commands.
+ * Not here: `deploy` (its result is Composer's) and the engine's own
+ * `telemetry` commands.
  */
 export const RESULT_TYPES = {
   "auth login": "AuthLoginJson",
@@ -78,6 +78,7 @@ export const RESULT_TYPES = {
   init: "InitJson",
   feedback: "FeedbackJson",
   studio: "StudioJson",
+  "service logs": "ServiceLogsJson",
   "skills sync": "SkillsSyncJson",
   "skills list": "SkillsListJson",
 } as const;

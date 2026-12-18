@@ -22,6 +22,7 @@ export type {
   VariableGroupJson,
   VariableWriteJson,
 } from "./commands/project/variable/shared";
+export type { ServiceLogsJson } from "./commands/service/logs";
 export type {
   DomainAddJson,
   DomainDeleteJson,

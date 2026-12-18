@@ -3,6 +3,7 @@ import { defineSessionCommand, flag } from "@prisma/cli-engine";
 import { CliStructuredError, ok } from "@prisma/cli-engine/protocol";
 import type { AppProvider, AppRecord } from "../../lib/app/app-provider";
 import { forEachNdjsonRecord } from "../../lib/ndjson";
+import { outputSchemaFor } from "../../result-schemas";
 import {
   adviceAction,
   deployFailedError,
@@ -379,8 +380,14 @@ async function resolveLogsTarget(
   };
 }
 
+/** The `--json` result of `service logs`. It reports nothing: the log
+ *  lines are stream events, and the run ends with `{}`. */
+// biome-ignore lint/suspicious/noEmptyInterface: Record<string, never> would generate a `not` keyword the compatibility check cannot compare
+export interface ServiceLogsJson {}
+
 export const serviceLogsCommand = defineSessionCommand({
   maturity: "preview",
+  outputSchema: outputSchemaFor("service logs"),
   help: {
     summary: "Read logs for a version of the service",
     description:

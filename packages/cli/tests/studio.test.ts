@@ -591,17 +591,18 @@ function makeProcess(argv: readonly string[], cwd: string) {
       isTTY: false,
       async *[Symbol.asyncIterator]() {},
     } as unknown as HostProcess["stdin"],
-    handlers: new Map<string, () => void>(),
+    handlers: new Map<string, Set<() => void>>(),
     on(event: string, handler: () => void) {
-      proc.handlers.set(event, handler);
+      const set = proc.handlers.get(event) ?? new Set();
+      proc.handlers.set(event, set.add(handler));
       return proc;
     },
-    off(event: string) {
-      proc.handlers.delete(event);
+    off(event: string, handler: () => void) {
+      proc.handlers.get(event)?.delete(handler);
       return proc;
     },
     emit(event: string) {
-      proc.handlers.get(event)?.();
+      for (const handler of proc.handlers.get(event) ?? []) handler();
     },
     exit(code: number): never {
       throw new Error(`process.exit(${code})`);
