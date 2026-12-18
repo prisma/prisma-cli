@@ -33,7 +33,8 @@ function read(file) {
 // Runs the move step against a stand-in registry client that logs its calls. `latest` gives a
 // package's current latest; `missing` lists name@version the registry lacks; `failing` lists
 // name@version whose move of latest fails; `unticked` lists packages whose trusted publisher
-// refuses every tag move; `lookupFailsOnce` lists packages whose first lookup fails.
+// refuses every tag change; `removalFails` lists packages whose throwaway tag cannot be
+// removed; `lookupFailsOnce` lists packages whose first lookup fails.
 function runMove(
   plan,
   {
@@ -41,6 +42,7 @@ function runMove(
     missing = [],
     failing = [],
     unticked = [],
+    removalFails = [],
     allowDowngrade = false,
     lookupFailsOnce = [],
   } = {},
@@ -68,6 +70,7 @@ function runMove(
         "fi",
         `for u in ${list(unticked)}; do [ "$1" = dist-tag ] && [ "$` +
           `{3%@*}" = "$u" ] && exit 1; done`,
+        `for r in ${list(removalFails)}; do [ "$2" = rm ] && [ "$3" = "$r" ] && exit 1; done`,
         `for f in ${list(failing)}; do [ "$f" = "$3" ] && [ "$4" = latest ] && exit 1; done`,
         "exit 0",
         "",
@@ -116,7 +119,9 @@ const NOT_ON_REGISTRY = /prisma@8\.1\.0 is not on the registry/;
 const RERUN_FINISHES =
   /Moved in this run: @prisma\/cli\. Run the workflow again to move the rest/;
 const REFUSED_TAG_MOVE =
-  /npm refused a tag move on: @prisma\/cli prisma\. Nothing moved\. Tick "Allow npm dist-tag"/;
+  /npm refused a tag change on: @prisma\/cli prisma\. Nothing moved\..*tick "Allow npm dist-tag"/;
+const REMOVAL_REFUSED =
+  /npm refused a tag change on: @prisma\/cli\. Nothing moved/;
 const MOVE_BACK = /from 8\.2\.0 back to 8\.1\.0.*allow-downgrade/;
 const LOOKUP_FAILED = /Reading the current latest of prisma failed/;
 const MARK_BACK = /v8\.2\.0, newer than v8\.1\.0.*allow-downgrade/;
@@ -281,6 +286,13 @@ describe("the permission check before any move", () => {
     assert.notEqual(result.status, 0);
     assert.deepEqual(result.moves, []);
     assert.match(result.log, REFUSED_TAG_MOVE);
+  });
+
+  it("treats a throwaway tag it cannot remove as a refusal, since an add of a tag already there writes nothing", () => {
+    const result = runMove(plan, { removalFails: ["@prisma/cli"] });
+    assert.notEqual(result.status, 0);
+    assert.deepEqual(result.moves, []);
+    assert.match(result.log, REMOVAL_REFUSED);
   });
 });
 
