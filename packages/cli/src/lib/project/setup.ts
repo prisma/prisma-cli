@@ -2,6 +2,7 @@ import {
   CliStructuredError,
   type NextAction,
 } from "@prisma/cli-engine/protocol";
+import { ApiError } from "@prisma/compute-sdk";
 import { matchError } from "better-result";
 import type { AuthWorkspace } from "../../types/auth";
 import type { ProjectSummary } from "../../types/project";
@@ -186,11 +187,7 @@ function projectCreateWhy(
 }
 
 function extractApiCode(error: unknown): string | undefined {
-  const code =
-    error && typeof error === "object"
-      ? (error as { code?: unknown }).code
-      : undefined;
-  return typeof code === "string" ? code : undefined;
+  return ApiError.is(error) ? error.code : undefined;
 }
 
 const HTTP_STATUS_IN_MESSAGE = /\(HTTP (\d{3})\)/;

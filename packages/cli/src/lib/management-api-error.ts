@@ -54,3 +54,27 @@ export function apiFailure(status: number, detail: ApiErrorDetail): ApiFailure {
     hint: detail.hint,
   };
 }
+
+/**
+ * A failed Management API answer, thrown by code that leaves the error
+ * code to the command that raises the structured error. Its message is
+ * `apiFailure`'s `why`, so a 5xx answer's text never reaches the user
+ * through it, and the command reads `status` and `failure.meta` from it.
+ */
+export class ApiAnswerError extends Error {
+  readonly status: number;
+  readonly failure: ApiFailure;
+
+  constructor(
+    summary: string | undefined,
+    status: number,
+    detail: ApiErrorDetail,
+  ) {
+    const failure = apiFailure(status, detail);
+    const text = failure.hint ? `${failure.why} ${failure.hint}` : failure.why;
+    super(summary === undefined ? text : `${summary}: ${text}`);
+    this.name = "ApiAnswerError";
+    this.status = status;
+    this.failure = failure;
+  }
+}

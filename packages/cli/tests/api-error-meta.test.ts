@@ -2,28 +2,41 @@
  * The version policy promises that a script can tell Management API
  * failures apart: an answer in the 4xx range carries `meta.status`, and
  * `meta.apiCode` when the answer has a code. A 5xx answer carries
- * `meta.status` only and shows nothing from the answer (the error
+ * `meta.status` only and shows nothing from the answer, unless the API
+ * documents that answer's message as written for the caller (the error
  * conventions, "Errors From The Systems Below The API"). Pinned here for
  * every site that raises an error from a Management API answer:
  * ADDRESS, BRANCH, BUCKET, BUILD, POSTGRES, PROJECT and VARIABLE
  * `.API_ERROR`, `PROJECT.ENV_API_ERROR`, `VARIABLE.AUTH_ERROR`,
  * `VARIABLE.FORBIDDEN`, `GIT.REPO_CONNECTION_FAILED`,
- * `PROJECT.CREATE_FAILED`, `PROJECT.RENAME_FAILED`, and
- * `SERVICE.DEPLOY_FAILED` from the `service domain` commands.
- * `BUILD.API_ERROR` shows a 5xx answer's message: for `build logs` it says
- * how long GitHub's rate limit lasts.
+ * `PROJECT.CREATE_FAILED`, `PROJECT.RENAME_FAILED`,
+ * `PROJECT.ENV_FILE_APPLY_FAILED`, and the `service`
+ * commands' `SERVICE.DEPLOY_FAILED` and `SERVICE.DELETE_FAILED`, from
+ * the domain API, the compute SDK and the provider's own requests. The
+ * one relayed 5xx is `build logs`' 503, which the API documents as saying
+ * when to retry.
  */
 import type { CliStructuredError } from "@prisma/cli-engine/protocol";
 import { ApiError } from "@prisma/compute-sdk";
 import type { ManagementApiClient } from "@prisma/management-api-sdk";
 import { describe, expect, it } from "vitest";
-import { buildApiError } from "../src/commands/build/errors";
-import { domainCommandError } from "../src/commands/service/errors";
+import { buildApiError, buildLogsApiError } from "../src/commands/build/errors";
+import {
+  deleteFailedError,
+  deployFailedError,
+  domainCommandError,
+} from "../src/commands/service/errors";
 import type { ServiceDomainTarget } from "../src/commands/service/results";
 import { apiCallError as envApiError } from "../src/controllers/app-env-api";
+import { envFileApplyFailedError } from "../src/controllers/app-env-file";
 import { repoConnectionApiError } from "../src/controllers/project";
 import { addressApiError } from "../src/lib/address/address";
-import { DomainApiError } from "../src/lib/app/app-provider";
+import {
+  computeSdkError,
+  DomainApiError,
+  apiCallError as providerApiCallError,
+} from "../src/lib/app/app-provider";
+import { apiCallError as branchDatabaseApiCallError } from "../src/lib/app/branch-database-api";
 import { branchApiError } from "../src/lib/branch/list";
 import { bucketApiError } from "../src/lib/bucket/provider";
 import { databaseApiError } from "../src/lib/database/provider";
@@ -133,6 +146,44 @@ function projectRename(answer: Answer): CliStructuredError {
   );
 }
 
+function sdkApiError(answer: Answer): ApiError {
+  return new ApiError({
+    statusCode: answer.status,
+    statusText: "",
+    ...(answer.code === undefined ? {} : { code: answer.code }),
+    message: API_MESSAGE,
+    hint: API_HINT,
+    traceHeaders: {},
+  });
+}
+
+function serviceFailure(
+  raise: (summary: string, cause: unknown) => CliStructuredError,
+  thrown: (answer: Answer) => Error,
+): Build {
+  return (answer) => raise("Failed", thrown(answer));
+}
+
+const deployFailed = (summary: string, cause: unknown) =>
+  deployFailedError(summary, cause, []);
+const deleteFailed = (summary: string, cause: unknown) =>
+  deleteFailedError(summary, cause, "web");
+const fromComputeSdk = (answer: Answer) => computeSdkError(sdkApiError(answer));
+const fromProviderRequest = (answer: Answer) =>
+  providerApiCallError(
+    "Failed",
+    new Response(null, { status: answer.status }),
+    body(answer),
+  );
+const fromBranchDatabaseRequest = (answer: Answer) =>
+  branchDatabaseApiCallError(
+    "Failed",
+    new Response(null, { status: answer.status }),
+    body(answer),
+  );
+
+const buildLogs = fromResponse(buildLogsApiError);
+
 /** Each site, with the 4xx and 5xx answers it raises its code for. */
 const SITES: readonly (readonly [string, number, Build])[] = [
   ["ADDRESS.API_ERROR", 409, fromResponse(addressApiError)],
@@ -143,6 +194,9 @@ const SITES: readonly (readonly [string, number, Build])[] = [
   ["BUCKET.API_ERROR", 503, fromResponse(bucketApiError)],
   ["BUILD.API_ERROR", 409, fromResponse(buildApiError)],
   ["BUILD.API_ERROR", 503, fromResponse(buildApiError)],
+  ["BUILD.API_ERROR", 409, buildLogs],
+  ["BUILD.API_ERROR", 502, buildLogs],
+  ["BUILD.API_ERROR", 503, buildLogs],
   ["PROJECT.API_ERROR", 409, fromResponse(projectApiError)],
   ["PROJECT.API_ERROR", 503, fromResponse(projectApiError)],
   ["PROJECT.ENV_API_ERROR", 401, fromResponse(envApiError)],
@@ -175,10 +229,27 @@ const SITES: readonly (readonly [string, number, Build])[] = [
   ["PROJECT.RENAME_FAILED", 422, projectRename],
   ["SERVICE.DEPLOY_FAILED", 409, domain],
   ["SERVICE.DEPLOY_FAILED", 503, domain],
+  ...([409, 503] as const).flatMap((status) =>
+    (
+      [fromComputeSdk, fromProviderRequest, fromBranchDatabaseRequest] as const
+    ).flatMap((thrown) => [
+      [
+        "SERVICE.DEPLOY_FAILED",
+        status,
+        serviceFailure(deployFailed, thrown),
+      ] as const,
+      [
+        "SERVICE.DELETE_FAILED",
+        status,
+        serviceFailure(deleteFailed, thrown),
+      ] as const,
+    ]),
+  ),
 ];
 
-/** Sites whose 5xx answer's message is meant for the user. */
-const RELAYS_SERVER_MESSAGE = new Set(["BUILD.API_ERROR"]);
+/** The one 5xx answer whose message the API documents for the caller. */
+const relays = (status: number, build: Build) =>
+  build === buildLogs && status === 503;
 
 const CLIENT_ERRORS = SITES.filter(([, status]) => status < 500);
 const SERVER_ERRORS = SITES.filter(([, status]) => status >= 500);
@@ -202,6 +273,55 @@ describe("a 5xx answer carries meta.status only, and shows nothing from the answ
     expect(error.meta).toEqual({ status });
     const shown = JSON.stringify([error.message, error.why, error.nextActions]);
     expect(shown).not.toContain(API_HINT);
-    expect(shown.includes(API_MESSAGE)).toBe(RELAYS_SERVER_MESSAGE.has(code));
+    expect(shown.includes(API_MESSAGE)).toBe(relays(status, build));
+  });
+});
+
+describe("an error that is not an API answer carries no API meta", () => {
+  it("PROJECT.CREATE_FAILED does not report a system error's code as apiCode", () => {
+    const refused = Object.assign(new Error("connect ECONNREFUSED"), {
+      code: "ECONNREFUSED",
+    });
+
+    const error = projectCreateFailedError(
+      refused,
+      "web",
+      { id: "wksp_1", name: "Acme" } as never,
+      { nextSteps: [], permissionFix: "Grant it.", fallbackFix: "Retry." },
+    );
+
+    expect(error.meta).toBeUndefined();
+    expect(error.why).toBe("connect ECONNREFUSED");
+  });
+});
+
+describe("a write from a file names the answer it failed on", () => {
+  it.each([
+    [409, { status: 409, apiCode: "upstreamFailed" }],
+    [503, { status: 503 }],
+  ] as const)("PROJECT.ENV_FILE_APPLY_FAILED (HTTP %i)", (status, expected) => {
+    const error = envFileApplyFailedError(
+      "add",
+      ".env",
+      { kind: "role", role: "production" },
+      undefined,
+      "STRIPE_KEY",
+      [],
+      envApiError(
+        "Failed to add STRIPE_KEY",
+        new Response(null, { status }),
+        body({ status, code: "upstreamFailed" }),
+      ),
+      undefined,
+    );
+
+    expect(error.code).toBe("PROJECT.ENV_FILE_APPLY_FAILED");
+    expect(error.meta).toEqual({
+      file: ".env",
+      failedKey: "STRIPE_KEY",
+      writtenKeys: [],
+      ...expected,
+    });
+    expect(error.why).not.toContain(API_HINT);
   });
 });

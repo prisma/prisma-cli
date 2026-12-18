@@ -7,6 +7,7 @@ import {
   domainStateGuidance,
   waitsForPlatform,
 } from "../../lib/app/domain-guidance";
+import { ApiAnswerError } from "../../lib/management-api-error";
 import type { ServiceDomainTarget } from "./results";
 
 export type DomainCommand = "add" | "show" | "delete" | "retry" | "wait";
@@ -78,13 +79,25 @@ export function projectNotFoundError(projectId: string): CliStructuredError {
   });
 }
 
+/** The `why` and, for a failed Management API answer, the `meta` of an
+ *  error the provider threw. */
+function causeDetail(cause: unknown): {
+  why: string;
+  meta?: Record<string, unknown>;
+} {
+  const why = cause instanceof Error ? cause.message : String(cause);
+  return cause instanceof ApiAnswerError && cause.failure.meta !== undefined
+    ? { why, meta: cause.failure.meta }
+    : { why };
+}
+
 export function deployFailedError(
   summary: string,
   cause: unknown,
   nextActions: NextAction[],
 ): CliStructuredError {
   return new CliStructuredError("SERVICE.DEPLOY_FAILED", summary, {
-    why: cause instanceof Error ? cause.message : String(cause),
+    ...causeDetail(cause),
     nextActions,
     cause,
   });
@@ -244,7 +257,7 @@ export function deleteFailedError(
   serviceName: string,
 ): CliStructuredError {
   return new CliStructuredError("SERVICE.DELETE_FAILED", summary, {
-    why: cause instanceof Error ? cause.message : String(cause),
+    ...causeDetail(cause),
     nextActions: [
       runCommandAction("Inspect the service", `service show ${serviceName}`),
       runCommandAction("List versions", `service version list ${serviceName}`),
@@ -496,7 +509,10 @@ export function domainCommandError(
   }
   return domainCommandFailed(command, hostname, target, error, {
     why: error instanceof Error ? error.message : String(error),
-    meta: error instanceof DomainApiError ? domainApiMeta(error) : undefined,
+    meta:
+      error instanceof DomainApiError
+        ? domainApiMeta(error)
+        : causeDetail(error).meta,
   });
 }
 

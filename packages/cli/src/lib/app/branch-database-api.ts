@@ -1,6 +1,10 @@
 // biome-ignore-all lint/performance/noAwaitInLoops: Environment variable pagination must run sequentially.
 import type { ManagementApiClient } from "@prisma/management-api-sdk";
-import { type ApiErrorBody, apiErrorDetail } from "../management-api-error";
+import {
+  ApiAnswerError,
+  type ApiErrorBody,
+  apiErrorDetail,
+} from "../management-api-error";
 
 export interface EnvironmentVariableRecord {
   id: string;
@@ -265,20 +269,10 @@ function normalizeBranchDatabaseRecord(
   };
 }
 
-function apiCallError(
+export function apiCallError(
   summary: string,
   response: Response,
   error: ApiErrorBody,
-): Error {
-  if (response.status === 404) {
-    return new Error("Resource Not Found");
-  }
-
-  const message =
-    apiErrorDetail(error).message ??
-    `Management API returned HTTP ${response.status}.`;
-  const hint = apiErrorDetail(error).hint
-    ? ` ${apiErrorDetail(error).hint}`
-    : "";
-  return new Error(`${summary}: ${message}${hint}`);
+): ApiAnswerError {
+  return new ApiAnswerError(summary, response.status, apiErrorDetail(error));
 }

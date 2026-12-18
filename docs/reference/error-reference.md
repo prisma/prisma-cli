@@ -143,7 +143,7 @@ A bucket Management API request (listing, creating, or deleting buckets or bucke
 
 ### BUILD.API_ERROR
 
-A Management API request made by `prisma build list` or `prisma build logs` failed. The `why` carries the API's message or, failing that, the HTTP status. For `build logs` the message says what to do: a build that did not run in GitHub Actions has no log here, a GitHub rate limit says how long to wait (HTTP 503), and a missing GitHub App permission links to where to approve it. For an unknown build id (HTTP 404), the next action is `prisma build list`. Unlike the other `*.API_ERROR` codes, a 5xx answer's message is still the `why`, because for `build logs` it says how long to wait; meta carries the status alone. Meta: `status`, and for an answer in the 4xx range `apiCode` (the API's own error code, when it sent one).
+A Management API request made by `prisma build list` or `prisma build logs` failed. For a 4xx answer the `why` carries the API's message or, failing that, the HTTP status. For `build logs` the message says what to do: a build that did not run in GitHub Actions has no log here, a GitHub rate limit says how long to wait (HTTP 503), and a missing GitHub App permission links to where to approve it. For an unknown build id (HTTP 404), the next action is `prisma build list`. A 5xx answer shows nothing from the answer: the `why` says only that the request failed with that status, for reasons we are not sure about, and meta carries the status alone. The one exception is `build logs`' 503, whose message the API documents as saying when to retry: it is relayed as the `why`, and meta still carries the status alone. Meta: `status`, and for an answer in the 4xx range `apiCode` (the API's own error code, when it sent one).
 
 ### BUILD.NONE
 
@@ -683,7 +683,7 @@ A `project env` command was given two inputs that cannot be combined: `--role` a
 
 ### PROJECT.ENV_FILE_APPLY_FAILED
 
-`prisma project env add --file` or `update --file` failed while writing one of the file's keys, after zero or more earlier keys were already written. The `why` names the keys written before the failure and the underlying cause, and the next actions include a retry command scoped to a file of the remaining keys. Meta: `file`, `failedKey`, `writtenKeys`.
+`prisma project env add --file` or `update --file` failed while writing one of the file's keys, after zero or more earlier keys were already written. The `why` names the keys written before the failure and the underlying cause, and the next actions include a retry command scoped to a file of the remaining keys. Meta: `file`, `failedKey`, `writtenKeys`, and, when the write failed on a Management API answer, that answer's `status` and, for an answer in the 4xx range, `apiCode` (as `PROJECT.ENV_API_ERROR` carries them).
 
 ### PROJECT.ENV_FILE_DUPLICATE_KEY
 
@@ -797,11 +797,11 @@ A `service` command was run without `--branch` on a project that has branches bu
 
 ### SERVICE.DELETE_FAILED
 
-`service delete` called the platform's app-teardown API and it rejected; the underlying error's message becomes `why` and the original error is carried in `cause`. Next actions point at `service show` and `service version list` for the service. Meta: none.
+`service delete` called the platform's app-teardown API and it rejected; the underlying error's message becomes `why` and the original error is carried in `cause`. A 4xx answer's message is the `why`; a 5xx answer shows nothing from the answer, only that the request failed with that status. Next actions point at `service show` and `service version list` for the service. Meta: for a failed Management API answer, `status`, and for an answer in the 4xx range `apiCode` (the API's own error code, when it sent one); otherwise none.
 
 ### SERVICE.DEPLOY_FAILED
 
-The general "Management API call failed" wrapper for the `service` command family — despite the name there is no deploy command here: it wraps failures to create a service, list services or versions, show/promote/roll back/delete/start/stop a version, resolve a service URL, and unrecognized custom-domain API failures. The underlying error's message becomes `why` and the original error is carried in `cause`; each raise site attaches its own next actions. On the custom-domain fallback path only, a failed Management API answer adds meta, and a 5xx answer is treated as internal: `why` says only that the operation failed for reasons we are not sure about and that the user can try again or contact support, and meta carries the status alone. Meta: on the custom-domain fallback path, `status`, and for an answer in the 4xx range `apiCode` (the API's own error code, when it sent one); otherwise none.
+The general "Management API call failed" wrapper for the `service` command family — despite the name there is no deploy command here: it wraps failures to create a service, list services or versions, show/promote/roll back/delete/start/stop a version, resolve a service URL, and unrecognized custom-domain API failures. The underlying error's message becomes `why` and the original error is carried in `cause`; each raise site attaches its own next actions. When the failure was a Management API answer, from the compute SDK, the provider's own requests or the custom-domain API, a 4xx answer's message is the `why`, and a 5xx answer is treated as internal: `why` says only that the operation failed for reasons we are not sure about and that the user can try again or contact support, and meta carries the status alone. Meta: for a failed Management API answer, `status`, and for an answer in the 4xx range `apiCode` (the API's own error code, when it sent one); otherwise none.
 
 ### SERVICE.DOMAIN_HOSTNAME_INVALID
 
@@ -837,7 +837,7 @@ A `service domain` command targeted a hostname that is not attached to the resol
 
 ### SERVICE.LOGS_FAILED
 
-`service logs` could not read the log — either the logs endpoint answered with a non-OK HTTP status (other than 404, which becomes SERVICE.VERSION_NOT_FOUND), or a page's closing terminal record reported `kind: "error"`, meaning the platform itself says the log read failed. The meta differs by path: the HTTP path carries `status`; the terminal-record path carries the platform's error `code`, `retryable`, and the resume `cursor` when present (in `--follow` mode one retryable terminal error is retried once before this settles the run). Meta: `status` (HTTP path) or `code`, `retryable`, `cursor` (stream path).
+`service logs` could not read the log — either the logs endpoint answered with a non-OK HTTP status (other than 404, which becomes SERVICE.VERSION_NOT_FOUND), or a page's closing terminal record reported `kind: "error"`, meaning the platform itself says the log read failed. The meta differs by path: the HTTP path carries `status`, and for an answer in the 4xx range `apiCode` (the API's own error code, when it sent one), with the API's message as the `why`; a 5xx answer shows nothing from the answer. The terminal-record path carries the platform's error `code`, `retryable`, and the resume `cursor` when present (in `--follow` mode one retryable terminal error is retried once before this settles the run). Meta: `status` and `apiCode` (HTTP path) or `code`, `retryable`, `cursor` (stream path).
 
 ### SERVICE.LOGS_INCOMPLETE
 

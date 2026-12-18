@@ -4,13 +4,18 @@
 import type { StreamRecord } from "@prisma/compute-sdk";
 import {
   ApiError,
+  AuthenticationError,
   CancelledError,
   ComputeClient,
   streamLogs,
 } from "@prisma/compute-sdk";
 import type { ManagementApiClient, paths } from "@prisma/management-api-sdk";
 import type { BranchRole } from "../../types/branch";
-import { type ApiErrorBody, apiErrorDetail } from "../management-api-error";
+import {
+  ApiAnswerError,
+  type ApiErrorBody,
+  apiErrorDetail,
+} from "../management-api-error";
 import {
   type BranchDatabaseRecord,
   createBranchDatabase,
@@ -391,7 +396,7 @@ export function createAppProvider(
         signal: options?.signal,
       });
       if (appResult.isErr()) {
-        throw new Error(appResult.error.message);
+        throw computeSdkError(appResult.error);
       }
 
       const destroyResult = await sdk.destroyApp({
@@ -404,7 +409,7 @@ export function createAppProvider(
       });
 
       if (destroyResult.isErr()) {
-        throw new Error(destroyResult.error.message);
+        throw computeSdkError(destroyResult.error);
       }
 
       return {
@@ -507,7 +512,7 @@ export function createAppProvider(
       });
 
       if (promoteResult.isErr()) {
-        throw new Error(promoteResult.error.message);
+        throw computeSdkError(promoteResult.error);
       }
       return { liveUrl: `https://${promoteResult.value.appEndpointDomain}` };
     },
@@ -518,7 +523,7 @@ export function createAppProvider(
         signal: options.signal,
       });
       if (result.isErr()) {
-        throw new Error(result.error.message);
+        throw computeSdkError(result.error);
       }
     },
 
@@ -528,7 +533,7 @@ export function createAppProvider(
         signal: options.signal,
       });
       if (result.isErr()) {
-        throw new Error(result.error.message);
+        throw computeSdkError(result.error);
       }
     },
 
@@ -538,7 +543,7 @@ export function createAppProvider(
         signal: options.signal,
       });
       if (result.isErr()) {
-        throw new Error(result.error.message);
+        throw computeSdkError(result.error);
       }
     },
 
@@ -548,7 +553,7 @@ export function createAppProvider(
         signal: options.signal,
       });
       if (result.isErr()) {
-        throw new Error(result.error.message);
+        throw computeSdkError(result.error);
       }
 
       return {
@@ -573,7 +578,7 @@ export function createAppProvider(
       });
 
       if (updateResult.isErr()) {
-        throw new Error(updateResult.error.message);
+        throw computeSdkError(updateResult.error);
       }
 
       const promoteResult = await sdk.promote({
@@ -586,7 +591,7 @@ export function createAppProvider(
       });
 
       if (promoteResult.isErr()) {
-        throw new Error(promoteResult.error.message);
+        throw computeSdkError(promoteResult.error);
       }
 
       const [serviceResult, versionResult] = await Promise.all([
@@ -598,11 +603,11 @@ export function createAppProvider(
       ]);
 
       if (serviceResult.isErr()) {
-        throw new Error(serviceResult.error.message);
+        throw computeSdkError(serviceResult.error);
       }
 
       if (versionResult.isErr()) {
-        throw new Error(versionResult.error.message);
+        throw computeSdkError(versionResult.error);
       }
 
       return {
@@ -639,11 +644,11 @@ export function createAppProvider(
       ]);
 
       if (serviceResult.isErr()) {
-        throw new Error(serviceResult.error.message);
+        throw computeSdkError(serviceResult.error);
       }
 
       if (versionResult.isErr()) {
-        throw new Error(versionResult.error.message);
+        throw computeSdkError(versionResult.error);
       }
 
       return {
@@ -674,11 +679,11 @@ export function createAppProvider(
       ]);
 
       if (appResult.isErr()) {
-        throw new Error(appResult.error.message);
+        throw computeSdkError(appResult.error);
       }
 
       if (versionsResult.isErr()) {
-        throw new Error(versionsResult.error.message);
+        throw computeSdkError(versionsResult.error);
       }
 
       return {
@@ -718,7 +723,7 @@ export function createAppProvider(
           return null;
         }
 
-        throw new Error(deploymentResult.error.message);
+        throw computeSdkError(deploymentResult.error);
       }
 
       const app = await owningService(
@@ -928,7 +933,7 @@ async function owningService(
     if (ApiError.is(result.error) && result.error.statusCode === 404) {
       return null;
     }
-    throw new Error(result.error.message);
+    throw computeSdkError(result.error);
   }
   return {
     id: result.value.id,
@@ -1054,22 +1059,30 @@ function toDomainRecord(url: RawRoutingUrl): DomainRecord {
   };
 }
 
-function apiCallError(
+/** A failed request of the provider's own. */
+export function apiCallError(
   summary: string,
   response: Response,
   error: ApiErrorBody,
-): Error {
-  if (response.status === 404) {
-    return new Error("Resource Not Found");
-  }
+): ApiAnswerError {
+  return new ApiAnswerError(summary, response.status, apiErrorDetail(error));
+}
 
-  const message =
-    apiErrorDetail(error).message ??
-    `Management API returned HTTP ${response.status}.`;
-  const hint = apiErrorDetail(error).hint
-    ? ` ${apiErrorDetail(error).hint}`
-    : "";
-  return new Error(`${summary}: ${message}${hint}`);
+/** A failed compute SDK call, keeping the answer's status and code. */
+export function computeSdkError(error: { readonly message: string }): Error {
+  if (ApiError.is(error) && error.statusCode > 0) {
+    return new ApiAnswerError(undefined, error.statusCode, {
+      code: error.code,
+      message: error.message,
+      hint: error.hint,
+    });
+  }
+  if (AuthenticationError.is(error)) {
+    return new ApiAnswerError(undefined, error.statusCode, {
+      message: error.message,
+    });
+  }
+  return new Error(error.message);
 }
 
 function domainApiCallError(

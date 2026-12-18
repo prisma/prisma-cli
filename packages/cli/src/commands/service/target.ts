@@ -14,6 +14,7 @@ import {
 } from "../../lib/app/app-provider";
 import { resolveDefaultBranch } from "../../lib/branch/default-branch";
 import { type BranchRecord, listProjectBranches } from "../../lib/branch/list";
+import { ApiAnswerError } from "../../lib/management-api-error";
 import { projectApiError } from "../../lib/project/provider";
 import {
   type ProjectCandidate,
@@ -322,7 +323,7 @@ function sortServices(services: AppRecord[]): AppRecord[] {
 }
 
 function isMissingProjectError(error: unknown): boolean {
-  return error instanceof Error && error.message === "Resource Not Found";
+  return error instanceof ApiAnswerError && error.status === 404;
 }
 
 export async function listServices(
