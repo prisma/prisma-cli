@@ -246,23 +246,23 @@ describe("the repository's record", () => {
 
 const REPO = path.resolve(import.meta.dirname, "../../..");
 const TEST_FILE = /\.(test|test-d)\.ts$/;
-const CODE_SHAPED = /(["'`])([A-Z][A-Z0-9]*)\.[A-Z][A-Z0-9_]*\1/g;
+const CODE_SHAPED = /(["'`])(([A-Z][A-Z0-9]*)\.[A-Z][A-Z0-9_]*)\1/g;
 
 /**
- * Code-shaped literals in production source whose namespace the closed
- * list leaves out, so that neither the compatibility check nor the error
- * reference check sees them. Each needs a reason here.
+ * Codes in production source whose namespace the closed list leaves out,
+ * so that neither the compatibility check nor the error reference check
+ * sees them. Each needs a reason here.
  */
 const OUTSIDE_THE_LIST: Record<string, string> = {
-  CONFIG:
-    "Composer's namespace. This repository raises CONFIG.SECTION_TWICE for Composer's Preview commands; its codes are checked once Composer's commands reach GA (.drive/projects/project-toolchain/deferred.md)",
-  DEPLOY:
-    "Composer's namespace. This repository raises DEPLOY.SERVICE_* from the Preview `deploy` wrapper; its codes are checked once Composer's commands reach GA (.drive/projects/project-toolchain/deferred.md)",
-  NAMESPACE: "the `NAMESPACE.SUBCODE` placeholder in a doc comment",
+  "CONFIG.SECTION_TWICE":
+    "Composer's namespace, raised here for Composer's Preview commands; checked once they reach GA (.drive/projects/project-toolchain/deferred.md)",
+  "CONFIG.SECTION_MISSING":
+    "Composer's code, which the `deploy` wrapper compares Composer's diagnostics with",
+  "NAMESPACE.SUBCODE": "the placeholder in a doc comment",
 };
 
 describe("the closed list of namespaces", () => {
-  test("names every namespace of a code in production source, or the reason it is left out", () => {
+  test("names every namespace of a code in production source, or the code is named as left out", () => {
     const files = execFileSync("git", ["ls-files", "packages/**/*.ts"], {
       cwd: REPO,
       encoding: "utf8",
@@ -283,18 +283,26 @@ describe("the closed list of namespaces", () => {
         continue;
       }
       for (const match of text.matchAll(CODE_SHAPED)) {
-        const namespace = match[2] as string;
+        const code = match[2] as string;
         if (
-          !NAMESPACES.includes(namespace) &&
-          !(namespace in OUTSIDE_THE_LIST)
+          !NAMESPACES.includes(match[3] as string) &&
+          !(code in OUTSIDE_THE_LIST)
         ) {
-          unlisted.add(`${namespace} (${file})`);
+          unlisted.add(`${code} (${file})`);
         }
       }
     }
     expect(
       [...unlisted],
-      "add the namespace to NAMESPACES in scripts/list-error-codes.mjs, or say here why it is left out",
+      "add the namespace to NAMESPACES in scripts/list-error-codes.mjs, or name the code here with the reason it is left out",
+    ).toEqual([]);
+  });
+
+  test("leaves out no code whose namespace is on the list, because the checks already see it", () => {
+    expect(
+      Object.keys(OUTSIDE_THE_LIST).filter((code) =>
+        NAMESPACES.includes(code.split(".")[0] as string),
+      ),
     ).toEqual([]);
   });
 });
