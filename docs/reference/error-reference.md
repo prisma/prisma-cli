@@ -105,7 +105,7 @@ A session mutation (`createSession`, `selectSession`, `endSession`, `endAllSessi
 
 ### AUTH.SESSION_WORKSPACE_MISSING
 
-A command that needs an active workspace, including every `prisma service` command, found a stored session that names no workspace. The fix is to run `prisma auth login` and choose a workspace. Meta: none.
+A command that needs an active workspace, including every `prisma service` command, found no credential, or a stored session that names no workspace. The engine's credentials check usually reports a missing credential first, as `CLI.CREDENTIALS_REQUIRED`. The fix is to run `prisma auth login` and choose a workspace. Meta: none.
 
 ### AUTH.WORKSPACE_AMBIGUOUS
 
@@ -1077,7 +1077,7 @@ A variable value given to `prisma project variable add` or `update` exceeds 8,19
 
 ## Codes removed before 8.0
 
-These codes were removed in the first release after 8.0.0-rc.45. Before then, each command group reported every kind of bad input under one `<GROUP>.USAGE_ERROR` code, so a script could not tell one problem from another without reading the text. Each was split into one code per situation. A script that matched an old code should match the codes that replaced it.
+These codes were removed in the first release after 8.0.0-rc.45. Before then, each command group reported every kind of bad input under one `<GROUP>.USAGE_ERROR` code, so a script could not tell one problem from another without reading the text. Each was split into one code per situation. `SERVICE.WORKSPACE_REQUIRED` went the other way: it reported the same situation as `AUTH.SESSION_WORKSPACE_MISSING`, so the service commands now raise that code too. A script that matched an old code should match the codes that replaced it.
 
 | Removed code | Replaced by |
 | --- | --- |
