@@ -1,6 +1,6 @@
 # Code review: `claude/before-8-0-cli-fixes`
 
-Range: `origin/main...HEAD`. Round 1 reviewed d21c00e6, e92ddd87, cbdf455f. Round 2 reviewed 834e85cd (`git diff HEAD~1..HEAD`). No PR yet. Spec: `spec.md` in this directory (inferred).
+Range: `origin/main...HEAD`. Round 1 reviewed d21c00e6, e92ddd87, cbdf455f. Round 2 reviewed 834e85cd; round 3 reviewed 98e268c4 (test change only). No PR yet. Spec: `spec.md` in this directory (inferred).
 
 ## Summary
 
@@ -21,11 +21,7 @@ The branch does what the spec asks: `studio` publishes a schema for its `{}` res
 
 ## Findings
 
-### F02 — The new record test fails as soon as the record moves on, and does not say so
-
-- **Location:** `packages/cli/tests/compat-check.test.ts` — the `describe("the repository's record")` block (about lines 283–316).
-- **Issue:** the test reads the live `cli-breaks.json` and asserts `record.lastRelease` is `8.0.0-rc.45` and that every entry matches one of the five Composer commands (no "removable" line). The record is meant to change: after the next `prisma` release the docs say these entries stop applying and the next break replaces them, with a new `lastRelease`. Whoever makes that edit gets a failing test about Composer that they did not expect, with nothing in the test saying it is temporary or when to delete it. The check that the five entries match `compareCli` is worth having now; the hard-coded release is what makes it brittle.
-- **Suggestion:** drop the `lastRelease` assertion, and either filter the record to entries whose subject is one of the five (so other future entries do not trip it), or add a one-line note in the test name or a comment saying it is removed with the entries, by the pull request that sets `lastRelease` past 8.0.0-rc.45.
+None open. F01 and F02 are fixed (see Already addressed).
 
 ## Deferred (out of scope)
 
@@ -36,12 +32,13 @@ The branch does what the spec asks: `studio` publishes a schema for its `{}` res
 | Finding | Fix | Commit |
 | --- | --- | --- |
 | F01: studio test's fake process kept one handler per event | `makeProcess` now keeps a `Set` per event, `off` removes by identity, `emit` calls every handler; `studio.test.ts` passes (except the two known macOS failures) | 834e85cd |
+| F02: record test pinned `lastRelease` and the whole record | The test now reads only the five Composer entries, drops the `lastRelease` assertion, and its failure message says to delete the test once a release replaces those entries | 98e268c4 |
 
 ## Round 2 checks (834e85cd)
 
 - `service logs` publishes `ServiceLogsJson` (`{}`). Planting a required field made `service-logs.test.ts` fail with `missingProperty`, so its existing `printedResult` call validates the schema. Restored afterwards.
 - The compatibility check's advice for a removable entry now prints the entry's reason and says to keep it if it was recorded ahead of an unpinned change; tested in `compat-check.test.ts`. Exit code is unchanged (0).
-- The new record test confirms, against the real command list, that the five entries match `compareCli` exactly (exit 0, nothing removable). See F02 for its brittleness.
+- The new record test confirms, against the real command list, that the five entries match `compareCli` exactly (exit 0, nothing removable). Its brittleness (F02) was fixed in 98e268c4.
 - ADR 0004 now says one exception per product and per older engine version, which matches `conformance.ts`. `output-conventions.md` now lists `studio` and `service logs` as publishing a schema for `{}`, which matches the code.
 - `compat-check.test.ts`, `service-logs.test.ts`, `studio.test.ts`, `result-schemas.test.ts`: all pass except the two known macOS `configuredConnection` failures. `@prisma/cli` typecheck and `biome check` on the changed files pass.
 
