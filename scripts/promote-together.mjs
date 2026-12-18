@@ -225,7 +225,9 @@ function promote(step, dryRun, moved) {
     ]);
   } catch {
     fail(
-      `${step.repository}'s promotion failed: ${started.url}. ${movedSoFar(moved, dryRun)}`,
+      dryRun
+        ? `${step.repository}'s dry run failed: ${started.url}. A dry run moves nothing.`
+        : `${step.repository}'s promotion failed: ${started.url}. It may have moved some tags before it failed; its log says which. ${moved.length === 0 ? "" : `Promoted before it: ${moved.join(", ")}. `}Run the command again to finish; promoting a release already at latest changes nothing.`,
     );
   }
   moved.push(`${step.name} ${step.version}`);

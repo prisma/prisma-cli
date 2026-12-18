@@ -13,7 +13,10 @@ import { describe, it } from "node:test";
 
 const DISPATCH_PREFIX = /^gh workflow run publish\.yml /;
 const FAILED_AT_COMPOSER = /prisma\/composer's promotion failed/;
-const ORM_ALREADY_MOVED = /Already promoted: the ORM 8\.4\.0/;
+const ORM_ALREADY_MOVED = /Promoted before it: the ORM 8\.4\.0\./;
+const FAILED_AT_ORM =
+  /prisma\/orm's promotion failed: https:\/\/run\/7\. It may have moved some tags before it failed; its log says which\. Run the command again to finish/;
+const NOTHING_PROMOTED = /Nothing was promoted/;
 const USAGE =
   /Usage: pnpm promote-together <prisma version> \[--no-dry-run\]/;
 const NOT_ON_NPM = /prisma 8\.4\.1 is not on npm/;
@@ -152,6 +155,15 @@ describe("promote-together", () => {
     assert.equal(dispatches(result.calls).length, 2);
     assert.match(result.stderr, FAILED_AT_COMPOSER);
     assert.match(result.stderr, ORM_ALREADY_MOVED);
+  });
+
+  it("says a failed first promotion may have moved tags, links its run, and does not claim nothing moved", () => {
+    const result = promote(REAL, { failing: "prisma/orm" });
+
+    assert.equal(result.status, 1);
+    assert.equal(dispatches(result.calls).length, 1);
+    assert.match(result.stderr, FAILED_AT_ORM);
+    assert.doesNotMatch(result.stderr, NOTHING_PROMOTED);
   });
 
   it("does not start prisma's until npm reports the others at latest", () => {
