@@ -111,7 +111,7 @@ export const postgresBackupRestoreCommand = defineCommand({
     if (!backupId) {
       const listCommand = `${CLI_NAME} postgres backup list <database>`;
       throw new CliStructuredError(
-        "POSTGRES.USAGE_ERROR",
+        "POSTGRES.BACKUP_ID_REQUIRED",
         "Backup id required",
         {
           why: "Database restore needs the backup to restore from.",

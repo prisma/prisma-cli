@@ -134,7 +134,7 @@ export const buildLogsCommand = defineCommand({
       (!Number.isInteger(tail) || tail < 1 || tail > MAX_TAIL)
     ) {
       throw new CliStructuredError(
-        "BUILD.USAGE_ERROR",
+        "BUILD.TAIL_INVALID",
         "--tail must be a whole number from 1 to 1000",
         {
           why: `--tail was ${tail}.`,

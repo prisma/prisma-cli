@@ -25,7 +25,10 @@ import {
 import type { AuthWorkspace } from "../../types/auth";
 import type { BranchRole } from "../../types/branch";
 import type { ProjectResolution, ProjectSummary } from "../../types/project";
-import { environmentTokenWithoutWorkspace } from "../resources-shared/workspace";
+import {
+  environmentTokenWithoutWorkspace,
+  workspaceRequiredError,
+} from "../resources-shared/workspace";
 import {
   branchNotFoundError,
   branchValueEmptyError,
@@ -41,7 +44,6 @@ import {
   serviceTargetRequiredError,
   versionDetachedError,
   versionNotFoundError,
-  workspaceRequiredError,
 } from "./errors";
 import type {
   ServiceBranch,
