@@ -16,23 +16,16 @@
  *   --write-current <file>  save the current side, to use as a baseline
  *   --record <file>         read the record from another file
  *
- * Exit codes: 0 passes, 1 an unrecorded break, 2 the check could not run.
+ * Exit codes: 0 passes, 1 an unrecorded break or removed error code, 2
+ * the check could not run.
  */
 import { execFile } from "node:child_process";
-import {
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import type { JsonSchema } from "@repo/cli-conformance/cli-compat";
-import { codesInBuiltText } from "../../../scripts/list-error-codes.mjs";
 import {
   CheckCannotRun,
   type CompatIo,
@@ -44,6 +37,7 @@ import {
   withRetries,
 } from "./compat-check-core";
 import { REMOVED_CODES_FILE } from "./error-code-check";
+import { errorCodesOfPackage } from "./package-error-codes";
 
 const run = promisify(execFile);
 
@@ -53,7 +47,6 @@ const PRISMA_DIR = join(REPO_DIR, "packages", "prisma");
 const SCRATCH_DIR = resolve(
   process.env.COMPAT_SCRATCH_DIR ?? join(REPO_DIR, "wip", "compat-check"),
 );
-const JAVASCRIPT_FILE = /\.[cm]?js$/;
 
 /** pnpm runs the script in packages/cli; paths are as the caller typed them. */
 function fromCaller(path: string | undefined): string | undefined {
@@ -145,32 +138,8 @@ function installedSource(packageDir: string, binPath: string): PackageSource {
     runHelpJson: () => helpJson(binPath),
     readSchema: (specifier) =>
       readResolved(specifier) as JsonSchema | undefined,
-    errorCodes: () => {
-      const engineDir = dirname(
-        require.resolve("@prisma/cli-engine/package.json"),
-      );
-      const codes = new Set<string>();
-      for (const dir of [packageDir, engineDir]) {
-        const dist = join(dir, "dist");
-        if (!existsSync(dist)) {
-          throw new CheckCannotRun(`${dist} does not exist`);
-        }
-        for (const code of codesInJavaScript(dist)) codes.add(code);
-      }
-      return codes;
-    },
+    errorCodes: () => errorCodesOfPackage(packageDir),
   };
-}
-
-function* codesInJavaScript(dir: string): Generator<string> {
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const path = join(dir, entry.name);
-    if (entry.isDirectory()) {
-      if (entry.name !== "node_modules") yield* codesInJavaScript(path);
-    } else if (JAVASCRIPT_FILE.test(entry.name)) {
-      yield* codesInBuiltText(readFileSync(path, "utf8"));
-    }
-  }
 }
 
 async function helpJson(binPath: string): Promise<HelpRun> {

@@ -3,10 +3,21 @@
  * release's published JavaScript holds must still be in the build's, or
  * `removed-error-codes.json` must record its removal.
  */
-import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, test } from "vitest";
-import { codesInBuiltText } from "../../../scripts/list-error-codes.mjs";
+import {
+  codesInBuiltText,
+  NAMESPACES,
+} from "../../../scripts/list-error-codes.mjs";
 import {
   compareErrorCodes,
   errorCodesExitCode,
@@ -14,6 +25,7 @@ import {
   type RemovedCode,
   renderErrorCodes,
 } from "../scripts/error-code-check";
+import { errorCodesOfPackage } from "../scripts/package-error-codes";
 
 const LAST = "8.0.0-rc.50";
 
@@ -229,5 +241,95 @@ describe("the repository's record", () => {
       ),
     );
     expect(parseRemovedCodes(value)).toHaveProperty("records");
+  });
+});
+
+const REPO = path.resolve(import.meta.dirname, "../../..");
+const TEST_FILE = /\.(test|test-d)\.ts$/;
+const CODE_SHAPED = /(["'`])([A-Z][A-Z0-9]*)\.[A-Z][A-Z0-9_]*\1/g;
+
+/**
+ * Code-shaped literals in production source whose namespace the closed
+ * list leaves out, so that neither the compatibility check nor the error
+ * reference check sees them. Each needs a reason here.
+ */
+const OUTSIDE_THE_LIST: Record<string, string> = {
+  CONFIG:
+    "Composer's namespace. This repository raises CONFIG.SECTION_TWICE for Composer's Preview commands; its codes are checked once Composer's commands reach GA (.drive/projects/project-toolchain/deferred.md)",
+  DEPLOY:
+    "Composer's namespace. This repository raises DEPLOY.SERVICE_* from the Preview `deploy` wrapper; its codes are checked once Composer's commands reach GA (.drive/projects/project-toolchain/deferred.md)",
+  NAMESPACE: "the `NAMESPACE.SUBCODE` placeholder in a doc comment",
+};
+
+describe("the closed list of namespaces", () => {
+  test("names every namespace of a code in production source, or the reason it is left out", () => {
+    const files = execFileSync("git", ["ls-files", "packages/**/*.ts"], {
+      cwd: REPO,
+      encoding: "utf8",
+    })
+      .split("\n")
+      .filter(
+        (file) =>
+          file.includes("/src/") &&
+          !TEST_FILE.test(file) &&
+          !file.includes("/test/"),
+      );
+    const unlisted = new Set<string>();
+    for (const file of files) {
+      let text: string;
+      try {
+        text = readFileSync(path.join(REPO, file), "utf8");
+      } catch {
+        continue;
+      }
+      for (const match of text.matchAll(CODE_SHAPED)) {
+        const namespace = match[2] as string;
+        if (
+          !NAMESPACES.includes(namespace) &&
+          !(namespace in OUTSIDE_THE_LIST)
+        ) {
+          unlisted.add(`${namespace} (${file})`);
+        }
+      }
+    }
+    expect(
+      [...unlisted],
+      "add the namespace to NAMESPACES in scripts/list-error-codes.mjs, or say here why it is left out",
+    ).toEqual([]);
+  });
+});
+
+describe("errorCodesOfPackage", () => {
+  test("reads the engine the package resolves, not the workspace's", () => {
+    const root = mkdtempSync(path.join(tmpdir(), "error-codes-"));
+    try {
+      const write = (file: string, text: string) => {
+        mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+        writeFileSync(path.join(root, file), text);
+      };
+      write("prisma/package.json", JSON.stringify({ name: "prisma" }));
+      write("prisma/dist/prisma.js", 'throw { code: "AUTH.IN_RELEASE" };');
+      write(
+        "prisma/dist/node_modules/x/index.js",
+        'throw { code: "AUTH.BUNDLED_DEPENDENCY" };',
+      );
+      write(
+        "prisma/node_modules/@prisma/cli-engine/package.json",
+        JSON.stringify({
+          name: "@prisma/cli-engine",
+          exports: { "./package.json": "./package.json" },
+        }),
+      );
+      write(
+        "prisma/node_modules/@prisma/cli-engine/dist/index.js",
+        'throw { code: "CLI.IN_RELEASE_ENGINE" };',
+      );
+      expect([...errorCodesOfPackage(path.join(root, "prisma"))]).toEqual([
+        "AUTH.IN_RELEASE",
+        "CLI.IN_RELEASE_ENGINE",
+      ]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });

@@ -29,7 +29,7 @@ import { join } from "node:path";
 import { argv, exit, stderr, stdout } from "node:process";
 import { fileURLToPath } from "node:url";
 
-const NAMESPACES = [
+export const NAMESPACES = [
   "ADDRESS",
   "AUTH",
   "BRANCH",
