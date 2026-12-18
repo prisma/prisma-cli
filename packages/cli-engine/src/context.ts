@@ -144,10 +144,11 @@ export interface CommandContext<
   readonly host: Host;
 
   /**
-   * The CLI running this command: the name and version it was built
-   * with (`createCli({ name, version })`). A command that installs or
-   * names the CLI itself reads its version here, so it does not guess
-   * one from its own package or from the registry.
+   * The CLI running this command, as `createCli({ name, version })`
+   * was given it. `name` is the binary's name, which need not be its
+   * package's. A command that installs the CLI's own release reads
+   * `version` here rather than guessing one from its own package or
+   * from the registry.
    */
   readonly cli: { readonly name: string; readonly version: string };
 
