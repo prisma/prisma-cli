@@ -60,11 +60,7 @@ The CLI must preserve the unified command model:
 
 ## Package Channels
 
-Releases use `@prisma/cli` (exposing the `prisma-cli` binary) plus its
-dependency `@prisma/cli-engine`, versioned in lockstep from the root
-`package.json` on the Prisma 8 RC line (`8.0.0-rc.N`). A merged version-bump PR
-publishes under the `next` dist-tag; `latest` moves when a maintainer promotes the
-release with `promote.yml`; see `docs/oss/versioning.md`.
+Releases use `@prisma/cli` (exposing the `prisma-cli` binary) plus its dependency `@prisma/cli-engine`, versioned in lockstep from the root `package.json` on the Prisma 8 RC line (`8.0.0-rc.N`). A merged version-bump PR publishes under the `next` dist-tag; `latest` moves when a maintainer promotes the release with a `promote-version` run of `publish.yml`; see `docs/oss/versioning.md`.
 
 The `dev` dist-tag points at the latest successful `main` build, published as
 `<base>-dev.N`. Commit traceability comes from npm

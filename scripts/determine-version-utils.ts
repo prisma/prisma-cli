@@ -179,8 +179,9 @@ export function assertValidDistTag(tag: string): void {
  * The dist-tag a release publishes under: `next`. A release reaches npm
  * without moving `latest`, so it can be checked from the registry, with
  * the ORM and Composer releases it ships beside, before users get it.
- * promote.yml moves `latest` afterwards. From the 2026-08-25
- * cutover until December 2026, releases went straight to `latest`.
+ * A dispatch of publish.yml with `promote-version` moves `latest`
+ * afterwards. From the 2026-08-25 cutover until December 2026, releases
+ * went straight to `latest`.
  */
 export function releaseDistTag(base: string): "next" {
   assertCanonicalBase(base);
@@ -189,13 +190,13 @@ export function releaseDistTag(base: string): "next" {
 
 /**
  * Asserts that a dispatch's dist-tag is a plain word other than
- * `latest`: only promote.yml moves `latest`.
+ * `latest`: only a dispatch with `promote-version` moves `latest`.
  */
 export function assertDispatchDistTag(tag: string): void {
   assertValidDistTag(tag);
   if (tag === "latest") {
     throw new Error(
-      'A publish dispatch cannot use "latest": a release publishes under "next", and promote.yml moves "latest" afterwards.',
+      'A publish dispatch cannot use "latest": a release publishes under "next", and a dispatch with promote-version moves "latest" afterwards.',
     );
   }
 }
