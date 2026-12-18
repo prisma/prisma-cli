@@ -868,7 +868,7 @@ describe("prisma project link", () => {
     });
   });
 
-  it("maps a cancelled picker to PROJECT.LINK_CANCELLED", async () => {
+  it("reports the picker's Cancel choice as CLI.PROMPT_CANCELLED", async () => {
     const result = await makeCli(fakeClient()).run(
       ["project", "link", "--json"],
       {
@@ -878,14 +878,10 @@ describe("prisma project link", () => {
       },
     );
 
-    expect(result.exitCode).toBe(2);
+    expect(result.exitCode).toBe(3);
     expect(result.envelope).toMatchObject({
       ok: false,
-      error: {
-        code: "PROJECT.LINK_CANCELLED",
-        summary: "Project setup canceled",
-        why: "Project link needs a Project before it can continue.",
-      },
+      error: { code: "CLI.PROMPT_CANCELLED" },
     });
   });
 

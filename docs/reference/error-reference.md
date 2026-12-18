@@ -105,7 +105,7 @@ A session mutation (`createSession`, `selectSession`, `endSession`, `endAllSessi
 
 ### AUTH.SESSION_WORKSPACE_MISSING
 
-A command that needs an active workspace found a stored session that names no workspace. The fix is to run `prisma auth login` and choose a workspace. Meta: none.
+A command that needs an active workspace, including every `prisma service` command, found a stored session that names no workspace. The fix is to run `prisma auth login` and choose a workspace. Meta: none.
 
 ### AUTH.WORKSPACE_AMBIGUOUS
 
@@ -129,11 +129,11 @@ A bucket Management API request (listing, creating, or deleting buckets or bucke
 
 ### BUCKET.ID_REQUIRED
 
-`bucket delete`, `bucket key create`, `bucket key list` or `bucket key delete` was given an empty bucket id. The nextActions point at `prisma bucket list` to find it. Meta: none.
+`bucket delete`, `bucket key create`, `bucket key list` or `bucket key delete` was given an empty bucket id. Leaving the bucket id out fails earlier, with `CLI.INVALID_ARGUMENTS`. The nextActions point at `prisma bucket list` to find it. Meta: none.
 
 ### BUCKET.KEY_ID_REQUIRED
 
-`bucket key delete` was given an empty key id. The nextActions point at `prisma bucket key list` for the bucket to find it. Meta: none.
+`bucket key delete` was given an empty key id. Leaving the key id out fails earlier, with `CLI.INVALID_ARGUMENTS`. The nextActions point at `prisma bucket key list` for the bucket to find it. Meta: none.
 
 ### BUCKET.KEY_SECRET_MISSING
 
@@ -152,6 +152,7 @@ A Management API request made by `prisma build list` or `prisma build logs` fail
 ### BUILD.TAIL_INVALID
 
 `prisma build logs` was given a `--tail` that is not a whole number from 1 to 1000. Leave `--tail` out to print every line. Meta: none.
+
 ## CLI
 
 ### CLI.ABORTED
@@ -258,7 +259,7 @@ A `ctx.packages` operation (adding packages, installing what `package.json` alre
 
 ### CLI.PROMPT_CANCELLED
 
-The user cancelled a prompt: EOF on stdin at a line-rendered prompt, a clack cancel (Ctrl-C at the prompt UI), a SIGINT or SIGTERM delivered while a prompt waits for input, an abort during a browserWait poll, Ctrl-C at the `prisma auth login` paste prompt, or — via the service commands' `userCancelledError` — consent declined interactively. Settles with exit 3, the cancellation code, instead of 2; a SIGTERM that cancels a waiting prompt settles 143 instead, because it ends the run as a delivered signal, while a SIGINT is the user declining, like Ctrl-C. After a signal has cancelled a prompt, every later prompt in the run is cancelled at once and a further signal force-exits. Meta: none.
+The user cancelled a prompt: EOF on stdin at a line-rendered prompt, a clack cancel (Ctrl-C at the prompt UI), a SIGINT or SIGTERM delivered while a prompt waits for input, an abort during a browserWait poll, Ctrl-C at the `prisma auth login` paste prompt, consent declined interactively through the service commands' `userCancelledError`, or the Cancel choice in `project link`'s Project picker. Settles with exit 3, the cancellation code, instead of 2; a SIGTERM that cancels a waiting prompt settles 143 instead, because it ends the run as a delivered signal, while a SIGINT is the user declining, like Ctrl-C. After a signal has cancelled a prompt, every later prompt in the run is cancelled at once and a further signal force-exits. Meta: none.
 
 ### CLI.PROMPT_INVALID
 
@@ -503,6 +504,7 @@ The URL given to `prisma git connect` (or read from the local `origin` remote) d
 ### GIT.REPO_URL_REQUIRED
 
 `prisma git connect` was run with no repository URL argument and the local repository has no `origin` remote to fall back on. The fix is to pass a GitHub repository URL or add a GitHub `origin` remote and rerun. Meta: none.
+
 ## INIT
 
 ### INIT.CONFIG_KEPT
@@ -569,7 +571,7 @@ Listing backups returned a 422 because the platform does not manage backups for 
 
 ### POSTGRES.CONNECTION_ID_REQUIRED
 
-`postgres connection delete` or `postgres connection rotate` was given an empty connection id. Meta: none.
+`postgres connection delete` or `postgres connection rotate` was given an empty connection id. Leaving the id out fails earlier, with `CLI.INVALID_ARGUMENTS`. Meta: none.
 
 ### POSTGRES.CONNECTION_MISSING
 
@@ -581,11 +583,11 @@ A connection create or rotate succeeded, but the API response did not include th
 
 ### POSTGRES.DATABASE_REQUIRED
 
-A `prisma postgres` command that acts on one database was given an empty database id or name. The nextActions point at `prisma postgres list`. Meta: none.
+A `prisma postgres` command that acts on one database was given an empty database id or name. Leaving it out fails earlier, with `CLI.INVALID_ARGUMENTS`. The nextActions point at `prisma postgres list`. Meta: none.
 
 ### POSTGRES.NAME_REQUIRED
 
-`postgres create` was given an empty name, or `postgres pitr restore` was run without `--name` for the new database. The nextActions show the corrected command. Meta: none.
+`postgres create` was given an empty name, or `postgres pitr restore` was run without `--name` for the new database. Leaving the name out of `postgres create` fails earlier, with `CLI.INVALID_ARGUMENTS`. The nextActions show the corrected command. Meta: none.
 
 ### POSTGRES.NOT_FOUND
 
@@ -610,15 +612,19 @@ The Management API answered a database request successfully, but the database it
 ### POSTGRES.RESTORE_TIME_INVALID
 
 `postgres pitr restore` was given a `--to` that is not a valid ISO 8601 date and time with a time zone, such as `2026-11-30T12:00:00Z`. A time with no time zone, or a day that does not exist, such as 2026-11-31, is refused. The nextActions point at `prisma postgres pitr show`, which lists the times you can choose. Meta: none.
+
 ### POSTGRES.RESTORE_TIME_REQUIRED
 
 `postgres pitr restore` was run without `--to`. The nextActions point at `prisma postgres pitr show`, which lists the times you can choose. Meta: none.
+
 ### POSTGRES.USAGE_DATE_INVALID
 
 `postgres usage` was given a `--from` or `--to` that is not an ISO date such as `2026-06-01` or an ISO datetime such as `2026-06-01T12:00:00Z`. A day that does not exist, such as 2026-02-30, is refused. Meta: `flag` (`--from` or `--to`).
+
 ### POSTGRES.USAGE_PERIOD_REVERSED
 
 `postgres usage` was given a `--from` later than its `--to`. Meta: none.
+
 ## PROJECT
 
 ### PROJECT.AMBIGUOUS
@@ -689,7 +695,7 @@ The dotenv file given to `project env add` or `update` with `--file` has no `KEY
 
 ### PROJECT.ENV_FILE_PATH_REQUIRED
 
-`project env add` or `update` was given `--file` with an empty path. Meta: none.
+`project env add` or `update` was given `--file` with an empty path. Giving `--file` with no value at all fails earlier, with `CLI.INVALID_ARGUMENTS`. Meta: none.
 
 ### PROJECT.ENV_FILE_UNREADABLE
 
@@ -725,7 +731,7 @@ A `project env` value is empty: a `KEY=` argument with nothing after the `=`, or
 
 ### PROJECT.ENV_VALUE_MISSING
 
-`project env add` or `update` was given a key alone, which reads the value from the shell, and the key is not set in the shell. Pass `KEY=VALUE`, or set the key in the shell first. Meta: none.
+`project env add` or `update` was given a key alone, which reads the value from the shell, and the key is not set in the shell, or is set to an empty value. Pass `KEY=VALUE`, or set the key in the shell first. Meta: none.
 
 ### PROJECT.ENV_VARIABLE_ALREADY_EXISTS
 
@@ -734,10 +740,6 @@ A `project env` value is empty: a `KEY=` argument with nothing after the `=`, or
 ### PROJECT.ENV_VARIABLE_NOT_FOUND
 
 `prisma project env update` or `env delete` targeted a key (or, in update's `--file` mode, one or more keys) that does not exist in the targeted scope. The fix for update is to create the variable with `env add` (or split a mixed file); for delete it is to list the scope's variables first. Meta: `keys` (file-mode update only; the single-key forms carry no meta).
-
-### PROJECT.LINK_CANCELLED
-
-An interactive `project link` was cancelled at the Project choice, so there is no Project to link. Meta: none.
 
 ### PROJECT.LOCAL_STATE_STALE
 
@@ -753,7 +755,7 @@ The local project binding in `.prisma/local.json` is unusable: the pinned projec
 
 ### PROJECT.NAME_REQUIRED
 
-`project create`, `project rename`, or `project link` when it creates a Project, was given an empty or whitespace-only name. Meta: none.
+`project create`, `project rename`, or `project link` when it creates a Project, was given an empty or whitespace-only name. Leaving the name out of `project create` or `project rename` fails earlier, with `CLI.INVALID_ARGUMENTS`. Meta: none.
 
 ### PROJECT.NOT_FOUND
 
@@ -851,7 +853,7 @@ A `service logs` response body ended without the terminal record that closes a p
 
 ### SERVICE.NAME_REQUIRED
 
-`service create` received an empty or whitespace-only name positional; the check runs before any resolution. The fix is to pass a name, as in `service create my-service`. Meta: none.
+`service create` received an empty or whitespace-only name positional; the check runs before any resolution. Leaving the name out fails earlier, with `CLI.INVALID_ARGUMENTS`. The fix is to pass a name, as in `service create my-service`. Meta: none.
 
 ### SERVICE.NO_PREVIOUS_VERSION
 
@@ -892,10 +894,6 @@ A version was resolved by its globally-unique id but the Management API returned
 ### SERVICE.VERSION_NOT_FOUND
 
 The requested service version does not exist or is not available — raised when resolving a version by its globally-unique id finds nothing (including a 404 from the logs endpoint), and, in the "for service" variant used by rollback and logs `--version-id`, when the id exists but does not belong to the resolved service. The fix is to pick an id from `service version list`. Meta: none.
-
-### SERVICE.WORKSPACE_REQUIRED
-
-A service command found no credential that names a workspace. The fix is `auth login`. A token in `PRISMA_SERVICE_TOKEN` whose claims name no workspace gets `AUTH.SERVICE_TOKEN_REJECTED` or `AUTH.SERVICE_TOKEN_WORKSPACE_MISSING` instead, because signing in cannot replace it. Meta: none.
 
 ## SKILLS
 
@@ -1071,7 +1069,7 @@ A variable value given to `prisma project variable add` or `update` is empty: a 
 
 ### VARIABLE.VALUE_MISSING
 
-`prisma project variable add` or `update` was given a key alone, which reads the value from the shell, and the key is not set in the shell. Pass `KEY=VALUE`, or set the key in the shell first. Nothing is written. Meta: none.
+`prisma project variable add` or `update` was given a key alone, which reads the value from the shell, and the key is not set in the shell, or is set to an empty value. Pass `KEY=VALUE`, or set the key in the shell first. Nothing is written. Meta: none.
 
 ### VARIABLE.VALUE_TOO_LONG
 
@@ -1079,7 +1077,7 @@ A variable value given to `prisma project variable add` or `update` exceeds 8,19
 
 ## Codes removed before 8.0
 
-Before 8.0, each command group reported every kind of bad input under one `<GROUP>.USAGE_ERROR` code, so a script could not tell one problem from another without reading the text. Each was split into one code per situation. A script that matched an old code should match the codes that replaced it.
+These codes were removed in the first release after 8.0.0-rc.45. Before then, each command group reported every kind of bad input under one `<GROUP>.USAGE_ERROR` code, so a script could not tell one problem from another without reading the text. Each was split into one code per situation. A script that matched an old code should match the codes that replaced it.
 
 | Removed code | Replaced by |
 | --- | --- |
@@ -1089,7 +1087,8 @@ Before 8.0, each command group reported every kind of bad input under one `<GROU
 | `BUILD.USAGE_ERROR` | `BUILD.TAIL_INVALID` |
 | `GIT.USAGE_ERROR` | `GIT.REPO_URL_REQUIRED` |
 | `POSTGRES.USAGE_ERROR` | `POSTGRES.BACKUP_ID_REQUIRED`, `POSTGRES.BACKUP_LIMIT_INVALID`, `POSTGRES.CONNECTION_ID_REQUIRED`, `POSTGRES.DATABASE_REQUIRED`, `POSTGRES.NAME_REQUIRED`, `POSTGRES.RESTORE_TIME_INVALID`, `POSTGRES.RESTORE_TIME_REQUIRED`, `POSTGRES.USAGE_DATE_INVALID`, `POSTGRES.USAGE_PERIOD_REVERSED` |
-| `PROJECT.USAGE_ERROR` | `PROJECT.CONFLICTING_FLAGS`, `PROJECT.ENV_ASSIGNMENT_INVALID`, `PROJECT.ENV_ASSIGNMENT_REQUIRED`, `PROJECT.ENV_CONFLICTING_FLAGS`, `PROJECT.ENV_FILE_DUPLICATE_KEY`, `PROJECT.ENV_FILE_EMPTY`, `PROJECT.ENV_FILE_PATH_REQUIRED`, `PROJECT.ENV_FILE_UNREADABLE`, `PROJECT.ENV_KEY_INVALID`, `PROJECT.ENV_ROLE_INVALID`, `PROJECT.ENV_SCOPE_REQUIRED`, `PROJECT.ENV_VALUE_EMPTY`, `PROJECT.ENV_VALUE_MISSING`, `PROJECT.LINK_CANCELLED`, `PROJECT.NAME_REQUIRED` |
+| `PROJECT.USAGE_ERROR` | `PROJECT.CONFLICTING_FLAGS`, `PROJECT.ENV_ASSIGNMENT_INVALID`, `PROJECT.ENV_ASSIGNMENT_REQUIRED`, `PROJECT.ENV_CONFLICTING_FLAGS`, `PROJECT.ENV_FILE_DUPLICATE_KEY`, `PROJECT.ENV_FILE_EMPTY`, `PROJECT.ENV_FILE_PATH_REQUIRED`, `PROJECT.ENV_FILE_UNREADABLE`, `PROJECT.ENV_KEY_INVALID`, `PROJECT.ENV_ROLE_INVALID`, `PROJECT.ENV_SCOPE_REQUIRED`, `PROJECT.ENV_VALUE_EMPTY`, `PROJECT.ENV_VALUE_MISSING`, `PROJECT.NAME_REQUIRED`, and `CLI.PROMPT_CANCELLED` for the Cancel choice in `project link`'s picker |
+| `SERVICE.WORKSPACE_REQUIRED` | `AUTH.SESSION_WORKSPACE_MISSING`, the code every other command group already raised for the same situation |
 | `VARIABLE.USAGE_ERROR` | `VARIABLE.ASSIGNMENT_REQUIRED`, `VARIABLE.BRANCH_REQUIRED`, `VARIABLE.FILE_DUPLICATE_KEY`, `VARIABLE.FILE_EMPTY`, `VARIABLE.FILE_UNREADABLE`, `VARIABLE.KEY_INVALID`, `VARIABLE.SERVICE_AMBIGUOUS`, `VARIABLE.VALUE_EMPTY`, `VARIABLE.VALUE_MISSING`, `VARIABLE.VALUE_TOO_LONG` |
 
 A database response with no project id was reported as `POSTGRES.API_ERROR` and is now `POSTGRES.RESPONSE_INVALID`.

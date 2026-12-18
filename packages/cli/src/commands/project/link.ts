@@ -31,33 +31,6 @@ import { setupPresentations } from "./presentation";
 const CREATE_CHOICE = "__create__";
 const CANCEL_CHOICE = "__cancel__";
 
-function setupCanceledError(): CliStructuredError {
-  return new CliStructuredError(
-    "PROJECT.LINK_CANCELLED",
-    "Project setup canceled",
-    {
-      why: "Project link needs a Project before it can continue.",
-      nextActions: [
-        {
-          kind: "user-choice",
-          label:
-            "Choose an existing Project or create a new one, then rerun project link.",
-        },
-        {
-          kind: "run-command",
-          label: "prisma project link <id-or-name>",
-          command: "prisma project link <id-or-name>",
-        },
-        {
-          kind: "run-command",
-          label: "prisma project create <name>",
-          command: "prisma project create <name>",
-        },
-      ],
-    },
-  );
-}
-
 function choiceOptions(
   projects: ProjectCandidate[],
 ): Array<{ value: string; label: string }> {
@@ -123,7 +96,10 @@ async function pickProject(
   );
 
   if (choice === CANCEL_CHOICE) {
-    throw setupCanceledError();
+    throw new CliStructuredError(
+      "CLI.PROMPT_CANCELLED",
+      "Project link canceled",
+    );
   }
 
   if (choice === CREATE_CHOICE) {
@@ -143,7 +119,9 @@ async function pickProject(
 
   const project = projects.find((candidate) => candidate.id === choice);
   if (!project) {
-    throw setupCanceledError();
+    throw new Error(
+      `The Project picker returned "${choice}", which it did not offer.`,
+    );
   }
   return await bindDirectoryToProject(
     ctx,

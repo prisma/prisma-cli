@@ -17,6 +17,7 @@ import {
   parseTargetTime,
   postgresPitrRestoreCommand,
   TargetTimeInvalidError,
+  TargetTimeMissingError,
 } from "../src/commands/postgres/pitr-restore";
 import { postgresPitrShowCommand } from "../src/commands/postgres/pitr-show";
 import { postgresShowCommand } from "../src/commands/postgres/show";
@@ -3740,6 +3741,13 @@ describe("parseTargetTime", () => {
     const parsed = parseTargetTime(value);
     expect(parsed.isErr() && parsed.error).toBeInstanceOf(
       TargetTimeInvalidError,
+    );
+  });
+
+  it("refuses no time as a missing time, not an invalid one", () => {
+    const parsed = parseTargetTime("");
+    expect(parsed.isErr() && parsed.error).toBeInstanceOf(
+      TargetTimeMissingError,
     );
   });
 });
