@@ -252,7 +252,10 @@ export function variableErrorToStructured(
       if (e.status === 401) {
         return new CliStructuredError("VARIABLE.AUTH_ERROR", summary, {
           why: "The Management API rejected the request as unauthorized.",
-          meta: { status: e.status },
+          meta: {
+            status: e.status,
+            ...(e.code !== undefined ? { apiCode: e.code } : {}),
+          },
           nextActions: [
             {
               kind: "run-command",

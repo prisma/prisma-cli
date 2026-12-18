@@ -45,7 +45,7 @@ export const postgresCreateCommand = defineCommand({
     if (!name) {
       const example = `${CLI_NAME} postgres create <name>`;
       throw new CliStructuredError(
-        "POSTGRES.USAGE_ERROR",
+        "POSTGRES.NAME_REQUIRED",
         "Database name required",
         {
           why: "Database create needs a non-empty name.",

@@ -42,12 +42,13 @@ const MAX_VALUE_BYTES = 8192;
  *  fix's text, never as a run-command: run as given, it would write the
  *  example value. */
 function usageError(
+  code: `VARIABLE.${string}`,
   summary: string,
   why: string,
   fix: string,
   commands: readonly NextAction[] = [],
 ): CliStructuredError {
-  return new CliStructuredError("VARIABLE.USAGE_ERROR", summary, {
+  return new CliStructuredError(code, summary, {
     why,
     nextActions: [{ kind: "user-choice", label: fix }, ...commands],
   });
@@ -70,7 +71,7 @@ function invalidKeyReason(key: string): string | null {
   return null;
 }
 
-/** Fails with VARIABLE.USAGE_ERROR unless `key` is a valid variable key. */
+/** Fails with VARIABLE.KEY_INVALID unless `key` is a valid variable key. */
 export function validateKey(
   key: string,
   command: WriteCommand | "delete",
@@ -83,6 +84,7 @@ export function validateKey(
   if (command === "delete") {
     const list = `prisma project variable list ${targetFlags(target)}`;
     throw usageError(
+      "VARIABLE.KEY_INVALID",
       `Variable key "${key}" is not valid`,
       reason,
       "Pass a key that the group has.",
@@ -90,6 +92,7 @@ export function validateKey(
     );
   }
   throw usageError(
+    "VARIABLE.KEY_INVALID",
     `Variable key "${key}" is not valid`,
     reason,
     `Use a key such as STRIPE_KEY: \`prisma project variable ${command} STRIPE_KEY=<value> ${targetFlags(target)}\`.`,
@@ -105,6 +108,7 @@ export function parseAssignment(
 ): VariableAssignment {
   if (raw === undefined || raw.length === 0) {
     throw usageError(
+      "VARIABLE.ASSIGNMENT_REQUIRED",
       `prisma project variable ${command} requires KEY=VALUE or --file`,
       "No variable was given.",
       `Pass the variable as KEY=VALUE, as in \`prisma project variable ${command} KEY=<value> ${targetFlags(target)}\`, or a dotenv file with --file.`,
@@ -117,6 +121,7 @@ export function parseAssignment(
     const value = env[raw];
     if (value === undefined || value.length === 0) {
       throw usageError(
+        "VARIABLE.VALUE_MISSING",
         `No value for "${raw}"`,
         `Only the key was given, and ${raw} is not set in the current environment.`,
         `Pass KEY=VALUE, as in \`prisma project variable ${command} ${raw}=<value> ${targetFlags(target)}\`, or set ${raw} in your shell first.`,
@@ -124,6 +129,7 @@ export function parseAssignment(
     }
     if (Buffer.byteLength(value, "utf8") > MAX_VALUE_BYTES) {
       throw usageError(
+        "VARIABLE.VALUE_TOO_LONG",
         `"${raw}" exceeds the ${MAX_VALUE_BYTES}-byte UTF-8 value limit`,
         "The value from the shell environment is too long.",
         "Shorten the value or store it in a secret manager.",
@@ -137,6 +143,7 @@ export function parseAssignment(
   validateKey(key, command, target);
   if (value.length === 0) {
     throw usageError(
+      "VARIABLE.VALUE_EMPTY",
       `"${key}" has an empty value`,
       "Nothing follows the = sign.",
       "Pass a value, or use prisma project variable delete to remove the variable.",
@@ -144,6 +151,7 @@ export function parseAssignment(
   }
   if (Buffer.byteLength(value, "utf8") > MAX_VALUE_BYTES) {
     throw usageError(
+      "VARIABLE.VALUE_TOO_LONG",
       `"${key}" exceeds the ${MAX_VALUE_BYTES}-byte UTF-8 value limit`,
       "The value is too long.",
       "Shorten the value or store it in a secret manager.",
@@ -164,6 +172,7 @@ export async function readDotenvFile(
     contents = await readFile(path.resolve(cwd, filePath), "utf8");
   } catch (error) {
     throw usageError(
+      "VARIABLE.FILE_UNREADABLE",
       `Could not read "${filePath}"`,
       error instanceof Error ? error.message : "The file could not be read.",
       `Pass the path of a readable dotenv file, as in \`prisma project variable ${command} --file <path> ${targetFlags(target)}\`.`,
@@ -180,6 +189,7 @@ export function parseDotenvContents(
   const assignments = readDotenvAssignments(contents);
   if (assignments.length === 0) {
     throw usageError(
+      "VARIABLE.FILE_EMPTY",
       `No variables found in "${filePath}"`,
       "The file has no KEY=VALUE lines.",
       "Pass a dotenv file with at least one KEY=VALUE line.",
@@ -191,6 +201,7 @@ export function parseDotenvContents(
     const reason = invalidKeyReason(key);
     if (reason !== null) {
       throw usageError(
+        "VARIABLE.KEY_INVALID",
         `Variable key "${key}" in "${filePath}" is not valid`,
         `Line ${line}: ${reason}`,
         "Fix the key in the file and run the command again.",
@@ -199,6 +210,7 @@ export function parseDotenvContents(
     const earlier = firstLine.get(key);
     if (earlier !== undefined) {
       throw usageError(
+        "VARIABLE.FILE_DUPLICATE_KEY",
         `"${key}" is set twice in "${filePath}"`,
         `Lines ${earlier} and ${line} both set ${key}.`,
         "Keep one line for each key.",
@@ -210,6 +222,7 @@ export function parseDotenvContents(
   return assignments.map(({ key, value, line }) => {
     if (value.length === 0) {
       throw usageError(
+        "VARIABLE.VALUE_EMPTY",
         `"${key}" in "${filePath}" has an empty value`,
         `Line ${line} sets ${key} to an empty value.`,
         "Give the key a value, or remove its line from the file.",
@@ -217,6 +230,7 @@ export function parseDotenvContents(
     }
     if (Buffer.byteLength(value, "utf8") > MAX_VALUE_BYTES) {
       throw usageError(
+        "VARIABLE.VALUE_TOO_LONG",
         `"${key}" in "${filePath}" exceeds the ${MAX_VALUE_BYTES}-byte UTF-8 value limit`,
         `Line ${line}: the value is too long.`,
         "Shorten the value or store it in a secret manager.",

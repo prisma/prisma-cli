@@ -317,7 +317,7 @@ export const projectVariableListCommand = defineCommand({
 
     if (args.flags.service !== undefined && args.flags.branch === undefined) {
       throw new CliStructuredError(
-        "VARIABLE.USAGE_ERROR",
+        "VARIABLE.BRANCH_REQUIRED",
         "--service requires --branch",
         {
           why: "--service adds the named service's variables to the branch resolved view.",
@@ -403,7 +403,7 @@ export const projectVariableListCommand = defineCommand({
           service = byId;
         } else if (byName.length > 1) {
           throw new CliStructuredError(
-            "VARIABLE.USAGE_ERROR",
+            "VARIABLE.SERVICE_AMBIGUOUS",
             `"${serviceName}" matches ${byName.length} services on branch "${branchName}"`,
             {
               why: "Service names are not guaranteed to be unique. Use the service id to target one precisely.",

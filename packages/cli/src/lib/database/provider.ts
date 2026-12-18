@@ -712,7 +712,7 @@ function requireDatabaseProjectId(
   }
 
   throw new CliStructuredError(
-    "POSTGRES.API_ERROR",
+    "POSTGRES.RESPONSE_INVALID",
     "Database response did not include a project id",
     {
       why: "The Management API returned database metadata without project context.",

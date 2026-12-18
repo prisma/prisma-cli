@@ -9,20 +9,24 @@ import { CLI_NAME } from "../../cli-name";
 import type { AuthWorkspace } from "../../types/auth";
 
 export function workspaceRequiredError(): CliStructuredError {
-  return new CliStructuredError("AUTH.USAGE_ERROR", "Workspace required", {
-    why: "This command needs an active workspace, but the authenticated session does not have one.",
-    nextActions: [
-      {
-        kind: "user-choice",
-        label: `Run ${CLI_NAME} auth login and choose a workspace.`,
-      },
-      {
-        kind: "run-command",
-        label: `${CLI_NAME} auth login`,
-        command: `${CLI_NAME} auth login`,
-      },
-    ],
-  });
+  return new CliStructuredError(
+    "AUTH.SESSION_WORKSPACE_MISSING",
+    "Workspace required",
+    {
+      why: "This command needs an active workspace, but the authenticated session does not have one.",
+      nextActions: [
+        {
+          kind: "user-choice",
+          label: `Run ${CLI_NAME} auth login and choose a workspace.`,
+        },
+        {
+          kind: "run-command",
+          label: `${CLI_NAME} auth login`,
+          command: `${CLI_NAME} auth login`,
+        },
+      ],
+    },
+  );
 }
 
 /**
@@ -36,15 +40,19 @@ export async function environmentTokenWithoutWorkspace(
   ctx: Pick<CommandContext, "api" | "signal">,
 ): Promise<CliStructuredError> {
   await ctx.api.GET("/v1/me", { signal: ctx.signal });
-  return new CliStructuredError("AUTH.USAGE_ERROR", "Workspace required", {
-    why: `${SERVICE_TOKEN_ENV_VAR} holds a token that names no workspace, and it overrides your stored sessions.`,
-    nextActions: [
-      {
-        kind: "user-choice",
-        label: `Set ${SERVICE_TOKEN_ENV_VAR} to a service token for your workspace, or unset it to use your stored sessions.`,
-      },
-    ],
-  });
+  return new CliStructuredError(
+    "AUTH.SERVICE_TOKEN_WORKSPACE_MISSING",
+    "Workspace required",
+    {
+      why: `${SERVICE_TOKEN_ENV_VAR} holds a token that names no workspace, and it overrides your stored sessions.`,
+      nextActions: [
+        {
+          kind: "user-choice",
+          label: `Set ${SERVICE_TOKEN_ENV_VAR} to a service token for your workspace, or unset it to use your stored sessions.`,
+        },
+      ],
+    },
+  );
 }
 
 export async function resolveActiveWorkspace(

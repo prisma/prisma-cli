@@ -111,7 +111,7 @@ export const postgresUsageCommand = defineCommand({
     const to = parseUsageDate(args.flags.to, "--to", "end");
     if (from && to && Date.parse(from) > Date.parse(to)) {
       throw new CliStructuredError(
-        "POSTGRES.USAGE_ERROR",
+        "POSTGRES.USAGE_PERIOD_REVERSED",
         "Invalid usage period",
         {
           why: "--from must not be later than --to.",

@@ -17,6 +17,7 @@ import {
   parseTargetTime,
   postgresPitrRestoreCommand,
   TargetTimeInvalidError,
+  TargetTimeMissingError,
 } from "../src/commands/postgres/pitr-restore";
 import { postgresPitrShowCommand } from "../src/commands/postgres/pitr-show";
 import { postgresShowCommand } from "../src/commands/postgres/show";
@@ -764,7 +765,7 @@ describe("prisma postgres create", () => {
     expect(result.envelope).toMatchObject({
       ok: false,
       error: {
-        code: "POSTGRES.USAGE_ERROR",
+        code: "POSTGRES.NAME_REQUIRED",
         summary: "Database name required",
         why: "Database create needs a non-empty name.",
         nextActions: [
@@ -1014,8 +1015,9 @@ describe("prisma postgres usage", () => {
     expect(result.envelope).toMatchObject({
       ok: false,
       error: {
-        code: "POSTGRES.USAGE_ERROR",
+        code: "POSTGRES.USAGE_DATE_INVALID",
         summary: "Invalid usage period",
+        meta: { flag: "--from" },
         why: "--from must be an ISO date such as 2026-06-01 or an ISO datetime such as 2026-06-01T12:00:00Z.",
         nextActions: [
           {
@@ -1043,7 +1045,8 @@ describe("prisma postgres usage", () => {
     expect(result.envelope).toMatchObject({
       ok: false,
       error: {
-        code: "POSTGRES.USAGE_ERROR",
+        code: "POSTGRES.USAGE_DATE_INVALID",
+        meta: { flag: "--to" },
         why: "--to must be an ISO date such as 2026-06-01 or an ISO datetime such as 2026-06-01T12:00:00Z.",
       },
     });
@@ -1069,7 +1072,7 @@ describe("prisma postgres usage", () => {
     expect(result.envelope).toMatchObject({
       ok: false,
       error: {
-        code: "POSTGRES.USAGE_ERROR",
+        code: "POSTGRES.USAGE_PERIOD_REVERSED",
         summary: "Invalid usage period",
         why: "--from must not be later than --to.",
       },
@@ -1333,7 +1336,7 @@ describe("prisma postgres backup restore", () => {
     expect(result.envelope).toMatchObject({
       ok: false,
       error: {
-        code: "POSTGRES.USAGE_ERROR",
+        code: "POSTGRES.BACKUP_ID_REQUIRED",
         summary: "Backup id required",
         why: "Database restore needs the backup to restore from.",
         nextActions: [
@@ -2103,7 +2106,7 @@ describe("prisma postgres backup list", () => {
     expect(result.envelope).toMatchObject({
       ok: false,
       error: {
-        code: "POSTGRES.USAGE_ERROR",
+        code: "POSTGRES.BACKUP_LIMIT_INVALID",
         summary: "Invalid backup limit",
         why: "--limit must be an integer between 1 and 100.",
         nextActions: [
@@ -2606,7 +2609,7 @@ describe("prisma postgres connection rotate", () => {
     expect(result.envelope).toMatchObject({
       ok: false,
       error: {
-        code: "POSTGRES.USAGE_ERROR",
+        code: "POSTGRES.CONNECTION_ID_REQUIRED",
         summary: "Connection id required",
         why: "Database connection rotation needs a connection id.",
         nextActions: [
@@ -2848,7 +2851,7 @@ describe("prisma postgres connection delete", () => {
     expect(result.envelope).toMatchObject({
       ok: false,
       error: {
-        code: "POSTGRES.USAGE_ERROR",
+        code: "POSTGRES.CONNECTION_ID_REQUIRED",
         summary: "Connection id required",
         why: "Database connection deletion needs a connection id.",
         nextActions: [
@@ -3163,7 +3166,7 @@ describe("postgres commands given an address", () => {
       expect(result.exitCode).toBe(2);
       expect(result.envelope).toMatchObject({
         ok: false,
-        error: { code: "ADDRESS.USAGE_ERROR" },
+        error: { code: "ADDRESS.CONFLICTING_FLAGS" },
       });
       expect(calls).toEqual([]);
     }
@@ -3610,8 +3613,37 @@ describe("prisma postgres pitr restore", () => {
     });
   });
 
+  it("refuses no --to before calling the API as POSTGRES.RESTORE_TIME_REQUIRED, and points at pitr show", async () => {
+    const calls: Call[] = [];
+    const result = await makeCli(postgresClient({ calls })).run(
+      [
+        "postgres",
+        "pitr",
+        "restore",
+        "db_1",
+        "--name",
+        "acme-restored",
+        "--json",
+      ],
+      { cwd: await pinnedCwd() },
+    );
+
+    expect(result.exitCode).toBe(2);
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      error: {
+        code: "POSTGRES.RESTORE_TIME_REQUIRED",
+        summary: "Restore time required",
+        nextActions: [
+          { kind: "user-choice" },
+          { kind: "run-command", command: "prisma postgres pitr show db_1" },
+        ],
+      },
+    });
+    expect(calls).toEqual([]);
+  });
+
   it.each([
-    ["no time", ["--name", "acme-restored"]],
     [
       "a time with no time zone",
       ["--to", "2026-11-30T12:00:00", "--name", "x"],
@@ -3632,8 +3664,8 @@ describe("prisma postgres pitr restore", () => {
     expect(result.envelope).toMatchObject({
       ok: false,
       error: {
-        code: "POSTGRES.USAGE_ERROR",
-        summary: "Restore time required",
+        code: "POSTGRES.RESTORE_TIME_INVALID",
+        summary: "Invalid restore time",
         nextActions: [
           { kind: "user-choice" },
           { kind: "run-command", command: "prisma postgres pitr show db_1" },
@@ -3662,7 +3694,7 @@ describe("prisma postgres pitr restore", () => {
     expect(result.envelope).toMatchObject({
       ok: false,
       error: {
-        code: "POSTGRES.USAGE_ERROR",
+        code: "POSTGRES.NAME_REQUIRED",
         summary: "Name for the new database required",
         nextActions: [
           {
@@ -3709,6 +3741,13 @@ describe("parseTargetTime", () => {
     const parsed = parseTargetTime(value);
     expect(parsed.isErr() && parsed.error).toBeInstanceOf(
       TargetTimeInvalidError,
+    );
+  });
+
+  it("refuses no time as a missing time, not an invalid one", () => {
+    const parsed = parseTargetTime("");
+    expect(parsed.isErr() && parsed.error).toBeInstanceOf(
+      TargetTimeMissingError,
     );
   });
 });

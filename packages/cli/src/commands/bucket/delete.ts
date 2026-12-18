@@ -62,7 +62,7 @@ export const bucketDeleteCommand = defineCommand({
   handler: async (args, ctx) => {
     const bucketRef = args.positionals.bucketId.trim();
     if (!bucketRef) {
-      throw new CliStructuredError("BUCKET.USAGE_ERROR", "Bucket id required", {
+      throw new CliStructuredError("BUCKET.ID_REQUIRED", "Bucket id required", {
         why: "Bucket deletion needs a bucket id.",
         nextActions: [
           { kind: "user-choice", label: "Pass the bucket id to delete." },

@@ -119,7 +119,7 @@ export function projectSetupNameRequiredError(
 ): CliStructuredError {
   const example = `prisma ${command} my-app`;
   return new CliStructuredError(
-    "PROJECT.USAGE_ERROR",
+    "PROJECT.NAME_REQUIRED",
     "Project create requires a name",
     {
       why: "The project name must be a non-empty value.",

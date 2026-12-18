@@ -255,7 +255,7 @@ describe("service commands given an address", () => {
     if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.error.code).toBe("ADDRESS.USAGE_ERROR");
+    expect(frame.error.code).toBe("ADDRESS.CONFLICTING_FLAGS");
   });
 
   it.each([

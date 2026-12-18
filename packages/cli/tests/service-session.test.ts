@@ -16,6 +16,7 @@
 import { credentialWorkspaceId } from "@prisma/cli-engine";
 import { mintTestJwt } from "@prisma/cli-engine/testing";
 import { describe, expect, it } from "vitest";
+import { requireWorkspace } from "../src/commands/service/target";
 import { domainRecord } from "./helpers/routing-url";
 import {
   makeServiceCli,
@@ -275,6 +276,18 @@ describe("prisma service — the workspace comes from the engine session", () =>
     });
   });
 
+  it.each([
+    ["no credential", null],
+    [
+      "a stored credential naming no workspace",
+      { workspaceId: undefined, origin: { source: "stored" } },
+    ],
+  ])("reports AUTH.SESSION_WORKSPACE_MISSING with %s, as the resource commands do", async (_name, credential) => {
+    await expect(
+      requireWorkspace({ activeCredential: async () => credential } as never),
+    ).rejects.toMatchObject({ code: "AUTH.SESSION_WORKSPACE_MISSING" });
+  });
+
   it("refuses a service token whose claims name no workspace, and says to replace or unset it", async () => {
     expect(credentialWorkspaceId(UNSCOPED_SERVICE_TOKEN)).toBeUndefined();
 
@@ -296,7 +309,7 @@ describe("prisma service — the workspace comes from the engine session", () =>
     if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.error.code).toBe("AUTH.USAGE_ERROR");
+    expect(frame.error.code).toBe("AUTH.SERVICE_TOKEN_WORKSPACE_MISSING");
     expect(frame.error.nextActions).toEqual([
       {
         kind: "user-choice",

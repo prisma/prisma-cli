@@ -604,7 +604,7 @@ describe("prisma project create", () => {
     ]);
   });
 
-  it("rejects a whitespace-only name as a usage error", async () => {
+  it("rejects a whitespace-only name as PROJECT.NAME_REQUIRED", async () => {
     const result = await makeCli(fakeClient()).run(
       ["project", "create", "   ", "--json"],
       { cwd: await tempCwd() },
@@ -614,7 +614,7 @@ describe("prisma project create", () => {
     expect(result.envelope).toMatchObject({
       ok: false,
       error: {
-        code: "PROJECT.USAGE_ERROR",
+        code: "PROJECT.NAME_REQUIRED",
         summary: "Project create requires a name",
         why: "The project name must be a non-empty value.",
       },
@@ -868,7 +868,7 @@ describe("prisma project link", () => {
     });
   });
 
-  it("maps a cancelled picker to the setup-canceled usage error", async () => {
+  it("reports the picker's Cancel choice as CLI.PROMPT_CANCELLED", async () => {
     const result = await makeCli(fakeClient()).run(
       ["project", "link", "--json"],
       {
@@ -878,14 +878,10 @@ describe("prisma project link", () => {
       },
     );
 
-    expect(result.exitCode).toBe(2);
+    expect(result.exitCode).toBe(3);
     expect(result.envelope).toMatchObject({
       ok: false,
-      error: {
-        code: "PROJECT.USAGE_ERROR",
-        summary: "Project setup canceled",
-        why: "Project link needs a Project before it can continue.",
-      },
+      error: { code: "CLI.PROMPT_CANCELLED" },
     });
   });
 
@@ -1093,7 +1089,7 @@ describe("prisma project workspace requirement", () => {
       "a stored credential naming no workspace",
       { workspaceId: undefined, origin: { source: "stored" } },
     ],
-  ])("reports the ported workspace-required usage error with %s", async (_name, credential) => {
+  ])("reports the workspace-required error with %s", async (_name, credential) => {
     let error: CliStructuredError | undefined;
     try {
       await resolveActiveWorkspace({
@@ -1104,7 +1100,7 @@ describe("prisma project workspace requirement", () => {
     }
 
     expect(error?.toEnvelope()).toMatchObject({
-      code: "AUTH.USAGE_ERROR",
+      code: "AUTH.SESSION_WORKSPACE_MISSING",
       summary: "Workspace required",
       why: "This command needs an active workspace, but the authenticated session does not have one.",
       nextActions: [
@@ -1162,7 +1158,7 @@ describe("prisma project workspace requirement", () => {
     }
 
     expect(error?.toEnvelope()).toMatchObject({
-      code: "AUTH.USAGE_ERROR",
+      code: "AUTH.SERVICE_TOKEN_WORKSPACE_MISSING",
       why: "PRISMA_SERVICE_TOKEN holds a token that names no workspace, and it overrides your stored sessions.",
       nextActions: [
         {
@@ -1447,7 +1443,7 @@ describe("prisma project env add", () => {
     expect(result.envelope).toMatchObject({
       ok: false,
       error: {
-        code: "PROJECT.USAGE_ERROR",
+        code: "PROJECT.ENV_CONFLICTING_FLAGS",
         summary: "prisma project env add accepts either --role or --branch",
       },
     });
@@ -1464,7 +1460,7 @@ describe("prisma project env add", () => {
     expect(result.envelope).toMatchObject({
       ok: false,
       error: {
-        code: "PROJECT.USAGE_ERROR",
+        code: "PROJECT.ENV_SCOPE_REQUIRED",
         summary: "prisma project env add requires --role or --branch",
       },
     });
@@ -1491,7 +1487,7 @@ describe("prisma project env add", () => {
     expect(result.envelope).toMatchObject({
       ok: false,
       error: {
-        code: "PROJECT.USAGE_ERROR",
+        code: "PROJECT.ENV_CONFLICTING_FLAGS",
         summary: "prisma project env add accepts either KEY=VALUE or --file",
       },
     });
@@ -1516,7 +1512,7 @@ describe("prisma project env add", () => {
     expect(result.envelope).toMatchObject({
       ok: false,
       error: {
-        code: "PROJECT.USAGE_ERROR",
+        code: "PROJECT.ENV_ASSIGNMENT_INVALID",
         summary: "KEY=VALUE argument is missing the = separator",
       },
     });
@@ -2121,7 +2117,7 @@ describe("prisma project env update", () => {
     expect(result.envelope).toMatchObject({
       ok: false,
       error: {
-        code: "PROJECT.USAGE_ERROR",
+        code: "PROJECT.ENV_CONFLICTING_FLAGS",
         summary: "prisma project env update accepts either --role or --branch",
       },
     });
@@ -2138,7 +2134,7 @@ describe("prisma project env update", () => {
     expect(result.envelope).toMatchObject({
       ok: false,
       error: {
-        code: "PROJECT.USAGE_ERROR",
+        code: "PROJECT.ENV_SCOPE_REQUIRED",
         summary: "prisma project env update requires --role or --branch",
       },
     });
@@ -2165,7 +2161,7 @@ describe("prisma project env update", () => {
     expect(result.envelope).toMatchObject({
       ok: false,
       error: {
-        code: "PROJECT.USAGE_ERROR",
+        code: "PROJECT.ENV_CONFLICTING_FLAGS",
         summary: "prisma project env update accepts either KEY=VALUE or --file",
       },
     });
@@ -2190,7 +2186,7 @@ describe("prisma project env update", () => {
     expect(result.envelope).toMatchObject({
       ok: false,
       error: {
-        code: "PROJECT.USAGE_ERROR",
+        code: "PROJECT.ENV_ASSIGNMENT_INVALID",
         summary: "KEY=VALUE argument is missing the = separator",
       },
     });
@@ -2839,7 +2835,7 @@ describe("prisma project env delete", () => {
     expect(result.envelope).toMatchObject({
       ok: false,
       error: {
-        code: "PROJECT.USAGE_ERROR",
+        code: "PROJECT.ENV_CONFLICTING_FLAGS",
         summary: "prisma project env delete accepts either --role or --branch",
       },
     });
@@ -2856,7 +2852,7 @@ describe("prisma project env delete", () => {
     expect(result.envelope).toMatchObject({
       ok: false,
       error: {
-        code: "PROJECT.USAGE_ERROR",
+        code: "PROJECT.ENV_SCOPE_REQUIRED",
         summary: "prisma project env delete requires --role or --branch",
       },
     });
@@ -3408,7 +3404,7 @@ describe("prisma project transfer", () => {
     expect(result.envelope).toMatchObject({
       ok: false,
       error: {
-        code: "PROJECT.USAGE_ERROR",
+        code: "PROJECT.CONFLICTING_FLAGS",
         summary: "Choose one transfer recipient source",
         why: "--to-workspace and --recipient-token are mutually exclusive.",
         nextActions: [
@@ -3770,7 +3766,7 @@ describe("project commands given an address", () => {
     expect(result.envelope).toMatchObject({
       ok: false,
       error: {
-        code: "ADDRESS.USAGE_ERROR",
+        code: "ADDRESS.ENVIRONMENT_NOT_ALLOWED",
         meta: { address: "@pr-42:billing" },
       },
     });
@@ -3853,7 +3849,7 @@ describe("project commands given an address", () => {
     expect(result.exitCode).toBe(2);
     expect(result.envelope).toMatchObject({
       ok: false,
-      error: { code: "ADDRESS.USAGE_ERROR" },
+      error: { code: "ADDRESS.ENVIRONMENT_NOT_ALLOWED" },
     });
     expect(posted).toEqual([]);
   });

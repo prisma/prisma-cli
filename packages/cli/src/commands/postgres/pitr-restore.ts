@@ -1,6 +1,10 @@
 /** The `postgres pitr restore` command. */
 import { defineCommand, flag } from "@prisma/cli-engine";
-import { CliStructuredError, ok } from "@prisma/cli-engine/protocol";
+import {
+  CliStructuredError,
+  type NextAction,
+  ok,
+} from "@prisma/cli-engine/protocol";
 import { matchError, Result, TaggedError } from "better-result";
 import { CLI_NAME } from "../../cli-name";
 import { ensureProjectId } from "../../controllers/database";
@@ -23,8 +27,18 @@ import { postgresTargetLabel, secretBlocks } from "./presentation";
 const ISO_TIME =
   /^(?<year>\d{4})-(?<month>\d{2})-(?<day>\d{2})[T ](?<hour>\d{2}):(?<minute>\d{2})(?::(?<second>\d{2})(?:\.(?<fraction>\d+))?)?(?:Z|(?<sign>[+-])(?<offsetHour>\d{2}):?(?<offsetMinute>\d{2}))$/i;
 
-/** A --to that is missing, or is not a date and time that exists with a
- *  time zone. */
+/** No --to was given. */
+export class TargetTimeMissingError extends TaggedError(
+  "TargetTimeMissingError",
+)<{
+  message: string;
+}>() {
+  constructor() {
+    super({ message: "No restore time was given." });
+  }
+}
+
+/** A --to that is not a date and time that exists with a time zone. */
 export class TargetTimeInvalidError extends TaggedError(
   "TargetTimeInvalidError",
 )<{
@@ -33,9 +47,7 @@ export class TargetTimeInvalidError extends TaggedError(
 }>() {
   constructor(value: string) {
     super({
-      message: value
-        ? `"${value}" is not an ISO 8601 date and time with a time zone.`
-        : "No restore time was given.",
+      message: `"${value}" is not an ISO 8601 date and time with a time zone.`,
       value,
     });
   }
@@ -63,7 +75,10 @@ class SourceBranchUnknownError extends TaggedError("SourceBranchUnknownError")<{
  */
 export function parseTargetTime(
   value: string,
-): Result<string, TargetTimeInvalidError> {
+): Result<string, TargetTimeMissingError | TargetTimeInvalidError> {
+  if (value === "") {
+    return Result.err(new TargetTimeMissingError());
+  }
   const groups = ISO_TIME.exec(value)?.groups;
   if (groups === undefined) {
     return Result.err(new TargetTimeInvalidError(value));
@@ -129,26 +144,41 @@ function sourceBranch(
   return Result.err(new SourceBranchUnknownError(database.name));
 }
 
+function pickTimeActions(show: string): NextAction[] {
+  return [
+    { kind: "user-choice", label: `Pass --to with a time from ${show}.` },
+    { kind: "run-command", label: show, command: show },
+  ];
+}
+
 /** The CLI error for a restore refused before anything is created. */
 function restoreRefusal(
-  error: TargetTimeInvalidError | SourceBranchUnknownError,
+  error:
+    | TargetTimeMissingError
+    | TargetTimeInvalidError
+    | SourceBranchUnknownError,
   databaseRef: string,
 ): CliStructuredError {
   return matchError(error, {
+    TargetTimeMissingError: () => {
+      const show = `${CLI_NAME} postgres pitr show ${databaseRef}`;
+      return new CliStructuredError(
+        "POSTGRES.RESTORE_TIME_REQUIRED",
+        "Restore time required",
+        {
+          why: "A restore needs --to: a valid ISO 8601 date and time with a time zone, such as 2026-11-30T12:00:00Z.",
+          nextActions: pickTimeActions(show),
+        },
+      );
+    },
     TargetTimeInvalidError: (error) => {
       const show = `${CLI_NAME} postgres pitr show ${databaseRef}`;
       return new CliStructuredError(
-        "POSTGRES.USAGE_ERROR",
-        "Restore time required",
+        "POSTGRES.RESTORE_TIME_INVALID",
+        "Invalid restore time",
         {
-          why: `A restore needs --to: a valid ISO 8601 date and time with a time zone, such as 2026-11-30T12:00:00Z${error.value ? `. "${error.value}" is not one` : ""}.`,
-          nextActions: [
-            {
-              kind: "user-choice",
-              label: `Pass --to with a time from ${show}.`,
-            },
-            { kind: "run-command", label: show, command: show },
-          ],
+          why: `A restore needs --to: a valid ISO 8601 date and time with a time zone, such as 2026-11-30T12:00:00Z. "${error.value}" is not one.`,
+          nextActions: pickTimeActions(show),
         },
       );
     },
@@ -210,7 +240,7 @@ export const postgresPitrRestoreCommand = defineCommand({
     if (!name) {
       const command = `${CLI_NAME} postgres pitr restore ${databaseRef} --to ${targetTime} --name <name>`;
       throw new CliStructuredError(
-        "POSTGRES.USAGE_ERROR",
+        "POSTGRES.NAME_REQUIRED",
         "Name for the new database required",
         {
           why: "A restore creates a new database, which needs --name.",

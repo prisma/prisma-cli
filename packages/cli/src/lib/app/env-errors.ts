@@ -23,12 +23,13 @@ export function runCommand(command: string, reason?: string): NextAction {
 }
 
 export function envUsageError(
+  code: `PROJECT.ENV_${string}`,
   summary: string,
   why: string,
   fix: string,
   commands: readonly string[] = [],
 ): CliStructuredError {
-  return new CliStructuredError("PROJECT.USAGE_ERROR", summary, {
+  return new CliStructuredError(code, summary, {
     why,
     nextActions: [userChoice(fix), ...commands.map((step) => runCommand(step))],
   });

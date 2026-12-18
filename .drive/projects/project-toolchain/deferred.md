@@ -28,3 +28,7 @@ Since engine 0.11.0 a result command prints no event lines under `--json`. These
 
 - **`orm init --skip-install` prints `prisma@latest`** in the install command it gives the user, and npm, pnpm, Yarn and Bun save that with a `^` range. Today `orm init` installs `prisma@latest` too. Once slice 7 (a) has `orm init` write the `prisma` line itself, the printed command still will not match it. Printing the line `orm init` would write needs a registry read or an install, which `--skip-install` exists to avoid.
 - **The engine detects a package manager's major line in two places.** `resolvePackageManager` gives only the name, and `usesYarnBerry` (engine 0.12.1) asks again whether Yarn is 2 or later, walking the directories a second time. One resolution that returns the manager with its line would serve both, and would also fix `run`, which spells `yarn dlx` for every Yarn though Yarn 1 has no `dlx`.
+
+## Found while splitting the catch-all error codes (2026-12-18)
+
+- **Nothing checks that an error code survives a release.** ADR 0008 promises `error.code`, but the CLI Compatibility check compares only the command list and result schemas, which carry no codes. After 8.0, removing or renaming a code would pass CI. One way to close it: compare the codes in the last release's error reference with what `scripts/list-error-codes.mjs` finds in the build, and let `cli-breaks.json` record a removed code like any other break. The codes removed before 8.0 are listed in the error reference's "Codes removed before 8.0" section instead.

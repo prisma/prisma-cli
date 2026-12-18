@@ -35,17 +35,6 @@ export function userCancelledError(summary: string): CliStructuredError {
   return new CliStructuredError("CLI.PROMPT_CANCELLED", summary);
 }
 
-export function workspaceRequiredError(): CliStructuredError {
-  return new CliStructuredError(
-    "SERVICE.WORKSPACE_REQUIRED",
-    "No workspace is selected for the current session",
-    {
-      why: "Platform commands need an authenticated session with an accessible workspace.",
-      nextActions: [runCommandAction("Sign in", "auth login")],
-    },
-  );
-}
-
 export function serviceSelectionInvalidError(
   serviceName: string,
   projectId: string,
