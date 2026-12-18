@@ -1,6 +1,22 @@
 # Code review: CI fails when an error code disappears without a record
 
-Branch `claude/error-code-removal-check` against `origin/main`. Round 1 reviewed a5fdd1fb, round 2 dfc36716 and round 3 eb2c3d50. Spec: `wip/review-code/error-code-check/spec.md` (the implementation brief).
+Branch `claude/error-code-removal-check` against `origin/main`. Round 1 reviewed a5fdd1fb, round 2 dfc36716, round 3 eb2c3d50 and round 4 b8a7455f. Spec: `wip/review-code/error-code-check/spec.md` (the implementation brief).
+
+## Round 4 (bedaa9c6, b8a7455f)
+
+**The move to `scripts/error-code-patterns.mjs`.** `NAMESPACES`, `CODE` and `codesInBuiltText` moved to a module with no `#!` line. `list-error-codes.mjs` now imports `CODE` from it, and the source scan still finds 214 codes.
+
+**`lastRelease` must be a version.** `isVersion` refuses blank values, names such as `rc.45` and a `v` prefix. A new core test shows that such a record makes the check exit 2 instead of passing over a removal.
+
+**Tests.** `error-code-check.test.ts` and `compat-check.test.ts` pass, 65 tests. I changed `isVersion` to accept any non-empty string. Three refusal tests then failed. I reverted the change.
+
+### F05: `scripts/error-code-patterns.mjs` defines `CODE_RE` and never uses it
+
+- **Location:** `scripts/error-code-patterns.mjs`, the `CODE_RE` line.
+- **Issue:** The source scan's regex was copied into the new module, but only `list-error-codes.mjs` uses it, and that file still defines its own `CODE_RE`. `pnpm exec biome check scripts/error-code-patterns.mjs` reports 1 warning, from this line. The two definitions can drift apart.
+- **Suggestion:** Delete the line from `error-code-patterns.mjs`.
+
+F02 is fixed: the plan now names #484 (c9a94230). F05 is the only open finding.
 
 ## Round 3 (eb2c3d50)
 
@@ -60,6 +76,7 @@ The check works as designed. It finds the same 214 codes in the built JavaScript
 | --- | --- | --- |
 | F01 | dfc36716 | The docs say Composer's codes are unchecked while its commands are Preview, and a deferred item was added. F04 is new and was found in the wording of this fix. |
 | F03 | dfc36716 | The exit-code line now matches core. |
+| F02 | c9a94230 | The plan names prisma/prisma-cli#484. |
 | F04 | eb2c3d50 | `DEPLOY` stays on the list and the docs are corrected. Exceptions are listed by code, and a test refuses an exception whose namespace is on the list. |
 
 ## Acceptance-criteria verification
@@ -79,7 +96,23 @@ The check works as designed. It finds the same 214 codes in the built JavaScript
 | AC11: Docs (release-automation, ADR 0008, error reference) and the plan and deferred items moved | **WEAK** | Release-automation and ADR are updated, the deferred item is removed and the plan row is updated. The error reference table is kept, which the brief allowed. Round 3: F01 and F04 are fixed. Only F02 (`#PRNUM`) is open. |
 | AC12: Unit tests in the style of `compat-check.test.ts` | **PASS** | 58 tests across the two touched files pass. I planted three defects (coverage ignored, code exit code dropped, quote backreference removed) and five tests failed, then reverted. |
 
-### Round 3 (eb2c3d50)
+### Round 4 (bedaa9c6, b8a7455f)
+
+**The move to `scripts/error-code-patterns.mjs`.** `NAMESPACES`, `CODE` and `codesInBuiltText` moved to a module with no `#!` line. `list-error-codes.mjs` now imports `CODE` from it, and the source scan still finds 214 codes.
+
+**`lastRelease` must be a version.** `isVersion` refuses blank values, names such as `rc.45` and a `v` prefix. A new core test shows that such a record makes the check exit 2 instead of passing over a removal.
+
+**Tests.** `error-code-check.test.ts` and `compat-check.test.ts` pass, 65 tests. I changed `isVersion` to accept any non-empty string. Three refusal tests then failed. I reverted the change.
+
+### F05: `scripts/error-code-patterns.mjs` defines `CODE_RE` and never uses it
+
+- **Location:** `scripts/error-code-patterns.mjs`, the `CODE_RE` line.
+- **Issue:** The source scan's regex was copied into the new module, but only `list-error-codes.mjs` uses it, and that file still defines its own `CODE_RE`. `pnpm exec biome check scripts/error-code-patterns.mjs` reports 1 warning, from this line. The two definitions can drift apart.
+- **Suggestion:** Delete the line from `error-code-patterns.mjs`.
+
+F02 is fixed: the plan now names #484 (c9a94230). F05 is the only open finding.
+
+## Round 3 (eb2c3d50)
 
 F04 is fixed. `DEPLOY` stays on the closed list, so the `deploy` wrapper's own `DEPLOY.SERVICE_*` codes are checked. Exceptions are now listed by code: `CONFIG.SECTION_TWICE`, `CONFIG.SECTION_MISSING` and the `NAMESPACE.SUBCODE` placeholder. The release-automation doc, ADR 0008 and deferred.md now all say the same thing: Composer's own codes, and the `CONFIG` codes this repository raises for Composer's commands, are not checked. `error-code-check.test.ts` passes, 24 tests. To test the new rule, I added an exception for `DEPLOY.SERVICE_NO_START`, whose namespace is on the list. The test "leaves out no code whose namespace is on the list" then failed. I reverted the change. Nothing is open except F02 (`#PRNUM`).
 

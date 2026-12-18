@@ -20,7 +20,6 @@ export const NAMESPACES = [
 ];
 
 export const CODE = `(?:${NAMESPACES.join("|")})\\.[A-Z][A-Z0-9_]*`;
-const CODE_RE = new RegExp(`["'](${CODE})["']`, "g");
 const BUILT_CODE_RE = new RegExp(`(["'\`])(${CODE})\\1`, "g");
 
 export function codesInBuiltText(text) {
