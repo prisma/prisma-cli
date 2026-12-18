@@ -127,7 +127,7 @@ Promoting together works because, for most package managers, a release reaches a
 | Yarn 2 and later | **8.4.0**: the highest match, whatever the tags say | [NpmSemverResolver.ts](https://github.com/yarnpkg/berry/blob/master/packages/plugin-npm/sources/NpmSemverResolver.ts) |
 | Bun | 8.3.2, same rule | [npm.rs](https://github.com/oven-sh/bun/blob/main/src/install/npm.rs) |
 
-So under Yarn 2 and later, a new ORM release can be installed in the hours between its publish and the publish of the `prisma` that carries it, and ORM commands then stop with `CLI.SECOND_PACKAGE_COPY`. To avoid a mismatched set, an application under Yarn 2 and later can list `prisma` and its ORM packages at exact versions and move them together, or, before updating, check with `npm view prisma dist-tags` that `latest` names the `prisma` version the update would install.
+So under Yarn 2 and later, a new ORM release can be installed in the hours between its publish and the publish of the `prisma` that carries it, and ORM commands then stop with `CLI.SECOND_PACKAGE_COPY`. To avoid a mismatched set, an application under Yarn 2 and later lists `prisma` and its ORM packages at exact versions, and moves them together to the versions one `prisma` release carries.
 
 #### Alternatives not used, and why
 
