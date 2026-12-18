@@ -62,6 +62,8 @@ export function apiFailure(status: number, detail: ApiErrorDetail): ApiFailure {
  * through it, and the command reads `status` and `failure.meta` from it.
  */
 export class ApiAnswerError extends Error {
+  /** Which request failed, such as `Failed to list apps`. */
+  readonly summary: string | undefined;
   readonly status: number;
   readonly failure: ApiFailure;
 
@@ -74,6 +76,7 @@ export class ApiAnswerError extends Error {
     const text = failure.hint ? `${failure.why} ${failure.hint}` : failure.why;
     super(summary === undefined ? text : `${summary}: ${text}`);
     this.name = "ApiAnswerError";
+    this.summary = summary;
     this.status = status;
     this.failure = failure;
   }

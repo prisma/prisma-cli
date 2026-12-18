@@ -316,15 +316,39 @@ describe("a write from a file names the answer it failed on", () => {
 
 describe("a service command shows a 4xx answer as other sites do", () => {
   it.each([
-    ["SERVICE.DEPLOY_FAILED", "the compute SDK", deployFailed, fromComputeSdk],
-    ["SERVICE.DEPLOY_FAILED", "a request", deployFailed, fromProviderRequest],
-    ["SERVICE.DELETE_FAILED", "the compute SDK", deleteFailed, fromComputeSdk],
-    ["SERVICE.DELETE_FAILED", "a request", deleteFailed, fromProviderRequest],
-  ] as const)("%s from %s: the why is the API's message, the hint a next action", (code, _source, raise, thrown) => {
-    const error = raise("Failed", thrown({ status: 409 }));
+    [
+      "SERVICE.DEPLOY_FAILED",
+      "the compute SDK",
+      deployFailed,
+      fromComputeSdk,
+      API_MESSAGE,
+    ],
+    [
+      "SERVICE.DEPLOY_FAILED",
+      "a request",
+      deployFailed,
+      fromProviderRequest,
+      `Failed: ${API_MESSAGE}`,
+    ],
+    [
+      "SERVICE.DELETE_FAILED",
+      "the compute SDK",
+      deleteFailed,
+      fromComputeSdk,
+      API_MESSAGE,
+    ],
+    [
+      "SERVICE.DELETE_FAILED",
+      "a request",
+      deleteFailed,
+      fromProviderRequest,
+      `Failed: ${API_MESSAGE}`,
+    ],
+  ] as const)("%s from %s: the why names the request and gives the API's message, the hint a next action", (code, _source, raise, thrown, why) => {
+    const error = raise("Failed to deploy", thrown({ status: 409 }));
 
     expect(error.code).toBe(code);
-    expect(error.why).toBe(API_MESSAGE);
+    expect(error.why).toBe(why);
     expect(error.nextActions).toContainEqual({
       kind: "user-choice",
       label: API_HINT,

@@ -89,7 +89,7 @@ function causeDetail(cause: unknown): {
   if (cause instanceof ApiAnswerError) {
     const { why, meta, hint } = cause.failure;
     return {
-      why,
+      why: cause.summary === undefined ? why : `${cause.summary}: ${why}`,
       ...(meta === undefined ? {} : { meta }),
       hintActions: hint === undefined ? [] : [adviceAction(hint)],
     };
