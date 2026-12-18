@@ -270,7 +270,10 @@ export function variableErrorToStructured(
           why:
             e.message ??
             "The Management API rejected the request as forbidden.",
-          meta: { status: e.status },
+          meta: {
+            status: e.status,
+            ...(e.code !== undefined ? { apiCode: e.code } : {}),
+          },
           nextActions: [
             {
               kind: "user-choice",

@@ -65,7 +65,7 @@ export async function listProjectBranches(
   return collected;
 }
 
-function branchApiError(
+export function branchApiError(
   summary: string,
   response: Response | undefined,
   error: ApiErrorBody | undefined,

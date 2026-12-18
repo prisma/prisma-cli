@@ -98,7 +98,7 @@ export function apiCallError(
   if (status === 401 || status === 403) {
     return new CliStructuredError("PROJECT.ENV_API_ERROR", summary, {
       why: "The Management API rejected the request as unauthorized or forbidden.",
-      meta: { status },
+      meta: { status, ...(apiCode !== undefined ? { apiCode } : {}) },
       nextActions: [runCommand("prisma auth login")],
     });
   }

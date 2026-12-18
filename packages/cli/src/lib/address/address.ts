@@ -568,7 +568,7 @@ function rowsAmbiguousError(
   );
 }
 
-function addressApiError(
+export function addressApiError(
   summary: string,
   response: Response,
   error: ApiErrorBody | undefined,

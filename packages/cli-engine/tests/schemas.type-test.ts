@@ -16,7 +16,7 @@ import type {
   CompletedEnvelope,
   ErroredEnvelope,
   StreamEvent,
-  TelemetryDecision,
+  TelemetryPreference,
   TelemetryStatus,
 } from "@prisma/cli-engine";
 import type { Diagnostic, NextAction } from "@prisma/cli-engine/protocol";
@@ -30,7 +30,7 @@ import type {
   unknownStreamEventType,
 } from "../src/schemas";
 import type {
-  telemetryDecisionResultType,
+  telemetryPreferenceResultType,
   telemetryStatusResultType,
 } from "../src/telemetry/result-types";
 
@@ -127,9 +127,9 @@ export const telemetryStatusMatches: Equal<
   TelemetryStatus
 > = true;
 
-export const telemetryDecisionMatches: Equal<
-  typeof telemetryDecisionResultType.infer,
-  TelemetryDecision
+export const telemetryPreferenceMatches: Equal<
+  typeof telemetryPreferenceResultType.infer,
+  TelemetryPreference
 > = true;
 
 // The comparison is not vacuous: a field missing on either side fails.

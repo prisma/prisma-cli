@@ -38,7 +38,7 @@ export interface TelemetryStatus {
 }
 
 /** What `telemetry enable` and `telemetry disable` report. */
-export interface TelemetryDecision {
+export interface TelemetryPreference {
   readonly enableTelemetry: boolean;
   readonly configPath: string;
 }
@@ -117,10 +117,10 @@ function statusPresentations(status: TelemetryStatus): Presentations {
   };
 }
 
-/** One confirmation line, with the stored decision as the json result. */
+/** One confirmation line, with the stored preference as the json result. */
 function consentPresentations(
   line: string,
-  json: TelemetryDecision,
+  json: TelemetryPreference,
 ): Presentations {
   return {
     human: () => [{ kind: "summary", status: "ok", text: line }],
@@ -168,13 +168,16 @@ export const telemetryEnableCommand = defineCommand({
       return notOk(preferenceUnavailableError());
     }
     writeUserConfig(ctx.env, { enableTelemetry: true });
-    const decision: TelemetryDecision = { enableTelemetry: true, configPath };
+    const preference: TelemetryPreference = {
+      enableTelemetry: true,
+      configPath,
+    };
     return ok(
       ctx.present(
-        { data: decision },
+        { data: preference },
         consentPresentations(
           `Telemetry enabled. Preference stored in ${configPath}.`,
-          decision,
+          preference,
         ),
       ),
     );
@@ -195,13 +198,16 @@ export const telemetryDisableCommand = defineCommand({
       return notOk(preferenceUnavailableError());
     }
     writeUserConfig(ctx.env, { enableTelemetry: false });
-    const decision: TelemetryDecision = { enableTelemetry: false, configPath };
+    const preference: TelemetryPreference = {
+      enableTelemetry: false,
+      configPath,
+    };
     return ok(
       ctx.present(
-        { data: decision },
+        { data: preference },
         consentPresentations(
           `Telemetry disabled. Preference stored in ${configPath}.`,
-          decision,
+          preference,
         ),
       ),
     );

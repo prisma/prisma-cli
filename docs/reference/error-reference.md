@@ -1005,7 +1005,7 @@ The dotenv file given to `prisma project variable add` or `update` with `--file`
 
 ### VARIABLE.FORBIDDEN
 
-A Management API call returned HTTP 403. The API rejected the request as forbidden — the token does not have permission for this action. The `why` carries the API's message when present. Meta: `status`.
+A Management API call returned HTTP 403. The API rejected the request as forbidden — the token does not have permission for this action. The `why` carries the API's message when present. Meta: `status`, `apiCode` (the API's own error code, when the response supplied one).
 
 ### VARIABLE.GROUP_ALREADY_EXISTS
 

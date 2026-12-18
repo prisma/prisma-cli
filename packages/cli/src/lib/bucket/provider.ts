@@ -353,7 +353,7 @@ function apiErrorActions(
  * `meta.apiCode` beside `meta.status` so a consumer can still branch on
  * it without the CLI minting a code it never registered.
  */
-function bucketApiError(
+export function bucketApiError(
   summary: string,
   response: Response | undefined,
   error: ApiErrorBody | undefined,

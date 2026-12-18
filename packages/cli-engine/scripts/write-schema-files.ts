@@ -11,12 +11,12 @@ import {
   diagnosticSchema,
   envelopeSchema,
   streamEventSchema,
-  telemetryOutputSchemas,
 } from "../src/schema-source";
 import {
   TELEMETRY_OUTPUT_SCHEMA_FILES,
   type TelemetryCommandPath,
 } from "../src/telemetry/output-schemas";
+import { telemetryOutputSchemas } from "../src/telemetry/result-types";
 
 const dist = new URL("../dist/", import.meta.url);
 const documents = [

@@ -957,7 +957,7 @@ function apiErrorActions(
  * consumer can still branch on it without the CLI minting a code it
  * never registered.
  */
-async function databaseApiError(options: {
+export async function databaseApiError(options: {
   client: ManagementApiClient;
   workspaceId?: string;
   summary: string;
