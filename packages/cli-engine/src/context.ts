@@ -136,10 +136,11 @@ export interface CommandContext<
   readonly env: Readonly<Record<string, string | undefined>>;
 
   /**
-   * The CLI running this command: the name and version it was built
-   * with (`createCli`). A command that installs or names its own CLI,
-   * such as `init` adding `prisma` to a project, takes the version from
-   * here, so it matches the copy that is running.
+   * The CLI running this command, as `createCli` was given it: `name`
+   * is the command users type (substituted for `{bin}`), and `version`
+   * is the running version. A command that adds its CLI to a project
+   * names the package itself and takes the version from here, so the
+   * copy it installs matches the one that is running.
    */
   readonly cli: { readonly name: string; readonly version: string };
 
