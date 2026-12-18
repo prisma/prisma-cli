@@ -79,16 +79,25 @@ export function projectNotFoundError(projectId: string): CliStructuredError {
   });
 }
 
-/** The `why` and, for a failed Management API answer, the `meta` of an
- *  error the provider threw. */
+/** The `why`, and for a failed Management API answer its `meta` and the
+ *  hint as a next action, of an error the provider threw. */
 function causeDetail(cause: unknown): {
   why: string;
   meta?: Record<string, unknown>;
+  hintActions: NextAction[];
 } {
-  const why = cause instanceof Error ? cause.message : String(cause);
-  return cause instanceof ApiAnswerError && cause.failure.meta !== undefined
-    ? { why, meta: cause.failure.meta }
-    : { why };
+  if (cause instanceof ApiAnswerError) {
+    const { why, meta, hint } = cause.failure;
+    return {
+      why,
+      ...(meta === undefined ? {} : { meta }),
+      hintActions: hint === undefined ? [] : [adviceAction(hint)],
+    };
+  }
+  return {
+    why: cause instanceof Error ? cause.message : String(cause),
+    hintActions: [],
+  };
 }
 
 export function deployFailedError(
@@ -96,9 +105,10 @@ export function deployFailedError(
   cause: unknown,
   nextActions: NextAction[],
 ): CliStructuredError {
+  const { hintActions, ...detail } = causeDetail(cause);
   return new CliStructuredError("SERVICE.DEPLOY_FAILED", summary, {
-    ...causeDetail(cause),
-    nextActions,
+    ...detail,
+    nextActions: [...hintActions, ...nextActions],
     cause,
   });
 }
@@ -256,9 +266,11 @@ export function deleteFailedError(
   cause: unknown,
   serviceName: string,
 ): CliStructuredError {
+  const { hintActions, ...detail } = causeDetail(cause);
   return new CliStructuredError("SERVICE.DELETE_FAILED", summary, {
-    ...causeDetail(cause),
+    ...detail,
     nextActions: [
+      ...hintActions,
       runCommandAction("Inspect the service", `service show ${serviceName}`),
       runCommandAction("List versions", `service version list ${serviceName}`),
     ],
@@ -507,13 +519,19 @@ export function domainCommandError(
       meta: { status: error.status },
     });
   }
-  return domainCommandFailed(command, hostname, target, error, {
-    why: error instanceof Error ? error.message : String(error),
-    meta:
-      error instanceof DomainApiError
-        ? domainApiMeta(error)
-        : causeDetail(error).meta,
-  });
+  if (error instanceof DomainApiError) {
+    return domainCommandFailed(command, hostname, target, error, {
+      why: error.message,
+      meta: domainApiMeta(error),
+    });
+  }
+  return domainCommandFailed(
+    command,
+    hostname,
+    target,
+    error,
+    causeDetail(error),
+  );
 }
 
 function domainCommandFailed(
@@ -521,7 +539,11 @@ function domainCommandFailed(
   hostname: string,
   target: ServiceDomainTarget,
   cause: unknown,
-  detail: { why: string; meta: Record<string, unknown> | undefined },
+  detail: {
+    why: string;
+    meta?: Record<string, unknown> | undefined;
+    hintActions?: NextAction[];
+  },
 ): CliStructuredError {
   return new CliStructuredError(
     "SERVICE.DEPLOY_FAILED",
@@ -530,6 +552,7 @@ function domainCommandFailed(
       why: detail.why,
       ...(detail.meta === undefined ? {} : { meta: detail.meta }),
       nextActions: [
+        ...(detail.hintActions ?? []),
         runCommandAction(
           "Show the domain",
           domainRecoveryCommand("show", hostname, target),

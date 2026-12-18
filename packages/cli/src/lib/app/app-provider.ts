@@ -822,7 +822,7 @@ async function listBranches(
     signal: options.signal,
   });
   if (result.error || !result.data) {
-    throw apiCallError(
+    throw ApiAnswerError.fromResponse(
       "Failed to list branches",
       result.response,
       result.error,
@@ -867,7 +867,7 @@ async function resolveOrCreateBranch(
       }
     }
 
-    throw apiCallError(
+    throw ApiAnswerError.fromResponse(
       `Failed to create branch "${options.gitName}"`,
       result.response,
       result.error,
@@ -907,7 +907,11 @@ async function listComputeServices(
       signal: options.signal,
     });
     if (result.error || !result.data) {
-      throw apiCallError("Failed to list apps", result.response, result.error);
+      throw ApiAnswerError.fromResponse(
+        "Failed to list apps",
+        result.response,
+        result.error,
+      );
     }
 
     services.push(...(result.data.data as RawAppRecord[]));
@@ -1001,7 +1005,7 @@ async function createComputeService(
       }
     }
 
-    throw apiCallError(
+    throw ApiAnswerError.fromResponse(
       `Failed to create app "${options.displayName}"`,
       result.response,
       result.error,
@@ -1057,15 +1061,6 @@ function toDomainRecord(url: RawRoutingUrl): DomainRecord {
     updatedAt: url.updatedAt,
     dnsRecords: url.records,
   };
-}
-
-/** A failed request of the provider's own. */
-export function apiCallError(
-  summary: string,
-  response: Response,
-  error: ApiErrorBody,
-): ApiAnswerError {
-  return new ApiAnswerError(summary, response.status, apiErrorDetail(error));
 }
 
 /** A failed compute SDK call, keeping the answer's status and code. */

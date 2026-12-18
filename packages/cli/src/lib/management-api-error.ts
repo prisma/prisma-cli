@@ -77,4 +77,12 @@ export class ApiAnswerError extends Error {
     this.status = status;
     this.failure = failure;
   }
+
+  static fromResponse(
+    summary: string,
+    response: Response,
+    error: ApiErrorBody | undefined,
+  ): ApiAnswerError {
+    return new ApiAnswerError(summary, response.status, apiErrorDetail(error));
+  }
 }

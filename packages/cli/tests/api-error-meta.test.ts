@@ -31,15 +31,11 @@ import { apiCallError as envApiError } from "../src/controllers/app-env-api";
 import { envFileApplyFailedError } from "../src/controllers/app-env-file";
 import { repoConnectionApiError } from "../src/controllers/project";
 import { addressApiError } from "../src/lib/address/address";
-import {
-  computeSdkError,
-  DomainApiError,
-  apiCallError as providerApiCallError,
-} from "../src/lib/app/app-provider";
-import { apiCallError as branchDatabaseApiCallError } from "../src/lib/app/branch-database-api";
+import { computeSdkError, DomainApiError } from "../src/lib/app/app-provider";
 import { branchApiError } from "../src/lib/branch/list";
 import { bucketApiError } from "../src/lib/bucket/provider";
 import { databaseApiError } from "../src/lib/database/provider";
+import { ApiAnswerError } from "../src/lib/management-api-error";
 import {
   projectApiError,
   projectRenameFailedError,
@@ -170,13 +166,7 @@ const deleteFailed = (summary: string, cause: unknown) =>
   deleteFailedError(summary, cause, "web");
 const fromComputeSdk = (answer: Answer) => computeSdkError(sdkApiError(answer));
 const fromProviderRequest = (answer: Answer) =>
-  providerApiCallError(
-    "Failed",
-    new Response(null, { status: answer.status }),
-    body(answer),
-  );
-const fromBranchDatabaseRequest = (answer: Answer) =>
-  branchDatabaseApiCallError(
+  ApiAnswerError.fromResponse(
     "Failed",
     new Response(null, { status: answer.status }),
     body(answer),
@@ -230,9 +220,7 @@ const SITES: readonly (readonly [string, number, Build])[] = [
   ["SERVICE.DEPLOY_FAILED", 409, domain],
   ["SERVICE.DEPLOY_FAILED", 503, domain],
   ...([409, 503] as const).flatMap((status) =>
-    (
-      [fromComputeSdk, fromProviderRequest, fromBranchDatabaseRequest] as const
-    ).flatMap((thrown) => [
+    ([fromComputeSdk, fromProviderRequest] as const).flatMap((thrown) => [
       [
         "SERVICE.DEPLOY_FAILED",
         status,
@@ -323,5 +311,23 @@ describe("a write from a file names the answer it failed on", () => {
       ...expected,
     });
     expect(error.why).not.toContain(API_HINT);
+  });
+});
+
+describe("a service command shows a 4xx answer as other sites do", () => {
+  it.each([
+    ["SERVICE.DEPLOY_FAILED", "the compute SDK", deployFailed, fromComputeSdk],
+    ["SERVICE.DEPLOY_FAILED", "a request", deployFailed, fromProviderRequest],
+    ["SERVICE.DELETE_FAILED", "the compute SDK", deleteFailed, fromComputeSdk],
+    ["SERVICE.DELETE_FAILED", "a request", deleteFailed, fromProviderRequest],
+  ] as const)("%s from %s: the why is the API's message, the hint a next action", (code, _source, raise, thrown) => {
+    const error = raise("Failed", thrown({ status: 409 }));
+
+    expect(error.code).toBe(code);
+    expect(error.why).toBe(API_MESSAGE);
+    expect(error.nextActions).toContainEqual({
+      kind: "user-choice",
+      label: API_HINT,
+    });
   });
 });

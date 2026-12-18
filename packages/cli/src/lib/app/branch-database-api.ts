@@ -1,10 +1,6 @@
 // biome-ignore-all lint/performance/noAwaitInLoops: Environment variable pagination must run sequentially.
 import type { ManagementApiClient } from "@prisma/management-api-sdk";
-import {
-  ApiAnswerError,
-  type ApiErrorBody,
-  apiErrorDetail,
-} from "../management-api-error";
+import { ApiAnswerError } from "../management-api-error";
 
 export interface EnvironmentVariableRecord {
   id: string;
@@ -67,7 +63,7 @@ export async function createBranchDatabase(
   });
 
   if (result.error || !result.data) {
-    throw apiCallError(
+    throw ApiAnswerError.fromResponse(
       `Failed to create database for branch "${options.branchName}"`,
       result.response,
       result.error,
@@ -105,7 +101,7 @@ export async function listEnvironmentVariables(
       signal: options.signal,
     });
     if (result.error || !result.data) {
-      throw apiCallError(
+      throw ApiAnswerError.fromResponse(
         "Failed to list environment variables",
         result.response,
         result.error,
@@ -146,7 +142,7 @@ export async function createEnvironmentVariable(
   });
 
   if (result.error || !result.data) {
-    throw apiCallError(
+    throw ApiAnswerError.fromResponse(
       `Failed to add ${options.key}`,
       result.response,
       result.error,
@@ -173,7 +169,7 @@ export async function deleteBranchDatabase(
   });
 
   if (result.error) {
-    throw apiCallError(
+    throw ApiAnswerError.fromResponse(
       "Failed to delete branch database",
       result.response,
       result.error,
@@ -200,7 +196,7 @@ export async function updateEnvironmentVariable(
   });
 
   if (result.error || !result.data) {
-    throw apiCallError(
+    throw ApiAnswerError.fromResponse(
       "Failed to update environment variable",
       result.response,
       result.error,
@@ -227,7 +223,7 @@ export async function deleteEnvironmentVariable(
   });
 
   if (result.error) {
-    throw apiCallError(
+    throw ApiAnswerError.fromResponse(
       "Failed to delete environment variable",
       result.response,
       result.error,
@@ -267,12 +263,4 @@ function normalizeBranchDatabaseRecord(
     databaseUrl,
     directUrl,
   };
-}
-
-export function apiCallError(
-  summary: string,
-  response: Response,
-  error: ApiErrorBody,
-): ApiAnswerError {
-  return new ApiAnswerError(summary, response.status, apiErrorDetail(error));
 }
