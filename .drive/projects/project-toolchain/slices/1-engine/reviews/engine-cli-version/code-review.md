@@ -1,6 +1,6 @@
 # Code review: `claude/engine-cli-version`
 
-Range: `origin/main...HEAD` (one commit, aef34b4d). Spec: [spec.md](spec.md) (inferred). Lens: principal engineer.
+Range: `origin/main...HEAD` (round 1: aef34b4d; round 2: ff8768e5). Spec: [spec.md](spec.md) (inferred). Lens: principal engineer.
 
 ## Summary
 
@@ -16,6 +16,8 @@ The engine now puts the CLI's name and version on every command's context as `ct
 - `pnpm --filter @prisma/cli-engine typecheck` passes. No code outside the engine builds a `CommandContext` object literal (the `CommandContext` in `packages/cli/tests/helpers.ts` is the CLI's own, unrelated type), so the new required field breaks nothing in this repository.
 
 ## Findings
+
+Round 2 (ff8768e5): no open findings. F01 and F02 are fixed; see Already addressed. Their round-1 text is kept below for the record.
 
 ### F01 — The project plan still says the families must move to 0.12.2
 
@@ -36,7 +38,10 @@ The engine now puts the CLI's name and version on every command's context as `ct
 
 ## Already addressed
 
-None; this is the first review round.
+| Finding | Fixed in | How |
+| --- | --- | --- |
+| F01: plan row 1 still named 0.12.2 as the families' target | ff8768e5 | `.drive/projects/project-toolchain/plan.md` row 1 now records 0.12.3 (`ctx.cli`, so `prisma orm init` installs the running `prisma` instead of `prisma@latest`, which fails with `CLI.SECOND_PACKAGE_COPY`) and says the ORM and Composer move their exact peer to 0.12.3. |
+| F02: `ctx.cli.name` read as a package name | ff8768e5 | The doc comment in `packages/cli-engine/src/context.ts` now says `name` is the command users type (substituted for `{bin}`) and that a command adding its CLI to a project names the package itself and takes only the version from `ctx.cli`. |
 
 ## Acceptance-criteria verification
 
