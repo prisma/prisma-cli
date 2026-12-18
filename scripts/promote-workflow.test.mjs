@@ -87,6 +87,8 @@ function runMove(
         PLAN: JSON.stringify(plan),
         RUNNER_TEMP: dir,
         GITHUB_OUTPUT: output,
+        GITHUB_RUN_ID: "7",
+        GITHUB_RUN_ATTEMPT: "1",
         SEMVER_LT: semverLt,
         ALLOW_DOWNGRADE: String(allowDowngrade),
       },
@@ -98,7 +100,7 @@ function runMove(
       moves: logged.filter(
         (line) => line.startsWith("dist-tag add") && line.endsWith(" latest"),
       ),
-      probes: logged.filter((line) => line.endsWith(" promote-check")),
+      probes: logged.filter((line) => line.endsWith(" promote-check-7-1")),
       output: read(output).trim(),
     };
   } finally {
@@ -121,8 +123,9 @@ const RERUN_FINISHES =
   /Moved in this run: @prisma\/cli\. Run the workflow again to move the rest/;
 const REFUSED_TAG_MOVE =
   /npm refused a tag change on: @prisma\/cli prisma\. Nothing moved\..*tick "Allow npm dist-tag"/;
-const REMOVAL_REFUSED =
-  /Could not remove the promote-check tag from: @prisma\/cli\. Nothing moved/;
+const UNREMOVED =
+  /Could not remove the promote-check-7-1 tag from: @prisma\/cli\./;
+const LATEST_LOOKUP_FAILED = /Reading the repository's Latest release failed/;
 const MOVE_BACK = /from 8\.2\.0 back to 8\.1\.0.*allow-downgrade/;
 const LOOKUP_FAILED = /Reading the current latest of prisma failed/;
 const MARK_BACK = /v8\.2\.0, newer than v8\.1\.0.*allow-downgrade/;
@@ -272,8 +275,8 @@ describe("the permission check before any move", () => {
       {
         moves: [],
         probes: ["@prisma/cli", "prisma"].flatMap((name) => [
-          `dist-tag add ${name}@8.1.0 promote-check`,
-          `dist-tag rm ${name} promote-check`,
+          `dist-tag add ${name}@8.1.0 promote-check-7-1`,
+          `dist-tag rm ${name} promote-check-7-1`,
         ]),
       },
     );
@@ -286,11 +289,11 @@ describe("the permission check before any move", () => {
     assert.match(result.log, REFUSED_TAG_MOVE);
   });
 
-  it("reports a throwaway tag it cannot remove, and moves nothing, since an add of a tag already there writes nothing", () => {
+  it("warns about a throwaway tag it cannot remove, and still moves, since adding a tag new to the run proved the permission", () => {
     const result = runMove(plan, { removalFails: ["@prisma/cli"] });
-    assert.notEqual(result.status, 0);
-    assert.deepEqual(result.moves, []);
-    assert.match(result.log, REMOVAL_REFUSED);
+    assert.equal(result.status, 0, result.log);
+    assert.equal(result.moves.length, 2);
+    assert.match(result.log, UNREMOVED);
   });
 });
 
@@ -428,11 +431,27 @@ describe("the move step and a plan older than latest", () => {
   });
 });
 
+function latestLookup(latest, lookupFails) {
+  if (lookupFails) {
+    return 'if [ "$1" = api ]; then echo "gh: Server Error (HTTP 502)" >&2; exit 1; fi';
+  }
+  if (latest === undefined) {
+    return 'if [ "$1" = api ]; then echo "gh: Not Found (HTTP 404)" >&2; exit 1; fi';
+  }
+  return `if [ "$1" = api ]; then echo ${latest}; exit 0; fi`;
+}
+
 // Runs the mark-latest step against a stand-in GitHub client. `prerelease` says whether the
-// release is a pre-release; `latest` is the tag of GitHub's current Latest release, if any.
+// release is a pre-release; `latest` is the tag of GitHub's current Latest release: leave it
+// out for a repository with none, or set `lookupFails` for a lookup that fails for another reason.
 function runMark(
   version,
-  { prerelease = false, latest, allowDowngrade = false } = {},
+  {
+    prerelease = false,
+    latest,
+    lookupFails = false,
+    allowDowngrade = false,
+  } = {},
 ) {
   const dir = mkdtempSync(join(tmpdir(), "promote-mark-"));
   try {
@@ -443,9 +462,7 @@ function runMark(
         "#!/bin/bash",
         `echo "$*" >> "${calls}"`,
         `if [ "$1 $2" = "release view" ]; then echo ${prerelease}; exit 0; fi`,
-        latest === undefined
-          ? 'if [ "$1" = api ]; then exit 1; fi'
-          : `if [ "$1" = api ]; then echo ${latest}; exit 0; fi`,
+        latestLookup(latest, lookupFails),
         "exit 0",
         "",
       ].join("\n"),
@@ -457,6 +474,7 @@ function runMark(
         PATH: `${dir}:${process.env.PATH}`,
         VERSION: version,
         GITHUB_REPOSITORY: "prisma/prisma-cli",
+        RUNNER_TEMP: dir,
         SEMVER_LT: semverLt,
         ALLOW_DOWNGRADE: String(allowDowngrade),
       },
@@ -479,6 +497,13 @@ describe("the mark-latest step", () => {
   it("marks a stable release Latest when it is newer than the current one, or there is none", () => {
     assert.deepEqual(runMark("8.1.0", { latest: "v8.0.1" }).edits, edit);
     assert.deepEqual(runMark("8.1.0").edits, edit);
+  });
+
+  it("marks nothing when reading the current Latest release fails, since a move back cannot be ruled out", () => {
+    const result = runMark("8.1.0", { lookupFails: true });
+    assert.notEqual(result.status, 0);
+    assert.deepEqual(result.edits, []);
+    assert.match(result.log, LATEST_LOOKUP_FAILED);
   });
 
   it("leaves a pre-release unmarked", () => {
