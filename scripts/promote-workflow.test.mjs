@@ -122,7 +122,7 @@ const RERUN_FINISHES =
 const REFUSED_TAG_MOVE =
   /npm refused a tag change on: @prisma\/cli prisma\. Nothing moved\..*tick "Allow npm dist-tag"/;
 const REMOVAL_REFUSED =
-  /npm refused a tag change on: @prisma\/cli\. Nothing moved/;
+  /Could not remove the promote-check tag from: @prisma\/cli\. Nothing moved/;
 const MOVE_BACK = /from 8\.2\.0 back to 8\.1\.0.*allow-downgrade/;
 const LOOKUP_FAILED = /Reading the current latest of prisma failed/;
 const MARK_BACK = /v8\.2\.0, newer than v8\.1\.0.*allow-downgrade/;
@@ -286,7 +286,7 @@ describe("the permission check before any move", () => {
     assert.match(result.log, REFUSED_TAG_MOVE);
   });
 
-  it("treats a throwaway tag it cannot remove as a refusal, since an add of a tag already there writes nothing", () => {
+  it("reports a throwaway tag it cannot remove, and moves nothing, since an add of a tag already there writes nothing", () => {
     const result = runMove(plan, { removalFails: ["@prisma/cli"] });
     assert.notEqual(result.status, 0);
     assert.deepEqual(result.moves, []);
