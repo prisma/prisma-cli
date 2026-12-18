@@ -276,7 +276,7 @@ const CODE_SHAPED = /(["'`])(([A-Z][A-Z0-9]*)\.[A-Z][A-Z0-9_]*)\1/g;
  */
 const OUTSIDE_THE_LIST: Record<string, string> = {
   "CONFIG.SECTION_TWICE":
-    "Composer's namespace, raised here for Composer's Preview commands; checked once they reach GA (.drive/projects/project-toolchain/deferred.md)",
+    "Composer's namespace, raised here for Composer's Preview commands; checked once they reach GA (https://github.com/prisma/prisma-cli/issues/485)",
   "CONFIG.SECTION_MISSING":
     "Composer's code, which the `deploy` wrapper compares Composer's diagnostics with",
   "NAMESPACE.SUBCODE": "the placeholder in a doc comment",

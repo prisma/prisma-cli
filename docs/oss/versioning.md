@@ -115,6 +115,26 @@ It is a command and not a workflow because a workflow here cannot start the othe
 
 The moves come a few minutes apart, plus the time each approval takes. In that gap a new project installed with `npm install` can get the new ORM with the previous `prisma`, so run it when few people are installing, and approve each run promptly. A run waiting for approval holds the next repository's promotion back, and the gap grows with it.
 
+### Why moving `latest` together is enough, except under Yarn 2 and later
+
+Promoting together works because, for most package managers, a release reaches applications when `latest` moves, not when it is published. Take an application with the range `^8.3.0`, while `latest` is 8.3.2 and `next` is 8.4.0:
+
+| Package manager | Installs | Source |
+| --- | --- | --- |
+| npm | 8.3.2: it uses `latest` when `latest` satisfies the range | [npm-pick-manifest](https://github.com/npm/npm-pick-manifest) |
+| pnpm | 8.3.2, same rule | [pick_package_from_meta.rs](https://github.com/pnpm/pnpm/blob/main/pnpm/crates/resolving-npm-resolver/src/pick_package_from_meta.rs) |
+| Yarn 1 | 8.3.2, same rule | [npm-resolver.js](https://github.com/yarnpkg/yarn/blob/master/src/resolvers/registries/npm-resolver.js) |
+| Yarn 2 and later | **8.4.0**: the highest match, whatever the tags say | [NpmSemverResolver.ts](https://github.com/yarnpkg/berry/blob/master/packages/plugin-npm/sources/NpmSemverResolver.ts) |
+| Bun | 8.3.2, same rule | [npm.rs](https://github.com/oven-sh/bun/blob/main/src/install/npm.rs) |
+
+So under Yarn 2 and later, a new ORM release can be installed in the hours between its publish and the publish of the `prisma` that carries it, and ORM commands then stop with `CLI.SECOND_PACKAGE_COPY`. To avoid a mismatched set, an application under Yarn 2 and later lists `prisma` and its ORM packages at exact versions, and moves them together to the versions one `prisma` release carries.
+
+#### Alternatives not used, and why
+
+
+- **Release `prisma` without review, minutes after the ORM.** This narrows the Yarn 2 window to CI time but does not close it, and releases `prisma` with no approval, which the `main` ruleset requires.
+- **Publish everything as a prerelease, then publish the final versions of all three together.** This closes the window for every package manager, but publishes every release twice, a failure halfway through leaves the final versions out of step with no tag to move back, and the ORM already uses prerelease suffixes for maturity levels (`8.3.0-ea.0`).
+
 ## Procedure: promote a release to `latest`
 
 The [`Publish to npm`](../../.github/workflows/publish.yml) workflow, dispatched by hand with `promote-version` set to the version to promote, publishes nothing and moves `latest` instead. Its `dry-run` switch is on by default, and its `allow-downgrade` switch is off. A promotion has the same shape as the ORM's, in three jobs:
