@@ -136,6 +136,14 @@ export interface CommandContext<
   readonly env: Readonly<Record<string, string | undefined>>;
 
   /**
+   * The CLI running this command: the name and version it was built
+   * with (`createCli`). A command that installs or names its own CLI,
+   * such as `init` adding `prisma` to a project, takes the version from
+   * here, so it matches the copy that is running.
+   */
+  readonly cli: { readonly name: string; readonly version: string };
+
+  /**
    * What this process runs on, from Runtime.host. Handlers read the
    * runtime version, platform and architecture here — never from
    * `process` — so a bug-report payload and the occasional real

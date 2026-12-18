@@ -1097,6 +1097,39 @@ describe("parse and route failures", () => {
   });
 });
 
+describe("ctx.cli", () => {
+  const reporting = defineCommand({
+    help: { summary: "Report the CLI" },
+    handler: async (_args, ctx) =>
+      ok(
+        ctx.present(
+          { data: ctx.cli },
+          {
+            human: () => [],
+            stdout: () => [],
+            json: () => ctx.cli,
+            next: () => [],
+          },
+        ),
+      ),
+  });
+
+  test("a command reads the name and version the CLI was built with", async () => {
+    const result = await createTestCli({
+      commands: { reporting },
+      now: EPOCH,
+      name: "prisma",
+      version: "8.0.0-rc.45",
+    }).run(["reporting", "--json"]);
+
+    expect(result.exitCode).toBe(0);
+    expect(result.presented?.data).toEqual({
+      name: "prisma",
+      version: "8.0.0-rc.45",
+    });
+  });
+});
+
 describe("ctx.host", () => {
   const reporting = defineCommand({
     help: { summary: "Report the host" },
