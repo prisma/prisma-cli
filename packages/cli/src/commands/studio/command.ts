@@ -5,10 +5,16 @@ import {
   ok,
 } from "@prisma/cli-engine/protocol";
 import { Result } from "better-result";
+import { outputSchemaFor } from "../../result-schemas";
 import { assetDirectoryCandidates, findAssetDirectory } from "./assets";
 import { configuredConnection } from "./config";
 import { resolveConnection, type StudioConnection } from "./connection";
 import { invalidPortError } from "./errors";
+
+/** Studio's `--json` result. It reports nothing: Studio runs until it is
+ *  stopped, and a stop ends it with `{}`. */
+// biome-ignore lint/suspicious/noEmptyInterface: Record<string, never> would generate a `not` keyword the compatibility check cannot compare
+export interface StudioJson {}
 
 /** Studio's traditional port, used when free and --port is left out. */
 export const DEFAULT_STUDIO_PORT = 5555;
@@ -25,6 +31,7 @@ export const studioCommand = defineSessionCommand({
       "studio --port 4000 --no-browser",
     ],
   },
+  outputSchema: outputSchemaFor("studio"),
   args: {
     flags: {
       db: flag.string({

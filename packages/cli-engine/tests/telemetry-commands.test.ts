@@ -92,6 +92,18 @@ describe("telemetry status", () => {
     );
   });
 
+  it("escapes a backslash in the config path, as a Windows path has, so the line still splits on tabs", async () => {
+    const root = join(configRoot, "C:\\Users\\ada");
+    const result = await run(["telemetry", "status"], {
+      env: { XDG_CONFIG_HOME: root, APPDATA: root },
+    });
+
+    const written = join(root, "prisma", "config.json");
+    expect(result.stdout).toContain(
+      `config file\t${written.replaceAll("\\", "\\\\")}\n`,
+    );
+  });
+
   it("reports a stored opt-in", async () => {
     seedConfig({ enableTelemetry: true, installationId: "stored-id" });
 

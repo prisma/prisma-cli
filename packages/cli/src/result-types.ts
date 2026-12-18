@@ -40,6 +40,7 @@ export type {
   VersionShowJson,
 } from "./commands/service/output";
 export type { SkillsListJson, SkillsSyncJson } from "./commands/skills/json";
+export type { StudioJson } from "./commands/studio/command";
 export type {
   EnvDeleteJson,
   EnvListJson,
