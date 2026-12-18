@@ -35,6 +35,10 @@ Why this rule exists: `prisma project list` reported "No projects found." and ex
 
 A command of this repository is Preview when an operation its result comes from is marked experimental in the management API (`x-prisma-stability: experimental` in pdp-control-plane's OpenAPI spec), and GA otherwise ([ADR 0008](docs/architecture/adrs/0008-what-scripts-may-depend-on.md#the-command-list-and-maturity)). The platform serves one live API to every installed `prisma`, so a command built on an experimental endpoint cannot keep a GA promise. `packages/cli/tests/command-levels.test.ts` lists each command's result operations and checks its declared `maturity` against the SDK. It cannot see what the code calls: when a command starts reading its result from another operation, update its entry.
 
+## Error and Diagnostic Codes
+
+A script tells outcomes apart by code, and from 8.0 codes are stable within 8.x, so a code that is wrong when it ships stays wrong. When you add a code, or review a change that adds one, check it against the rules in `docs/product/error-conventions.md` ("Error Codes"), above all that a code names one situation. Before 8.0, catch-all codes for every bad input or every warning of a command passed two review rounds in this repository and the ORM, and had to be split late.
+
 ## Help Text
 
 Hold every new or changed command's help (summary, description, flag briefs, group brief) to `docs/product/cli-help-standard.md`. Write for a reader who has never used Prisma: each summary stands alone, defines any Prisma term in place (usually by stating the consequence), and never uses internal vocabulary such as "binding", "resolved", or "pinned". Card structure and formatting rules are in `docs/product/cli-style-guide.md`.
