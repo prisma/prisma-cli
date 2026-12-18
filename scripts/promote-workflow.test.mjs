@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 import { parse } from "yaml";
 
+const ALLOW_DOWNGRADE_GUARD = /^\$\{\{ inputs\.allow-downgrade \}\}$/;
 const workflow = parse(
   readFileSync(
     new URL("../.github/workflows/publish.yml", import.meta.url),
@@ -204,7 +205,7 @@ describe("the inputs", () => {
 
   it("a publish refuses allow-downgrade", () => {
     const step = workflow.jobs.version.steps[0];
-    assert.equal(step.if, "${{ inputs.allow-downgrade }}");
+    assert.match(step.if, ALLOW_DOWNGRADE_GUARD);
     const result = runStep(step, {});
     assert.notEqual(result.status, 0);
     assert.match(result.stdout, DOWNGRADE_REFUSED);
@@ -248,18 +249,15 @@ describe("the npm version check", () => {
       "12.2.0",
       "13.0.0",
     ];
-    assert.deepEqual(
-      Object.fromEntries(versions.map((v) => [v, accepts(v)])),
-      {
-        "10.9.4": false,
-        "11.20.9": false,
-        "11.21.0": true,
-        "11.21.3": true,
-        "12.1.9": false,
-        "12.2.0": true,
-        "13.0.0": true,
-      },
-    );
+    assert.deepEqual(Object.fromEntries(versions.map((v) => [v, accepts(v)])), {
+      "10.9.4": false,
+      "11.20.9": false,
+      "11.21.0": true,
+      "11.21.3": true,
+      "12.1.9": false,
+      "12.2.0": true,
+      "13.0.0": true,
+    });
   });
 });
 

@@ -17,8 +17,7 @@ const ORM_ALREADY_MOVED = /Promoted before it: the ORM 8\.4\.0\./;
 const FAILED_AT_ORM =
   /prisma\/orm's promotion failed: https:\/\/run\/7\. It may have moved some tags before it failed; its log says which\. Run the command again to finish/;
 const NOTHING_PROMOTED = /Nothing was promoted/;
-const USAGE =
-  /Usage: pnpm promote-together <prisma version> \[--no-dry-run\]/;
+const USAGE = /Usage: pnpm promote-together <prisma version> \[--no-dry-run\]/;
 const NOT_ON_NPM = /prisma 8\.4\.1 is not on npm/;
 const NOT_A_RELEASE = /not a release version/;
 const TWO_RUNS = /found 2 new publish\.yml runs/;
