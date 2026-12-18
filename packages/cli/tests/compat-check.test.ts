@@ -235,6 +235,27 @@ describe("exit codes", () => {
     expect(await runCompatCheck(fake)).toBe(0);
   });
 
+  test("an entry no break matches passes, and its advice keeps the reason it was recorded for", async () => {
+    const fake = io({
+      readRecord: () => ({
+        lastRelease: "8.0.0-rc.50",
+        breaks: [
+          {
+            subject: "dev",
+            kind: "maturity-lowered",
+            old: "ga",
+            new: "preview",
+            reason: "recorded ahead of the Composer pin",
+          },
+        ],
+      }),
+    });
+    expect(await runCompatCheck(fake)).toBe(0);
+    expect(fake.stdout.join("")).toContain(
+      "removable from packages/cli/cli-breaks.json: dev [maturity-lowered]: no current break matches it. Keep it if it was recorded ahead of a change not yet pinned; its reason: recorded ahead of the Composer pin",
+    );
+  });
+
   test("an invalid record exits 2", async () => {
     const fake = io({ readRecord: () => ({ since: "8.0.0", breaks: [] }) });
     expect(await runCompatCheck(fake)).toBe(2);
@@ -256,6 +277,47 @@ describe("exit codes", () => {
     });
     expect(await runCompatCheck(fake)).toBe(2);
     expect(fake.stderr.join("")).toContain("npm registry");
+  });
+});
+
+describe("the repository's record", () => {
+  const COMPOSER_PREVIEW = [
+    "dev",
+    "dev url",
+    "dev stop",
+    "deploy list",
+    "emulator list",
+  ];
+
+  test("covers exactly the five Composer commands a Composer release lowers to Preview", async () => {
+    const record = JSON.parse(
+      readFileSync(
+        path.resolve(import.meta.dirname, "../cli-breaks.json"),
+        "utf8",
+      ),
+    ) as { breaks: { subject: string }[] };
+    const entries = record.breaks.filter((entry) =>
+      COMPOSER_PREVIEW.includes(entry.subject),
+    );
+    expect(
+      entries,
+      "once a release replaces these entries, delete this test with them",
+    ).toHaveLength(COMPOSER_PREVIEW.length);
+    const withLevels = (maturity: "ga" | "preview"): CommandList => ({
+      ...realList,
+      commands: realList.commands.map((command) =>
+        COMPOSER_PREVIEW.includes(command.commandPath)
+          ? { ...command, maturity }
+          : command,
+      ),
+    });
+    const fake = io({
+      old: source(withLevels("ga")),
+      current: () => source(withLevels("preview")),
+      readRecord: () => ({ lastRelease: "8.0.0-rc.50", breaks: entries }),
+    });
+    expect(await runCompatCheck(fake)).toBe(0);
+    expect(fake.stdout.join("")).not.toContain("removable from");
   });
 });
 

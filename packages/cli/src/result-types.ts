@@ -22,6 +22,7 @@ export type {
   VariableGroupJson,
   VariableWriteJson,
 } from "./commands/project/variable/shared";
+export type { ServiceLogsJson } from "./commands/service/logs";
 export type {
   DomainAddJson,
   DomainDeleteJson,
@@ -40,6 +41,7 @@ export type {
   VersionShowJson,
 } from "./commands/service/output";
 export type { SkillsListJson, SkillsSyncJson } from "./commands/skills/json";
+export type { StudioJson } from "./commands/studio/command";
 export type {
   EnvDeleteJson,
   EnvListJson,

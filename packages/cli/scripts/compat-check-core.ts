@@ -306,7 +306,7 @@ function renderRecordAdvice(report: CompatReport, record: BreakRecord): string {
     for (const entry of report.removableEntries) {
       const where = entry.at === undefined ? "" : ` ${entry.at}`;
       lines.push(
-        `- removable from ${RECORD_FILE}: ${entry.subject}${where} [${entry.kind}]: no current break matches it`,
+        `- removable from ${RECORD_FILE}: ${entry.subject}${where} [${entry.kind}]: no current break matches it. Keep it if it was recorded ahead of a change not yet pinned; its reason: ${entry.reason}`,
       );
     }
   }

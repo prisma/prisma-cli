@@ -1,4 +1,40 @@
 {
-  "lastRelease": "8.0.0-rc.43",
-  "breaks": []
+  "lastRelease": "8.0.0-rc.45",
+  "breaks": [
+    {
+      "subject": "dev",
+      "kind": "maturity-lowered",
+      "old": "ga",
+      "new": "preview",
+      "reason": "Composer marks its commands Preview (prisma/composer#532), because Composer is not GA at 8.0; recorded ahead of the pull request that moves prisma to the Composer release carrying it"
+    },
+    {
+      "subject": "dev url",
+      "kind": "maturity-lowered",
+      "old": "ga",
+      "new": "preview",
+      "reason": "Composer marks its commands Preview (prisma/composer#532), because Composer is not GA at 8.0; recorded ahead of the pull request that moves prisma to the Composer release carrying it"
+    },
+    {
+      "subject": "dev stop",
+      "kind": "maturity-lowered",
+      "old": "ga",
+      "new": "preview",
+      "reason": "Composer marks its commands Preview (prisma/composer#532), because Composer is not GA at 8.0; recorded ahead of the pull request that moves prisma to the Composer release carrying it"
+    },
+    {
+      "subject": "deploy list",
+      "kind": "maturity-lowered",
+      "old": "ga",
+      "new": "preview",
+      "reason": "Composer marks its commands Preview (prisma/composer#532), because Composer is not GA at 8.0; recorded ahead of the pull request that moves prisma to the Composer release carrying it"
+    },
+    {
+      "subject": "emulator list",
+      "kind": "maturity-lowered",
+      "old": "ga",
+      "new": "preview",
+      "reason": "Composer marks its commands Preview (prisma/composer#532), because Composer is not GA at 8.0; recorded ahead of the pull request that moves prisma to the Composer release carrying it"
+    }
+  ]
 }
