@@ -142,7 +142,7 @@ export type VariableApiErrors =
 // Internal helpers that construct typed errors
 // ---------------------------------------------------------------------------
 
-const GROUPS_NOT_ENABLED_MESSAGE =
+export const GROUPS_NOT_ENABLED_MESSAGE =
   "Variable groups are not enabled for this workspace";
 
 function apiError(
@@ -178,7 +178,7 @@ function groupNotFound(
   });
 }
 
-function groupRouteError(
+export function groupRouteError(
   groupName: string,
   response: Response | undefined,
   error: unknown,
@@ -189,7 +189,7 @@ function groupRouteError(
   return apiError(response, error);
 }
 
-function groupWriteError(
+export function groupWriteError(
   response: Response | undefined,
   error: unknown,
 ):

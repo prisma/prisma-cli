@@ -102,7 +102,7 @@ function causeDetail(cause: unknown): {
     return {
       why: cause.message,
       meta: { failures: cause.failures },
-      hintActions: [],
+      hintActions: cause.hint === undefined ? [] : [adviceAction(cause.hint)],
     };
   }
   return {

@@ -1065,23 +1065,15 @@ function toDomainRecord(url: RawRoutingUrl): DomainRecord {
   };
 }
 
-/** A failed compute SDK call, keeping the answer's status and code. A
- *  teardown that failed for one deployment is that deployment's failure. */
+/** A failed compute SDK call, keeping the answer's status and code. */
 export function computeSdkError(error: { readonly message: string }): Error {
   if (DestroyAggregateError.is(error)) {
-    const [only, ...others] = error.failures;
-    return only !== undefined && others.length === 0
-      ? computeSdkError(only.error)
-      : new ServiceTeardownError({
-          message: error.message,
-          failures: error.failures.map(({ deploymentId, error: cause }) => {
-            const answer = computeSdkError(cause);
-            return {
-              deploymentId,
-              ...(ApiAnswerError.is(answer) ? answer.failure.meta : {}),
-            };
-          }),
-        });
+    return new ServiceTeardownError(
+      error.failures.map(({ deploymentId, error: cause }) => ({
+        versionId: deploymentId,
+        cause: computeSdkError(cause),
+      })),
+    );
   }
   if (ApiError.is(error) && error.statusCode > 0) {
     return new ApiAnswerError({
@@ -1100,15 +1092,46 @@ export function computeSdkError(error: { readonly message: string }): Error {
   return new Error(error.message);
 }
 
+/** One version a teardown could not delete, with the meta of its answer
+ *  under the 4xx/5xx rule when it failed on one. */
+export interface VersionTeardownFailure {
+  readonly versionId: string;
+  readonly status?: number;
+  readonly apiCode?: string;
+}
+
 /**
- * A teardown that failed for several deployments. Each failure keeps the
- * meta of its answer under the 4xx/5xx rule: `status`, and `apiCode` for
- * a 4xx answer that sent one.
+ * The teardown of a service's versions failed for one or more versions.
+ * A lone failure's answer gives the message and hint; several are listed
+ * by id.
  */
 export class ServiceTeardownError extends TaggedError("ServiceTeardownError")<{
   message: string;
-  failures: readonly ({ deploymentId: string } & Record<string, unknown>)[];
-}>() {}
+  failures: readonly VersionTeardownFailure[];
+  hint: string | undefined;
+}>() {
+  constructor(
+    failed: readonly { readonly versionId: string; readonly cause: Error }[],
+  ) {
+    const [only, ...others] = failed;
+    const lone = only !== undefined && others.length === 0 ? only : undefined;
+    const loneAnswer =
+      lone !== undefined && ApiAnswerError.is(lone.cause)
+        ? lone.cause.failure
+        : undefined;
+    super({
+      message:
+        lone === undefined
+          ? `Could not delete ${failed.length} versions: ${failed.map((f) => f.versionId).join(", ")}.`
+          : `Could not delete version ${lone.versionId}: ${loneAnswer?.why ?? lone.cause.message}`,
+      failures: failed.map(({ versionId, cause }) => ({
+        versionId,
+        ...(ApiAnswerError.is(cause) ? cause.failure.meta : {}),
+      })),
+      hint: loneAnswer?.hint,
+    });
+  }
+}
 
 function domainApiCallError(
   summary: string,

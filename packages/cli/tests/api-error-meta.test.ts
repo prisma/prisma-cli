@@ -52,12 +52,10 @@ import {
 } from "../src/lib/project/provider";
 import { projectCreateFailedError } from "../src/lib/project/setup";
 import {
+  GROUPS_NOT_ENABLED_MESSAGE,
+  groupRouteError,
+  groupWriteError,
   VariableApiError,
-  VariableApiGroupConflict,
-  VariableApiGroupNotFound,
-  VariableApiGroupQuotaExceeded,
-  VariableApiGroupRuleConflict,
-  VariableApiGroupsNotEnabled,
   variableErrorToStructured,
 } from "../src/lib/variable/api";
 
@@ -174,17 +172,19 @@ const backupNotFound: Build = (answer) => {
 };
 
 function variableGroup(
-  make: (answer: {
-    status: number;
-    apiCode: string | undefined;
-  }) => Parameters<typeof variableErrorToStructured>[1],
+  raise: (
+    response: Response,
+    error: unknown,
+  ) => Parameters<typeof variableErrorToStructured>[1],
 ): Build {
-  return (answer) =>
-    variableErrorToStructured(
+  return (answer) => {
+    const { response, error } = answerOf(answer);
+    return variableErrorToStructured(
       "Failed",
-      make({ status: answer.status, apiCode: answer.code }),
+      raise(response, error),
       undefined,
     );
+  };
 }
 
 function projectDeleteBlocked(answer: Answer): CliStructuredError {
@@ -234,14 +234,6 @@ const deployFailed = (summary: string, cause: unknown) =>
 const deleteFailed = (summary: string, cause: unknown) =>
   deleteFailedError(summary, cause, "web");
 const fromComputeSdk = (answer: Answer) => computeSdkError(sdkApiError(answer));
-const fromOneDestroyFailure = (answer: Answer) =>
-  computeSdkError(
-    new DestroyAggregateError({
-      succeededDeploymentIds: [],
-      failures: [{ deploymentId: "dep_1", error: sdkApiError(answer) }],
-      appDeleted: false,
-    }),
-  );
 const fromProviderRequest = (answer: Answer) =>
   ApiAnswerError.fromResponse(
     "Failed",
@@ -302,51 +294,12 @@ const SITES: readonly (readonly [string, number, Build])[] = [
   [
     "VARIABLE.GROUP_NOT_FOUND",
     404,
-    variableGroup(
-      (answer) => new VariableApiGroupNotFound({ groupName: "g", ...answer }),
-    ),
+    variableGroup((response, error) => groupRouteError("g", response, error)),
   ],
   [
     "VARIABLE.GROUP_ALREADY_EXISTS",
     409,
-    variableGroup(
-      (answer) =>
-        new VariableApiGroupConflict({ apiMessage: API_MESSAGE, ...answer }),
-    ),
-  ],
-  [
-    "VARIABLE.GROUP_RULE_CONFLICT",
-    409,
-    variableGroup(
-      (answer) =>
-        new VariableApiGroupRuleConflict({
-          apiMessage: API_MESSAGE,
-          ...answer,
-        }),
-    ),
-  ],
-  [
-    "VARIABLE.GROUP_LIMIT",
-    409,
-    variableGroup(
-      (answer) =>
-        new VariableApiGroupQuotaExceeded({
-          apiMessage: API_MESSAGE,
-          ...answer,
-        }),
-    ),
-  ],
-  [
-    "VARIABLE.GROUPS_NOT_ENABLED",
-    403,
-    variableGroup(
-      (answer) =>
-        new VariableApiGroupsNotEnabled({
-          apiMessage: API_MESSAGE,
-          hint: API_HINT,
-          ...answer,
-        }),
-    ),
+    variableGroup((response, error) => groupWriteError(response, error)),
   ],
   ["SERVICE.DEPLOY_FAILED", 409, domain],
   ["SERVICE.DEPLOY_FAILED", 503, domain],
@@ -364,16 +317,6 @@ const SITES: readonly (readonly [string, number, Build])[] = [
       ] as const,
     ]),
   ),
-  [
-    "SERVICE.DELETE_FAILED",
-    409,
-    serviceFailure(deleteFailed, fromOneDestroyFailure),
-  ],
-  [
-    "SERVICE.DELETE_FAILED",
-    503,
-    serviceFailure(deleteFailed, fromOneDestroyFailure),
-  ],
 ];
 
 /** The one 5xx answer whose message the API documents for the caller. */
@@ -497,38 +440,112 @@ describe("a service command shows a 4xx answer as other sites do", () => {
   });
 });
 
-describe("service delete reports each failed deployment of a teardown", () => {
-  it("keeps each failure's status, and apiCode for a 4xx, under meta.failures", () => {
-    const error = deleteFailed(
-      "Failed to delete service",
-      computeSdkError(
-        new DestroyAggregateError({
-          succeededDeploymentIds: ["dep_0"],
-          failures: [
-            {
-              deploymentId: "dep_1",
-              error: sdkApiError({ status: 409, code: "upstreamFailed" }),
-            },
-            {
-              deploymentId: "dep_2",
-              error: sdkApiError({ status: 503, code: "upstreamFailed" }),
-            },
-          ],
-          appDeleted: false,
-        }),
-      ),
+describe("a variable group answer the API models by its code", () => {
+  it.each([
+    ["VARIABLE.GROUP_LIMIT", 409, "quota-exceeded", API_MESSAGE],
+    ["VARIABLE.GROUP_RULE_CONFLICT", 409, "rule-taken", API_MESSAGE],
+    [
+      "VARIABLE.GROUPS_NOT_ENABLED",
+      403,
+      "permission-denied",
+      GROUPS_NOT_ENABLED_MESSAGE,
+    ],
+  ] as const)("%s (HTTP %i, %s) carries meta.status and meta.apiCode", (code, status, apiCode, message) => {
+    const error = variableErrorToStructured(
+      "Failed",
+      status === 403
+        ? groupRouteError("g", new Response(null, { status }), {
+            error: { code: apiCode, message },
+          })
+        : groupWriteError(new Response(null, { status }), {
+            error: { code: apiCode, message },
+          }),
+      undefined,
     );
+
+    expect(error.code).toBe(code);
+    expect(error.meta).toEqual({ status, apiCode });
+  });
+});
+
+function teardown(
+  failures: readonly { deploymentId: string; answer: Answer }[],
+): CliStructuredError {
+  return deleteFailed(
+    "Failed to delete service",
+    computeSdkError(
+      new DestroyAggregateError({
+        succeededDeploymentIds: ["dep_0"],
+        failures: failures.map(({ deploymentId, answer }) => ({
+          deploymentId,
+          error: sdkApiError(answer),
+        })),
+        appDeleted: false,
+      }),
+    ),
+  );
+}
+
+describe("service delete reports the versions its teardown could not delete", () => {
+  it("lists every failed version under meta.failures, each with status, and apiCode for a 4xx", () => {
+    const error = teardown([
+      {
+        deploymentId: "dep_1",
+        answer: { status: 409, code: "upstreamFailed" },
+      },
+      {
+        deploymentId: "dep_2",
+        answer: { status: 503, code: "upstreamFailed" },
+      },
+    ]);
 
     expect(error.code).toBe("SERVICE.DELETE_FAILED");
     expect(error.meta).toEqual({
       failures: [
-        { deploymentId: "dep_1", status: 409, apiCode: "upstreamFailed" },
-        { deploymentId: "dep_2", status: 503 },
+        { versionId: "dep_1", status: 409, apiCode: "upstreamFailed" },
+        { versionId: "dep_2", status: 503 },
       ],
     });
-    expect(error.why).toBe("Failed to destroy 2 deployment(s): dep_1, dep_2");
+    expect(error.why).toBe("Could not delete 2 versions: dep_1, dep_2.");
     expect(JSON.stringify([error.why, error.nextActions])).not.toContain(
       API_MESSAGE,
     );
+  });
+
+  it("keeps the same meta shape for one failed version, and gives its answer as the why and hint", () => {
+    const error = teardown([
+      {
+        deploymentId: "dep_1",
+        answer: { status: 409, code: "upstreamFailed" },
+      },
+    ]);
+
+    expect(error.meta).toEqual({
+      failures: [
+        { versionId: "dep_1", status: 409, apiCode: "upstreamFailed" },
+      ],
+    });
+    expect(error.why).toBe(`Could not delete version dep_1: ${API_MESSAGE}`);
+    expect(error.nextActions).toContainEqual({
+      kind: "user-choice",
+      label: API_HINT,
+    });
+  });
+
+  it("shows nothing from a lone 5xx answer", () => {
+    const error = teardown([
+      {
+        deploymentId: "dep_1",
+        answer: { status: 503, code: "upstreamFailed" },
+      },
+    ]);
+
+    expect(error.meta).toEqual({
+      failures: [{ versionId: "dep_1", status: 503 }],
+    });
+    expect(JSON.stringify([error.why, error.nextActions])).not.toContain(
+      API_MESSAGE,
+    );
+    expect(JSON.stringify(error.nextActions)).not.toContain(API_HINT);
   });
 });

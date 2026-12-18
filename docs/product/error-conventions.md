@@ -182,7 +182,7 @@ Every user-facing error carries a dotted `NAMESPACE.SUBCODE` code, assigned wher
 Two rules govern codes:
 
 - **Assign at origin.** The site that detects the failure names the code. No boundary rewrites a code on the way out, and no code is built by concatenation — a code assembled from a prefix and a variable is a code the registry cannot list and a caller cannot rely on.
-- **A server's code is data, not your code.** When a Management API request fails, raise the domain's registered `*.API_ERROR` and put the API's own code and status in `meta.apiCode` and `meta.status`. For a 5xx answer, [carry the status only](#errors-from-the-systems-below-the-api).
+- **A server's code is data, not your code.** When a Management API request fails, raise the domain's registered `*.API_ERROR` and put the API's own code and status in `meta.apiCode` and `meta.status`. For a 5xx answer, [carry the status only](#errors-from-the-systems-below-the-api). A modelled code that is always raised from one API answer, such as `PROJECT.DELETE_BLOCKED` from a 400, carries that answer's `status` and `apiCode` the same way. A modelled code the CLI can also reach without an answer, such as a not-found found by looking a name up in a list, carries neither, because there is not always an answer to report.
 
 Adding a code means adding its entry to the registry in the same change.
 
