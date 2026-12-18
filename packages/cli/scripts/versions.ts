@@ -1,3 +1,9 @@
+const VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
+
+export function isVersion(value: string): boolean {
+  return VERSION.test(value);
+}
+
 export function compareVersions(a: string, b: string): number {
   const [aCore, aPre] = splitVersion(a);
   const [bCore, bPre] = splitVersion(b);

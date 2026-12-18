@@ -467,6 +467,22 @@ describe("error codes", () => {
     expect(fake.stderr.join("")).toContain("removed-error-codes.json");
   });
 
+  test("a record whose lastRelease is not a version fails the check, so it cannot pass over a removal", async () => {
+    const fake = io({
+      ...gone(),
+      readRemovedCodes: () => [
+        {
+          code: "AUTH.OTHER",
+          lastRelease: " ",
+          replacedBy: [],
+          reason: "test",
+        },
+      ],
+    });
+    expect(await runCompatCheck(fake)).toBe(2);
+    expect(fake.stderr.join("")).toContain('"lastRelease"');
+  });
+
   test("a side with no codes at all cannot run, because reading them failed", async () => {
     const fake = io({ old: source(realList, { errorCodes: [] }) });
     expect(await runCompatCheck(fake)).toBe(2);

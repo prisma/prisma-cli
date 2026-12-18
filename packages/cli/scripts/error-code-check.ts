@@ -4,7 +4,7 @@
  * JavaScript holds must still be in the build's, unless
  * `packages/cli/removed-error-codes.json` records its removal.
  */
-import { compareVersions } from "./versions";
+import { compareVersions, isVersion } from "./versions";
 
 export const REMOVED_CODES_FILE = "packages/cli/removed-error-codes.json";
 
@@ -60,7 +60,7 @@ function recordProblem(entry: unknown): string | undefined {
   if (!isCode(code)) {
     return '"code" must be an error code such as "POSTGRES.USAGE_ERROR"';
   }
-  if (typeof lastRelease !== "string" || lastRelease.length === 0) {
+  if (typeof lastRelease !== "string" || !isVersion(lastRelease)) {
     return '"lastRelease" must name the release the code was in, such as "8.0.0-rc.45"';
   }
   if (!Array.isArray(replacedBy) || !replacedBy.every(isCode)) {

@@ -206,6 +206,17 @@ describe("parseRemovedCodes", () => {
       [{ ...record(), lastRelease: undefined }],
       "lastRelease",
     ],
+    ["a blank lastRelease", [record({ lastRelease: " " })], '"lastRelease"'],
+    [
+      "a lastRelease that is not a version",
+      [record({ lastRelease: "rc.45" })],
+      '"lastRelease"',
+    ],
+    [
+      "a lastRelease with a v prefix",
+      [record({ lastRelease: "v8.0.0-rc.45" })],
+      '"lastRelease"',
+    ],
     ["an unknown field", [{ ...record(), note: "x" }], '"note"'],
   ])("refuses %s", (_name, value, says) => {
     const parsed = parseRemovedCodes(value);
