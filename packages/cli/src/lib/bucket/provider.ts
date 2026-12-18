@@ -7,7 +7,12 @@ import type { ManagementApiClient } from "@prisma/management-api-sdk";
 
 import { CLI_NAME } from "../../cli-name";
 import type { BucketKeySummary, BucketSummary } from "../../types/bucket";
-import { type ApiErrorBody, apiErrorDetail } from "../management-api-error";
+import {
+  type ApiErrorBody,
+  type ApiFailure,
+  apiErrorDetail,
+  apiFailure,
+} from "../management-api-error";
 
 export interface BucketCreateInput {
   projectId: string;
@@ -308,27 +313,16 @@ function isRejectedCaller(status: number): boolean {
   return status === 401 || status === 403;
 }
 
-function apiErrorWhy(status: number, message: string | undefined): string {
+function apiErrorWhy(
+  status: number,
+  failure: ApiFailure,
+  message: string | undefined,
+): string {
   if (!isRejectedCaller(status)) {
-    return (
-      message ?? `The Management API returned status ${status || "unknown"}.`
-    );
+    return failure.why;
   }
   const rejection = `The Management API rejected the request as ${status === 401 ? "unauthorized" : "forbidden"}.`;
   return message ? `${rejection} ${message}` : rejection;
-}
-
-function apiErrorMeta(
-  status: number,
-  apiCode: string | undefined,
-): Record<string, unknown> | undefined {
-  if (!status && apiCode === undefined) {
-    return undefined;
-  }
-  return {
-    ...(status ? { status } : {}),
-    ...(apiCode === undefined ? {} : { apiCode }),
-  };
 }
 
 function apiErrorActions(
@@ -359,11 +353,11 @@ export function bucketApiError(
   error: ApiErrorBody | undefined,
 ): CliStructuredError {
   const status = response?.status ?? 0;
-  const meta = apiErrorMeta(status, apiErrorDetail(error).code);
+  const failure = apiFailure(status, apiErrorDetail(error));
 
   return new CliStructuredError("BUCKET.API_ERROR", summary, {
-    why: apiErrorWhy(status, apiErrorDetail(error).message),
-    ...(meta === undefined ? {} : { meta }),
-    nextActions: apiErrorActions(status, apiErrorDetail(error).hint),
+    why: apiErrorWhy(status, failure, apiErrorDetail(error).message),
+    ...(failure.meta === undefined ? {} : { meta: failure.meta }),
+    nextActions: apiErrorActions(status, failure.hint),
   });
 }

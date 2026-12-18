@@ -1,7 +1,11 @@
 import { CliStructuredError } from "@prisma/cli-engine/protocol";
 import type { ManagementApiClient } from "@prisma/management-api-sdk";
 import type { BranchRole } from "../../types/branch";
-import { type ApiErrorBody, apiErrorDetail } from "../management-api-error";
+import {
+  type ApiErrorBody,
+  apiErrorDetail,
+  apiFailure,
+} from "../management-api-error";
 
 export interface BranchVariableGroup {
   readonly id: string;
@@ -70,25 +74,15 @@ export function branchApiError(
   response: Response | undefined,
   error: ApiErrorBody | undefined,
 ): CliStructuredError {
-  const status = response?.status ?? 0;
-  const apiCode = apiErrorDetail(error).code;
+  const failure = apiFailure(response?.status ?? 0, apiErrorDetail(error));
   return new CliStructuredError("BRANCH.API_ERROR", summary, {
-    why:
-      apiErrorDetail(error).message ??
-      `The Management API returned status ${status || "unknown"}.`,
-    ...(status || apiCode !== undefined
-      ? {
-          meta: {
-            ...(status ? { status } : {}),
-            ...(apiCode !== undefined ? { apiCode } : {}),
-          },
-        }
-      : {}),
+    why: failure.why,
+    ...(failure.meta === undefined ? {} : { meta: failure.meta }),
     nextActions: [
       {
         kind: "user-choice",
         label:
-          apiErrorDetail(error).hint ??
+          failure.hint ??
           "Re-run with --log-level verbose for the underlying API response details.",
       },
     ],

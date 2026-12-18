@@ -206,7 +206,7 @@ A command gives a failure handling of its own only when the API models it. It do
 
 For `service domain`, the modelled cases are the ones the API reports on the hostname: ownership not verified, DNS not pointing at Prisma, no live version, the service deleted, the hostname held elsewhere, and a limit reached on `retry`. A failed certificate is a modelled state that carries relayed detail: "Provisioning failed. The platform reported: …", and the platform's reason for refusing the hostname's DNS when it gave one. A failed certificate with no reason and a 5xx answer to one of these commands are internal. So is a failed platform update, where the command says only that the last update failed and is being retried. A resource the platform is still bringing up to date has not failed: the command says it is in progress, and a `wait` that times out in that state reports the state and adds that the user can contact support if it stays there.
 
-The `service domain` commands are the first to follow this section. Commands written before it still print a 5xx answer's message; bring them in line when you next change them.
+Every command that raises an error from a Management API answer follows this section for a 5xx answer: the `why` says only that the request failed with that status, and meta carries the status alone. `packages/cli/tests/api-error-meta.test.ts` checks each one. The one exception is `BUILD.API_ERROR`, whose 5xx message from `build logs` says how long GitHub's rate limit lasts, which the user needs.
 
 ## Exit Codes
 

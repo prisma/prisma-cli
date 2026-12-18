@@ -5,7 +5,11 @@ import {
 import type { ManagementApiClient } from "@prisma/management-api-sdk";
 import { formatPrismaCliCommand } from "../../cli-command";
 import type { ProjectSummary } from "../../types/project";
-import { type ApiErrorBody, apiErrorDetail } from "../management-api-error";
+import {
+  type ApiErrorBody,
+  apiErrorDetail,
+  apiFailure,
+} from "../management-api-error";
 
 export interface ProjectProvider {
   renameProject(options: {
@@ -46,7 +50,11 @@ export function createManagementProjectProvider(
       });
       const status = result.response?.status ?? 0;
       if (status === 400 || status === 422) {
-        throw projectRenameFailedError(options.name, result.error);
+        throw projectRenameFailedError(
+          options.name,
+          result.response,
+          result.error,
+        );
       }
       if (result.error || !result.data) {
         throw projectApiError(
@@ -113,8 +121,10 @@ function userChoice(label: string): NextAction {
 
 export function projectRenameFailedError(
   name: string,
+  response: Response | undefined,
   error: ApiErrorBody | undefined,
 ): CliStructuredError {
+  const failure = apiFailure(response?.status ?? 0, apiErrorDetail(error));
   return new CliStructuredError(
     "PROJECT.RENAME_FAILED",
     "Project rename failed",
@@ -122,10 +132,10 @@ export function projectRenameFailedError(
       why:
         apiErrorDetail(error).message ??
         `The platform rejected the name "${name}".`,
+      ...(failure.meta === undefined ? {} : { meta: failure.meta }),
       nextActions: [
         userChoice(
-          apiErrorDetail(error).hint ??
-            "Pass a different project name and retry the rename.",
+          failure.hint ?? "Pass a different project name and retry the rename.",
         ),
       ],
     },
@@ -188,23 +198,13 @@ export function projectApiError(
   response: Response | undefined,
   error: ApiErrorBody | undefined,
 ): CliStructuredError {
-  const status = response?.status ?? 0;
-  const apiCode = apiErrorDetail(error).code;
+  const failure = apiFailure(response?.status ?? 0, apiErrorDetail(error));
   return new CliStructuredError("PROJECT.API_ERROR", summary, {
-    why:
-      apiErrorDetail(error).message ??
-      `The Management API returned status ${status || "unknown"}.`,
-    ...(apiCode !== undefined || status
-      ? {
-          meta: {
-            ...(status ? { status } : {}),
-            ...(apiCode !== undefined ? { apiCode } : {}),
-          },
-        }
-      : {}),
+    why: failure.why,
+    ...(failure.meta === undefined ? {} : { meta: failure.meta }),
     nextActions: [
       userChoice(
-        apiErrorDetail(error).hint ??
+        failure.hint ??
           "Re-run with --log-level verbose for the underlying API response details.",
       ),
     ],

@@ -11,7 +11,11 @@ import {
 } from "better-result";
 import { projectArgument } from "../../command-arguments";
 import type { BranchRecord } from "../branch/list";
-import { type ApiErrorBody, apiErrorDetail } from "../management-api-error";
+import {
+  type ApiErrorBody,
+  apiErrorDetail,
+  apiFailure,
+} from "../management-api-error";
 
 // ---------------------------------------------------------------------------
 // Local types that mirror the OpenAPI shapes
@@ -247,7 +251,6 @@ export function variableErrorToStructured(
           },
         ],
       }),
-    // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: status/code dispatch requires several branches; extracting each handler would not reduce total complexity.
     VariableApiError: (e) => {
       if (e.status === 401) {
         return new CliStructuredError("VARIABLE.AUTH_ERROR", summary, {
@@ -283,23 +286,19 @@ export function variableErrorToStructured(
           ],
         });
       }
+      const failure = apiFailure(e.status, {
+        code: e.code,
+        message: e.message,
+        hint: e.hint,
+      });
       return new CliStructuredError("VARIABLE.API_ERROR", summary, {
-        why:
-          e.message ??
-          `The Management API returned status ${e.status || "unknown"}.`,
-        ...(e.status || e.code !== undefined
-          ? {
-              meta: {
-                ...(e.status ? { status: e.status } : {}),
-                ...(e.code !== undefined ? { apiCode: e.code } : {}),
-              },
-            }
-          : {}),
+        why: failure.why,
+        ...(failure.meta === undefined ? {} : { meta: failure.meta }),
         nextActions: [
           {
             kind: "user-choice",
             label:
-              e.hint ??
+              failure.hint ??
               "Re-run with --log-level verbose for the underlying API response details.",
           },
         ],

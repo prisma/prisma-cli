@@ -319,7 +319,7 @@ export function createAppProvider(
         signal: options.signal,
       });
       if (projectResult.isErr()) {
-        throw new Error(projectResult.error.message);
+        throw projectResult.error;
       }
 
       return {

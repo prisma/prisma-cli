@@ -468,11 +468,11 @@ export function timeoutInvalidError(
   );
 }
 
-function debugMeta(error: unknown): Record<string, unknown> {
-  if (error instanceof DomainApiError) {
-    return { status: error.status, apiCode: error.code, hint: error.hint };
-  }
-  return {};
+function domainApiMeta(error: DomainApiError): Record<string, unknown> {
+  return {
+    status: error.status,
+    ...(error.code === null ? {} : { apiCode: error.code }),
+  };
 }
 
 export function domainCommandError(
@@ -496,7 +496,7 @@ export function domainCommandError(
   }
   return domainCommandFailed(command, hostname, target, error, {
     why: error instanceof Error ? error.message : String(error),
-    meta: debugMeta(error),
+    meta: error instanceof DomainApiError ? domainApiMeta(error) : undefined,
   });
 }
 
@@ -505,13 +505,14 @@ function domainCommandFailed(
   hostname: string,
   target: ServiceDomainTarget,
   cause: unknown,
-  detail: { why: string; meta: Record<string, unknown> },
+  detail: { why: string; meta: Record<string, unknown> | undefined },
 ): CliStructuredError {
   return new CliStructuredError(
     "SERVICE.DEPLOY_FAILED",
     `Custom domain ${command} failed`,
     {
-      ...detail,
+      why: detail.why,
+      ...(detail.meta === undefined ? {} : { meta: detail.meta }),
       nextActions: [
         runCommandAction(
           "Show the domain",
@@ -562,7 +563,7 @@ function domainHostnameRejectedError(
     `Invalid custom domain "${hostname}"`,
     {
       why: error.message,
-      meta: debugMeta(error),
+      meta: domainApiMeta(error),
       nextActions: [
         adviceAction("Pass a hostname like shop.acme.com."),
         runCommandAction(
@@ -583,7 +584,7 @@ function domainQuotaExceededError(
     "Custom domain quota exceeded",
     {
       why: error.message,
-      meta: debugMeta(error),
+      meta: domainApiMeta(error),
       nextActions: error.hint
         ? [adviceAction(error.hint)]
         : [
@@ -619,7 +620,7 @@ export function domainRetryRateLimitedError(
     {
       why: error.apiMessage,
       meta: {
-        ...debugMeta(error),
+        ...domainApiMeta(error),
         retryAfterSeconds: error.retryAfterSeconds,
       },
       nextActions: [

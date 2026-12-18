@@ -3,10 +3,12 @@ import { CLI_NAME } from "../../cli-name";
 import {
   type ApiErrorBody,
   apiErrorDetail,
+  apiFailure,
 } from "../../lib/management-api-error";
 
-/** The API's message is the `why`: for a build log it already says what
- *  to do. Its hint is not used, because it names API routes, not commands. */
+/** The API's message is the `why`, even on a 5xx answer: for a build log
+ *  it says what to do, such as how long GitHub's rate limit lasts (HTTP
+ *  503). Its hint is not used, because it names API routes, not commands. */
 export function buildApiError(
   summary: string,
   response: Response | undefined,
@@ -14,18 +16,10 @@ export function buildApiError(
 ): CliStructuredError {
   const status = response?.status ?? 0;
   const detail = apiErrorDetail(error);
+  const failure = apiFailure(status, detail);
   return new CliStructuredError("BUILD.API_ERROR", summary, {
-    why:
-      detail.message ??
-      `The Management API returned status ${status || "unknown"}.`,
-    ...(status || detail.code !== undefined
-      ? {
-          meta: {
-            ...(status ? { status } : {}),
-            ...(detail.code !== undefined ? { apiCode: detail.code } : {}),
-          },
-        }
-      : {}),
+    why: detail.message ?? failure.why,
+    ...(failure.meta === undefined ? {} : { meta: failure.meta }),
     nextActions: [
       status === 404
         ? {

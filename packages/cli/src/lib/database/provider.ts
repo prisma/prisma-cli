@@ -13,7 +13,12 @@ import type {
   DatabaseUsageMetrics,
   DatabaseUsagePeriod,
 } from "../../types/database";
-import { type ApiErrorBody, apiErrorDetail } from "../management-api-error";
+import {
+  type ApiErrorBody,
+  type ApiFailure,
+  apiErrorDetail,
+  apiFailure,
+} from "../management-api-error";
 
 export interface DatabaseCreateInput {
   projectId: string;
@@ -911,27 +916,16 @@ function isRejectedCaller(status: number): boolean {
   return status === 401 || status === 403;
 }
 
-function apiErrorWhy(status: number, message: string | undefined): string {
+function apiErrorWhy(
+  status: number,
+  failure: ApiFailure,
+  message: string | undefined,
+): string {
   if (!isRejectedCaller(status)) {
-    return (
-      message ?? `The Management API returned status ${status || "unknown"}.`
-    );
+    return failure.why;
   }
   const rejection = `The Management API rejected the request as ${status === 401 ? "unauthorized" : "forbidden"}.`;
   return message ? `${rejection} ${message}` : rejection;
-}
-
-function apiErrorMeta(
-  status: number,
-  apiCode: string | undefined,
-): Record<string, unknown> | undefined {
-  if (!status && apiCode === undefined) {
-    return undefined;
-  }
-  return {
-    ...(status ? { status } : {}),
-    ...(apiCode === undefined ? {} : { apiCode }),
-  };
 }
 
 function apiErrorActions(
@@ -970,12 +964,12 @@ export async function databaseApiError(options: {
   }
 
   const status = options.response?.status ?? 0;
-  const meta = apiErrorMeta(status, apiErrorDetail(options.error).code);
+  const failure = apiFailure(status, apiErrorDetail(options.error));
 
   return new CliStructuredError("POSTGRES.API_ERROR", options.summary, {
-    why: apiErrorWhy(status, apiErrorDetail(options.error).message),
-    ...(meta === undefined ? {} : { meta }),
-    nextActions: apiErrorActions(status, apiErrorDetail(options.error).hint),
+    why: apiErrorWhy(status, failure, apiErrorDetail(options.error).message),
+    ...(failure.meta === undefined ? {} : { meta: failure.meta }),
+    nextActions: apiErrorActions(status, failure.hint),
   });
 }
 

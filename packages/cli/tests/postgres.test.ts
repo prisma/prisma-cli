@@ -388,7 +388,7 @@ describe("prisma postgres list", () => {
     });
   });
 
-  it("reports an API failure as POSTGRES.API_ERROR with the API code in meta", async () => {
+  it("reports a 5xx answer as POSTGRES.API_ERROR with its status only, and nothing from the answer", async () => {
     const result = await makeCli(
       postgresClient({
         routes: {
@@ -406,8 +406,8 @@ describe("prisma postgres list", () => {
       error: {
         code: "POSTGRES.API_ERROR",
         summary: "Failed to list databases",
-        why: "Backend exploded.",
-        meta: { status: 500, apiCode: "internalError" },
+        why: "The Management API failed with status 500, for reasons we are not sure about. You can try again, or contact support.",
+        meta: { status: 500 },
         nextActions: [
           {
             kind: "user-choice",

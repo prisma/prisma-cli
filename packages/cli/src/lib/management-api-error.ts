@@ -19,3 +19,38 @@ export function apiErrorDetail(body: ApiErrorBody | undefined): ApiErrorDetail {
     ? error
     : {};
 }
+
+/** What an error raised from a failed Management API answer reports. */
+export interface ApiFailure {
+  readonly why: string;
+  readonly meta: Record<string, unknown> | undefined;
+  /** The answer's hint, for a 4xx answer that has one. */
+  readonly hint: string | undefined;
+}
+
+/**
+ * A 4xx answer is the API's own message to its callers: it is shown as
+ * given, and its status and code go in meta. A 5xx answer shows nothing
+ * from the answer and carries its status only, as the error conventions'
+ * "Errors From The Systems Below The API" says. `status` 0 is no answer.
+ */
+export function apiFailure(status: number, detail: ApiErrorDetail): ApiFailure {
+  if (status >= 500) {
+    return {
+      why: `The Management API failed with status ${status}, for reasons we are not sure about. You can try again, or contact support.`,
+      meta: { status },
+      hint: undefined,
+    };
+  }
+  const meta = {
+    ...(status ? { status } : {}),
+    ...(detail.code === undefined ? {} : { apiCode: detail.code }),
+  };
+  return {
+    why:
+      detail.message ??
+      `The Management API returned status ${status || "unknown"}.`,
+    meta: Object.keys(meta).length === 0 ? undefined : meta,
+    hint: detail.hint,
+  };
+}
