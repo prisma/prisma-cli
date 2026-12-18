@@ -203,6 +203,7 @@ export function makeContext(
     cwd: invocation.runtime.cwd,
     env: invocation.runtime.env,
     host: invocation.runtime.host,
+    cli: { name: invocation.cliName, version: invocation.cliVersion },
     isCI: resolveIsCI(invocation.runtime),
     requireDependency: async (specifier) => {
       if (dependencyResolvable(specifier, invocation.runtime.cwd)) {

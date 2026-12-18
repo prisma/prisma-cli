@@ -144,6 +144,14 @@ export interface CommandContext<
   readonly host: Host;
 
   /**
+   * The CLI running this command: the name and version it was built
+   * with (`createCli({ name, version })`). A command that installs or
+   * names the CLI itself reads its version here, so it does not guess
+   * one from its own package or from the registry.
+   */
+  readonly cli: { readonly name: string; readonly version: string };
+
+  /**
    * Whether this run is in CI: detected from the environment the host
    * injected, or forced by Runtime.isCIOverride. This is what telemetry
    * gates on. It is one input to the engine's interactivity decision

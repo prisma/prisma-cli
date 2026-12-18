@@ -222,6 +222,9 @@ export function createTestCli(spec: {
       }
     >
   >;
+  /** The CLI's version, as `createCli` takes it; commands read it as
+   *  `ctx.cli.version`. */
+  readonly version?: string;
   /** Words for the root help card, exactly as `createCli` takes them. */
   readonly help?: {
     readonly tagline?: string;
@@ -338,7 +341,7 @@ export function createTestCli(spec: {
   const engine = buildEngine(
     {
       name: "prisma-test",
-      version: "0.0.0",
+      version: spec.version ?? "0.0.0",
       commandFamilies: spec.commandFamilies ?? [],
       groups: spec.groups ?? {},
       commands: spec.commands,
