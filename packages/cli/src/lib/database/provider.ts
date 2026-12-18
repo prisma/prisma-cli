@@ -503,7 +503,11 @@ export function createManagementDatabaseProvider(
         result.response?.status === 422 &&
         !isPlanLimitApiError(result.error)
       ) {
-        throw backupsUnsupportedError(databaseId, result.error);
+        throw backupsUnsupportedError(
+          databaseId,
+          result.response,
+          result.error,
+        );
       }
       if (result.error || !result.data) {
         throw await toDatabaseApiError(
@@ -558,7 +562,11 @@ export function createManagementDatabaseProvider(
         result.response?.status === 409 &&
         !isPlanLimitApiError(result.error)
       ) {
-        throw restoreConflictError(options.targetDatabaseId, result.error);
+        throw restoreConflictError(
+          options.targetDatabaseId,
+          result.response,
+          result.error,
+        );
       }
       // Target and source databases are resolved before this call, so a 404
       // here identifies the backup.
@@ -566,7 +574,11 @@ export function createManagementDatabaseProvider(
         result.response?.status === 404 &&
         !isPlanLimitApiError(result.error)
       ) {
-        throw restoreBackupNotFoundError(options, result.error);
+        throw restoreBackupNotFoundError(
+          options,
+          result.response,
+          result.error,
+        );
       }
       if (result.error || !result.data) {
         throw await toDatabaseApiError(
@@ -850,10 +862,12 @@ export function normalizeRotatedConnection(
   };
 }
 
-function backupsUnsupportedError(
+export function backupsUnsupportedError(
   databaseId: string,
+  response: Response | undefined,
   error: ApiErrorBody | undefined,
 ): CliStructuredError {
+  const { meta } = apiFailure(response?.status ?? 0, apiErrorDetail(error));
   return new CliStructuredError(
     "POSTGRES.BACKUPS_UNSUPPORTED",
     "Backups are not available for this database",
@@ -861,6 +875,7 @@ function backupsUnsupportedError(
       why:
         apiErrorDetail(error).message ??
         `The platform does not manage backups for database "${databaseId}", for example because it is a remote/BYO database.`,
+      ...(meta === undefined ? {} : { meta }),
       nextActions: [
         userChoice(
           "Use your own backup tooling for externally managed databases.",
@@ -870,10 +885,12 @@ function backupsUnsupportedError(
   );
 }
 
-function restoreBackupNotFoundError(
+export function restoreBackupNotFoundError(
   options: { backupId: string; sourceDatabaseId: string },
+  response: Response | undefined,
   error: ApiErrorBody | undefined,
 ): CliStructuredError {
+  const { meta } = apiFailure(response?.status ?? 0, apiErrorDetail(error));
   const listCommand = `${CLI_NAME} postgres backup list ${options.sourceDatabaseId}`;
   return new CliStructuredError(
     "POSTGRES.BACKUP_NOT_FOUND",
@@ -882,6 +899,7 @@ function restoreBackupNotFoundError(
       why:
         apiErrorDetail(error).message ??
         `No backup matched "${options.backupId}" for database "${options.sourceDatabaseId}".`,
+      ...(meta === undefined ? {} : { meta }),
       nextActions: [
         userChoice(`Pass a backup id from ${listCommand}.`),
         runCommand(listCommand),
@@ -890,10 +908,12 @@ function restoreBackupNotFoundError(
   );
 }
 
-function restoreConflictError(
+export function restoreConflictError(
   targetDatabaseId: string,
+  response: Response | undefined,
   error: ApiErrorBody | undefined,
 ): CliStructuredError {
+  const { meta } = apiFailure(response?.status ?? 0, apiErrorDetail(error));
   return new CliStructuredError(
     "POSTGRES.RESTORE_CONFLICT",
     "Database cannot be restored right now",
@@ -901,6 +921,7 @@ function restoreConflictError(
       why:
         apiErrorDetail(error).message ??
         `Database "${targetDatabaseId}" is provisioning or already recovering.`,
+      ...(meta === undefined ? {} : { meta }),
       nextActions: [
         userChoice(
           "Wait for the database to become ready, then retry the restore.",

@@ -2,7 +2,11 @@ import type { NextAction } from "@prisma/cli-engine/protocol";
 import { CliStructuredError } from "@prisma/cli-engine/protocol";
 import { CLI_NAME } from "../../cli-name";
 import { formatCommandArgument } from "../../command-arguments";
-import { DomainApiError, type DomainRecord } from "../../lib/app/app-provider";
+import {
+  DomainApiError,
+  type DomainRecord,
+  ServiceTeardownError,
+} from "../../lib/app/app-provider";
 import {
   domainStateGuidance,
   waitsForPlatform,
@@ -86,12 +90,19 @@ function causeDetail(cause: unknown): {
   meta?: Record<string, unknown>;
   hintActions: NextAction[];
 } {
-  if (cause instanceof ApiAnswerError) {
+  if (ApiAnswerError.is(cause)) {
     const { why, meta, hint } = cause.failure;
     return {
       why: cause.summary === undefined ? why : `${cause.summary}: ${why}`,
       ...(meta === undefined ? {} : { meta }),
       hintActions: hint === undefined ? [] : [adviceAction(hint)],
+    };
+  }
+  if (ServiceTeardownError.is(cause)) {
+    return {
+      why: cause.message,
+      meta: { failures: cause.failures },
+      hintActions: [],
     };
   }
   return {

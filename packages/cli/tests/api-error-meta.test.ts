@@ -10,6 +10,9 @@
  * `.API_ERROR`, `PROJECT.ENV_API_ERROR`, `VARIABLE.AUTH_ERROR`,
  * `VARIABLE.FORBIDDEN`, `GIT.REPO_CONNECTION_FAILED`,
  * `PROJECT.CREATE_FAILED`, `PROJECT.RENAME_FAILED`,
+ * `PROJECT.DELETE_BLOCKED`, `PROJECT.TRANSFER_REJECTED`,
+ * `POSTGRES.BACKUPS_UNSUPPORTED`, `POSTGRES.RESTORE_CONFLICT`,
+ * `POSTGRES.BACKUP_NOT_FOUND`, the `VARIABLE.GROUP*` codes,
  * `PROJECT.ENV_FILE_APPLY_FAILED`, and the `service`
  * commands' `SERVICE.DEPLOY_FAILED` and `SERVICE.DELETE_FAILED`, from
  * the domain API, the compute SDK and the provider's own requests. The
@@ -17,7 +20,7 @@
  * when to retry.
  */
 import type { CliStructuredError } from "@prisma/cli-engine/protocol";
-import { ApiError } from "@prisma/compute-sdk";
+import { ApiError, DestroyAggregateError } from "@prisma/compute-sdk";
 import type { ManagementApiClient } from "@prisma/management-api-sdk";
 import { describe, expect, it } from "vitest";
 import { buildApiError, buildLogsApiError } from "../src/commands/build/errors";
@@ -34,15 +37,27 @@ import { addressApiError } from "../src/lib/address/address";
 import { computeSdkError, DomainApiError } from "../src/lib/app/app-provider";
 import { branchApiError } from "../src/lib/branch/list";
 import { bucketApiError } from "../src/lib/bucket/provider";
-import { databaseApiError } from "../src/lib/database/provider";
+import {
+  backupsUnsupportedError,
+  databaseApiError,
+  restoreBackupNotFoundError,
+  restoreConflictError,
+} from "../src/lib/database/provider";
 import { ApiAnswerError } from "../src/lib/management-api-error";
 import {
   projectApiError,
+  projectDeleteBlockedError,
   projectRenameFailedError,
+  projectTransferRejectedError,
 } from "../src/lib/project/provider";
 import { projectCreateFailedError } from "../src/lib/project/setup";
 import {
   VariableApiError,
+  VariableApiGroupConflict,
+  VariableApiGroupNotFound,
+  VariableApiGroupQuotaExceeded,
+  VariableApiGroupRuleConflict,
+  VariableApiGroupsNotEnabled,
   variableErrorToStructured,
 } from "../src/lib/variable/api";
 
@@ -134,6 +149,60 @@ function projectCreate(answer: Answer): CliStructuredError {
   );
 }
 
+function answerOf(answer: Answer) {
+  return {
+    response: new Response(null, { status: answer.status }),
+    error: body(answer),
+  };
+}
+
+const backupsUnsupported: Build = (answer) => {
+  const { response, error } = answerOf(answer);
+  return backupsUnsupportedError("db_1", response, error);
+};
+const restoreConflict: Build = (answer) => {
+  const { response, error } = answerOf(answer);
+  return restoreConflictError("db_1", response, error);
+};
+const backupNotFound: Build = (answer) => {
+  const { response, error } = answerOf(answer);
+  return restoreBackupNotFoundError(
+    { backupId: "bkp_1", sourceDatabaseId: "db_1" },
+    response,
+    error,
+  );
+};
+
+function variableGroup(
+  make: (answer: {
+    status: number;
+    apiCode: string | undefined;
+  }) => Parameters<typeof variableErrorToStructured>[1],
+): Build {
+  return (answer) =>
+    variableErrorToStructured(
+      "Failed",
+      make({ status: answer.status, apiCode: answer.code }),
+      undefined,
+    );
+}
+
+function projectDeleteBlocked(answer: Answer): CliStructuredError {
+  return projectDeleteBlockedError(
+    "proj_1",
+    new Response(null, { status: answer.status }),
+    body(answer),
+  );
+}
+
+function projectTransferRejected(answer: Answer): CliStructuredError {
+  return projectTransferRejectedError(
+    "proj_1",
+    new Response(null, { status: answer.status }),
+    body(answer),
+  );
+}
+
 function projectRename(answer: Answer): CliStructuredError {
   return projectRenameFailedError(
     "web",
@@ -165,6 +234,14 @@ const deployFailed = (summary: string, cause: unknown) =>
 const deleteFailed = (summary: string, cause: unknown) =>
   deleteFailedError(summary, cause, "web");
 const fromComputeSdk = (answer: Answer) => computeSdkError(sdkApiError(answer));
+const fromOneDestroyFailure = (answer: Answer) =>
+  computeSdkError(
+    new DestroyAggregateError({
+      succeededDeploymentIds: [],
+      failures: [{ deploymentId: "dep_1", error: sdkApiError(answer) }],
+      appDeleted: false,
+    }),
+  );
 const fromProviderRequest = (answer: Answer) =>
   ApiAnswerError.fromResponse(
     "Failed",
@@ -217,6 +294,60 @@ const SITES: readonly (readonly [string, number, Build])[] = [
   ["PROJECT.CREATE_FAILED", 503, projectCreate],
   ["PROJECT.RENAME_FAILED", 400, projectRename],
   ["PROJECT.RENAME_FAILED", 422, projectRename],
+  ["PROJECT.DELETE_BLOCKED", 400, projectDeleteBlocked],
+  ["PROJECT.TRANSFER_REJECTED", 400, projectTransferRejected],
+  ["POSTGRES.BACKUPS_UNSUPPORTED", 422, backupsUnsupported],
+  ["POSTGRES.RESTORE_CONFLICT", 409, restoreConflict],
+  ["POSTGRES.BACKUP_NOT_FOUND", 404, backupNotFound],
+  [
+    "VARIABLE.GROUP_NOT_FOUND",
+    404,
+    variableGroup(
+      (answer) => new VariableApiGroupNotFound({ groupName: "g", ...answer }),
+    ),
+  ],
+  [
+    "VARIABLE.GROUP_ALREADY_EXISTS",
+    409,
+    variableGroup(
+      (answer) =>
+        new VariableApiGroupConflict({ apiMessage: API_MESSAGE, ...answer }),
+    ),
+  ],
+  [
+    "VARIABLE.GROUP_RULE_CONFLICT",
+    409,
+    variableGroup(
+      (answer) =>
+        new VariableApiGroupRuleConflict({
+          apiMessage: API_MESSAGE,
+          ...answer,
+        }),
+    ),
+  ],
+  [
+    "VARIABLE.GROUP_LIMIT",
+    409,
+    variableGroup(
+      (answer) =>
+        new VariableApiGroupQuotaExceeded({
+          apiMessage: API_MESSAGE,
+          ...answer,
+        }),
+    ),
+  ],
+  [
+    "VARIABLE.GROUPS_NOT_ENABLED",
+    403,
+    variableGroup(
+      (answer) =>
+        new VariableApiGroupsNotEnabled({
+          apiMessage: API_MESSAGE,
+          hint: API_HINT,
+          ...answer,
+        }),
+    ),
+  ],
   ["SERVICE.DEPLOY_FAILED", 409, domain],
   ["SERVICE.DEPLOY_FAILED", 503, domain],
   ...([409, 503] as const).flatMap((status) =>
@@ -233,6 +364,16 @@ const SITES: readonly (readonly [string, number, Build])[] = [
       ] as const,
     ]),
   ),
+  [
+    "SERVICE.DELETE_FAILED",
+    409,
+    serviceFailure(deleteFailed, fromOneDestroyFailure),
+  ],
+  [
+    "SERVICE.DELETE_FAILED",
+    503,
+    serviceFailure(deleteFailed, fromOneDestroyFailure),
+  ],
 ];
 
 /** The one 5xx answer whose message the API documents for the caller. */
@@ -353,5 +494,41 @@ describe("a service command shows a 4xx answer as other sites do", () => {
       kind: "user-choice",
       label: API_HINT,
     });
+  });
+});
+
+describe("service delete reports each failed deployment of a teardown", () => {
+  it("keeps each failure's status, and apiCode for a 4xx, under meta.failures", () => {
+    const error = deleteFailed(
+      "Failed to delete service",
+      computeSdkError(
+        new DestroyAggregateError({
+          succeededDeploymentIds: ["dep_0"],
+          failures: [
+            {
+              deploymentId: "dep_1",
+              error: sdkApiError({ status: 409, code: "upstreamFailed" }),
+            },
+            {
+              deploymentId: "dep_2",
+              error: sdkApiError({ status: 503, code: "upstreamFailed" }),
+            },
+          ],
+          appDeleted: false,
+        }),
+      ),
+    );
+
+    expect(error.code).toBe("SERVICE.DELETE_FAILED");
+    expect(error.meta).toEqual({
+      failures: [
+        { deploymentId: "dep_1", status: 409, apiCode: "upstreamFailed" },
+        { deploymentId: "dep_2", status: 503 },
+      ],
+    });
+    expect(error.why).toBe("Failed to destroy 2 deployment(s): dep_1, dep_2");
+    expect(JSON.stringify([error.why, error.nextActions])).not.toContain(
+      API_MESSAGE,
+    );
   });
 });

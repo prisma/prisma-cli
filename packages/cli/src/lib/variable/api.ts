@@ -79,29 +79,46 @@ export interface ReceivedVariable {
  *  command resolved the project first, so the group is the one missing. */
 export class VariableApiGroupNotFound extends TaggedError(
   "VariableApiGroupNotFound",
-)<{ groupName: string }>() {}
+)<{ groupName: string; status: number; apiCode: string | undefined }>() {}
 
 /** HTTP 409 from a group mutation: another group has the same name. An API
  *  that does not say which part clashed answers a rule clash this way too. */
 export class VariableApiGroupConflict extends TaggedError(
   "VariableApiGroupConflict",
-)<{ apiMessage: string | undefined }>() {}
+)<{
+  apiMessage: string | undefined;
+  status: number;
+  apiCode: string | undefined;
+}>() {}
 
 /** HTTP 409 `rule-taken` from a group mutation: another group has the
  *  same rule. */
 export class VariableApiGroupRuleConflict extends TaggedError(
   "VariableApiGroupRuleConflict",
-)<{ apiMessage: string | undefined }>() {}
+)<{
+  apiMessage: string | undefined;
+  status: number;
+  apiCode: string | undefined;
+}>() {}
 
 /** HTTP 409 from a group creation: the project has reached the group quota. */
 export class VariableApiGroupQuotaExceeded extends TaggedError(
   "VariableApiGroupQuotaExceeded",
-)<{ apiMessage: string | undefined }>() {}
+)<{
+  apiMessage: string | undefined;
+  status: number;
+  apiCode: string | undefined;
+}>() {}
 
 /** HTTP 403 permission-denied: variable groups are not enabled for this workspace. */
 export class VariableApiGroupsNotEnabled extends TaggedError(
   "VariableApiGroupsNotEnabled",
-)<{ apiMessage: string | undefined; hint: string | undefined }>() {}
+)<{
+  apiMessage: string | undefined;
+  hint: string | undefined;
+  status: number;
+  apiCode: string | undefined;
+}>() {}
 
 /** Any other HTTP error from the variable API (including 401 and 403). */
 export class VariableApiError extends TaggedError("VariableApiError")<{
@@ -139,9 +156,26 @@ function apiError(
     code === "permission-denied" &&
     message === GROUPS_NOT_ENABLED_MESSAGE
   ) {
-    return new VariableApiGroupsNotEnabled({ apiMessage: message, hint });
+    return new VariableApiGroupsNotEnabled({
+      apiMessage: message,
+      hint,
+      status,
+      apiCode: code,
+    });
   }
   return new VariableApiError({ status, code, message, hint });
+}
+
+function groupNotFound(
+  groupName: string,
+  response: Response,
+  error: unknown,
+): VariableApiGroupNotFound {
+  return new VariableApiGroupNotFound({
+    groupName,
+    status: response.status,
+    apiCode: apiErrorDetail(error as ApiErrorBody).code,
+  });
 }
 
 function groupRouteError(
@@ -150,7 +184,7 @@ function groupRouteError(
   error: unknown,
 ): VariableApiGroupNotFound | VariableApiGroupsNotEnabled | VariableApiError {
   if (response?.status === 404) {
-    return new VariableApiGroupNotFound({ groupName });
+    return groupNotFound(groupName, response, error);
   }
   return apiError(response, error);
 }
@@ -166,13 +200,14 @@ function groupWriteError(
   | VariableApiError {
   if (response?.status === 409) {
     const { code, message } = apiErrorDetail(error as ApiErrorBody);
+    const answer = { apiMessage: message, status: 409, apiCode: code };
     if (code === "quota-exceeded") {
-      return new VariableApiGroupQuotaExceeded({ apiMessage: message });
+      return new VariableApiGroupQuotaExceeded(answer);
     }
     if (code === "rule-taken") {
-      return new VariableApiGroupRuleConflict({ apiMessage: message });
+      return new VariableApiGroupRuleConflict(answer);
     }
-    return new VariableApiGroupConflict({ apiMessage: message });
+    return new VariableApiGroupConflict(answer);
   }
   return apiError(response, error);
 }
@@ -188,6 +223,14 @@ function groupWriteError(
  *  is re-thrown as it was thrown: the engine settles a cancellation, a
  *  structured error from the API client, or a bug only by that value.
  */
+function answerMeta(answer: {
+  readonly status: number;
+  readonly apiCode: string | undefined;
+}): { meta?: Record<string, unknown> } {
+  const { meta } = apiFailure(answer.status, { code: answer.apiCode });
+  return meta === undefined ? {} : { meta };
+}
+
 export function variableErrorToStructured(
   summary: string,
   error: VariableApiErrors,
@@ -197,6 +240,7 @@ export function variableErrorToStructured(
   return matchError(error, {
     VariableApiGroupNotFound: (e) =>
       new CliStructuredError("VARIABLE.GROUP_NOT_FOUND", summary, {
+        ...answerMeta(e),
         why: `The project has no variable group named "${e.groupName}".`,
         nextActions: [
           { kind: "run-command", label: groupList, command: groupList },
@@ -204,6 +248,7 @@ export function variableErrorToStructured(
       }),
     VariableApiGroupConflict: (e) =>
       new CliStructuredError("VARIABLE.GROUP_ALREADY_EXISTS", summary, {
+        ...answerMeta(e),
         why:
           e.apiMessage ??
           "Another variable group in the project has this name or rule.",
@@ -216,6 +261,7 @@ export function variableErrorToStructured(
       }),
     VariableApiGroupRuleConflict: (e) =>
       new CliStructuredError("VARIABLE.GROUP_RULE_CONFLICT", summary, {
+        ...answerMeta(e),
         why:
           e.apiMessage ??
           "Another variable group in the project has this rule.",
@@ -228,6 +274,7 @@ export function variableErrorToStructured(
       }),
     VariableApiGroupQuotaExceeded: (e) =>
       new CliStructuredError("VARIABLE.GROUP_LIMIT", summary, {
+        ...answerMeta(e),
         why:
           e.apiMessage ??
           "The project has reached the maximum number of custom variable groups.",
@@ -240,6 +287,7 @@ export function variableErrorToStructured(
       }),
     VariableApiGroupsNotEnabled: (e) =>
       new CliStructuredError("VARIABLE.GROUPS_NOT_ENABLED", summary, {
+        ...answerMeta(e),
         why:
           e.apiMessage ?? "Variable groups are not enabled for this workspace.",
         nextActions: [
@@ -445,7 +493,7 @@ export function updateVariableGroup(
     if (error || !data) {
       return Result.err(
         response?.status === 404
-          ? new VariableApiGroupNotFound({ groupName })
+          ? groupNotFound(groupName, response, error)
           : groupWriteError(response, error),
       );
     }

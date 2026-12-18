@@ -7,9 +7,11 @@ import {
   AuthenticationError,
   CancelledError,
   ComputeClient,
+  DestroyAggregateError,
   streamLogs,
 } from "@prisma/compute-sdk";
 import type { ManagementApiClient, paths } from "@prisma/management-api-sdk";
+import { TaggedError } from "better-result";
 import type { BranchRole } from "../../types/branch";
 import {
   ApiAnswerError,
@@ -1063,22 +1065,50 @@ function toDomainRecord(url: RawRoutingUrl): DomainRecord {
   };
 }
 
-/** A failed compute SDK call, keeping the answer's status and code. */
+/** A failed compute SDK call, keeping the answer's status and code. A
+ *  teardown that failed for one deployment is that deployment's failure. */
 export function computeSdkError(error: { readonly message: string }): Error {
+  if (DestroyAggregateError.is(error)) {
+    const [only, ...others] = error.failures;
+    return only !== undefined && others.length === 0
+      ? computeSdkError(only.error)
+      : new ServiceTeardownError({
+          message: error.message,
+          failures: error.failures.map(({ deploymentId, error: cause }) => {
+            const answer = computeSdkError(cause);
+            return {
+              deploymentId,
+              ...(ApiAnswerError.is(answer) ? answer.failure.meta : {}),
+            };
+          }),
+        });
+  }
   if (ApiError.is(error) && error.statusCode > 0) {
-    return new ApiAnswerError(undefined, error.statusCode, {
-      code: error.code,
-      message: error.message,
-      hint: error.hint,
+    return new ApiAnswerError({
+      summary: undefined,
+      status: error.statusCode,
+      detail: { code: error.code, message: error.message, hint: error.hint },
     });
   }
   if (AuthenticationError.is(error)) {
-    return new ApiAnswerError(undefined, error.statusCode, {
-      message: error.message,
+    return new ApiAnswerError({
+      summary: undefined,
+      status: error.statusCode,
+      detail: { message: error.message },
     });
   }
   return new Error(error.message);
 }
+
+/**
+ * A teardown that failed for several deployments. Each failure keeps the
+ * meta of its answer under the 4xx/5xx rule: `status`, and `apiCode` for
+ * a 4xx answer that sent one.
+ */
+export class ServiceTeardownError extends TaggedError("ServiceTeardownError")<{
+  message: string;
+  failures: readonly ({ deploymentId: string } & Record<string, unknown>)[];
+}>() {}
 
 function domainApiCallError(
   summary: string,

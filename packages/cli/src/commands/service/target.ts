@@ -323,7 +323,7 @@ function sortServices(services: AppRecord[]): AppRecord[] {
 }
 
 function isMissingProjectError(error: unknown): boolean {
-  return error instanceof ApiAnswerError && error.status === 404;
+  return ApiAnswerError.is(error) && error.status === 404;
 }
 
 export async function listServices(

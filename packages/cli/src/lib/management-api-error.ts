@@ -1,3 +1,5 @@
+import { TaggedError } from "better-result";
+
 export interface ApiErrorDetail {
   code?: string;
   message?: string;
@@ -61,31 +63,38 @@ export function apiFailure(status: number, detail: ApiErrorDetail): ApiFailure {
  * `apiFailure`'s `why`, so a 5xx answer's text never reaches the user
  * through it, and the command reads `status` and `failure.meta` from it.
  */
-export class ApiAnswerError extends Error {
+export class ApiAnswerError extends TaggedError("ApiAnswerError")<{
+  message: string;
   /** Which request failed, such as `Failed to list apps`. */
-  readonly summary: string | undefined;
-  readonly status: number;
-  readonly failure: ApiFailure;
-
-  constructor(
-    summary: string | undefined,
-    status: number,
-    detail: ApiErrorDetail,
-  ) {
-    const failure = apiFailure(status, detail);
+  summary: string | undefined;
+  status: number;
+  failure: ApiFailure;
+}>() {
+  constructor(args: {
+    summary: string | undefined;
+    status: number;
+    detail: ApiErrorDetail;
+  }) {
+    const failure = apiFailure(args.status, args.detail);
     const text = failure.hint ? `${failure.why} ${failure.hint}` : failure.why;
-    super(summary === undefined ? text : `${summary}: ${text}`);
-    this.name = "ApiAnswerError";
-    this.summary = summary;
-    this.status = status;
-    this.failure = failure;
+    super({
+      message: args.summary === undefined ? text : `${args.summary}: ${text}`,
+      summary: args.summary,
+      status: args.status,
+      failure,
+    });
   }
 
+  /** The error for a failed request the caller made itself. */
   static fromResponse(
     summary: string,
     response: Response,
     error: ApiErrorBody | undefined,
   ): ApiAnswerError {
-    return new ApiAnswerError(summary, response.status, apiErrorDetail(error));
+    return new ApiAnswerError({
+      summary,
+      status: response.status,
+      detail: apiErrorDetail(error),
+    });
   }
 }

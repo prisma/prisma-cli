@@ -448,13 +448,20 @@ describe("prisma service logs", () => {
     expect(frame.error.code).toBe("SERVICE.LOGS_FAILED");
     expect(frame.error.meta).toEqual({ status: 500 });
     expect(frame.error.why).not.toContain("boom");
+    expect(frame.error.nextActions[0]?.label).toContain("Retry the command");
   });
 
   it("settles a 4xx answer as SERVICE.LOGS_FAILED carrying its status and API code", async () => {
     const harness = await makeServiceCli({
       routes: readFlowRoutes({
         "GET /v1/deployments/{deploymentId}/logs": () => ({
-          error: { error: { code: "upstreamFailed", message: "Not now." } },
+          error: {
+            error: {
+              code: "upstreamFailed",
+              message: "Not now.",
+              hint: "Wait for the build to finish.",
+            },
+          },
           status: 409,
         }),
       }),
@@ -475,6 +482,13 @@ describe("prisma service logs", () => {
       apiCode: "upstreamFailed",
     });
     expect(frame.error.why).toBe("Not now.");
+    expect(frame.error.nextActions[0]).toEqual({
+      kind: "user-choice",
+      label: "Wait for the build to finish.",
+    });
+    expect(JSON.stringify(frame.error.nextActions)).not.toContain(
+      "Retry the command",
+    );
   });
 
   it("frames log lines as json stream events, carrying their byte range", async () => {

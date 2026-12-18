@@ -80,7 +80,11 @@ export function createManagementProjectProvider(
         signal: options.signal,
       });
       if (result.response?.status === 400) {
-        throw projectDeleteBlockedError(options.projectId, result.error);
+        throw projectDeleteBlockedError(
+          options.projectId,
+          result.response,
+          result.error,
+        );
       }
       if (result.error) {
         throw projectApiError(
@@ -102,7 +106,11 @@ export function createManagementProjectProvider(
         signal: options.signal,
       });
       if (result.response?.status === 400) {
-        throw projectTransferRejectedError(options.projectId, result.error);
+        throw projectTransferRejectedError(
+          options.projectId,
+          result.response,
+          result.error,
+        );
       }
       if (result.error) {
         throw projectApiError(
@@ -144,8 +152,10 @@ export function projectRenameFailedError(
 
 export function projectDeleteBlockedError(
   projectId: string,
+  response: Response | undefined,
   error: ApiErrorBody | undefined,
 ): CliStructuredError {
+  const { meta } = apiFailure(response?.status ?? 0, apiErrorDetail(error));
   const deleteServicesCommand = formatPrismaCliCommand([
     "service",
     "delete",
@@ -159,6 +169,7 @@ export function projectDeleteBlockedError(
       why:
         apiErrorDetail(error).message ??
         `Project "${projectId}" still has active deployments.`,
+      ...(meta === undefined ? {} : { meta }),
       nextActions: [
         userChoice(
           "Delete the project's services first, then retry the deletion.",
@@ -175,8 +186,10 @@ export function projectDeleteBlockedError(
 
 export function projectTransferRejectedError(
   projectId: string,
+  response: Response | undefined,
   error: ApiErrorBody | undefined,
 ): CliStructuredError {
+  const { meta } = apiFailure(response?.status ?? 0, apiErrorDetail(error));
   return new CliStructuredError(
     "PROJECT.TRANSFER_REJECTED",
     "Project transfer was rejected",
@@ -184,6 +197,7 @@ export function projectTransferRejectedError(
       why:
         apiErrorDetail(error).message ??
         `The platform rejected the transfer of project "${projectId}", for example because the recipient token is invalid or expired.`,
+      ...(meta === undefined ? {} : { meta }),
       nextActions: [
         userChoice(
           "Check the recipient workspace session or token and retry the transfer.",

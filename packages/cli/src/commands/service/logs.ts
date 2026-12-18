@@ -1,6 +1,10 @@
 import type { CommandContext } from "@prisma/cli-engine";
 import { defineSessionCommand, flag } from "@prisma/cli-engine";
-import { CliStructuredError, ok } from "@prisma/cli-engine/protocol";
+import {
+  CliStructuredError,
+  type NextAction,
+  ok,
+} from "@prisma/cli-engine/protocol";
 import type { AppProvider, AppRecord } from "../../lib/app/app-provider";
 import {
   type ApiErrorBody,
@@ -91,6 +95,21 @@ interface LogTarget {
   version: ServiceVersionSummary;
 }
 
+/** A 4xx answer's hint is the fix; a 5xx answer may pass on retry. */
+function logsFailedAdvice(
+  status: number,
+  hint: string | undefined,
+): NextAction[] {
+  if (status >= 500) {
+    return [
+      adviceAction(
+        "Retry the command, or rerun with --log-level verbose for more detail.",
+      ),
+    ];
+  }
+  return hint === undefined ? [] : [adviceAction(hint)];
+}
+
 function logsFailedError(
   deploymentId: string,
   status: number,
@@ -104,9 +123,7 @@ function logsFailedError(
       why: failure.why,
       ...(failure.meta === undefined ? {} : { meta: failure.meta }),
       nextActions: [
-        adviceAction(
-          "Retry the command, or rerun with --log-level verbose for more detail.",
-        ),
+        ...logsFailedAdvice(status, failure.hint),
         runCommandAction(
           "Show the version",
           `service version show ${deploymentId}`,
