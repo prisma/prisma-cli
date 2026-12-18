@@ -289,13 +289,20 @@ describe("the repository's record", () => {
     "emulator list",
   ];
 
-  test("records exactly the five Composer commands that a Composer release marking them Preview lowers", async () => {
+  test("covers exactly the five Composer commands a Composer release lowers to Preview", async () => {
     const record = JSON.parse(
       readFileSync(
         path.resolve(import.meta.dirname, "../cli-breaks.json"),
         "utf8",
       ),
+    ) as { breaks: { subject: string }[] };
+    const entries = record.breaks.filter((entry) =>
+      COMPOSER_PREVIEW.includes(entry.subject),
     );
+    expect(
+      entries,
+      "once a release replaces these entries, delete this test with them",
+    ).toHaveLength(COMPOSER_PREVIEW.length);
     const withLevels = (maturity: "ga" | "preview"): CommandList => ({
       ...realList,
       commands: realList.commands.map((command) =>
@@ -307,11 +314,10 @@ describe("the repository's record", () => {
     const fake = io({
       old: source(withLevels("ga")),
       current: () => source(withLevels("preview")),
-      readRecord: () => ({ ...record, lastRelease: "8.0.0-rc.50" }),
+      readRecord: () => ({ lastRelease: "8.0.0-rc.50", breaks: entries }),
     });
     expect(await runCompatCheck(fake)).toBe(0);
     expect(fake.stdout.join("")).not.toContain("removable from");
-    expect(record.lastRelease).toBe("8.0.0-rc.45");
   });
 });
 
