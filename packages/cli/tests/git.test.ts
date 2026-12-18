@@ -316,7 +316,7 @@ describe("prisma git connect", () => {
     expect(result.envelope).toMatchObject({
       ok: false,
       error: {
-        code: "GIT.USAGE_ERROR",
+        code: "GIT.REPO_URL_REQUIRED",
         summary: "Repository connection requires a GitHub repository URL",
         why: "No git-url was provided and the local repo does not have an origin remote.",
         nextActions: [

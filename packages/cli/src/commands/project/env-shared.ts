@@ -66,6 +66,7 @@ export function requireEnvScope(
   );
   if (!scope) {
     throw envUsageError(
+      "PROJECT.ENV_SCOPE_REQUIRED",
       `prisma project env ${command} requires --role or --branch`,
       "Writing without an explicit scope is rejected.",
       "Pass --role production, --role preview, or --branch <git-name>.",

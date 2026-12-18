@@ -31,6 +31,7 @@ export async function readEnvFileAssignments(
     contents = await readFile(resolvedPath, "utf8");
   } catch (error) {
     throw envUsageError(
+      "PROJECT.ENV_FILE_UNREADABLE",
       `Failed to read env file "${filePath}"`,
       error instanceof Error ? error.message : "The file could not be read.",
       "Pass a readable dotenv file path.",
@@ -49,6 +50,7 @@ export function parseEnvFileContents(
   const parsedKeys = extractParsedKeys(contents);
   if (parsedKeys.length === 0) {
     throw envUsageError(
+      "PROJECT.ENV_FILE_EMPTY",
       `No environment variables found in "${filePath}"`,
       "The file does not contain any KEY=VALUE assignments.",
       "Pass a dotenv file with at least one non-empty variable.",
@@ -61,6 +63,7 @@ export function parseEnvFileContents(
     const firstLine = seen.get(entry.key);
     if (firstLine !== undefined) {
       throw envUsageError(
+        "PROJECT.ENV_FILE_DUPLICATE_KEY",
         `Duplicate environment variable "${entry.key}" in "${filePath}"`,
         `Lines ${firstLine} and ${entry.line} both define ${entry.key}.`,
         "Keep one assignment for each key before importing the file.",
@@ -75,6 +78,7 @@ export function parseEnvFileContents(
     if (typeof value !== "string" || value.length === 0) {
       const line = seen.get(key);
       throw envUsageError(
+        "PROJECT.ENV_VALUE_EMPTY",
         `Environment variable "${key}" in "${filePath}" has an empty value`,
         line === undefined
           ? `${key} has an empty value.`
@@ -141,6 +145,7 @@ function validateEnvFileKey(
         ? error.message
         : "Invalid environment variable key.";
     throw envUsageError(
+      "PROJECT.ENV_KEY_INVALID",
       `Invalid environment variable "${key}" in "${filePath}"`,
       `Line ${line}: ${reason}`,
       "Use a valid env-var key and retry the import.",

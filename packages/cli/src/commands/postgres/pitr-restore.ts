@@ -138,8 +138,10 @@ function restoreRefusal(
     TargetTimeInvalidError: (error) => {
       const show = `${CLI_NAME} postgres pitr show ${databaseRef}`;
       return new CliStructuredError(
-        "POSTGRES.USAGE_ERROR",
-        "Restore time required",
+        error.value
+          ? "POSTGRES.RESTORE_TIME_INVALID"
+          : "POSTGRES.RESTORE_TIME_REQUIRED",
+        error.value ? "Invalid restore time" : "Restore time required",
         {
           why: `A restore needs --to: a valid ISO 8601 date and time with a time zone, such as 2026-11-30T12:00:00Z${error.value ? `. "${error.value}" is not one` : ""}.`,
           nextActions: [
@@ -210,7 +212,7 @@ export const postgresPitrRestoreCommand = defineCommand({
     if (!name) {
       const command = `${CLI_NAME} postgres pitr restore ${databaseRef} --to ${targetTime} --name <name>`;
       throw new CliStructuredError(
-        "POSTGRES.USAGE_ERROR",
+        "POSTGRES.NAME_REQUIRED",
         "Name for the new database required",
         {
           why: "A restore creates a new database, which needs --name.",

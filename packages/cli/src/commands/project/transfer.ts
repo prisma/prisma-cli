@@ -231,7 +231,7 @@ export const projectTransferCommand = defineCommand({
         "<project-id>",
       ]);
       throw new CliStructuredError(
-        "PROJECT.USAGE_ERROR",
+        "PROJECT.CONFLICTING_FLAGS",
         "Choose one transfer recipient source",
         {
           why: "--to-workspace and --recipient-token are mutually exclusive.",

@@ -241,7 +241,7 @@ function rejectScopeFlags(subject: string, flags: ScopeFlags): void {
     return;
   }
   throw new CliStructuredError(
-    "ADDRESS.USAGE_ERROR",
+    "ADDRESS.CONFLICTING_FLAGS",
     `${given.join(" and ")} cannot be combined with an address`,
     {
       why: `"${subject}" already names its Project and Branch, so ${given.join(" and ")} would name them a second time.`,
@@ -430,7 +430,7 @@ function malformedAddressError(
   why: string,
 ): CliStructuredError {
   return new CliStructuredError(
-    "ADDRESS.USAGE_ERROR",
+    "ADDRESS.INVALID",
     `"${subject}" is not a valid address`,
     {
       why: `${why} Name a deployed resource with @, then an optional environment and ':', then its address, such as @shop.api for production or @pr-42:shop.api.`,
@@ -448,7 +448,7 @@ function malformedAddressError(
 function projectEnvironmentError(subject: AddressSubject): CliStructuredError {
   const projectAddress = `@${subject.appName}`;
   return new CliStructuredError(
-    "ADDRESS.USAGE_ERROR",
+    "ADDRESS.ENVIRONMENT_NOT_ALLOWED",
     `A Project's address takes no environment: "${subject.text}"`,
     {
       why: `A Project spans every environment of app "${subject.appName}", so naming one environment would still act on all of them. Write ${projectAddress}.`,

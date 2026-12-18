@@ -16,7 +16,11 @@ import { projectVariableGroupListCommand } from "../src/commands/project/variabl
 import { projectVariableGroupUpdateCommand } from "../src/commands/project/variable/group-update";
 import { projectVariableListCommand } from "../src/commands/project/variable/list";
 import { projectVariableUpdateCommand } from "../src/commands/project/variable/update";
-import { parseDotenvContents } from "../src/lib/variable/assignment";
+import {
+  parseAssignment,
+  parseDotenvContents,
+  readDotenvFile,
+} from "../src/lib/variable/assignment";
 import { printedResult } from "./helpers/printed-result";
 
 const ACME_SESSION = {
@@ -860,7 +864,7 @@ describe("project variable delete", () => {
     expect(result.exitCode).toBe(2);
     expect(result.envelope).toMatchObject({
       ok: false,
-      error: { code: "VARIABLE.USAGE_ERROR" },
+      error: { code: "VARIABLE.KEY_INVALID" },
     });
     expect(calls).toEqual([]);
   });
@@ -1718,7 +1722,7 @@ describe("project variable writes check the group first", () => {
     expect(result.stdout).toBe("A\nB\n");
   });
 
-  it("rejects a key that starts with a digit with VARIABLE.USAGE_ERROR", async () => {
+  it("rejects a key that starts with a digit with VARIABLE.KEY_INVALID", async () => {
     const calls: Call[] = [];
     const result = await makeCli(variableClient({ calls })).run(
       [
@@ -1736,7 +1740,7 @@ describe("project variable writes check the group first", () => {
     expect(result.envelope).toMatchObject({
       ok: false,
       error: {
-        code: "VARIABLE.USAGE_ERROR",
+        code: "VARIABLE.KEY_INVALID",
         why: expect.stringContaining("starts with a digit"),
       },
     });
@@ -1950,7 +1954,7 @@ describe("project variable list filters", () => {
     });
   });
 
-  it("fails with VARIABLE.USAGE_ERROR when multiple services share the same name", async () => {
+  it("fails with VARIABLE.SERVICE_AMBIGUOUS when multiple services share the same name", async () => {
     const result = await makeCli(
       variableClient({
         routes: {
@@ -1978,8 +1982,26 @@ describe("project variable list filters", () => {
 
     expect(result.envelope).toMatchObject({
       ok: false,
-      error: { code: "VARIABLE.USAGE_ERROR" },
+      error: { code: "VARIABLE.SERVICE_AMBIGUOUS" },
     });
+  });
+
+  it("fails with VARIABLE.BRANCH_REQUIRED when --service is given without --branch", async () => {
+    const calls: Call[] = [];
+    const result = await makeCli(variableClient({ calls })).run(
+      ["project", "variable", "list", "--service", "api", "--json"],
+      { cwd: await pinnedCwd() },
+    );
+
+    expect(result.exitCode).toBe(2);
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      error: {
+        code: "VARIABLE.BRANCH_REQUIRED",
+        summary: "--service requires --branch",
+      },
+    });
+    expect(calls).toEqual([]);
   });
 
   it("lists what the branch receives when --service is not given", async () => {
@@ -2526,7 +2548,7 @@ describe("dotenv files", () => {
     expect(result.envelope).toMatchObject({
       ok: false,
       error: {
-        code: "VARIABLE.USAGE_ERROR",
+        code: "VARIABLE.FILE_DUPLICATE_KEY",
         summary: '"A" is set twice in ".env"',
         why: "Lines 1 and 2 both set A.",
       },
@@ -2551,6 +2573,59 @@ describe("dotenv files", () => {
         ]),
       ),
     ).toEqual(parseDotenv(contents));
+  });
+});
+
+describe("the error code for each kind of bad variable input", () => {
+  const target = { group: "production", project: undefined };
+  const tooLong = "x".repeat(8193);
+
+  function codeOf(run: () => unknown): string | undefined {
+    try {
+      run();
+    } catch (error) {
+      return (error as CliStructuredError).code;
+    }
+    return undefined;
+  }
+
+  it.each([
+    ["no assignment", undefined, {}, "VARIABLE.ASSIGNMENT_REQUIRED"],
+    ["an empty assignment", "", {}, "VARIABLE.ASSIGNMENT_REQUIRED"],
+    ["an invalid key", "bad-key=1", {}, "VARIABLE.KEY_INVALID"],
+    ["an invalid key alone", "bad-key", {}, "VARIABLE.KEY_INVALID"],
+    ["a key not set in the shell", "MY_KEY", {}, "VARIABLE.VALUE_MISSING"],
+    ["an empty value", "MY_KEY=", {}, "VARIABLE.VALUE_EMPTY"],
+    [
+      "a value over the limit",
+      `MY_KEY=${tooLong}`,
+      {},
+      "VARIABLE.VALUE_TOO_LONG",
+    ],
+    [
+      "a shell value over the limit",
+      "MY_KEY",
+      { MY_KEY: tooLong },
+      "VARIABLE.VALUE_TOO_LONG",
+    ],
+  ])("reports %s on the command line with its own code", (_name, raw, env, code) => {
+    expect(codeOf(() => parseAssignment(raw, "add", env, target))).toBe(code);
+  });
+
+  it.each([
+    ["no assignments", "# nothing\n", "VARIABLE.FILE_EMPTY"],
+    ["an invalid key", "bad-key=1\n", "VARIABLE.KEY_INVALID"],
+    ["a key set twice", "A=1\nA=2\n", "VARIABLE.FILE_DUPLICATE_KEY"],
+    ["an empty value", "A=\n", "VARIABLE.VALUE_EMPTY"],
+    ["a value over the limit", `A=${tooLong}\n`, "VARIABLE.VALUE_TOO_LONG"],
+  ])("reports a file with %s with its own code", (_name, contents, code) => {
+    expect(codeOf(() => parseDotenvContents(contents, ".env"))).toBe(code);
+  });
+
+  it("reports a file that cannot be read as VARIABLE.FILE_UNREADABLE", async () => {
+    await expect(
+      readDotenvFile(os.tmpdir(), "no-such-file.env", "add", target),
+    ).rejects.toMatchObject({ code: "VARIABLE.FILE_UNREADABLE" });
   });
 });
 
@@ -2837,29 +2912,34 @@ describe("suggested commands", () => {
     {
       name: "update KEY with KEY unset in the shell",
       args: ["update", "MY_KEY"],
+      code: "VARIABLE.VALUE_MISSING",
       expected:
         "prisma project variable update MY_KEY=<value> --group staging --project Billing",
     },
     {
       name: "add with an invalid key",
       args: ["add", "bad-key=1"],
+      code: "VARIABLE.KEY_INVALID",
       expected:
         "prisma project variable add STRIPE_KEY=<value> --group staging --project Billing",
     },
     {
       name: "add with no assignment",
       args: ["add"],
+      code: "VARIABLE.ASSIGNMENT_REQUIRED",
       expected:
         "prisma project variable add KEY=<value> --group staging --project Billing",
     },
     {
       name: "add --file with a file that cannot be read",
       args: ["add", "--file", "missing.env"],
+      code: "VARIABLE.FILE_UNREADABLE",
       expected:
         "prisma project variable add --file <path> --group staging --project Billing",
     },
   ])("$name: names the user's group and project, and runs nothing", async ({
     args,
+    code,
     expected,
   }) => {
     const calls: Call[] = [];
@@ -2881,7 +2961,7 @@ describe("suggested commands", () => {
 
     expect(result.envelope).toMatchObject({
       ok: false,
-      error: { code: "VARIABLE.USAGE_ERROR" },
+      error: { code },
     });
     const actions = result.envelope?.nextActions ?? [];
     expect(actions.map((action) => action.kind)).toEqual(["user-choice"]);
@@ -2909,7 +2989,7 @@ describe("suggested commands", () => {
     expect(result.envelope).toMatchObject({
       ok: false,
       error: {
-        code: "VARIABLE.USAGE_ERROR",
+        code: "VARIABLE.KEY_INVALID",
         nextActions: [
           { kind: "user-choice" },
           {
@@ -3196,6 +3276,7 @@ describe("the service lookup of list --service", () => {
       error: {
         code: "VARIABLE.AUTH_ERROR",
         summary: 'Failed to list services on branch "main"',
+        meta: { status: 401, apiCode: "unauthorized" },
       },
     });
   });

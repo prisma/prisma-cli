@@ -160,10 +160,10 @@ describe("parseAddress", () => {
     ["@shop..api", "an empty part between dots"],
     ["@.api", "an empty app name"],
     ["@shop.", "a trailing dot"],
-  ])("refuses %s (%s) as a usage error", (subject) => {
+  ])("refuses %s (%s) as an invalid address", (subject) => {
     expect(() => parseAddress(subject)).toThrow(
       expect.objectContaining({
-        code: "ADDRESS.USAGE_ERROR",
+        code: "ADDRESS.INVALID",
         meta: { address: subject },
       }),
     );
@@ -614,12 +614,12 @@ describe("resolveProjectAddress", () => {
     await expect(
       resolveProjectAddress(api, "@pr-42:shop", signal),
     ).rejects.toMatchObject({
-      code: "ADDRESS.USAGE_ERROR",
+      code: "ADDRESS.ENVIRONMENT_NOT_ALLOWED",
       meta: { address: "@pr-42:shop" },
     });
     await expect(
       resolveProjectAddress(api, "@production:shop", signal),
-    ).rejects.toMatchObject({ code: "ADDRESS.USAGE_ERROR" });
+    ).rejects.toMatchObject({ code: "ADDRESS.ENVIRONMENT_NOT_ALLOWED" });
     expect(calls).toEqual([]);
   });
 
@@ -688,7 +688,7 @@ describe("resolveBranchScopedSubject", () => {
     await expect(
       resolveBranchScopedSubject(api, "service", "@shop.api", signal, scope),
     ).rejects.toMatchObject({
-      code: "ADDRESS.USAGE_ERROR",
+      code: "ADDRESS.CONFLICTING_FLAGS",
       meta: { address: "@shop.api", flags },
     });
     expect(calls).toEqual([]);

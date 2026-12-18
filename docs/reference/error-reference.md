@@ -45,13 +45,21 @@ An address matched more than one row: more than one Project in the workspace car
 
 A Management API request made to look up an address (listing Projects, services, databases or buckets by logical id) failed. The `why` carries the API's message or HTTP status, and the fix is the API's hint when it sent one. A failed branch listing raises `BRANCH.API_ERROR` instead. Meta: `status`, `apiCode` (the API's own error code, when the response supplied one).
 
+### ADDRESS.CONFLICTING_FLAGS
+
+An address was combined with `--project` or `--branch`. The address already names its Project and Branch, so the flags would name them a second time. Drop the flags, or pass an id or name instead of the address. Meta: `address`, `flags` (the flags that were given).
+
+### ADDRESS.ENVIRONMENT_NOT_ALLOWED
+
+A project command was given an address with an environment, such as `@pr-42:shop`. A Project spans every environment of its app, so its address is the app name alone, such as `@shop`. Meta: `address`.
+
+### ADDRESS.INVALID
+
+A subject starting with `@` is not a valid address: an empty environment before `:`, an empty address, an empty part between dots, or whitespace. The nextActions point at `prisma deploy list`, which lists the addresses that were deployed. Meta: `address`.
+
 ### ADDRESS.NOT_FOUND
 
 An address named nothing: no Project in the workspace has the app name as its logical id, the Project has no branch for the environment (no default branch for production, or no branch with that git name), or nothing on that branch has the address. The nextActions point at `prisma project list`, `prisma branch list`, or `prisma deploy list`. Meta: `address`, plus `app`, `environment`, `projectId`, `branchId` or `expected` as they apply.
-
-### ADDRESS.USAGE_ERROR
-
-A subject starting with `@` is not a valid address (an empty environment before `:`, an empty address, an empty part between dots, or whitespace), an address was combined with `--project` or `--branch`, which the address already names, or a project command was given an address with an environment, which a Project's address never has. Meta: `address`, plus `flags` for the flag conflict.
 
 ### ADDRESS.WRONG_KIND
 
@@ -87,13 +95,17 @@ The `PRISMA_SERVICE_TOKEN` environment variable is set but blank; a blank token 
 
 The management API rejected (401) the service token supplied through `PRISMA_SERVICE_TOKEN`; such a token carries no refresh token and can never be renewed, and nothing stored is cleared. Built only through the shared `credentialRejectedError` dispatcher in the engine's API request path — the one place wording differs by credential origin (a stored session with the same failure gets `CLI.CREDENTIALS_REQUIRED` instead). `prisma auth whoami` fails with this code too rather than reporting the rejected token as signed in. The resource and service commands ask the API about a token whose claims name no workspace, so a token the API rejects gets this code there too. The suggested action is to replace the variable with a valid service token or unset it to fall back to stored sessions. Meta: none.
 
+### AUTH.SERVICE_TOKEN_WORKSPACE_MISSING
+
+`PRISMA_SERVICE_TOKEN` holds a token whose claims name no workspace. The resource and service commands first ask the API about the token: a token the API rejects fails with `AUTH.SERVICE_TOKEN_REJECTED`, and a token it accepts gets this code. The fix is to set `PRISMA_SERVICE_TOKEN` to a service token for the workspace, or unset it. Signing in cannot help while the variable is set, because it overrides stored sessions. Meta: none.
+
 ### AUTH.SESSIONS_UNSUPPORTED
 
 A session mutation (`createSession`, `selectSession`, `endSession`, `endAllSessions`) was attempted on a host that uses the environment-only credential manager, whose sole credential source is `PRISMA_SERVICE_TOKEN` (plus `PRISMA_WORKSPACE_ID`) — such hosts, like composer's rebuilt CLI, hold no stored sessions, so there is nothing to create, select, or end. The suggested action is to set or change the environment variable instead. Meta: none.
 
-### AUTH.USAGE_ERROR
+### AUTH.SESSION_WORKSPACE_MISSING
 
-A command that needs an active workspace found an authenticated credential that names no workspace. For a stored session, the resource commands' `resolveActiveWorkspace` raises it, and the suggested fix is to run `prisma auth login` and choose a workspace. For a token in `PRISMA_SERVICE_TOKEN` whose claims name no workspace, the resource and service commands first ask the API about the token, and a token the API rejects fails with `AUTH.SERVICE_TOKEN_REJECTED`. A token the API accepts gets this code, and the suggested fix is to set `PRISMA_SERVICE_TOKEN` to a service token for the workspace, or unset it. Signing in cannot help while the variable is set, because it overrides stored sessions. Meta: none.
+A command that needs an active workspace found a stored session that names no workspace. The fix is to run `prisma auth login` and choose a workspace. Meta: none.
 
 ### AUTH.WORKSPACE_AMBIGUOUS
 
@@ -115,13 +127,17 @@ A Management API call made by `prisma branch list` failed. The `why` carries the
 
 A bucket Management API request (listing, creating, or deleting buckets or bucket keys) failed — raised by the provider (`lib/bucket/provider.ts`). The `why` carries the API's message or HTTP status, and the fix is the API's hint when it sent one. An HTTP 401 or 403 raises this code too, with a `why` saying the API rejected the request as unauthorized and a `prisma auth login` next action. Meta: `status`, `apiCode` (the API's own error code, when the response supplied one).
 
+### BUCKET.ID_REQUIRED
+
+`bucket delete`, `bucket key create`, `bucket key list` or `bucket key delete` was given an empty bucket id. The nextActions point at `prisma bucket list` to find it. Meta: none.
+
+### BUCKET.KEY_ID_REQUIRED
+
+`bucket key delete` was given an empty key id. The nextActions point at `prisma bucket key list` for the bucket to find it. Meta: none.
+
 ### BUCKET.KEY_SECRET_MISSING
 
 `prisma bucket key create` created the key, but the Management API response omitted part of the one-time credential payload (secret access key, access key id, endpoint, or bucket name), so the CLI cannot show credentials it will never see again. The fix is to create another key and store the returned credentials immediately. Meta: none.
-
-### BUCKET.USAGE_ERROR
-
-A bucket subcommand was called without its required id argument: `bucket delete` and `bucket key create`/`bucket key list` need a bucket id, and `bucket key delete` needs both a bucket id and a key id. The nextActions point at `bucket list` (or `bucket key list`) to find the ids. Meta: none.
 
 ## BUILD
 
@@ -133,10 +149,9 @@ A Management API request made by `prisma build list` or `prisma build logs` fail
 
 `prisma build logs` was run without a build id, and the project has no builds yet. A build is reported when a push is built, by Prisma Builds or by the deploy workflow, or when `prisma deploy` runs. Meta: none.
 
-### BUILD.USAGE_ERROR
+### BUILD.TAIL_INVALID
 
 `prisma build logs` was given a `--tail` that is not a whole number from 1 to 1000. Leave `--tail` out to print every line. Meta: none.
-
 ## CLI
 
 ### CLI.ABORTED
@@ -485,10 +500,9 @@ A management API call in the `prisma git connect`/`disconnect` flow failed — c
 
 The URL given to `prisma git connect` (or read from the local `origin` remote) did not parse as a GitHub repository URL; repository connection supports GitHub only. The fix is to pass a GitHub repository URL. Meta: none.
 
-### GIT.USAGE_ERROR
+### GIT.REPO_URL_REQUIRED
 
 `prisma git connect` was run with no repository URL argument and the local repository has no `origin` remote to fall back on. The fix is to pass a GitHub repository URL or add a GitHub `origin` remote and rerun. Meta: none.
-
 ## INIT
 
 ### INIT.CONFIG_KEPT
@@ -535,7 +549,15 @@ A database name passed to a `prisma postgres` subcommand matched more than one d
 
 ### POSTGRES.API_ERROR
 
-A database Management API request failed without a more specific code — the generic fallback for every `prisma postgres` operation, raised by the provider (`lib/database/provider.ts`), and also when a database response omits its project id. The `why` carries the API's message or HTTP status, and the fix is the API's hint when it sent one. An HTTP 401 or 403 raises this code too, with a `why` saying the API rejected the request as unauthorized and a `prisma auth login` next action. Meta: `status`, `apiCode` (the API's own error code, when the response supplied one).
+A database Management API request failed without a more specific code — the generic fallback for every `prisma postgres` operation, raised by the provider (`lib/database/provider.ts`). A successful response that omits the database's project id raises `POSTGRES.RESPONSE_INVALID` instead. The `why` carries the API's message or HTTP status, and the fix is the API's hint when it sent one. An HTTP 401 or 403 raises this code too, with a `why` saying the API rejected the request as unauthorized and a `prisma auth login` next action. Meta: `status`, `apiCode` (the API's own error code, when the response supplied one).
+
+### POSTGRES.BACKUP_ID_REQUIRED
+
+`postgres backup restore` was run without `--backup`. The nextActions point at `prisma postgres backup list` to find a backup id. Meta: none.
+
+### POSTGRES.BACKUP_LIMIT_INVALID
+
+`postgres backup list` was given a `--limit` that is not a whole number from 1 to 100. Meta: none.
 
 ### POSTGRES.BACKUP_NOT_FOUND
 
@@ -545,6 +567,10 @@ A database Management API request failed without a more specific code — the ge
 
 Listing backups returned a 422 because the platform does not manage backups for this database — for example a remote/BYO database (raised by `prisma postgres backup list`). The fix is to use your own backup tooling for externally managed databases. Meta: none.
 
+### POSTGRES.CONNECTION_ID_REQUIRED
+
+`postgres connection delete` or `postgres connection rotate` was given an empty connection id. Meta: none.
+
 ### POSTGRES.CONNECTION_MISSING
 
 `prisma postgres create` created the database, but the API response did not include the first one-time connection payload. The fix is to create a connection explicitly with `prisma postgres connection create <database>`. Meta: none.
@@ -552,6 +578,14 @@ Listing backups returned a 422 because the platform does not manage backups for 
 ### POSTGRES.CONNECTION_STRING_MISSING
 
 A connection create or rotate succeeded, but the API response did not include the one-time connection string the CLI would show exactly once (raised by `prisma postgres create`, `postgres connection create`, and `postgres connection rotate`). The fix is to rerun the operation, or create a replacement connection and store the returned URL immediately. Meta: none.
+
+### POSTGRES.DATABASE_REQUIRED
+
+A `prisma postgres` command that acts on one database was given an empty database id or name. The nextActions point at `prisma postgres list`. Meta: none.
+
+### POSTGRES.NAME_REQUIRED
+
+`postgres create` was given an empty name, or `postgres pitr restore` was run without `--name` for the new database. The nextActions show the corrected command. Meta: none.
 
 ### POSTGRES.NOT_FOUND
 
@@ -561,6 +595,10 @@ The database a `prisma postgres` subcommand targets could not be resolved: eithe
 
 A database operation was blocked because the workspace has used up the operations included in its plan — the API's structured plan-limit discriminator, detected on any `prisma postgres` Management API call; this is a workspace plan restriction, not a Prisma outage. The one nextAction is to upgrade the workspace plan, with the upgrade URL and current plan name when the workspace subscription could be read. Meta: `workspaceId`, `blockedFeature`, `planName`, `usageBlocked`, `upgradeUrl` (each `null` when unavailable).
 
+### POSTGRES.RESPONSE_INVALID
+
+The Management API answered a database request successfully, but the database it returned has no project id, so the CLI cannot place it. No API request failed, so there is no status or API code. The fix is to rerun with `--log-level verbose` to see the response. Meta: none.
+
 ### POSTGRES.RESTORE_BRANCH_UNKNOWN
 
 `prisma postgres pitr restore` refused before creating anything because the source database's Branch is unknown: the API gave neither a Branch id nor a Branch name for it, and no `--branch` named one. The restore puts the new database on the source's Branch; without one, the API would put it on the project's default Branch, which serves production. The nextAction is to restore it from the database's "Point in time" page in the Console. Meta: none.
@@ -569,10 +607,18 @@ A database operation was blocked because the workspace has used up the operation
 
 `prisma postgres backup restore` got a 409 because the target database is provisioning or already recovering. The fix is to wait for the database to become ready — check with `prisma postgres show <database>` — then retry. Meta: none.
 
-### POSTGRES.USAGE_ERROR
+### POSTGRES.RESTORE_TIME_INVALID
 
-A `prisma postgres` subcommand was called with missing or invalid arguments: `create` without a name, `connection delete`/`connection rotate` without a connection id, `backup restore` without `--backup`, `pitr restore` without `--name` or without a `--to` that is a valid ISO 8601 date and time with a time zone (a day that does not exist, such as 2026-11-31, is refused), or `usage` with `--from` later than `--to`. The nextActions show the corrected command form. Meta: none.
+`postgres pitr restore` was given a `--to` that is not a valid ISO 8601 date and time with a time zone, such as `2026-11-30T12:00:00Z`. A time with no time zone, or a day that does not exist, such as 2026-11-31, is refused. The nextActions point at `prisma postgres pitr show`, which lists the times you can choose. Meta: none.
+### POSTGRES.RESTORE_TIME_REQUIRED
 
+`postgres pitr restore` was run without `--to`. The nextActions point at `prisma postgres pitr show`, which lists the times you can choose. Meta: none.
+### POSTGRES.USAGE_DATE_INVALID
+
+`postgres usage` was given a `--from` or `--to` that is not an ISO date such as `2026-06-01` or an ISO datetime such as `2026-06-01T12:00:00Z`. A day that does not exist, such as 2026-02-30, is refused. Meta: `flag` (`--from` or `--to`).
+### POSTGRES.USAGE_PERIOD_REVERSED
+
+`postgres usage` was given a `--from` later than its `--to`. Meta: none.
 ## PROJECT
 
 ### PROJECT.AMBIGUOUS
@@ -582,6 +628,10 @@ Project resolution matched more than one project: an explicit project reference 
 ### PROJECT.API_ERROR
 
 A Management API project operation (list, rename, delete, or transfer) failed. Listing projects deliberately throws this rather than returning an empty list, so a rejected request is distinguishable from a workspace that genuinely has no projects. The `why` carries the API's message or HTTP status, and the API's own error code, when it sent one, is in `meta.apiCode`. Meta: `status`, `apiCode` (each present only when the response supplied it).
+
+### PROJECT.CONFLICTING_FLAGS
+
+`project transfer` was given both `--to-workspace` and `--recipient-token`. Each names the recipient, so pass one. Meta: none.
 
 ### PROJECT.CREATE_FAILED
 
@@ -596,6 +646,14 @@ The `PROJECT.ENV_*` codes below come from the `prisma project env` commands. `pr
 ### PROJECT.ENV_API_ERROR
 
 A Management API call made by the `prisma project env` commands (reading, writing, or deleting variables, or resolving and creating branches for a scope) failed. The summary names the call that failed, for example "Failed to add STRIPE_KEY". An HTTP 401 or 403 raises this code too, with a `why` saying the API rejected the request as unauthorized and a `prisma auth login` next action. Meta: `status`, `apiCode` (the API's own error code, when the response supplied one).
+
+### PROJECT.ENV_ASSIGNMENT_INVALID
+
+`project env add` or `update` was given an assignment with no `=` that is not a valid key on its own. Pass it as `KEY=VALUE`. Meta: none.
+
+### PROJECT.ENV_ASSIGNMENT_REQUIRED
+
+`project env add` or `update` was given neither a `KEY=VALUE` argument nor `--file`. Meta: none.
 
 ### PROJECT.ENV_BRANCH_CREATE_REQUIRES_DEFAULT_BRANCH
 
@@ -613,9 +671,33 @@ A `prisma project env` update, list, or delete named a branch scope (`--branch <
 
 A `prisma project env` command's `--branch` flag resolved to the project's production branch; production variables are project-level only, and branch overrides apply to preview branches. The fix is to use `--role production` instead. Meta: none.
 
+### PROJECT.ENV_CONFLICTING_FLAGS
+
+A `project env` command was given two inputs that cannot be combined: `--role` and `--branch`, or a `KEY=VALUE` argument and `--file`. Each pair gives two answers to one question, so pass one. Meta: none.
+
 ### PROJECT.ENV_FILE_APPLY_FAILED
 
 `prisma project env add --file` or `update --file` failed while writing one of the file's keys, after zero or more earlier keys were already written. The `why` names the keys written before the failure and the underlying cause, and the next actions include a retry command scoped to a file of the remaining keys. Meta: `file`, `failedKey`, `writtenKeys`.
+
+### PROJECT.ENV_FILE_DUPLICATE_KEY
+
+The dotenv file given to `project env add` or `update` with `--file` sets one key on two lines. The `why` names both lines. Keep one assignment for each key. Meta: none.
+
+### PROJECT.ENV_FILE_EMPTY
+
+The dotenv file given to `project env add` or `update` with `--file` has no `KEY=VALUE` assignments. Meta: none.
+
+### PROJECT.ENV_FILE_PATH_REQUIRED
+
+`project env add` or `update` was given `--file` with an empty path. Meta: none.
+
+### PROJECT.ENV_FILE_UNREADABLE
+
+The dotenv file given to `project env add` or `update` with `--file` could not be read. The `why` carries the reason the system gave. Meta: none.
+
+### PROJECT.ENV_KEY_INVALID
+
+A `project env` key, given as an argument or in a dotenv file, is empty, longer than 256 characters, or does not match `[A-Z_][A-Z0-9_]*`. For a file, the `why` names the line. Meta: none.
 
 ### PROJECT.ENV_OVERRIDE_SOON_DEPRECATED
 
@@ -625,9 +707,25 @@ Not an error: a warn diagnostic on a successful `prisma project env add`, `updat
 
 Not an error: a warn diagnostic emitted on a successful `prisma project env add` to a branch scope (single key or `--file`) for each key that has no preview-level default, meaning the variable will exist only on that branch. A branch that receives a custom variable group does not receive the preview variables, so it gets no such warning. Meta: none.
 
+### PROJECT.ENV_ROLE_INVALID
+
+A `project env` command was given a `--role` other than `production` or `preview`. Meta: none.
+
+### PROJECT.ENV_SCOPE_REQUIRED
+
+`project env add`, `update` or `delete` was run without `--role` or `--branch`. A write must name its scope, so it never targets production by default. Meta: none.
+
 ### PROJECT.ENV_SOON_DEPRECATED
 
 Not an error: a warn diagnostic on every successful `prisma project env` command, except an `add`, `update` or `delete` with `--branch`, which carries `PROJECT.ENV_OVERRIDE_SOON_DEPRECATED` instead. `prisma project env` will soon be deprecated. The summary names the `prisma project variable` command that replaces this one, with the same scope: `--role <role>` becomes `--group <role>`, and `list --branch <git-name>` keeps `--branch`. The next action is that command's `--help`. The command still runs as before. Meta: none.
+
+### PROJECT.ENV_VALUE_EMPTY
+
+A `project env` value is empty: a `KEY=` argument with nothing after the `=`, or a key in a dotenv file with no value. To remove a variable, use `project env delete`. Meta: none.
+
+### PROJECT.ENV_VALUE_MISSING
+
+`project env add` or `update` was given a key alone, which reads the value from the shell, and the key is not set in the shell. Pass `KEY=VALUE`, or set the key in the shell first. Meta: none.
 
 ### PROJECT.ENV_VARIABLE_ALREADY_EXISTS
 
@@ -636,6 +734,10 @@ Not an error: a warn diagnostic on every successful `prisma project env` command
 ### PROJECT.ENV_VARIABLE_NOT_FOUND
 
 `prisma project env update` or `env delete` targeted a key (or, in update's `--file` mode, one or more keys) that does not exist in the targeted scope. The fix for update is to create the variable with `env add` (or split a mixed file); for delete it is to list the scope's variables first. Meta: `keys` (file-mode update only; the single-key forms carry no meta).
+
+### PROJECT.LINK_CANCELLED
+
+An interactive `project link` was cancelled at the Project choice, so there is no Project to link. Meta: none.
 
 ### PROJECT.LOCAL_STATE_STALE
 
@@ -648,6 +750,10 @@ The local project binding in `.prisma/local.json` is unusable: the pinned projec
 ### PROJECT.LOCAL_WORKSPACE_MISMATCH
 
 `.prisma/local.json` links the directory to a project in one workspace, but the CLI session's active workspace is a different one — raised by any command that resolves the project through the pin. The fix is to switch to the pinned workspace (`prisma auth workspace use <id>`) or relink the directory to a project in the current workspace. Meta: `pinPath`, `pinnedWorkspaceId`, `pinnedProjectId`, `activeWorkspaceId`, `activeWorkspaceName`.
+
+### PROJECT.NAME_REQUIRED
+
+`project create`, `project rename`, or `project link` when it creates a Project, was given an empty or whitespace-only name. Meta: none.
 
 ### PROJECT.NOT_FOUND
 
@@ -672,10 +778,6 @@ A command needed a project but the directory is not linked and no `--project` fl
 ### PROJECT.TRANSFER_REJECTED
 
 The Management API answered `prisma project transfer` with HTTP 400 — for example because the recipient token is invalid or expired; the API's message replaces the default `why` when present, and the fix is to check the recipient session or token and retry. Meta: none.
-
-### PROJECT.USAGE_ERROR
-
-A `project` or `branch` group command was invoked with unusable arguments — for example a `project env` write without an explicit `--role` or `--branch` scope, `project transfer` with both recipient flags at once, `project create` with an empty name, or an interactive `project link` whose selection was cancelled. Usage errors exit 2. Meta: none.
 
 ## SERVICE
 
@@ -793,7 +895,7 @@ The requested service version does not exist or is not available — raised when
 
 ### SERVICE.WORKSPACE_REQUIRED
 
-A service command found no credential that names a workspace. The fix is `auth login`. A token in `PRISMA_SERVICE_TOKEN` whose claims name no workspace gets `AUTH.SERVICE_TOKEN_REJECTED` or `AUTH.USAGE_ERROR` instead, because signing in cannot replace it. Meta: none.
+A service command found no credential that names a workspace. The fix is `auth login`. A token in `PRISMA_SERVICE_TOKEN` whose claims name no workspace gets `AUTH.SERVICE_TOKEN_REJECTED` or `AUTH.SERVICE_TOKEN_WORKSPACE_MISSING` instead, because signing in cannot replace it. Meta: none.
 
 ## SKILLS
 
@@ -855,13 +957,21 @@ The connection string is not one Studio opens: PostgreSQL (`postgres://` or `pos
 
 A Management API call made by the `prisma project variable` commands (listing groups, reading, writing, or deleting variables, listing a branch's services for `list --service`, or reading what a branch receives) failed. The summary names the call that failed, for example "Failed to add STRIPE_KEY". Meta: `status`, `apiCode` (the API's own error code, when the response supplied one).
 
+### VARIABLE.ASSIGNMENT_REQUIRED
+
+`prisma project variable add` or `update` was given neither a `KEY=VALUE` argument nor `--file`. Nothing is written. Meta: none.
+
 ### VARIABLE.AUTH_ERROR
 
-A Management API call returned HTTP 401. The request was rejected as unauthorized. The fix is `prisma auth login` to refresh the session token. Meta: `status`.
+A Management API call returned HTTP 401. The request was rejected as unauthorized. The fix is `prisma auth login` to refresh the session token. Meta: `status`, `apiCode` (the API's own error code, when the response supplied one).
 
 ### VARIABLE.BRANCH_NOT_FOUND
 
 `prisma project variable list --branch <git-name>` named a branch that the project does not have. The `why` says that no branch with that git name was found. The fix is to check the name with `prisma branch list`. Meta: none.
+
+### VARIABLE.BRANCH_REQUIRED
+
+`prisma project variable list` was given `--service` without `--branch`. A service's variables are shown alongside what one branch receives, so `--service` needs the branch. Meta: none.
 
 ### VARIABLE.BUILTIN_GROUP_DELETE
 
@@ -879,9 +989,21 @@ Two inputs that cannot be combined were given together: `--branch` and `--group`
 
 A write in `prisma project variable add --file` or `update --file` failed with an error that has no code of its own, such as a network failure. Keys are written one at a time in file order, and the import stops at the first failure. The `why` is the cause, and a `VARIABLE.FILE_IMPORT_STOPPED` warning beside the error names the keys already written. The CLI cannot tell whether that write finished, so the warning also names the failed key as one that may have been written. A write that fails with a code of its own, such as `VARIABLE.API_ERROR` or `CLI.CREDENTIALS_REQUIRED`, keeps that code and its next actions, and carries the same warning. Meta: `file`, `failedKey`.
 
+### VARIABLE.FILE_DUPLICATE_KEY
+
+The dotenv file given to `prisma project variable add` or `update` with `--file` sets one key twice. A file is read as dotenv reads it, so a `KEY: value` line is an assignment too, and a key set twice is refused rather than given its last value. The `why` names both lines. Nothing is written. Meta: none.
+
+### VARIABLE.FILE_EMPTY
+
+The dotenv file given to `prisma project variable add` or `update` with `--file` has no `KEY=VALUE` lines. Nothing is written. Meta: none.
+
 ### VARIABLE.FILE_IMPORT_STOPPED
 
 Not an error: a warn diagnostic on a `prisma project variable add --file` or `update --file` that stopped before it wrote every key, because a write failed or the command was cancelled. It is reported beside the failure's own error, or beside `CLI.ABORTED` after a cancellation, so it is in the `--json` envelope too. The summary names the keys already written. After a cancellation, a write whose request got no answer, or a write a gateway answered with 502 or 504, it also names the key that was being written, which may have been written too. A cancellation stops the import at once, even while a write has not answered. The fix depends on the command. After `add`, remove the keys the group now has from the file, fix the cause of a failure, and run the command again. After `update`, run the command again with the same file: every key in it already existed, and writing a key again sets the same value. Meta: `file`, `writtenKeys`, and `failedKey` (the key whose write failed with an error of its own) or `unconfirmedKey` (the key that was being written when the command was cancelled, or whose request got no answer or a gateway's 502 or 504).
+
+### VARIABLE.FILE_UNREADABLE
+
+The dotenv file given to `prisma project variable add` or `update` with `--file` could not be read. The `why` carries the reason the system gave. Nothing is written. Meta: none.
 
 ### VARIABLE.FORBIDDEN
 
@@ -923,6 +1045,10 @@ A `prisma project variable` command named a group that does not exist in the pro
 
 A `prisma project variable` or `group` command reached an API endpoint that requires variable groups, but variable groups are not enabled for this workspace. The `why` carries the API's message. Next actions carry the early-access contact hint from the API. Meta: none.
 
+### VARIABLE.KEY_INVALID
+
+A variable key given to `prisma project variable add`, `update` or `delete`, as an argument or in a dotenv file, is not valid. Keys contain only uppercase letters, digits, and underscores, do not start with a digit, and are at most 256 characters long. The `why` says which rule the key breaks, and for a file, which line. Nothing is written. Meta: none.
+
 ### VARIABLE.MISSING_GROUP
 
 A `prisma project variable` write was run without `--group`. Writes never pick a group by default, so a value cannot reach production by accident. Meta: none.
@@ -931,10 +1057,39 @@ A `prisma project variable` write was run without `--group`. Writes never pick a
 
 `prisma project variable update` or `delete` named a key that does not exist in the target group. With `update --file`, every key in the file is checked before anything is written, and the error lists all missing keys. Nothing is written. The fix for update is `prisma project variable add`; for delete, list the group's keys with `prisma project variable list --group <name>`. Meta: `keys` (update only).
 
+### VARIABLE.SERVICE_AMBIGUOUS
+
+`prisma project variable list --branch <name> --service <name>` named a service by a name more than one service on the branch has. Pass the service's id instead. The nextActions point at `prisma service list`. Meta: none.
+
 ### VARIABLE.SERVICE_NOT_FOUND
 
 `prisma project variable list --branch <name> --service <name>` named a service that does not exist on the branch. The fix is to pass the service's id instead of its name, or check with `prisma service list`. Meta: none.
 
-### VARIABLE.USAGE_ERROR
+### VARIABLE.VALUE_EMPTY
 
-`prisma project variable add`, `update`, `delete` or `list` got input it cannot use. For `add`, `update` and `delete`: no `KEY=VALUE` and no `--file`, a key that is not valid (keys contain only uppercase letters, digits, and underscores, do not start with a digit, and are at most 256 characters long), an empty value, a value that exceeds 8,192 bytes (UTF-8), a key given alone that is not set in the shell, or a dotenv file that cannot be read, has no assignments, sets a key twice, sets an empty value, or sets a value that exceeds 8,192 bytes. A file is read as dotenv reads it, so a `KEY: value` line is an assignment too, and a key set twice is refused rather than given its last value. For `list`: `--service` without `--branch`, or a `--service` name that matches more than one service on the branch, which the service's id avoids. The `why` says which. Nothing is written. Meta: none.
+A variable value given to `prisma project variable add` or `update` is empty: a `KEY=` argument with nothing after the `=`, or a line in a dotenv file with no value. To remove a variable, use `prisma project variable delete`. Nothing is written. Meta: none.
+
+### VARIABLE.VALUE_MISSING
+
+`prisma project variable add` or `update` was given a key alone, which reads the value from the shell, and the key is not set in the shell. Pass `KEY=VALUE`, or set the key in the shell first. Nothing is written. Meta: none.
+
+### VARIABLE.VALUE_TOO_LONG
+
+A variable value given to `prisma project variable add` or `update` exceeds 8,192 bytes (UTF-8), whether it came from a `KEY=VALUE` argument, the shell, or a dotenv file. Nothing is written. Meta: none.
+
+## Codes removed before 8.0
+
+Before 8.0, each command group reported every kind of bad input under one `<GROUP>.USAGE_ERROR` code, so a script could not tell one problem from another without reading the text. Each was split into one code per situation. A script that matched an old code should match the codes that replaced it.
+
+| Removed code | Replaced by |
+| --- | --- |
+| `ADDRESS.USAGE_ERROR` | `ADDRESS.CONFLICTING_FLAGS`, `ADDRESS.ENVIRONMENT_NOT_ALLOWED`, `ADDRESS.INVALID` |
+| `AUTH.USAGE_ERROR` | `AUTH.SERVICE_TOKEN_WORKSPACE_MISSING`, `AUTH.SESSION_WORKSPACE_MISSING` |
+| `BUCKET.USAGE_ERROR` | `BUCKET.ID_REQUIRED`, `BUCKET.KEY_ID_REQUIRED` |
+| `BUILD.USAGE_ERROR` | `BUILD.TAIL_INVALID` |
+| `GIT.USAGE_ERROR` | `GIT.REPO_URL_REQUIRED` |
+| `POSTGRES.USAGE_ERROR` | `POSTGRES.BACKUP_ID_REQUIRED`, `POSTGRES.BACKUP_LIMIT_INVALID`, `POSTGRES.CONNECTION_ID_REQUIRED`, `POSTGRES.DATABASE_REQUIRED`, `POSTGRES.NAME_REQUIRED`, `POSTGRES.RESTORE_TIME_INVALID`, `POSTGRES.RESTORE_TIME_REQUIRED`, `POSTGRES.USAGE_DATE_INVALID`, `POSTGRES.USAGE_PERIOD_REVERSED` |
+| `PROJECT.USAGE_ERROR` | `PROJECT.CONFLICTING_FLAGS`, `PROJECT.ENV_ASSIGNMENT_INVALID`, `PROJECT.ENV_ASSIGNMENT_REQUIRED`, `PROJECT.ENV_CONFLICTING_FLAGS`, `PROJECT.ENV_FILE_DUPLICATE_KEY`, `PROJECT.ENV_FILE_EMPTY`, `PROJECT.ENV_FILE_PATH_REQUIRED`, `PROJECT.ENV_FILE_UNREADABLE`, `PROJECT.ENV_KEY_INVALID`, `PROJECT.ENV_ROLE_INVALID`, `PROJECT.ENV_SCOPE_REQUIRED`, `PROJECT.ENV_VALUE_EMPTY`, `PROJECT.ENV_VALUE_MISSING`, `PROJECT.LINK_CANCELLED`, `PROJECT.NAME_REQUIRED` |
+| `VARIABLE.USAGE_ERROR` | `VARIABLE.ASSIGNMENT_REQUIRED`, `VARIABLE.BRANCH_REQUIRED`, `VARIABLE.FILE_DUPLICATE_KEY`, `VARIABLE.FILE_EMPTY`, `VARIABLE.FILE_UNREADABLE`, `VARIABLE.KEY_INVALID`, `VARIABLE.SERVICE_AMBIGUOUS`, `VARIABLE.VALUE_EMPTY`, `VARIABLE.VALUE_MISSING`, `VARIABLE.VALUE_TOO_LONG` |
+
+A database response with no project id was reported as `POSTGRES.API_ERROR` and is now `POSTGRES.RESPONSE_INVALID`.

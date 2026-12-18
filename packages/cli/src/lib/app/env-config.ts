@@ -30,6 +30,7 @@ export function resolveEnvScope(
 ): EnvScope | null {
   if (flags.roleName && flags.branchName) {
     throw envUsageError(
+      "PROJECT.ENV_CONFLICTING_FLAGS",
       `prisma project env ${options.command} accepts either --role or --branch`,
       "--role targets a project-level config map; --branch targets a preview branch override.",
       "Pass exactly one scope flag.",
@@ -43,6 +44,7 @@ export function resolveEnvScope(
   if (flags.roleName) {
     if (!VALID_ROLES.has(flags.roleName)) {
       throw envUsageError(
+        "PROJECT.ENV_ROLE_INVALID",
         `Unknown role "${flags.roleName}"`,
         "--role accepts production or preview.",
         "Pass --role production or --role preview.",
@@ -63,6 +65,7 @@ export function resolveEnvScope(
   if (options.requireExplicit) {
     const positional = positionalHint(options.command);
     throw envUsageError(
+      "PROJECT.ENV_SCOPE_REQUIRED",
       `prisma project env ${options.command} requires --role or --branch`,
       "Writing without an explicit scope is rejected so the command never silently targets production.",
       "Pass --role production, --role preview, or --branch <git-name>.",
@@ -84,6 +87,7 @@ export function parseKeyValuePositional(
 ): { key: string; value: string } {
   if (!raw) {
     throw envUsageError(
+      "PROJECT.ENV_ASSIGNMENT_REQUIRED",
       `prisma project env ${command} requires KEY=VALUE`,
       "No KEY=VALUE positional argument was supplied.",
       "Pass the variable as KEY=VALUE, e.g. STRIPE_KEY=sk_test_xxx.",
@@ -103,6 +107,7 @@ export function parseKeyValuePositional(
       }
 
       throw envUsageError(
+        "PROJECT.ENV_VALUE_MISSING",
         `Value for "${raw}" was not provided`,
         `No KEY=VALUE assignment was supplied, and ${raw} is not set in the current environment.`,
         "Pass KEY=VALUE or export the variable before running the command.",
@@ -114,6 +119,7 @@ export function parseKeyValuePositional(
     }
 
     throw envUsageError(
+      "PROJECT.ENV_ASSIGNMENT_INVALID",
       `KEY=VALUE argument is missing the = separator`,
       `"${raw}" does not contain an = character.`,
       "Pass the variable as KEY=VALUE, e.g. STRIPE_KEY=sk_test_xxx.",
@@ -130,6 +136,7 @@ export function parseKeyValuePositional(
 
   if (value.length === 0) {
     throw envUsageError(
+      "PROJECT.ENV_VALUE_EMPTY",
       `KEY=VALUE argument has an empty value`,
       `"${raw}" has an empty value after the = separator.`,
       `Pass a non-empty value, or use prisma project env delete to delete a variable.`,
@@ -145,6 +152,7 @@ const KEY_SHAPE = /^[A-Z_][A-Z0-9_]*$/;
 export function validateKey(key: string, command: "add" | "update"): void {
   if (key.length === 0) {
     throw envUsageError(
+      "PROJECT.ENV_KEY_INVALID",
       `Variable key cannot be empty`,
       "An empty key was passed.",
       "Pass an env-var key, e.g. STRIPE_KEY.",
@@ -154,6 +162,7 @@ export function validateKey(key: string, command: "add" | "update"): void {
 
   if (key.length > 256) {
     throw envUsageError(
+      "PROJECT.ENV_KEY_INVALID",
       `Variable key "${key}" exceeds the 256-character limit`,
       "Env-var keys are capped at 256 characters by the platform.",
       "Use a shorter key.",
@@ -162,6 +171,7 @@ export function validateKey(key: string, command: "add" | "update"): void {
 
   if (!KEY_SHAPE.test(key)) {
     throw envUsageError(
+      "PROJECT.ENV_KEY_INVALID",
       `Variable key "${key}" must match the POSIX env-var shape`,
       "Keys must start with an uppercase letter or underscore and contain only uppercase letters, digits, and underscores.",
       "Rename the key to match [A-Z_][A-Z0-9_]*.",

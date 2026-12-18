@@ -313,7 +313,7 @@ describe("prisma build logs", () => {
 
     expect(envelope(result)).toMatchObject({
       ok: false,
-      error: { code: "BUILD.USAGE_ERROR" },
+      error: { code: "BUILD.TAIL_INVALID" },
     });
     expect(calls).toEqual([]);
   });

@@ -296,7 +296,7 @@ describe("prisma service — the workspace comes from the engine session", () =>
     if (frame === undefined || frame.ok) {
       throw new Error("expected an errored envelope");
     }
-    expect(frame.error.code).toBe("AUTH.USAGE_ERROR");
+    expect(frame.error.code).toBe("AUTH.SERVICE_TOKEN_WORKSPACE_MISSING");
     expect(frame.error.nextActions).toEqual([
       {
         kind: "user-choice",

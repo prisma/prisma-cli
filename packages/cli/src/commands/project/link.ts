@@ -33,7 +33,7 @@ const CANCEL_CHOICE = "__cancel__";
 
 function setupCanceledError(): CliStructuredError {
   return new CliStructuredError(
-    "PROJECT.USAGE_ERROR",
+    "PROJECT.LINK_CANCELLED",
     "Project setup canceled",
     {
       why: "Project link needs a Project before it can continue.",
