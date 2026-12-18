@@ -3,7 +3,8 @@
  * passed in, so tests can drive every branch. compat-check.ts supplies
  * the real work.
  *
- * Exit codes: 0 passes, 1 an unrecorded break, 2 the check could not run.
+ * Exit codes: 0 passes, 1 an unrecorded break or removed error code, 2
+ * the check could not run.
  */
 
 import { parseArgs } from "node:util";
@@ -20,6 +21,14 @@ import {
   renderCompat,
 } from "@repo/cli-conformance/cli-compat";
 import Ajv2020 from "ajv/dist/2020";
+import {
+  compareErrorCodes,
+  errorCodesExitCode,
+  parseRemovedCodes,
+  REMOVED_CODES_FILE,
+  renderErrorCodes,
+} from "./error-code-check";
+import { compareVersions, splitVersion } from "./versions";
 
 export const RECORD_FILE = "packages/cli/cli-breaks.json";
 
@@ -50,10 +59,15 @@ export interface PackageSource {
   /** A JSON file by the specifier its package exports it under;
    *  undefined when it cannot be resolved or parsed. */
   readSchema(specifier: string): JsonSchema | undefined;
+  /** The error codes in the published JavaScript of `prisma` and of the
+   *  `@prisma/cli-engine` it resolves. */
+  errorCodes(): ReadonlySet<string>;
 }
 
 export interface SavedSide extends CompatSide {
   readonly version: string;
+  /** Absent in a side saved before codes were compared. */
+  readonly errorCodes?: readonly string[];
 }
 
 /** The options as given on the command line. */
@@ -68,6 +82,7 @@ export interface CompatOptions {
 
 export interface CompatIo {
   readRecord(path: string | undefined): unknown;
+  readRemovedCodes(): unknown;
   /** The version in the root package.json: the version being built. */
   rootVersion(): string;
   current(): PackageSource;
@@ -126,12 +141,20 @@ async function compare(io: CompatIo, options: CompatOptions): Promise<number> {
     throw new CheckCannotRun(`${RECORD_FILE} is not valid: ${parsed.error}`);
   }
   const record = parsed.record;
+  const removedCodes = parseRemovedCodes(io.readRemovedCodes());
+  if ("error" in removedCodes) {
+    throw new CheckCannotRun(
+      `${REMOVED_CODES_FILE} is not valid: ${removedCodes.error}`,
+    );
+  }
 
-  const current = await gatherSide(io.current(), "the current build", {
+  const currentSource = io.current();
+  const current = await gatherSide(currentSource, "the current build", {
     outputSchemasMustRead: true,
   });
+  const currentCodes = codesOf(currentSource, "the current build");
   io.writeCurrent(
-    { version: io.rootVersion(), ...current },
+    { version: io.rootVersion(), ...current, errorCodes: [...currentCodes] },
     options.writeCurrent,
   );
 
@@ -146,15 +169,54 @@ async function compare(io: CompatIo, options: CompatOptions): Promise<number> {
   });
   io.out(renderCompat(report));
   io.out(renderRecordAdvice(report, record));
-  return compatExitCode(report);
+
+  if (last.errorCodes === undefined) {
+    io.out(
+      `error codes: the saved baseline holds no error codes, so they are not compared. Save it again with --write-current to compare them.\n`,
+    );
+    return compatExitCode(report);
+  }
+  const codes = compareErrorCodes({
+    lastRelease: last.version,
+    release: last.errorCodes,
+    build: currentCodes,
+    records: removedCodes.records,
+  });
+  io.out(renderErrorCodes(codes));
+  return Math.max(compatExitCode(report), errorCodesExitCode(codes));
+}
+
+/** No codes at all means they could not be read, not that none exist. */
+function codesOf(source: PackageSource, name: string): ReadonlySet<string> {
+  const codes = source.errorCodes();
+  if (codes.size === 0) {
+    throw new CheckCannotRun(
+      `found no error codes in the published JavaScript of ${name}`,
+    );
+  }
+  return codes;
 }
 
 async function lastSide(
   io: CompatIo,
   baselinePath: string | undefined,
-): Promise<{ version: string; side: CompatSide } | "nothing to compare"> {
+): Promise<
+  | {
+      version: string;
+      side: CompatSide;
+      errorCodes: ReadonlySet<string> | undefined;
+    }
+  | "nothing to compare"
+> {
   const saved = io.baseline(baselinePath);
-  if (saved !== undefined) return { version: saved.version, side: saved };
+  if (saved !== undefined) {
+    return {
+      version: saved.version,
+      side: saved,
+      errorCodes:
+        saved.errorCodes === undefined ? undefined : new Set(saved.errorCodes),
+    };
+  }
 
   const ceiling = io.rootVersion();
   const version = lastReleaseOf(await io.publishedVersions(), ceiling);
@@ -178,6 +240,7 @@ async function lastSide(
     side: await gatherSide(release, `prisma@${version}`, {
       outputSchemasMustRead: false,
     }),
+    errorCodes: codesOf(release, `prisma@${version}`),
   };
 }
 
@@ -384,46 +447,4 @@ export async function withRetries<T>(
     }
   };
   return tryFrom(1);
-}
-
-export function compareVersions(a: string, b: string): number {
-  const [aCore, aPre] = splitVersion(a);
-  const [bCore, bPre] = splitVersion(b);
-  const core = compareIdentifiers(aCore.split("."), bCore.split("."));
-  if (core !== 0) return core;
-  if (aPre === bPre) return 0;
-  if (aPre === undefined) return 1;
-  if (bPre === undefined) return -1;
-  return compareIdentifiers(aPre.split("."), bPre.split("."));
-}
-
-function splitVersion(version: string): [string, string | undefined] {
-  const dash = version.indexOf("-");
-  return dash === -1
-    ? [version, undefined]
-    : [version.slice(0, dash), version.slice(dash + 1)];
-}
-
-const NUMERIC = /^\d+$/;
-
-function compareIdentifiers(
-  a: readonly string[],
-  b: readonly string[],
-): number {
-  for (let i = 0; i < Math.max(a.length, b.length); i += 1) {
-    const order = compareIdentifier(a[i], b[i]);
-    if (order !== 0) return order;
-  }
-  return 0;
-}
-
-function compareIdentifier(
-  x: string | undefined,
-  y: string | undefined,
-): number {
-  if (x === undefined) return y === undefined ? 0 : -1;
-  if (y === undefined) return 1;
-  if (NUMERIC.test(x) && NUMERIC.test(y)) return Number(x) - Number(y);
-  if (x === y) return 0;
-  return x < y ? -1 : 1;
 }

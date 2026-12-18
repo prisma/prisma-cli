@@ -105,6 +105,35 @@ A command or flag whose declared level in the last release was below GA may chan
 
 **The first release with a command list.** A release whose `@prisma/cli-engine` is older than 0.11.0 prints no command list. Until a release with a newer engine is out, the check reports that there is nothing to compare, and passes.
 
+## Removing an error code: `removed-error-codes.json`
+
+A script may branch on a failure's `error.code`, so the same check also compares error codes. It reads the codes written as string literals in the published JavaScript of `prisma` and of the `@prisma/cli-engine` it resolves: for the last release from the copy it installs, for the pull request from `packages/prisma/dist` and `packages/cli-engine/dist`. A code counts wherever it appears, so a code that is only compared and never raised still counts. It reads only the namespaces this repository owns, the closed list in [`scripts/error-code-patterns.mjs`](../../scripts/error-code-patterns.mjs); a test fails when production source has a code whose namespace is not on that list, unless the test names that code with the reason it is left out. The ORM's codes are not in `prisma`'s own JavaScript, and the ORM checks them in its own repository, with `packages/9-public/removed-error-codes.json`. `DEPLOY` is on the list, so the `DEPLOY.SERVICE_*` codes this repository's `deploy` wrapper raises are checked. Composer's own codes (`CONFIG`, `DEPLOY`, `DEV`), and the `CONFIG` codes this repository raises for Composer's commands, such as `CONFIG.SECTION_TWICE`, are not checked anywhere yet: Composer's commands are Preview while Composer is not GA ([ADR 0008](../architecture/adrs/0008-what-scripts-may-depend-on.md#the-command-list-and-maturity)), so their codes are not promised. A code that moves from this repository into Composer leaves `prisma`'s own JavaScript, so the check reports it as removed.
+
+The check fails when a code of the last release no longer appears, unless [`packages/cli/removed-error-codes.json`](../../packages/cli/removed-error-codes.json) records its removal. When it fails it prints the records that would cover each missing code, with an empty `reason`:
+
+```json
+[
+  {
+    "code": "SERVICE.WORKSPACE_REQUIRED",
+    "lastRelease": "8.0.0-rc.45",
+    "replacedBy": ["AUTH.SESSION_WORKSPACE_MISSING"],
+    "reason": "the service commands raise the code every other command group already raised for the same situation"
+  }
+]
+```
+
+- `lastRelease` is the release the code was in: the last release, which the check prints. Each record carries its own `lastRelease`, as the ORM's file does, where `cli-breaks.json` has one for the whole file. As in `cli-breaks.json`, a record applies only while it names the last release. Once a later release is out, the check lists it as removable and passes.
+- `replacedBy` lists the codes raised in its place, so a script's author knows what to match. It is empty when nothing replaces the code. Each code it names must appear in the build.
+- `reason` says why the code is removed, for the reviewer.
+
+Also list the removed code and its replacements in the error reference's section on removed codes ([`docs/reference/error-reference.md`](../reference/error-reference.md)). A record becomes removable after the next release, so the error reference is where users find the history.
+
+The check cannot tell which command raises a code, so it does not know a command's level. Removing a code that only a Preview command raises still needs a record; its reason can say so.
+
+Unlike `cli-breaks.json`, where an entry that matches nothing is only listed as removable, a record that matches nothing fails the check. Both `prisma` and `@prisma/cli-engine` are built in this repository, so a removal never needs recording ahead of the change that makes it. A record fails the check when its code still appears in the build, when its code was not in the last release, when its code has a second record, when a code in its `replacedBy` is not in the build, or when it names a later release than the last one. Renaming a code is a removal and an addition, so it needs a record with the new name in `replacedBy`. The check cannot see a code built from parts at run time, such as `` `${group}.USAGE_ERROR` ``; write codes out whole.
+
+A saved baseline (`--baseline`) holds the codes only if it was saved by `--write-current` after this part of the check was added; an older one skips the comparison of codes and says so.
+
 ## The shared secret: `DEPLOY_GITHUB_TOKEN`
 
 One fine-grained personal access token, stored under the same secret name in all three repositories.

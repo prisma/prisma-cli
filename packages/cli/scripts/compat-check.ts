@@ -2,7 +2,9 @@
  * The compatibility check of ADR 0008, run as `pnpm check:compat`:
  * compares what the current build of `prisma` promises scripts with what
  * the last release promised, and fails on a break that
- * `packages/cli/cli-breaks.json` does not record. The decisions are in
+ * `packages/cli/cli-breaks.json` does not record, or on an error code that
+ * is gone and that `packages/cli/removed-error-codes.json` does not
+ * record. The decisions are in
  * compat-check-core.ts; this file does the npm, file and process work.
  *
  * The current side is the built `packages/prisma/dist/prisma.js`, so
@@ -14,7 +16,8 @@
  *   --write-current <file>  save the current side, to use as a baseline
  *   --record <file>         read the record from another file
  *
- * Exit codes: 0 passes, 1 an unrecorded break, 2 the check could not run.
+ * Exit codes: 0 passes, 1 an unrecorded break or removed error code, 2
+ * the check could not run.
  */
 import { execFile } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -33,6 +36,8 @@ import {
   type SavedSide,
   withRetries,
 } from "./compat-check-core";
+import { REMOVED_CODES_FILE } from "./error-code-check";
+import { errorCodesOfPackage } from "./package-error-codes";
 
 const run = promisify(execFile);
 
@@ -53,6 +58,7 @@ function fromCaller(path: string | undefined): string | undefined {
 const io: CompatIo = {
   readRecord: (path) =>
     readJson(fromCaller(path) ?? join(REPO_DIR, RECORD_FILE)),
+  readRemovedCodes: () => readJson(join(REPO_DIR, REMOVED_CODES_FILE)),
   rootVersion: () =>
     (readJson(join(REPO_DIR, "package.json")) as { version: string }).version,
   current: () =>
@@ -132,6 +138,7 @@ function installedSource(packageDir: string, binPath: string): PackageSource {
     runHelpJson: () => helpJson(binPath),
     readSchema: (specifier) =>
       readResolved(specifier) as JsonSchema | undefined,
+    errorCodes: () => errorCodesOfPackage(packageDir),
   };
 }
 
