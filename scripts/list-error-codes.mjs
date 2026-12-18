@@ -17,6 +17,10 @@
  * Codes are string literals whose namespace is on the closed list below.
  * Scanned: git-tracked .ts files under each package's src tree (production
  * source only — tests assert codes, they don't define them).
+ *
+ * `codesInBuiltText` reads the same codes from published JavaScript, for
+ * the compatibility check (`pnpm check:compat`), which compares the codes
+ * of the last release with those of the build.
  */
 
 import { execFileSync } from "node:child_process";
@@ -44,10 +48,13 @@ const NAMESPACES = [
   "VARIABLE",
 ];
 
-const CODE_RE = new RegExp(
-  `["']((?:${NAMESPACES.join("|")})\\.[A-Z][A-Z0-9_]*)["']`,
-  "g",
-);
+const CODE = `(?:${NAMESPACES.join("|")})\\.[A-Z][A-Z0-9_]*`;
+const CODE_RE = new RegExp(`["'](${CODE})["']`, "g");
+const BUILT_CODE_RE = new RegExp(`(["'\`])(${CODE})\\1`, "g");
+
+export function codesInBuiltText(text) {
+  return [...text.matchAll(BUILT_CODE_RE)].map((match) => match[2]);
+}
 
 const TEST_FILE_RE = /\.(test|test-d)\.ts$/;
 

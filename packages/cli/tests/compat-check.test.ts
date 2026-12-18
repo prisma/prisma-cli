@@ -119,11 +119,13 @@ function source(
     engine?: Record<string, JsonSchema>;
     outputs?: Record<string, JsonSchema>;
     help?: HelpRun;
+    errorCodes?: readonly string[];
   } = {},
 ): PackageSource {
   const engine = overrides.engine ?? ENGINE;
   return {
     engineVersion: overrides.engineVersion ?? "0.11.0",
+    errorCodes: () => new Set(overrides.errorCodes ?? ["AUTH.X"]),
     runHelpJson: () =>
       Promise.resolve(
         overrides.help ?? {
@@ -159,6 +161,7 @@ function io(
     stderr,
     installed,
     readRecord: () => ({ lastRelease: "8.0.0-rc.50", breaks: [] }),
+    readRemovedCodes: () => [],
     rootVersion: () => "8.0.0-rc.50",
     current: () => source(realList),
     baseline: () => undefined,
@@ -413,6 +416,96 @@ describe("a saved baseline", () => {
     // The one break is the command the saved side had; the result
     // schemas match.
     expect(fake.stdout.join("")).toContain("1 breaking, 0 to check by hand");
+  });
+});
+
+describe("error codes", () => {
+  const gone = () => ({
+    old: source(realList, { errorCodes: ["AUTH.X", "AUTH.GONE"] }),
+  });
+
+  test("a code that is gone and unrecorded exits 1 and shows the record that would cover it", async () => {
+    const fake = io(gone());
+    expect(await runCompatCheck(fake)).toBe(1);
+    const text = fake.stdout.join("");
+    expect(text).toContain("0 breaking");
+    expect(text).toContain("AUTH.GONE");
+    expect(text).toContain('"code": "AUTH.GONE"');
+  });
+
+  test("a recorded removal exits 0", async () => {
+    const fake = io({
+      ...gone(),
+      readRemovedCodes: () => [
+        {
+          code: "AUTH.GONE",
+          lastRelease: "8.0.0-rc.50",
+          replacedBy: [],
+          reason: "test",
+        },
+      ],
+    });
+    expect(await runCompatCheck(fake)).toBe(0);
+    expect(fake.stdout.join("")).toContain("recorded: AUTH.GONE");
+  });
+
+  test("a break and a removed code both fail", async () => {
+    const fake = io({
+      old: source(withCommand(realList, "gone thing"), {
+        errorCodes: ["AUTH.X", "AUTH.GONE"],
+      }),
+    });
+    expect(await runCompatCheck(fake)).toBe(1);
+    const text = fake.stdout.join("");
+    expect(text).toContain('"subject": "gone thing"');
+    expect(text).toContain('"code": "AUTH.GONE"');
+  });
+
+  test("an invalid record exits 2", async () => {
+    const fake = io({ readRemovedCodes: () => ({ codes: [] }) });
+    expect(await runCompatCheck(fake)).toBe(2);
+    expect(fake.stderr.join("")).toContain("removed-error-codes.json");
+  });
+
+  test("a side with no codes at all cannot run, because reading them failed", async () => {
+    const fake = io({ old: source(realList, { errorCodes: [] }) });
+    expect(await runCompatCheck(fake)).toBe(2);
+    expect(fake.stderr.join("")).toContain("no error codes");
+  });
+
+  test("a saved baseline from before codes were saved skips them and says so", async () => {
+    const saved: SavedSide = {
+      version: "8.0.0-rc.50",
+      commandList: realList,
+      engineSchemas: ENGINE,
+      outputSchemas: builtOutputSchemas(realList),
+    };
+    const fake = io({ baseline: () => saved });
+    expect(await runCompatCheck(fake)).toBe(0);
+    expect(fake.stdout.join("")).toContain("holds no error codes");
+  });
+
+  test("a saved baseline's codes are compared", async () => {
+    const saved: SavedSide = {
+      version: "8.0.0-rc.50",
+      commandList: realList,
+      engineSchemas: ENGINE,
+      outputSchemas: builtOutputSchemas(realList),
+      errorCodes: ["AUTH.X", "AUTH.GONE"],
+    };
+    const fake = io({ baseline: () => saved });
+    expect(await runCompatCheck(fake)).toBe(1);
+  });
+
+  test("the current side is saved with its codes", async () => {
+    let written: SavedSide | undefined;
+    const fake = io({
+      writeCurrent: (side) => {
+        written = side;
+      },
+    });
+    await runCompatCheck(fake);
+    expect(written?.errorCodes).toEqual(["AUTH.X"]);
   });
 });
 

@@ -2,7 +2,9 @@
  * The compatibility check of ADR 0008, run as `pnpm check:compat`:
  * compares what the current build of `prisma` promises scripts with what
  * the last release promised, and fails on a break that
- * `packages/cli/cli-breaks.json` does not record. The decisions are in
+ * `packages/cli/cli-breaks.json` does not record, or on an error code that
+ * is gone and that `packages/cli/removed-error-codes.json` does not
+ * record. The decisions are in
  * compat-check-core.ts; this file does the npm, file and process work.
  *
  * The current side is the built `packages/prisma/dist/prisma.js`, so
@@ -17,12 +19,20 @@
  * Exit codes: 0 passes, 1 an unrecorded break, 2 the check could not run.
  */
 import { execFile } from "node:child_process";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createRequire } from "node:module";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import type { JsonSchema } from "@repo/cli-conformance/cli-compat";
+import { codesInBuiltText } from "../../../scripts/list-error-codes.mjs";
 import {
   CheckCannotRun,
   type CompatIo,
@@ -33,6 +43,7 @@ import {
   type SavedSide,
   withRetries,
 } from "./compat-check-core";
+import { REMOVED_CODES_FILE } from "./error-code-check";
 
 const run = promisify(execFile);
 
@@ -42,6 +53,7 @@ const PRISMA_DIR = join(REPO_DIR, "packages", "prisma");
 const SCRATCH_DIR = resolve(
   process.env.COMPAT_SCRATCH_DIR ?? join(REPO_DIR, "wip", "compat-check"),
 );
+const JAVASCRIPT_FILE = /\.[cm]?js$/;
 
 /** pnpm runs the script in packages/cli; paths are as the caller typed them. */
 function fromCaller(path: string | undefined): string | undefined {
@@ -53,6 +65,7 @@ function fromCaller(path: string | undefined): string | undefined {
 const io: CompatIo = {
   readRecord: (path) =>
     readJson(fromCaller(path) ?? join(REPO_DIR, RECORD_FILE)),
+  readRemovedCodes: () => readJson(join(REPO_DIR, REMOVED_CODES_FILE)),
   rootVersion: () =>
     (readJson(join(REPO_DIR, "package.json")) as { version: string }).version,
   current: () =>
@@ -132,7 +145,32 @@ function installedSource(packageDir: string, binPath: string): PackageSource {
     runHelpJson: () => helpJson(binPath),
     readSchema: (specifier) =>
       readResolved(specifier) as JsonSchema | undefined,
+    errorCodes: () => {
+      const engineDir = dirname(
+        require.resolve("@prisma/cli-engine/package.json"),
+      );
+      const codes = new Set<string>();
+      for (const dir of [packageDir, engineDir]) {
+        const dist = join(dir, "dist");
+        if (!existsSync(dist)) {
+          throw new CheckCannotRun(`${dist} does not exist`);
+        }
+        for (const code of codesInJavaScript(dist)) codes.add(code);
+      }
+      return codes;
+    },
   };
+}
+
+function* codesInJavaScript(dir: string): Generator<string> {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (entry.name !== "node_modules") yield* codesInJavaScript(path);
+    } else if (JAVASCRIPT_FILE.test(entry.name)) {
+      yield* codesInBuiltText(readFileSync(path, "utf8"));
+    }
+  }
 }
 
 async function helpJson(binPath: string): Promise<HelpRun> {
