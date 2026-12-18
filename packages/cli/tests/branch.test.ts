@@ -1,7 +1,10 @@
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import type { ManagementApiClient } from "@prisma/cli-engine";
+import {
+  credentialsRequiredError,
+  type ManagementApiClient,
+} from "@prisma/cli-engine";
 import { createTestCli, mintTestJwt } from "@prisma/cli-engine/testing";
 import { describe, expect, it } from "vitest";
 import { branchListCommand } from "../src/commands/branch/list";
@@ -285,6 +288,27 @@ describe("prisma branch list", () => {
       },
       nextActions: [],
     });
+  });
+
+  it("reports the API client's sign-in error when it rejects the session, not an internal error", async () => {
+    const result = await makeCli(
+      branchClient({
+        routes: {
+          "GET /v1/projects": () => {
+            throw credentialsRequiredError("expired");
+          },
+        },
+      }),
+    ).run(["branch", "list", "--json"], { cwd: await pinnedCwd() });
+
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      error: {
+        code: "CLI.CREDENTIALS_REQUIRED",
+        nextActions: [...credentialsRequiredError("expired").nextActions],
+      },
+    });
+    expect(result.exitCode).toBe(2);
   });
 
   it("shows the custom group name in the Variable group column when a branch has one", async () => {
