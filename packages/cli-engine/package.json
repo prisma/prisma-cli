@@ -69,7 +69,7 @@
     "@prisma/management-api-sdk": "^1.55.0"
   },
   "devDependencies": {
-    "@prisma/management-api-sdk": "1.119.0",
+    "@prisma/management-api-sdk": "1.126.0",
     "@repo/cli-conformance": "workspace:8.0.0-rc.45",
     "@repo/tsconfig": "workspace:8.0.0-rc.45",
     "@types/node": "^22.19.19",

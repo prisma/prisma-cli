@@ -68,7 +68,6 @@ function listPresentations(result: BranchListResult): Presentations {
 }
 
 export const branchListCommand = defineCommand({
-  maturity: "preview",
   outputSchema: outputSchemaFor("branch list"),
   help: {
     summary: "List a project's Platform branches",
