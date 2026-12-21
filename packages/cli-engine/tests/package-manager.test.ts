@@ -237,6 +237,23 @@ describe("runCommand", () => {
     ).toEqual(expected);
   });
 
+  test("yarn 1 falls back to npx, which yarn 1 can actually run", () => {
+    expect(
+      runCommand(
+        "yarn",
+        { package: "skills@latest", args: ["add", "-y"] },
+        { yarnBerry: false },
+      ),
+    ).toEqual({
+      file: "npx",
+      args: ["skills@latest", "add", "-y"],
+      line: "npx skills@latest add -y",
+    });
+    expect(
+      runCommand("yarn", { package: "skills" }, { yarnBerry: true }).line,
+    ).toBe("yarn dlx skills");
+  });
+
   test("omitted args spell the bare runner invocation", () => {
     expect(runCommand("pnpm", { package: "skills" })).toEqual({
       file: "pnpm",
