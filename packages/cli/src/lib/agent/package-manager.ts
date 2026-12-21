@@ -35,12 +35,71 @@ export async function resolvePackageRunner(options: {
     detectPackageManagerSync(options.cwd, options.signal) ?? "npm";
   options.signal.throwIfAborted();
 
-  return packageRunnerForPackageManager(packageManager);
+  return packageRunnerForPackageManager(
+    packageManager,
+    usesYarnBerrySync(options.cwd),
+  );
 }
 
 export function resolvePackageRunnerSync(cwd: string): string[] {
   const packageManager = detectPackageManagerSync(cwd) ?? "npm";
-  return packageRunnerForPackageManager(packageManager);
+  return packageRunnerForPackageManager(packageManager, usesYarnBerrySync(cwd));
+}
+
+/**
+ * Whether the project's Yarn is version 2 or later: a `packageManager`
+ * field naming yarn@2+, a `.yarnrc.yml` (only Yarn 2+ reads it), or a
+ * Berry lockfile (`__metadata:` section). Yarn 1 has no `dlx`.
+ */
+function usesYarnBerrySync(cwd: string): boolean {
+  let directory = path.resolve(cwd);
+  while (true) {
+    const declared = readPackageJsonYarnMajor(directory);
+    if (declared !== undefined) {
+      return declared >= 2;
+    }
+    if (fileExists(path.join(directory, ".yarnrc.yml"))) {
+      return true;
+    }
+    try {
+      const lockfile = readFileSync(path.join(directory, "yarn.lock"), "utf8");
+      return /^__metadata:/m.test(lockfile);
+    } catch (error) {
+      if (!isMissingFileError(error)) {
+        throw error;
+      }
+    }
+    const parent = path.dirname(directory);
+    if (parent === directory) {
+      return false;
+    }
+    directory = parent;
+  }
+}
+
+function readPackageJsonYarnMajor(directory: string): number | undefined {
+  let content: string;
+  try {
+    content = readFileSync(path.join(directory, "package.json"), "utf8");
+  } catch (error) {
+    if (isMissingFileError(error)) {
+      return undefined;
+    }
+    throw error;
+  }
+  try {
+    const packageJson = JSON.parse(content) as { packageManager?: unknown };
+    if (typeof packageJson.packageManager !== "string") {
+      return undefined;
+    }
+    const match = packageJson.packageManager
+      .trim()
+      .toLowerCase()
+      .match(/^yarn@\D*(\d+)/);
+    return match ? Number(match[1]) : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export async function detectPackageManager(
@@ -189,6 +248,7 @@ export function installedBinRunner(
 
 function packageRunnerForPackageManager(
   packageManager: AgentPackageManager,
+  yarnBerry = true,
 ): string[] {
   switch (packageManager) {
     case "bun":
@@ -196,7 +256,8 @@ function packageRunnerForPackageManager(
     case "pnpm":
       return ["pnpm", "dlx"];
     case "yarn":
-      return ["yarn", "dlx"];
+      // Yarn 1 has no `dlx`; fall back to npx, which ships with npm.
+      return yarnBerry ? ["yarn", "dlx"] : ["npx", "-y"];
     case "npm":
       return ["npx", "-y"];
   }
