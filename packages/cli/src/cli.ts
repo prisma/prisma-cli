@@ -468,15 +468,21 @@ export const cliGroups: Readonly<
   },
   "migration ref": {
     brief:
-      "Manage refs: named environments, such as staging or production, each pointing to a contract. Set, list, delete, and declare policies",
+      "Manage refs: named environments, such as staging or production, each pointing to a contract. Set, list, delete, declare policies, and require data changes",
     description:
-      "A ref names an environment, such as staging or production, and points to the contract its database should be at, so commands can target that contract by the environment's name. A ref can also declare policies: how its database may change. Set, list, and delete refs here; 'policy' reads and writes their policies.",
+      "A ref names an environment, such as staging or production, and points to the contract its database should be at, so commands can target that contract by the environment's name. A ref can also declare policies (how its database may change) and require data changes, such as a backfill, that a deploy to it must have run. Set, list, and delete refs here; 'policy' reads and writes their policies, and 'invariant' adds and deletes the data changes they require.",
   },
   "migration ref policy": {
     brief:
       "Manage how a ref's database may change: by migrations or db update, and whether a change may lose data. Set, show, delete",
     description:
       "A ref names an environment, such as staging or production, and its policies say how that environment's database may change. The change policy says whether it changes through migrations (migrate), through 'db update' (reconcile), or both. The data protection policy says whether a change may lose data, and whether it may widen who can read or write data. A policy the ref does not declare keeps its default: both ways of changing are allowed, and losing data or widening access needs your explicit consent. These commands read and write only the ref's file under migrations/app/refs/, and never connect to a database.",
+  },
+  "migration ref invariant": {
+    brief:
+      "Manage the data changes a ref requires, such as a backfill: a deploy to the ref runs each one its database has not had. Add, delete",
+    description:
+      "A ref names an environment, such as staging or production, and can require data changes, such as filling a new column from existing data. Each data change is listed by its invariant: the invariantId that a migration's dataTransform sets. A deploy to the ref takes a route through your migrations that runs each required data change its database has not had. These commands write only the ref's file under migrations/app/refs/, and never connect to a database.",
   },
   orm: { brief: "Initialize a Prisma ORM project" },
   deploy: {
@@ -614,6 +620,10 @@ export const mountedCommands: Readonly<Record<string, AnyCommand>> = {
     ormCommandFamily.commands["migration ref policy set"],
   "migration ref policy show":
     ormCommandFamily.commands["migration ref policy show"],
+  "migration ref invariant add":
+    ormCommandFamily.commands["migration ref invariant add"],
+  "migration ref invariant delete":
+    ormCommandFamily.commands["migration ref invariant delete"],
   // Local utilities: no owning package, no config section, no API.
   init: initCommand,
   "skills sync": skillsCommandFamily.commands.sync,

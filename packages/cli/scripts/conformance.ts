@@ -129,68 +129,7 @@ async function tarball(): Promise<readonly Finding[]> {
       shellPackage: "@prisma/cli",
       enginePackage: "@prisma/cli-engine",
       familyPackages: ["@prisma/composer-cli", "@prisma/orm-toolchain"],
-      exceptions: [
-        {
-          familyPackage: "@prisma/composer-cli",
-          familyPin: "0.12.2",
-          shellPin: "0.12.5",
-          channel: "dev",
-          reason:
-            "engine 0.12.3 adds ctx.cli, 0.12.4 escapes telemetry status's data line and 0.12.5 publishes the telemetry commands' result schemas; composer-cli's release and dev build peer 0.12.2, and can peer 0.12.5 only once it is on npm",
-          removeWhen:
-            "the pull request that pins composer-cli and orm-toolchain releases peering 0.12.5 merges",
-        },
-        {
-          familyPackage: "@prisma/orm-toolchain",
-          familyPin: "0.12.2",
-          shellPin: "0.12.5",
-          channel: "dev",
-          reason:
-            "engine 0.12.3 adds ctx.cli, 0.12.4 escapes telemetry status's data line and 0.12.5 publishes the telemetry commands' result schemas; orm-toolchain's release and dev build peer 0.12.2, and can peer 0.12.5 only once it is on npm",
-          removeWhen:
-            "the pull request that pins composer-cli and orm-toolchain releases peering 0.12.5 merges",
-        },
-        {
-          familyPackage: "@prisma/composer-cli",
-          familyPin: "0.12.3",
-          shellPin: "0.12.5",
-          channel: "dev",
-          reason:
-            "a composer-cli dev build may peer 0.12.3, published before 0.12.4 and 0.12.5; those change only telemetry status's data line and add the telemetry commands' result schemas",
-          removeWhen:
-            "the pull request that pins composer-cli and orm-toolchain releases peering 0.12.5 merges",
-        },
-        {
-          familyPackage: "@prisma/orm-toolchain",
-          familyPin: "0.12.3",
-          shellPin: "0.12.5",
-          channel: "dev",
-          reason:
-            "orm-toolchain's dev build moves to 0.12.3 for ctx.cli, published before 0.12.4 and 0.12.5; those change only telemetry status's data line and add the telemetry commands' result schemas",
-          removeWhen:
-            "the pull request that pins composer-cli and orm-toolchain releases peering 0.12.5 merges",
-        },
-        {
-          familyPackage: "@prisma/composer-cli",
-          familyPin: "0.12.4",
-          shellPin: "0.12.5",
-          channel: "dev",
-          reason:
-            "a composer-cli dev build may peer 0.12.4, published before 0.12.5; 0.12.5 only adds the telemetry commands' result schemas",
-          removeWhen:
-            "the pull request that pins composer-cli and orm-toolchain releases peering 0.12.5 merges",
-        },
-        {
-          familyPackage: "@prisma/orm-toolchain",
-          familyPin: "0.12.4",
-          shellPin: "0.12.5",
-          channel: "dev",
-          reason:
-            "an orm-toolchain dev build may peer 0.12.4, published before 0.12.5; 0.12.5 only adds the telemetry commands' result schemas",
-          removeWhen:
-            "the pull request that pins composer-cli and orm-toolchain releases peering 0.12.5 merges",
-        },
-      ],
+      exceptions: [],
       channel: CHANNEL,
       sandboxDir: join(WORK_DIR, "sandbox"),
     },

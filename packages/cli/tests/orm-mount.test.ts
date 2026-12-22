@@ -150,6 +150,11 @@ describe("the ORM family answers from the assembled tree", () => {
     [["migration", "ref", "list"], "migration ref list"],
     [["migration", "ref", "set"], "migration ref set"],
     [["migration", "ref", "delete"], "migration ref delete"],
+    [["migration", "ref", "invariant", "add"], "migration ref invariant add"],
+    [
+      ["migration", "ref", "invariant", "delete"],
+      "migration ref invariant delete",
+    ],
     [["migration", "ref", "policy", "set"], "migration ref policy set"],
     [["migration", "ref", "policy", "show"], "migration ref policy show"],
     [["migration", "ref", "policy", "delete"], "migration ref policy delete"],

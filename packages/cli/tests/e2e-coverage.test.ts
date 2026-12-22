@@ -82,6 +82,8 @@ const EXCLUSIONS: Readonly<Record<string, string>> = {
   "migration ref delete": ORM_FAMILY_REASON,
   "migration ref list": ORM_FAMILY_REASON,
   "migration ref set": ORM_FAMILY_REASON,
+  "migration ref invariant add": ORM_FAMILY_REASON,
+  "migration ref invariant delete": ORM_FAMILY_REASON,
   "migration ref policy delete": ORM_FAMILY_REASON,
   "migration ref policy set": ORM_FAMILY_REASON,
   "migration ref policy show": ORM_FAMILY_REASON,

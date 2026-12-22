@@ -120,6 +120,8 @@ const EXPECTED_MOUNT_PATHS: readonly string[] = [
   "migration new",
   "migration plan",
   "migration ref delete",
+  "migration ref invariant add",
+  "migration ref invariant delete",
   "migration ref list",
   "migration ref policy delete",
   "migration ref policy set",
