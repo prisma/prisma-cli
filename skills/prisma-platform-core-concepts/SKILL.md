@@ -362,11 +362,11 @@ code written against it runs unchanged on the platform.
 Services receive their environment variables when they deploy. You set two
 kinds:
 
-1. **Branch variables** are stored in a **variable group** on the project.
-   Each branch receives exactly one group, and every service on that branch
-   gets the group's values.
+1. **Variable groups** are stored on the project. Each branch receives
+   exactly one group, and every service on that branch gets the group's
+   values.
 2. **Service variables** are stored on one service. For that service only,
-   they win over branch variables with the same key.
+   they win over the group's value for the same key.
 
 Every project has two built-in groups, `production` and `preview`. A project
 can also have up to ten **custom groups**. Each custom group has one rule on
@@ -390,7 +390,7 @@ layer wins:
 2. the branch's overrides, if any exist;
 3. the service's own service variables.
 
-**Prefer branch variables.** They follow the branch: a new git branch that a
+**Prefer variable groups.** They follow the branch: a new git branch that a
 group's rule matches gets that group's values on its first deploy, with no
 manual step. Each new branch also gets its own database, buckets, and
 services, so it gets a complete working environment with the right
@@ -401,10 +401,10 @@ Rules that bite:
 
 1. Values are write-only. Listing shows keys, never values, and no API
    returns them. To change a value you replace it.
-2. A change reaches a service on its next deploy. Change branch variables at
+2. A change reaches a service on its next deploy. Change a group's variables at
    any time, then deploy. Service variables change only together with a
    deploy of that service.
-3. Manage branch variables with the `project variable` group. Every write
+3. Manage the variables in groups with the `project variable` commands. Every write
    names a group with `--group <name>`, such as `--group production` or
    `--group preview`; no write picks a group by default. `--file` imports a
    dotenv file. A delete needs the key as consent when the run is not
@@ -427,8 +427,8 @@ Rules that bite:
    delete one with `project env delete KEY --branch <name> --confirm KEY`.
    Overrides and the `project env`
    commands will soon be deprecated, and every `project env` command warns
-   about it. Do not add new overrides: put the value in a branch variable in
-   a custom group, or in a service variable when only one service reads it.
+   about it. Do not add new overrides: put the value in a custom group, or in
+   a service variable when only one service reads it.
 9. `DATABASE_URL` is managed for you when the module declares a database:
    previews get their own fresh database's URL, production gets the
    production database's. Only set it yourself for databases the platform

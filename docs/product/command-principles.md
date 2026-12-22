@@ -207,7 +207,7 @@ A hostname on a service is one thing to the CLI, although the API accepts the sa
 
 ## Variables
 
-`prisma project variable` manages branch variables. A branch variable is stored in a variable group, and every branch that receives the group gets it.
+`prisma project variable` manages the variables in variable groups. A variable in a group reaches every branch that receives the group.
 
 1. Every project has two built-in groups, `production` and `preview`. A custom group has one rule on a branch's git name: `--equals <branch-name>` matches that one branch, and `--starts-with <prefix>` matches every branch whose name starts with the prefix. Two custom groups cannot have the same rule. A rule's value uses letters, digits, `.`, `_`, `-` and `/`, does not contain `..`, and is at most 255 characters long. The CLI checks it before it calls the platform, which applies the same rule.
 2. The platform decides which group a branch receives. The production branch receives `production`. A preview branch receives the custom group whose `equals` rule matches its name. If none matches, it receives the custom group with the longest matching `starts-with` prefix. If none matches, it receives `preview`. Groups do not inherit from each other.

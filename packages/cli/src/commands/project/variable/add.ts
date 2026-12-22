@@ -111,7 +111,7 @@ export const projectVariableAddCommand = defineCommand({
   help: {
     summary: "Add a variable to a group",
     description:
-      "Creates a branch variable in the group that --group names: production, preview, or a custom group. The value comes from KEY=VALUE, from the current shell environment when only KEY is given, or from a dotenv file with --file. The key must not exist in the group yet; use 'prisma project variable update' to change a value.",
+      "Adds a variable to the group that --group names: production, preview, or a custom group. The value comes from KEY=VALUE, from the current shell environment when only KEY is given, or from a dotenv file with --file. The key must not exist in the group yet; use 'prisma project variable update' to change a value.",
     examples: [
       "project variable add STRIPE_KEY=sk_test_xxx --group production",
       "project variable add STRIPE_KEY=sk_test_xxx --group staging",

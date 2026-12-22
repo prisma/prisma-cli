@@ -2,7 +2,10 @@ import { existsSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import type { ManagementApiClient } from "@prisma/cli-engine";
+import {
+  credentialsRequiredError,
+  type ManagementApiClient,
+} from "@prisma/cli-engine";
 import { CliStructuredError } from "@prisma/cli-engine/protocol";
 import { createTestCli, mintTestJwt } from "@prisma/cli-engine/testing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -336,6 +339,43 @@ describe("prisma project list", () => {
       ok: false,
       error: { code: "CLI.CREDENTIALS_REQUIRED" },
     });
+  });
+});
+
+describe("a session the API rejects while the project is resolved", () => {
+  /** What the API client throws for a session it can neither use nor
+   *  refresh, such as a revoked one. */
+  const rejectingClient = () =>
+    fakeClient({
+      get: (apiPath) => {
+        if (apiPath === "/v1/projects") {
+          throw credentialsRequiredError("expired");
+        }
+        return { data: { data: API_PROJECTS } };
+      },
+    });
+
+  it.each([
+    { name: "project show", args: ["project", "show"] },
+    {
+      name: "project env list --project",
+      args: ["project", "env", "list", "--project", "Billing"],
+    },
+  ])("$name reports the sign-in error, not an internal error", async ({
+    args,
+  }) => {
+    const result = await makeCli(rejectingClient()).run([...args, "--json"], {
+      cwd: await tempCwd({ workspaceId: "ws_1", projectId: "proj_1" }),
+    });
+
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      error: {
+        code: "CLI.CREDENTIALS_REQUIRED",
+        nextActions: [...credentialsRequiredError("expired").nextActions],
+      },
+    });
+    expect(result.exitCode).toBe(2);
   });
 });
 
@@ -2969,8 +3009,8 @@ describe("prisma project env deprecation warnings", () => {
         code: "PROJECT.ENV_OVERRIDE_SOON_DEPRECATED",
         severity: "warn",
         summary:
-          "Branch overrides and `prisma project env` will soon be deprecated. Use a branch variable or a service variable instead.",
-        why: "A branch variable is stored in a variable group, and every branch that receives the group gets it. A service variable is stored on one service, and wins over branch variables for that service only.",
+          "Branch overrides and `prisma project env` will soon be deprecated. Use a variable group or a service variable instead.",
+        why: "A variable in a variable group reaches every branch that receives the group. A service variable is stored on one service, and wins over the group's value for that service only.",
         nextActions: [
           {
             kind: "user-choice",
@@ -2980,7 +3020,7 @@ describe("prisma project env deprecation warnings", () => {
           {
             kind: "user-choice",
             label:
-              "Add a branch variable to the group: `prisma project variable add KEY=<value> --group <group-name>`.",
+              "Add a variable to the group: `prisma project variable add KEY=<value> --group <group-name>`.",
           },
           {
             kind: "user-choice",
@@ -3054,7 +3094,7 @@ describe("prisma project env deprecation warnings", () => {
         ?.nextActions.map((action) => action.label),
     ).toEqual([
       "Give this branch its own variable group. First list the keys it receives now: `prisma project variable list --branch feature/foo --project proj_1`. Then create the group: `prisma project variable group create <group-name> --equals feature/foo --project proj_1`. From then on the branch receives only that group's variables, so add every key it needs before its next deploy. Values are never shown, so take each value from where you keep it.",
-      "Add a branch variable to the group: `prisma project variable add KEY=<value> --group <group-name> --project proj_1`.",
+      "Add a variable to the group: `prisma project variable add KEY=<value> --group <group-name> --project proj_1`.",
       "For a value that only one service reads, set a service variable on the service's Variables page in Console.",
     ]);
   });
@@ -4142,7 +4182,7 @@ describe("the commands the env deprecation warnings suggest", () => {
       {
         kind: "user-choice",
         label:
-          "Add a branch variable to the group: `prisma project variable add KEY=<value> --group <group-name>`.",
+          "Add a variable to the group: `prisma project variable add KEY=<value> --group <group-name>`.",
       },
       {
         kind: "user-choice",
@@ -4194,7 +4234,7 @@ describe("the commands the env deprecation warnings suggest", () => {
     );
 
     expect(diagnostic.nextActions.map((action) => action.label)).toEqual([
-      "A group rule cannot name this branch: its name has characters a rule does not allow. To give it a branch variable, use the group it receives, `preview`, so the key also reaches every other branch that receives that group. `prisma project variable list --branch 'feature/$USER' --project 'My App'` shows the group and the keys the branch receives.",
+      "A group rule cannot name this branch: its name has characters a rule does not allow. To give it a value, add the key to the group it receives, `preview`, so the key also reaches every other branch that receives that group. `prisma project variable list --branch 'feature/$USER' --project 'My App'` shows the group and the keys the branch receives.",
       "Add a key the group does not have: `prisma project variable add KEY=<value> --group preview --project 'My App'`.",
       "Change a key the group has: `prisma project variable update KEY=<value> --group preview --project 'My App'`. This changes the value for every branch that receives the group.",
       "For a value that only one service reads, set a service variable on the service's Variables page in Console.",
@@ -4213,7 +4253,7 @@ describe("the commands the env deprecation warnings suggest", () => {
       {
         kind: "user-choice",
         label:
-          "A group rule cannot name this branch: its name has characters a rule does not allow. To give it a branch variable, use the group it receives, so the key also reaches every other branch that receives that group. `prisma project variable list --branch 'feature/$USER' --project 'My App'` shows the group and the keys the branch receives.",
+          "A group rule cannot name this branch: its name has characters a rule does not allow. To give it a value, add the key to the group it receives, so the key also reaches every other branch that receives that group. `prisma project variable list --branch 'feature/$USER' --project 'My App'` shows the group and the keys the branch receives.",
       },
       {
         kind: "user-choice",

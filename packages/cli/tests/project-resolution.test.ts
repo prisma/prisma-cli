@@ -1,9 +1,11 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { credentialsRequiredError } from "@prisma/cli-engine";
 import type { Result } from "better-result";
 import { describe, expect, it, vi } from "vitest";
 import type { ProjectCandidate } from "../src/lib/project/resolution";
 import {
+  inspectProjectBinding,
   projectResolutionErrorToStructured,
   resolveProjectTarget,
 } from "../src/lib/project/resolution";
@@ -44,6 +46,25 @@ function expectErr<T, E extends { _tag: string }>(
 }
 
 describe("project resolution", () => {
+  it.each([
+    ["resolveProjectTarget", resolveProjectTarget],
+    ["inspectProjectBinding", inspectProjectBinding],
+  ] as const)("%s returns a failed project listing, and the conversion throws the listing's own error", async (_name, resolve) => {
+    const cwd = await createTempCwd();
+    const { context } = await createTestCommandContext({ cwd });
+    const refused = credentialsRequiredError("expired");
+
+    const result = await resolve({
+      context,
+      workspace: { id: "ws_123", name: "Acme Inc" },
+      listProjects: () => Promise.reject(refused),
+      commandName: "branch list",
+    });
+
+    const error = expectErr(result, "UnhandledException");
+    expect(() => projectResolutionErrorToStructured(error)).toThrow(refused);
+  });
+
   it("returns LOCAL_PROJECT_WORKSPACE_MISMATCH before listing projects", async () => {
     const cwd = await createTempCwd();
     await writeLocalPin(cwd, {

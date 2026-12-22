@@ -1602,7 +1602,7 @@ describe("project variable group delete", () => {
 
     expect(result.exitCode).toBe(3);
     expect(result.stderr).toContain(
-      'Delete variable group "staging" and all its branch variables?',
+      'Delete variable group "staging" and all its variables?',
     );
     expect(calls.some((c) => c.method === "DELETE")).toBe(false);
   });

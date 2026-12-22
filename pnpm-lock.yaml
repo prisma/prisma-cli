@@ -45,7 +45,7 @@ importers:
         specifier: 0.53.0
         version: 0.53.0(@prisma/management-api-sdk@1.119.0)(rollup@4.62.2)
       '@prisma/management-api-sdk':
-        specifier: 1.119.0
+        specifier: ^1.119.0
         version: 1.119.0
       '@prisma/orm-family-sql':
         specifier: 8.0.0-rc.29
@@ -273,7 +273,7 @@ importers:
         specifier: 0.53.0
         version: 0.53.0(@prisma/management-api-sdk@1.119.0)(rollup@4.62.2)
       '@prisma/management-api-sdk':
-        specifier: 1.119.0
+        specifier: ^1.119.0
         version: 1.119.0
       '@prisma/orm-family-sql':
         specifier: 8.0.0-rc.29

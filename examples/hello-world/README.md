@@ -48,7 +48,7 @@ What this validates:
 - the CLI runs from the example directory, so config and local state resolve there
 - auth can be established from inside this example before connecting a repository
 - `project create` and `project link` save the local binding in `.prisma/local.json`
-- `project variable add` sets a branch variable like `DATABASE_URL` in the `preview` group, which every preview branch without a custom group receives
+- `project variable add` sets a variable like `DATABASE_URL` in the `preview` group, which every preview branch without a custom group receives
 - `project variable list` shows variable names without exposing values
 - pushes to the connected repository create deployments, visible via `service deployment list`
 
