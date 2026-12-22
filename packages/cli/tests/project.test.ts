@@ -2,7 +2,10 @@ import { existsSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import type { ManagementApiClient } from "@prisma/cli-engine";
+import {
+  credentialsRequiredError,
+  type ManagementApiClient,
+} from "@prisma/cli-engine";
 import { CliStructuredError } from "@prisma/cli-engine/protocol";
 import { createTestCli, mintTestJwt } from "@prisma/cli-engine/testing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -336,6 +339,43 @@ describe("prisma project list", () => {
       ok: false,
       error: { code: "CLI.CREDENTIALS_REQUIRED" },
     });
+  });
+});
+
+describe("a session the API rejects while the project is resolved", () => {
+  /** What the API client throws for a session it can neither use nor
+   *  refresh, such as a revoked one. */
+  const rejectingClient = () =>
+    fakeClient({
+      get: (apiPath) => {
+        if (apiPath === "/v1/projects") {
+          throw credentialsRequiredError("expired");
+        }
+        return { data: { data: API_PROJECTS } };
+      },
+    });
+
+  it.each([
+    { name: "project show", args: ["project", "show"] },
+    {
+      name: "project env list --project",
+      args: ["project", "env", "list", "--project", "Billing"],
+    },
+  ])("$name reports the sign-in error, not an internal error", async ({
+    args,
+  }) => {
+    const result = await makeCli(rejectingClient()).run([...args, "--json"], {
+      cwd: await tempCwd({ workspaceId: "ws_1", projectId: "proj_1" }),
+    });
+
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      error: {
+        code: "CLI.CREDENTIALS_REQUIRED",
+        nextActions: [...credentialsRequiredError("expired").nextActions],
+      },
+    });
+    expect(result.exitCode).toBe(2);
   });
 });
 

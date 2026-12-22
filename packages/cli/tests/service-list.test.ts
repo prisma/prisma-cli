@@ -1,3 +1,4 @@
+import { credentialsRequiredError } from "@prisma/cli-engine";
 import { describe, expect, it } from "vitest";
 
 import { printedResult } from "./helpers/printed-result";
@@ -248,6 +249,27 @@ describe("prisma service list", () => {
       throw new Error("expected an errored envelope");
     }
     expect(frame.error.code).toBe("PROJECT.NOT_FOUND");
+  });
+
+  it("reports the API client's sign-in error when it rejects the session while listing projects", async () => {
+    const harness = await makeServiceCli({
+      routes: readFlowRoutes({
+        "GET /v1/projects": () => {
+          throw credentialsRequiredError("expired");
+        },
+      }),
+    });
+
+    const result = await harness.cli.run(
+      ["service", "list", "--project", "acme-app", "--json"],
+      { cwd: harness.cwd, env: harness.env },
+    );
+
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      error: { code: "CLI.CREDENTIALS_REQUIRED" },
+    });
+    expect(result.exitCode).toBe(2);
   });
 
   it("fails early with the engine sign-in error when unauthenticated", async () => {

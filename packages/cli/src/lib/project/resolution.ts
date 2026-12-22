@@ -165,7 +165,9 @@ export async function resolveProjectTarget(
 ): Promise<Result<ResolvedProjectTarget, ProjectResolutionError>> {
   return Result.gen(async function* () {
     const localPin = yield* Result.await(readImplicitLocalPin(options));
-    const projects = await options.listProjects();
+    const projects = yield* Result.await(
+      Result.tryPromise(() => options.listProjects()),
+    );
     const target = yield* Result.await(
       resolveBoundProjectTarget(options, projects, { localPin }),
     );
@@ -174,14 +176,17 @@ export async function resolveProjectTarget(
       return Result.ok(target);
     }
 
-    return Result.err(
-      await projectSetupRequiredError({
-        cwd: options.context.runtime.cwd,
-        projects,
-        commandName: options.commandName,
-        signal: options.context.runtime.signal,
-      }),
+    const setupRequired = yield* Result.await(
+      Result.tryPromise(() =>
+        projectSetupRequiredError({
+          cwd: options.context.runtime.cwd,
+          projects,
+          commandName: options.commandName,
+          signal: options.context.runtime.signal,
+        }),
+      ),
     );
+    return Result.err(setupRequired);
   });
 }
 
@@ -190,7 +195,9 @@ export async function inspectProjectBinding(
 ): Promise<Result<ProjectShowResult, ProjectResolutionError>> {
   return Result.gen(async function* () {
     const localPin = yield* Result.await(readImplicitLocalPin(options));
-    const projects = await options.listProjects();
+    const projects = yield* Result.await(
+      Result.tryPromise(() => options.listProjects()),
+    );
     const target = yield* Result.await(
       resolveBoundProjectTarget(options, projects, { localPin }),
     );
@@ -199,6 +206,16 @@ export async function inspectProjectBinding(
       return Result.ok(target);
     }
 
+    const suggestion = yield* Result.await(
+      Result.tryPromise(() =>
+        buildProjectSetupSuggestion({
+          cwd: options.context.runtime.cwd,
+          projects,
+          commandName: options.commandName ?? "project show",
+          signal: options.context.runtime.signal,
+        }),
+      ),
+    );
     return Result.ok({
       workspace: options.workspace,
       project: null,
@@ -208,12 +225,7 @@ export async function inspectProjectBinding(
       resolution: {
         projectSource: "unbound",
       },
-      ...(await buildProjectSetupSuggestion({
-        cwd: options.context.runtime.cwd,
-        projects,
-        commandName: options.commandName ?? "project show",
-        signal: options.context.runtime.signal,
-      })),
+      ...suggestion,
     } satisfies ProjectShowResult);
   });
 }
@@ -351,6 +363,9 @@ function localProjectWorkspaceMismatchStructuredError(options: {
  * `LocalResolutionPinReadAbortedError` and `UnhandledException` intentionally
  * propagate as exceptions; callers such as `resolveProjectShowInRealMode`
  * throw this helper's result, so passthrough variants should keep bubbling.
+ * An `UnhandledException` throws the value it wraps, because the engine
+ * settles a structured error, such as the API client's sign-in error, and
+ * a cancellation only by that value.
  */
 export function projectResolutionErrorToStructured(
   error: ProjectResolutionError,
@@ -373,7 +388,7 @@ export function projectResolutionErrorToStructured(
       throw error;
     },
     UnhandledException: (error) => {
-      throw error;
+      throw error.cause ?? error;
     },
   });
 }
