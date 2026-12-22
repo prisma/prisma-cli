@@ -179,11 +179,13 @@ Section names are constrained, and the constraint is enforced when the CLI is co
 
 The shell pins exact product versions. Shipping a product change to users
 means releasing the shell with a bumped pin; release automation or workflow
-glue makes that cheap, and no version ranges are used.
+glue makes that cheap, and no version ranges are used. This covers the
+product packages. The shell lists `@prisma/management-api-sdk`, which is not
+one, with a caret, for the reason in [ADR 0004](adrs/0004-engine-version-pinning.md).
 
 **Why:** with ranges, two users on the same shell version can run different
 product code — support and reproducibility poison. Exact pins mean a shell
-version fully determines behavior. The cost is tandem releasing, which is
+version fully determines the product code it runs. The cost is tandem releasing, which is
 tedious but simple, and simplicity wins.
 
 ### R12 — The shell defines the command tree
