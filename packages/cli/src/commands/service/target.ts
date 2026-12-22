@@ -274,16 +274,11 @@ export async function resolveServiceProjectContext(
 ): Promise<ResolvedServiceProjectContext> {
   requireBranchFlagValue(options.branchName);
   const workspace = await requireWorkspace(ctx);
-  // Listed here rather than from inside `resolveProjectTarget`, which
-  // runs its body in a Result generator: a throw in the callback comes
-  // back as an opaque "generator body threw" instead of the API's own
-  // refusal. Fetching first lets that error settle as itself.
-  const projects = await listWorkspaceProjects(ctx);
   const resolvedResult = await resolveProjectTarget({
     context: resolutionContext(ctx),
     workspace,
     ...(explicitProject !== undefined ? { explicitProject } : {}),
-    listProjects: () => Promise.resolve(projects),
+    listProjects: () => listWorkspaceProjects(ctx),
     commandName: options.commandName,
   });
   if (resolvedResult.isErr()) {
