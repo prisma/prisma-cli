@@ -11,8 +11,10 @@
 
 import { spawnSync } from "node:child_process";
 import {
+  closeSync,
   existsSync,
   mkdirSync,
+  openSync,
   readdirSync,
   readFileSync,
   rmSync,
@@ -21,12 +23,16 @@ import {
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const YARN = "yarn@4.19.0";
+const YARN_VERSION = "4.19.0";
 const STEP_TIMEOUT_MS = 300_000;
 const PRISMA_TARBALL = /^prisma-\d.*\.tgz$/;
 const ENGINE_TARBALL = /^prisma-cli-engine-\d.*\.tgz$/;
 
-/** Packages of which Yarn has to install one copy. */
+/**
+ * Packages of which Yarn has to install one copy: the ones in
+ * COMPOSER_COMMAND_PACKAGES (packages/cli/src/lib/package-copies.ts), the
+ * list `prisma` compares before a command runs.
+ */
 const SINGLE_COPY = [
   "@prisma/orm-toolchain",
   "@prisma/orm-framework",
@@ -34,7 +40,10 @@ const SINGLE_COPY = [
 ];
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const project = join(repoRoot, ".conformance", "yarn");
+const workDir = join(repoRoot, ".conformance", "yarn");
+const project = join(workDir, "project");
+const yarnCli = join(workDir, "cli");
+const outputFile = join(workDir, "output.log");
 
 const [tarballArg] = process.argv.slice(2);
 if (tarballArg === undefined) {
@@ -61,8 +70,27 @@ function tarball(pattern) {
   return `file:${join(tarballDir, matches[0])}`;
 }
 
+/** Yarn from npm, because Node 25 and later do not include corepack. */
+function installYarn() {
+  mkdirSync(yarnCli, { recursive: true });
+  writeFileSync(join(yarnCli, "package.json"), '{ "private": true }\n');
+  run({
+    label: `npm install @yarnpkg/cli-dist@${YARN_VERSION}`,
+    command: "npm",
+    args: [
+      "install",
+      "--no-audit",
+      "--no-fund",
+      "--ignore-scripts",
+      `@yarnpkg/cli-dist@${YARN_VERSION}`,
+    ],
+    cwd: yarnCli,
+    // Where corepack does manage npm, it refuses inside a pnpm repository.
+    env: { COREPACK_ENABLE_STRICT: "0" },
+  });
+}
+
 function createProject() {
-  rmSync(project, { recursive: true, force: true });
   // `.git` stops prisma, and yarn.lock stops Yarn, from treating this
   // repository as the project.
   mkdirSync(join(project, ".git"), { recursive: true });
@@ -81,7 +109,7 @@ function createProject() {
         name: "yarn-install-check",
         private: true,
         type: "module",
-        packageManager: YARN,
+        packageManager: `yarn@${YARN_VERSION}`,
         devDependencies: { prisma },
         // `orm init` adds `prisma@latest`, which must stay the packed one.
         // The packed engine may not be on npm yet.
@@ -109,26 +137,47 @@ function installedCopies(name) {
 
 /** @param {readonly string[]} args */
 function yarn(args) {
-  const label = `yarn ${args.join(" ")}`;
-  const result = spawnSync("corepack", [YARN, ...args], {
+  run({
+    label: `yarn ${args.join(" ")}`,
+    command: process.execPath,
+    args: [
+      join(yarnCli, "node_modules", "@yarnpkg", "cli-dist", "bin", "yarn.js"),
+      ...args,
+    ],
     cwd: project,
-    encoding: "utf8",
-    timeout: STEP_TIMEOUT_MS,
-    env: {
-      ...process.env,
-      COREPACK_ENABLE_DOWNLOAD_PROMPT: "0",
-      PRISMA_DISABLE_TELEMETRY: "1",
-    },
+    env: { PRISMA_DISABLE_TELEMETRY: "1" },
   });
-  if (result.status === 0) {
+}
+
+/**
+ * @param {{
+ *   label: string,
+ *   command: string,
+ *   args: readonly string[],
+ *   cwd: string,
+ *   env: Readonly<Record<string, string>>,
+ * }} step
+ */
+function run({ label, command, args, cwd, env }) {
+  // A file, not a pipe: after a timeout, spawnSync would wait for every
+  // descendant that still holds the pipe.
+  const output = openSync(outputFile, "w");
+  const result = spawnSync(command, args, {
+    cwd,
+    stdio: ["ignore", output, output],
+    timeout: STEP_TIMEOUT_MS,
+    killSignal: "SIGKILL",
+    env: { ...process.env, ...env },
+  });
+  closeSync(output);
+  if (result.error === undefined && result.status === 0) {
     process.stdout.write(`ok  ${label}\n`);
     return;
   }
   fail(
     [
-      `\`${label}\` failed under ${YARN} (${result.error?.message ?? `exit ${result.status}`})`,
-      result.stdout,
-      result.stderr,
+      `\`${label}\` failed with Yarn ${YARN_VERSION} (${result.error?.message ?? `exit ${result.status ?? result.signal}`})`,
+      readFileSync(outputFile, "utf8"),
       ...wrongCopyCounts(),
     ].join("\n"),
   );
@@ -151,6 +200,8 @@ function wrongCopyCounts() {
   ];
 }
 
+rmSync(workDir, { recursive: true, force: true });
+installYarn();
 createProject();
 yarn(["install"]);
 yarn([

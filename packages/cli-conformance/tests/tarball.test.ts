@@ -91,8 +91,16 @@ function fakeIo(overrides: Partial<TarballIo> = {}): TarballIo {
 function input(overrides: Partial<TarballInput> = {}): TarballInput {
   return {
     packages: [
-      { name: "@prisma/cli", dir: "packages/cli" },
-      { name: "@prisma/cli-engine", dir: "packages/cli-engine" },
+      {
+        name: "@prisma/cli",
+        dir: "packages/cli",
+        allowedBuildScripts: "not-checked",
+      },
+      {
+        name: "@prisma/cli-engine",
+        dir: "packages/cli-engine",
+        allowedBuildScripts: "not-checked",
+      },
     ],
     shellPackage: "@prisma/cli",
     enginePackage: "@prisma/cli-engine",
@@ -300,9 +308,21 @@ describe("checkTarball", () => {
     const findings = await checkTarball(
       input({
         packages: [
-          { name: "@prisma/cli", dir: "packages/cli" },
-          { name: "prisma", dir: "packages/prisma-wrapper" },
-          { name: "@prisma/cli-engine", dir: "packages/cli-engine" },
+          {
+            name: "@prisma/cli",
+            dir: "packages/cli",
+            allowedBuildScripts: "not-checked",
+          },
+          {
+            name: "prisma",
+            dir: "packages/prisma-wrapper",
+            allowedBuildScripts: "not-checked",
+          },
+          {
+            name: "@prisma/cli-engine",
+            dir: "packages/cli-engine",
+            allowedBuildScripts: "not-checked",
+          },
         ],
       }),
       io,
@@ -382,11 +402,16 @@ describe("checkTarball", () => {
     const excused = await checkTarball(
       input({
         packages: [
-          { name: "@prisma/cli", dir: "packages/cli" },
+          {
+            name: "@prisma/cli",
+            dir: "packages/cli",
+            allowedBuildScripts: "not-checked",
+          },
           {
             name: "@prisma/cli-engine",
             dir: "packages/cli-engine",
             allowedUnimported: ["colorette"],
+            allowedBuildScripts: "not-checked",
           },
         ],
       }),
@@ -526,9 +551,21 @@ describe("checkTarball", () => {
     await checkTarball(
       input({
         packages: [
-          { name: "@prisma/cli", dir: "packages/cli" },
-          { name: "@repo/auth", dir: "packages/auth" },
-          { name: "@prisma/cli-engine", dir: "packages/cli-engine" },
+          {
+            name: "@prisma/cli",
+            dir: "packages/cli",
+            allowedBuildScripts: "not-checked",
+          },
+          {
+            name: "@repo/auth",
+            dir: "packages/auth",
+            allowedBuildScripts: "not-checked",
+          },
+          {
+            name: "@prisma/cli-engine",
+            dir: "packages/cli-engine",
+            allowedBuildScripts: "not-checked",
+          },
         ],
       }),
       io,
@@ -733,9 +770,21 @@ describe("sibling manifests and per-package sandboxes (the rc.8 class)", () => {
   const wrapperInput = () =>
     input({
       packages: [
-        { name: "@prisma/cli", dir: "packages/cli" },
-        { name: "prisma", dir: "packages/prisma-wrapper" },
-        { name: "@prisma/cli-engine", dir: "packages/cli-engine" },
+        {
+          name: "@prisma/cli",
+          dir: "packages/cli",
+          allowedBuildScripts: "not-checked",
+        },
+        {
+          name: "prisma",
+          dir: "packages/prisma-wrapper",
+          allowedBuildScripts: "not-checked",
+        },
+        {
+          name: "@prisma/cli-engine",
+          dir: "packages/cli-engine",
+          allowedBuildScripts: "not-checked",
+        },
       ],
     });
 
@@ -830,20 +879,26 @@ describe("build scripts in the installed tree", () => {
         { name: "workerd", version: "1.20260901.0" },
       ]),
   });
-  const withAllowed = (allowedBuildScripts?: readonly string[]) =>
+  const withAllowed = (
+    allowedBuildScripts: readonly string[] | "not-checked",
+  ) =>
     input({
       packages: [
         {
           name: "@prisma/cli",
           dir: "packages/cli",
-          ...(allowedBuildScripts === undefined ? {} : { allowedBuildScripts }),
+          allowedBuildScripts,
         },
-        { name: "@prisma/cli-engine", dir: "packages/cli-engine" },
+        {
+          name: "@prisma/cli-engine",
+          dir: "packages/cli-engine",
+          allowedBuildScripts: "not-checked",
+        },
       ],
     });
   const buildFindings = async (checked: TarballInput) =>
     (await checkTarball(checked, io)).filter(
-      (f) => f.kind === "unapproved-build-script",
+      (f) => f.kind === "unexpected-build-script",
     );
 
   test("one that is not allowed is reported with what to do", async () => {
@@ -854,7 +909,7 @@ describe("build scripts in the installed tree", () => {
     expect(findings[0]?.summary).toContain("prisma orm init");
   });
 
-  test("a package that names no allowed list is not checked", async () => {
-    expect(await buildFindings(withAllowed())).toEqual([]);
+  test("a package marked not-checked reports nothing", async () => {
+    expect(await buildFindings(withAllowed("not-checked"))).toEqual([]);
   });
 });

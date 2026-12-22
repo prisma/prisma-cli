@@ -102,11 +102,12 @@ export interface TarballInput {
      */
     allowedUnimported?: readonly string[];
     /**
-     * The only packages in this package's installed tree that may have a
-     * build script. pnpm 11 and later fail an install on a build script
-     * nobody approved. Omitted, build scripts are not checked.
+     * The only packages with a build script that may be in this package's
+     * installed tree. Listing one means it may be present, not that its
+     * script runs. pnpm 11 and later fail an install on a build script
+     * nobody decided about.
      */
-    allowedBuildScripts?: readonly string[];
+    allowedBuildScripts: readonly string[] | "not-checked";
   }[];
   readonly shellPackage: string;
   readonly enginePackage: string;
@@ -399,15 +400,15 @@ async function buildScriptFindings(
   const allowed = input.packages.find(
     (pkg) => pkg.name === packageName,
   )?.allowedBuildScripts;
-  if (allowed === undefined) return [];
+  if (allowed === undefined || allowed === "not-checked") return [];
   const built = await io.listBuildScripts(sandboxDir);
   return built
     .filter(({ name }) => !allowed.includes(name))
     .map(({ name, version }) =>
       finding(
-        "unapproved-build-script",
+        "unexpected-build-script",
         packageName,
-        `installing ${packageName} brings ${name}@${version}, which has a build script, so \`prisma orm init\` fails under pnpm 11 and later — drop the dependency, or have \`prisma orm init\` (in prisma/orm) skip that script too and then allow it here`,
+        `installing ${packageName} brings ${name}@${version}, which has a build script, which nobody decided about, so \`prisma orm init\` fails under pnpm 11 and later — drop the dependency, or have \`prisma orm init\` (in prisma/orm) tell pnpm to skip that script and then allow the package here`,
       ),
     );
 }

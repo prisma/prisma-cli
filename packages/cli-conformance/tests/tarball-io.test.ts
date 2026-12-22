@@ -92,6 +92,16 @@ describe("realTarballIo.listBuildScripts", () => {
       version: "0.28.2",
       scripts: { postinstall: "node install.js" },
     });
+    writeManifest(join(modules, "before"), {
+      name: "before",
+      version: "1.1.0",
+      scripts: { preinstall: "node check.js" },
+    });
+    writeManifest(join(modules, "during"), {
+      name: "during",
+      version: "1.2.0",
+      scripts: { install: "node build.js" },
+    });
     writeManifest(join(modules, "a/node_modules/native"), {
       name: "native",
       version: "1.0.0",
@@ -111,6 +121,8 @@ describe("realTarballIo.listBuildScripts", () => {
       JSON.stringify({
         packages: {
           "node_modules/esbuild": {},
+          "node_modules/before": {},
+          "node_modules/during": {},
           "node_modules/a": {},
           "node_modules/a/node_modules/native": {},
           "node_modules/fsevents": { hasInstallScript: true },
@@ -124,6 +136,8 @@ describe("realTarballIo.listBuildScripts", () => {
 
     expect(built).toEqual([
       { name: "esbuild", version: "0.28.2" },
+      { name: "before", version: "1.1.0" },
+      { name: "during", version: "1.2.0" },
       { name: "native", version: "1.0.0" },
     ]);
   });

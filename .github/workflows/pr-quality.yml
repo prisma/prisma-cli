@@ -224,8 +224,9 @@ jobs:
       # The conformance checks install with npm. Yarn places packages with
       # peers differently: from 8.0.0-rc.43 to rc.45 it installed two copies
       # of @prisma/orm-toolchain, and `prisma orm init` refused to run. This
-      # uses the tarballs the conformance checks packed.
-      - name: prisma orm init works under Yarn 4
+      # runs init and counts the copies, with the tarballs the conformance
+      # checks packed.
+      - name: One copy of each product package under Yarn 4
         run: node scripts/check-yarn-install.mjs artifacts/tarballs
 
       # prisma/cloud-deploy-action runs `prisma deploy` with fixed

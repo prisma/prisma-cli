@@ -106,12 +106,16 @@ async function tarball(): Promise<readonly Finding[]> {
           name: "@prisma/cli",
           dir: CLI_DIR,
           allowedUnimported: SHELL_ALLOWED_UNIMPORTED,
+          // Its dependencies are `prisma`'s, checked below.
+          allowedBuildScripts: "not-checked",
         },
         {
           name: "prisma",
           dir: PRISMA_DIR,
           allowedUnimported: SHELL_ALLOWED_UNIMPORTED,
-          // `prisma orm init` tells pnpm to skip esbuild's script.
+          // An ORM release after 8.0.0-rc.29 makes `prisma orm init` tell
+          // pnpm to skip esbuild's script. Until the shell pins it, init
+          // still fails on that script under pnpm 11 and later.
           allowedBuildScripts: ["esbuild"],
         },
         {
@@ -119,6 +123,7 @@ async function tarball(): Promise<readonly Finding[]> {
           dir: ENGINE_DIR,
           // Same excuse as check 1: c12 arrives via import.meta.resolve.
           allowedUnimported: ["c12"],
+          allowedBuildScripts: "not-checked",
         },
       ],
       shellPackage: "@prisma/cli",
