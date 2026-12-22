@@ -1,6 +1,7 @@
 /**
  * ADR 0008: a command of this repository is Preview when an operation its
- * result comes from is experimental, and GA otherwise. The generated SDK
+ * result comes from is experimental, and GA otherwise. A command that runs
+ * another product's command is never above that command's level. The generated SDK
  * keeps the disclaimer pdp-control-plane puts on every operation marked
  * `x-prisma-stability: experimental`. An entry lists every operation its
  * command's result comes from, and leaves out lookups that only find an id,
@@ -17,6 +18,7 @@ import {
   mountedCommands,
   ormCommandFamily,
 } from "../src/cli";
+import { createDeployCommand } from "../src/commands/deploy/command";
 
 const RESULT_OPERATIONS: Readonly<Record<string, readonly string[]>> = {
   "auth login": ["GET /v1/me", "GET /v1/workspaces/{id}"],
@@ -172,6 +174,21 @@ const RESULT_OPERATIONS: Readonly<Record<string, readonly string[]>> = {
   "telemetry disable": [],
 };
 
+/** The other product's command that each of these commands runs, and whose
+ *  flags, exit codes and result it passes on as its own. */
+const RUNS_COMMAND_OF_ANOTHER_PRODUCT: Readonly<Record<string, AnyCommand>> = {
+  deploy: composerCommandFamily.commands.deploy as AnyCommand,
+};
+
+const LEVELS = ["ea", "preview", "rc", "ga"] as const;
+
+function lowerLevel(
+  a: AnyCommand["maturity"],
+  b: AnyCommand["maturity"],
+): AnyCommand["maturity"] {
+  return LEVELS.indexOf(a) < LEVELS.indexOf(b) ? a : b;
+}
+
 /** Commands whose level differs from their operations', with the reason. */
 const LEVEL_EXCEPTIONS: Readonly<
   Record<
@@ -276,20 +293,34 @@ describe("command levels follow the platform's stability", () => {
     expect(unknown).toEqual([]);
   });
 
-  it("makes a command Preview exactly when its result uses an experimental operation", () => {
+  it("gives a command the level of its operations, and never one above the command it runs", () => {
     const wrong = ownCommands.flatMap(([commandPath, command]) => {
       const experimental = (RESULT_OPERATIONS[commandPath] ?? []).filter(
         (operation) => operations.experimental.has(operation),
       );
       const exception = LEVEL_EXCEPTIONS[commandPath];
-      const expected =
+      const fromOperations =
         exception?.level ?? (experimental.length > 0 ? "preview" : "ga");
+      const runs = RUNS_COMMAND_OF_ANOTHER_PRODUCT[commandPath];
+      const expected = lowerLevel(fromOperations, runs?.maturity ?? "ga");
       if (command.maturity === expected) return [];
-      const because = exception?.reason ?? operationsReason(experimental);
+      const because =
+        expected === fromOperations
+          ? (exception?.reason ?? operationsReason(experimental))
+          : `it runs another product's ${expected} command`;
       return [
         `${commandPath}: declares ${command.maturity}, should be ${expected} (${because}). See ADR 0008, "The command list and maturity".`,
       ];
     });
     expect(wrong).toEqual([]);
+  });
+
+  it.each(
+    LEVELS,
+  )("gives deploy the level of Composer's deploy: %s", (maturity) => {
+    const composerDeploy = composerCommandFamily.commands.deploy as AnyCommand;
+    expect(createDeployCommand({ ...composerDeploy, maturity }).maturity).toBe(
+      maturity,
+    );
   });
 });
