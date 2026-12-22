@@ -18,7 +18,7 @@ output, and implementation.
 | App | Deployable runtime workload for a project branch. | Resource model |
 | Deployment | One build-and-release instance of an app. | Resource model |
 | Source revision | Code state a deployment was built from. | Resource model |
-| Schema | Local data model in the codebase. Out of scope for the current beta package. | Resource model |
+| Schema | Local data model in the codebase. The Prisma ORM's commands work with it. | Resource model |
 | Database | Branch-bound Prisma Postgres data store managed by the `database` command group. | Resource model |
 | Bucket | Branch-scoped Tigris object-store resource managed by the `bucket` command group. | Resource model |
 | Variable group | A named set of variables in a project. The built-in groups are `production` and `preview`; a custom group has one rule (`equals` or `startsWith`) on the branch's git name. Each branch receives exactly one group. | `prisma project variable group` |
@@ -30,7 +30,6 @@ output, and implementation.
 | Structured output | Explicit `--json` output intended for automation. | [Output conventions](../product/output-conventions.md) |
 | Human output | Status, prompts, summaries, and decoration intended for terminal users. | [Output conventions](../product/output-conventions.md) |
 | Error code | Stable machine-readable failure code. | [Error conventions](../product/error-conventions.md) |
-| Beta package | Public prerelease package line for `@prisma/cli`; the RC line publishes on the `next` dist-tag and moves to `latest` once checked (see [versioning](../oss/versioning.md)). | [ADR 0001](../architecture/adrs/0001-preview-package-and-publishing.md) |
 | Dev package | Latest successful `main` build of `@prisma/cli` on the `dev` dist-tag. | [ADR 0001](../architecture/adrs/0001-preview-package-and-publishing.md) |
 | PR preview package | Installable pkg.pr.new package for a trusted same-repo pull request commit. | [ADR 0001](../architecture/adrs/0001-preview-package-and-publishing.md) |
 
@@ -43,8 +42,8 @@ output, and implementation.
 | Branch | Legacy target wording | Branch is the project-scoped isolation boundary; `env` is reserved for environment variables. |
 | Variable, variable group, service variable | Env var, class, scope, branch variable | `prisma project variable` and Console say "variable"; class and scope are terms from `prisma project env`, which manages per-branch overrides. A variable is in a variable group or on one service, so "branch variable" names nothing a user sets. |
 | Preview branch | Legacy preview target wording | Preview branch is the documented product term. |
-| `@prisma/cli` | `@prisma/cli@preview` | The primary package line now resolves to the official beta CLI. |
+| `@prisma/cli` | `@prisma/cli@preview` | The `preview` tag is no longer used. |
 | `@prisma/cli@dev` | Branch-specific npm tags | The dev dist-tag means latest integrated `main`; PR previews cover exact unmerged commits. |
-| `prisma-cli` binary | `prisma` binary | The beta package binary coexists with the existing Prisma CLI. |
+| `prisma-cli` binary | `prisma` binary | The binary of `@prisma/cli`. The `prisma` package has the same CLI under the `prisma` binary. |
 | Structured output | Agent output | JSON output is for all automation, not only agents. |
 | Error code | Error message string | Automation should branch on stable codes, not prose. |
