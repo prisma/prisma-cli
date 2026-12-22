@@ -46,19 +46,23 @@ export function describeTypes(
     .map((symbol) => ({ name: symbol.name, target: resolve(symbol, checker) }))
     .sort((a, b) => compare(a.name, b.name));
 
-  const reached = new Set<ts.Declaration>();
+  const reached = new Map<ts.Symbol, string>();
   const visit = (symbol: ts.Symbol) => {
-    for (const declaration of topLevelDeclarations(symbol)) {
-      if (
-        reached.has(declaration) ||
-        program.isSourceFileDefaultLibrary(declaration.getSourceFile())
-      ) {
-        continue;
-      }
-      reached.add(declaration);
-      for (const referenced of referencedSymbols(declaration, checker)) {
-        visit(referenced);
-      }
+    const declarations = topLevelDeclarations(symbol).filter(
+      (declaration) =>
+        !program.isSourceFileDefaultLibrary(declaration.getSourceFile()),
+    );
+    if (reached.has(symbol) || declarations.length === 0) {
+      return;
+    }
+    const references = declarations.flatMap((declaration) =>
+      referencesIn(declaration, checker),
+    );
+    // Overloads resolve in declaration order, so they are never sorted.
+    const texts = declarations.map((declaration) => print(declaration, source));
+    reached.set(symbol, [...renamedImports(references), ...texts].join("\n\n"));
+    for (const { target } of references) {
+      visit(target);
     }
   };
   for (const { target } of exported) {
@@ -76,9 +80,7 @@ export function describeTypes(
   const exportLines = exported.map(({ name, target }) =>
     name === target.name ? `export ${name}` : `export ${name} = ${target.name}`,
   );
-  const declarations = [...reached]
-    .map((declaration) => print(declaration, source))
-    .sort(compare);
+  const declarations = [...reached.values()].sort(compare);
   return [exportLines.join("\n"), ...declarations].join("\n\n");
 }
 
@@ -125,11 +127,16 @@ function topLevelDeclarations(symbol: ts.Symbol): ts.Declaration[] {
   });
 }
 
-function referencedSymbols(
+interface Reference {
+  readonly localName: string;
+  readonly target: ts.Symbol;
+}
+
+function referencesIn(
   declaration: ts.Declaration,
   checker: ts.TypeChecker,
-): ts.Symbol[] {
-  const symbols: ts.Symbol[] = [];
+): Reference[] {
+  const references: Reference[] = [];
   const walk = (node: ts.Node) => {
     if (ts.isImportTypeNode(node)) {
       throw new Error(
@@ -139,13 +146,28 @@ function referencedSymbols(
     if (ts.isIdentifier(node)) {
       const symbol = checker.getSymbolAtLocation(node);
       if (symbol?.declarations) {
-        symbols.push(resolve(symbol, checker));
+        references.push({
+          localName: symbol.name,
+          target: resolve(symbol, checker),
+        });
       }
     }
     ts.forEachChild(node, walk);
   };
   walk(declaration);
-  return symbols;
+  return references;
+}
+
+function renamedImports(references: readonly Reference[]): string[] {
+  const lines = references.flatMap(({ localName, target }) => {
+    const [declaration] = target.declarations ?? [];
+    return !declaration ||
+      ts.isSourceFile(declaration) ||
+      localName === target.name
+      ? []
+      : `// ${localName} is ${target.name} from ${packageName(declaration.getSourceFile().fileName)}`;
+  });
+  return [...new Set(lines)].sort(compare);
 }
 
 function print(declaration: ts.Declaration, entry: ts.SourceFile): string {

@@ -30,6 +30,26 @@ declare const define: <T extends Record<string, Settings>>(config: T) => T;`,
     );
   });
 
+  it("keeps overloads in the order they are declared", () => {
+    expect(describeTypes(fixture("overloads.d.ts"), options)).toBe(
+      `export choose
+
+declare function choose(value: string): "text";
+
+declare function choose(value: number): "number";`,
+    );
+  });
+
+  it("says which type a renamed import stands for", () => {
+    expect(describeTypes(fixture("renamed-import.d.ts"), options)).toContain(
+      `// Chosen is Source from prisma
+
+interface Config {
+    source: Chosen;
+}`,
+    );
+  });
+
   it("refuses a type it cannot find", () => {
     expect(() => describeTypes(fixture("unresolved.d.ts"), options)).toThrow(
       "Cannot find the declaration of Missing",
