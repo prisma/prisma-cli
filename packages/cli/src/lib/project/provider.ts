@@ -5,7 +5,11 @@ import {
 import type { ManagementApiClient } from "@prisma/management-api-sdk";
 import { formatPrismaCliCommand } from "../../cli-command";
 import type { ProjectSummary } from "../../types/project";
-import { type ApiErrorBody, apiErrorDetail } from "../management-api-error";
+import {
+  type ApiErrorBody,
+  apiErrorDetail,
+  apiFailure,
+} from "../management-api-error";
 
 export interface ProjectProvider {
   renameProject(options: {
@@ -46,7 +50,11 @@ export function createManagementProjectProvider(
       });
       const status = result.response?.status ?? 0;
       if (status === 400 || status === 422) {
-        throw projectRenameFailedError(options.name, result.error);
+        throw projectRenameFailedError(
+          options.name,
+          result.response,
+          result.error,
+        );
       }
       if (result.error || !result.data) {
         throw projectApiError(
@@ -72,7 +80,11 @@ export function createManagementProjectProvider(
         signal: options.signal,
       });
       if (result.response?.status === 400) {
-        throw projectDeleteBlockedError(options.projectId, result.error);
+        throw projectDeleteBlockedError(
+          options.projectId,
+          result.response,
+          result.error,
+        );
       }
       if (result.error) {
         throw projectApiError(
@@ -94,7 +106,11 @@ export function createManagementProjectProvider(
         signal: options.signal,
       });
       if (result.response?.status === 400) {
-        throw projectTransferRejectedError(options.projectId, result.error);
+        throw projectTransferRejectedError(
+          options.projectId,
+          result.response,
+          result.error,
+        );
       }
       if (result.error) {
         throw projectApiError(
@@ -113,8 +129,10 @@ function userChoice(label: string): NextAction {
 
 export function projectRenameFailedError(
   name: string,
+  response: Response | undefined,
   error: ApiErrorBody | undefined,
 ): CliStructuredError {
+  const failure = apiFailure(response?.status ?? 0, apiErrorDetail(error));
   return new CliStructuredError(
     "PROJECT.RENAME_FAILED",
     "Project rename failed",
@@ -122,10 +140,10 @@ export function projectRenameFailedError(
       why:
         apiErrorDetail(error).message ??
         `The platform rejected the name "${name}".`,
+      ...(failure.meta === undefined ? {} : { meta: failure.meta }),
       nextActions: [
         userChoice(
-          apiErrorDetail(error).hint ??
-            "Pass a different project name and retry the rename.",
+          failure.hint ?? "Pass a different project name and retry the rename.",
         ),
       ],
     },
@@ -134,8 +152,10 @@ export function projectRenameFailedError(
 
 export function projectDeleteBlockedError(
   projectId: string,
+  response: Response | undefined,
   error: ApiErrorBody | undefined,
 ): CliStructuredError {
+  const { meta } = apiFailure(response?.status ?? 0, apiErrorDetail(error));
   const deleteServicesCommand = formatPrismaCliCommand([
     "service",
     "delete",
@@ -149,6 +169,7 @@ export function projectDeleteBlockedError(
       why:
         apiErrorDetail(error).message ??
         `Project "${projectId}" still has active deployments.`,
+      ...(meta === undefined ? {} : { meta }),
       nextActions: [
         userChoice(
           "Delete the project's services first, then retry the deletion.",
@@ -165,8 +186,10 @@ export function projectDeleteBlockedError(
 
 export function projectTransferRejectedError(
   projectId: string,
+  response: Response | undefined,
   error: ApiErrorBody | undefined,
 ): CliStructuredError {
+  const { meta } = apiFailure(response?.status ?? 0, apiErrorDetail(error));
   return new CliStructuredError(
     "PROJECT.TRANSFER_REJECTED",
     "Project transfer was rejected",
@@ -174,6 +197,7 @@ export function projectTransferRejectedError(
       why:
         apiErrorDetail(error).message ??
         `The platform rejected the transfer of project "${projectId}", for example because the recipient token is invalid or expired.`,
+      ...(meta === undefined ? {} : { meta }),
       nextActions: [
         userChoice(
           "Check the recipient workspace session or token and retry the transfer.",
@@ -188,23 +212,13 @@ export function projectApiError(
   response: Response | undefined,
   error: ApiErrorBody | undefined,
 ): CliStructuredError {
-  const status = response?.status ?? 0;
-  const apiCode = apiErrorDetail(error).code;
+  const failure = apiFailure(response?.status ?? 0, apiErrorDetail(error));
   return new CliStructuredError("PROJECT.API_ERROR", summary, {
-    why:
-      apiErrorDetail(error).message ??
-      `The Management API returned status ${status || "unknown"}.`,
-    ...(apiCode !== undefined || status
-      ? {
-          meta: {
-            ...(status ? { status } : {}),
-            ...(apiCode !== undefined ? { apiCode } : {}),
-          },
-        }
-      : {}),
+    why: failure.why,
+    ...(failure.meta === undefined ? {} : { meta: failure.meta }),
     nextActions: [
       userChoice(
-        apiErrorDetail(error).hint ??
+        failure.hint ??
           "Re-run with --log-level verbose for the underlying API response details.",
       ),
     ],

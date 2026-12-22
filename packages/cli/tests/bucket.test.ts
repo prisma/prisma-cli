@@ -369,7 +369,7 @@ describe("prisma bucket create", () => {
     ]);
   });
 
-  it("reports an API failure as BUCKET.API_ERROR with the API code in meta", async () => {
+  it("reports a 5xx answer as BUCKET.API_ERROR with its status only, and nothing from the answer", async () => {
     const result = await makeCli(
       bucketClient({
         routes: {
@@ -387,8 +387,8 @@ describe("prisma bucket create", () => {
       error: {
         code: "BUCKET.API_ERROR",
         summary: "Failed to create bucket",
-        why: "Backend exploded.",
-        meta: { status: 500, apiCode: "internalError" },
+        why: "The Management API failed with status 500, for reasons we are not sure about. You can try again, or contact support.",
+        meta: { status: 500 },
         nextActions: [
           {
             kind: "user-choice",
@@ -472,7 +472,7 @@ describe("prisma bucket delete", () => {
     expect(result.envelope).toMatchObject({
       ok: false,
       error: {
-        code: "BUCKET.USAGE_ERROR",
+        code: "BUCKET.ID_REQUIRED",
         summary: "Bucket id required",
         why: "Bucket deletion needs a bucket id.",
         nextActions: [
@@ -660,7 +660,7 @@ describe("prisma bucket key list", () => {
     expect(result.envelope).toMatchObject({
       ok: false,
       error: {
-        code: "BUCKET.USAGE_ERROR",
+        code: "BUCKET.ID_REQUIRED",
         summary: "Bucket id required",
         why: "Bucket key listing needs a bucket id.",
         nextActions: [
@@ -794,7 +794,7 @@ describe("prisma bucket key create", () => {
     expect(result.envelope).toMatchObject({
       ok: false,
       error: {
-        code: "BUCKET.USAGE_ERROR",
+        code: "BUCKET.ID_REQUIRED",
         summary: "Bucket id required",
         why: "Bucket key creation needs a bucket id.",
       },
@@ -905,8 +905,8 @@ describe("prisma bucket key delete", () => {
 
   it.each([
     ["  ", "bkey_1"],
-    ["bkt_1", "  "],
-  ])("rejects a blank id pair (%s, %s)", async (bucketId, keyId) => {
+    ["  ", "  "],
+  ])("rejects a blank bucket id (%s, %s) as BUCKET.ID_REQUIRED", async (bucketId, keyId) => {
     const result = await makeCli(bucketClient()).run(
       ["bucket", "key", "delete", bucketId, keyId, "--json"],
       {},
@@ -916,15 +916,33 @@ describe("prisma bucket key delete", () => {
     expect(result.envelope).toMatchObject({
       ok: false,
       error: {
-        code: "BUCKET.USAGE_ERROR",
-        summary: "Bucket id and key id required",
-        why: "Bucket key deletion needs both a bucket id and a key id.",
+        code: "BUCKET.ID_REQUIRED",
+        summary: "Bucket id required",
+        why: "Bucket key deletion needs a bucket id.",
         nextActions: [
-          { kind: "user-choice", label: "Pass the bucket id and key id." },
-          {
-            kind: "run-command",
-            command: "prisma bucket key list <bucketId>",
-          },
+          { kind: "user-choice", label: "Pass the bucket id." },
+          { kind: "run-command", command: "prisma bucket list" },
+        ],
+      },
+    });
+  });
+
+  it("rejects a blank key id as BUCKET.KEY_ID_REQUIRED", async () => {
+    const result = await makeCli(bucketClient()).run(
+      ["bucket", "key", "delete", "bkt_1", "  ", "--json"],
+      {},
+    );
+
+    expect(result.exitCode).toBe(2);
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      error: {
+        code: "BUCKET.KEY_ID_REQUIRED",
+        summary: "Key id required",
+        why: "Bucket key deletion needs a key id.",
+        nextActions: [
+          { kind: "user-choice", label: "Pass the key id to delete." },
+          { kind: "run-command", command: "prisma bucket key list bkt_1" },
         ],
       },
     });

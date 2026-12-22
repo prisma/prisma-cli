@@ -8,6 +8,7 @@ import {
   symlink,
   writeFile,
 } from "node:fs/promises";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineCommandFamily } from "@prisma/cli-engine";
@@ -30,6 +31,7 @@ import {
   type ServiceBuildSettings,
   type TraceSummary,
 } from "@prisma/compute-sdk/service";
+import Ajv2020 from "ajv/dist/2020";
 import { Result } from "better-result";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -264,6 +266,7 @@ describe("deploy: exit codes", () => {
       throw new Error("expected result commands");
     }
     expect(deploy.exitCodes).toEqual(composerDeploy.exitCodes);
+    expect(deploy.outputSchema).toBe(composerDeploy.outputSchema);
 
     const withReportCode = {
       ...composerDeploy,
@@ -275,6 +278,44 @@ describe("deploy: exit codes", () => {
     expect(wrapped.kind === "result-command" && wrapped.exitCodes).toEqual({
       4: "The deploy succeeded, but --report could not be written",
     });
+  });
+});
+
+describe("deploy: result schema", () => {
+  const ajv = new Ajv2020({ strict: false });
+
+  async function composerDeploySchema(): Promise<object> {
+    const file = createRequire(import.meta.url).resolve(
+      "@prisma/composer-cli/cli/deploy-output.schema.json",
+    );
+    return JSON.parse(await readFile(file, "utf8"));
+  }
+
+  async function expectResultFitsComposersSchema(run: Run): Promise<void> {
+    const envelope = envelopeOf(run);
+    if (!envelope.ok) {
+      throw new Error(`the deploy failed: ${JSON.stringify(envelope.error)}`);
+    }
+    const validate = ajv.compile(await composerDeploySchema());
+    expect(validate(envelope.result), ajv.errorsText(validate.errors)).toBe(
+      true,
+    );
+  }
+
+  it("prints a result that fits Composer's deploy schema, for a Composer app", async () => {
+    const h = await harness({
+      config: { [composerSection.name]: COMPOSER_SECTION },
+    });
+
+    await expectResultFitsComposersSchema(await h.run(["deploy", "--json"]));
+    expect(h.composerCalls.deploy).toHaveLength(1);
+  });
+
+  it("prints a result that fits Composer's deploy schema, for one Service", async () => {
+    const h = await harness();
+
+    await expectResultFitsComposersSchema(await h.run(["deploy", "--json"]));
+    expect(sdk.buildService).toHaveBeenCalledTimes(1);
   });
 });
 

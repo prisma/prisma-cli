@@ -3,33 +3,37 @@
 /**
  * Moves `latest` for a `prisma` release and the ORM and Composer releases
  * it pins, in that order: the ORM, then Composer, then `prisma`. Each
- * move is that repository's own `promote.yml`, started here and waited
- * for, so each keeps its own checks and its own npm token. A failure
- * stops the run, naming what already moved; running again moves the
- * rest, because a promotion of a release already at `latest` changes
- * nothing.
+ * move is that repository's own `publish.yml`, dispatched with
+ * `promote-version` and waited for, so each keeps its own checks and its
+ * own `npm-promote` approval. A failure stops the run, naming what
+ * already moved; running again moves the rest, because a promotion of a
+ * release already at `latest` changes nothing.
  *
- * A dry run starts the ORM's and Composer's dry runs. It does not start
- * `prisma`'s, which refuses until the ORM and Composer releases are at
- * `latest`.
+ * A maintainer runs this on their own machine, signed in with `gh`: a
+ * workflow's GITHUB_TOKEN cannot start workflows in another repository,
+ * and a stored token that could would outlive the promotion. Each
+ * dispatched run is logged in its own repository.
  *
- * The ORM's promote.yml takes the ORM's release version, and Composer's
+ * A dry run (the default) starts the ORM's and Composer's dry runs. It
+ * does not start `prisma`'s, which refuses until the ORM and Composer
+ * releases are at `latest`.
+ *
+ * The ORM's promotion takes the ORM's release version, and Composer's
  * Composer's. This passes the versions `prisma` pins of
  * `@prisma/orm-toolchain` and `@prisma/composer-cli`, which are those
  * release versions while the toolchain is GA and has no patch release
  * of its own, and while Composer's packages share one version. If they
- * differ, that repository's promote.yml finds no such release and fails.
+ * differ, that repository's promotion finds no such release and fails.
  *
- * Environment: VERSION (the `prisma` release), DRY_RUN ("true" or
- * "false"), PRODUCT_PROMOTE_TOKEN (Actions write on prisma/orm and
- * prisma/composer), SELF_TOKEN (this run's GITHUB_TOKEN),
- * GITHUB_REPOSITORY.
+ * Usage: pnpm promote-together <prisma version> [--no-dry-run]
  */
 
 import { execFileSync } from "node:child_process";
 
 const ORM_REPOSITORY = "prisma/orm";
 const COMPOSER_REPOSITORY = "prisma/composer";
+const SELF_REPOSITORY = "prisma/prisma-cli";
+const WORKFLOW = "publish.yml";
 const ORM_PACKAGE = "@prisma/orm-toolchain";
 const COMPOSER_PACKAGE = "@prisma/composer-cli";
 const POLL_ATTEMPTS = Number(process.env.POLL_ATTEMPTS ?? 24);
@@ -38,32 +42,36 @@ const RUN_URL = /https:\/\/github\.com\/[^\s]+\/actions\/runs\/(\d+)/;
 /** The registry has taken six minutes to show a new version. */
 const LATEST_ATTEMPTS = Number(process.env.LATEST_ATTEMPTS ?? 120);
 const VERSION_PATTERN = /^\d+\.\d+\.\d+(-rc\.\d+)?$/;
+const USAGE = "Usage: pnpm promote-together <prisma version> [--no-dry-run]";
 
 function fail(message) {
-  console.error(`::error::${message}`);
+  console.error(message);
   process.exit(1);
 }
 
-/** Neither token reaches a child, except as GH_TOKEN to `gh`. */
-function childEnv(token) {
-  const { PRODUCT_PROMOTE_TOKEN, SELF_TOKEN, GH_TOKEN, ...rest } = process.env;
-  return token === undefined ? rest : { ...rest, GH_TOKEN: token };
-}
-
-function capture(file, args, token) {
+function capture(file, args) {
   return execFileSync(file, args, {
     encoding: "utf8",
-    env: childEnv(token),
     stdio: ["ignore", "pipe", "inherit"],
   });
 }
 
-function show(file, args, token) {
-  execFileSync(file, args, { env: childEnv(token), stdio: "inherit" });
+function show(file, args) {
+  execFileSync(file, args, { stdio: "inherit" });
 }
 
 function sleep(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+function parseArgs(args) {
+  const positional = args.filter((arg) => !arg.startsWith("--"));
+  const flags = args.filter((arg) => arg.startsWith("--"));
+  const unknown = flags.filter((flag) => flag !== "--no-dry-run");
+  if (positional.length !== 1 || unknown.length > 0) {
+    fail(USAGE);
+  }
+  return { version: positional[0], dryRun: !flags.includes("--no-dry-run") };
 }
 
 function pinnedVersions(version) {
@@ -94,47 +102,50 @@ function startedRun(output) {
     : { databaseId: Number(match[1]), url: match[0] };
 }
 
-function listRuns(repository, token) {
+function listRuns(repository) {
   return JSON.parse(
-    capture(
-      "gh",
-      [
-        "run",
-        "list",
-        "--repo",
-        repository,
-        "--workflow",
-        "promote.yml",
-        "--event",
-        "workflow_dispatch",
-        "--branch",
-        "main",
-        "--json",
-        "databaseId,url",
-        "--limit",
-        "20",
-      ],
-      token,
-    ),
+    capture("gh", [
+      "run",
+      "list",
+      "--repo",
+      repository,
+      "--workflow",
+      WORKFLOW,
+      "--event",
+      "workflow_dispatch",
+      "--branch",
+      "main",
+      "--json",
+      "databaseId,url,displayTitle",
+      "--limit",
+      "20",
+    ]),
   );
 }
 
+/** The title publish.yml's run-name gives a promotion. */
+function promotionTitle(version, dryRun) {
+  return `Promote ${version} to latest${dryRun ? " (dry run)" : ""}`;
+}
+
 /**
- * When gh prints no URL, the run the dispatch started: the one run that
- * was not listed before it. Another new run could be someone else's,
- * so two stop the promotion rather than guess.
+ * When gh prints no URL, the run the dispatch started: the one new run
+ * titled as this promotion. Ordinary publish dispatches of the same
+ * workflow have other titles. Another new promotion of the same version
+ * could be someone else's, so two stop the promotion rather than guess.
  */
-function findRun(repository, before, token) {
+function findRun(repository, before, title) {
   for (let attempt = 0; attempt < POLL_ATTEMPTS; attempt++) {
-    const added = listRuns(repository, token).filter(
-      (candidate) => !before.has(candidate.databaseId),
+    const added = listRuns(repository).filter(
+      (candidate) =>
+        !before.has(candidate.databaseId) && candidate.displayTitle === title,
     );
     if (added.length === 1) {
       return added[0];
     }
     if (added.length > 1) {
       fail(
-        `Started ${repository}'s promote.yml, and found ${added.length} new promote.yml runs: ${added.map((candidate) => candidate.url).join(", ")}. Check them by hand.`,
+        `Started ${repository}'s ${WORKFLOW}, and found ${added.length} new runs titled "${title}": ${added.map((candidate) => candidate.url).join(", ")}. Check them by hand.`,
       );
     }
     sleep(POLL_INTERVAL_MS);
@@ -142,7 +153,7 @@ function findRun(repository, before, token) {
   return undefined;
 }
 
-/** `prisma`'s promote.yml refuses until the registry reports the
+/** `prisma`'s promotion refuses until the registry reports the
  *  ORM and Composer releases at `latest`. */
 function waitForLatest(name, version, moved) {
   for (let attempt = 0; attempt < LATEST_ATTEMPTS; attempt++) {
@@ -179,95 +190,73 @@ function promote(step, dryRun, moved) {
   let dispatched;
   try {
     before = new Set(
-      listRuns(step.repository, step.token).map(
-        (existing) => existing.databaseId,
-      ),
+      listRuns(step.repository).map((existing) => existing.databaseId),
     );
-    dispatched = capture(
-      "gh",
-      [
-        "workflow",
-        "run",
-        "promote.yml",
-        "--repo",
-        step.repository,
-        "--ref",
-        "main",
-        "-f",
-        `version=${step.version}`,
-        "-f",
-        `dry-run=${dryRun}`,
-      ],
-      step.token,
-    );
+    dispatched = capture("gh", [
+      "workflow",
+      "run",
+      WORKFLOW,
+      "--repo",
+      step.repository,
+      "--ref",
+      "main",
+      "-f",
+      `promote-version=${step.version}`,
+      "-f",
+      `dry-run=${dryRun}`,
+    ]);
   } catch {
     fail(
-      `Could not start ${step.repository}'s promote.yml. Check that PRODUCT_PROMOTE_TOKEN has not expired. ${movedSoFar(moved, dryRun)}`,
+      `Could not start ${step.repository}'s ${WORKFLOW}. Check that \`gh auth status\` shows a login that can run workflows there. ${movedSoFar(moved, dryRun)}`,
     );
   }
   const started =
-    startedRun(dispatched) ?? findRun(step.repository, before, step.token);
+    startedRun(dispatched) ??
+    findRun(step.repository, before, promotionTitle(step.version, dryRun));
   if (started === undefined) {
     fail(
-      `Started ${step.repository}'s promote.yml, but could not find its run. ${movedSoFar(moved, dryRun)}`,
+      `Started ${step.repository}'s ${WORKFLOW}, but could not find its run. ${movedSoFar(moved, dryRun)}`,
     );
   }
-  console.log(`Waiting for ${started.url}`);
+  console.log(
+    dryRun
+      ? `Waiting for ${started.url}`
+      : `Waiting for ${started.url}. Approve its npm-promote deployment there when GitHub asks.`,
+  );
   try {
-    show(
-      "gh",
-      [
-        "run",
-        "watch",
-        String(started.databaseId),
-        "--repo",
-        step.repository,
-        "--exit-status",
-      ],
-      step.token,
-    );
+    show("gh", [
+      "run",
+      "watch",
+      String(started.databaseId),
+      "--repo",
+      step.repository,
+      "--exit-status",
+    ]);
   } catch {
     fail(
-      `${step.repository}'s promote.yml failed: ${started.url}. ${movedSoFar(moved, dryRun)}`,
+      dryRun
+        ? `${step.repository}'s dry run failed: ${started.url}. A dry run moves nothing.`
+        : `${step.repository}'s promotion failed: ${started.url}. It may have moved some tags before it failed; its log says which. ${moved.length === 0 ? "" : `Promoted before it: ${moved.join(", ")}. `}Run the command again to finish; promoting a release already at latest changes nothing.`,
     );
   }
   moved.push(`${step.name} ${step.version}`);
 }
 
-const version = process.env.VERSION ?? "";
-const dryRun = process.env.DRY_RUN !== "false";
-const productsToken = process.env.PRODUCT_PROMOTE_TOKEN ?? "";
-const selfToken = process.env.SELF_TOKEN ?? "";
-const self = process.env.GITHUB_REPOSITORY ?? "prisma/prisma-cli";
+const { version, dryRun } = parseArgs(process.argv.slice(2));
 
 if (!VERSION_PATTERN.test(version)) {
   fail(`"${version}" is not a release version, such as 8.0.0-rc.43 or 8.4.1.`);
-}
-if (productsToken === "") {
-  fail(
-    "PRODUCT_PROMOTE_TOKEN is not set. It is a fine-grained token with Actions write on prisma/orm and prisma/composer only, so this run can start their promote.yml; see docs/oss/versioning.md.",
-  );
 }
 
 const { orm, composer } = pinnedVersions(version);
 const moved = [];
 promote(
-  {
-    name: "the ORM",
-    repository: ORM_REPOSITORY,
-    version: orm,
-    token: productsToken,
-  },
+  { name: "the ORM", repository: ORM_REPOSITORY, version: orm },
   dryRun,
   moved,
 );
 promote(
-  {
-    name: "Composer",
-    repository: COMPOSER_REPOSITORY,
-    version: composer,
-    token: productsToken,
-  },
+  { name: "Composer", repository: COMPOSER_REPOSITORY, version: composer },
   dryRun,
   moved,
 );
@@ -279,7 +268,7 @@ if (dryRun) {
   waitForLatest(ORM_PACKAGE, orm, moved);
   waitForLatest(COMPOSER_PACKAGE, composer, moved);
   promote(
-    { name: "prisma", repository: self, version, token: selfToken },
+    { name: "prisma", repository: SELF_REPOSITORY, version },
     dryRun,
     moved,
   );

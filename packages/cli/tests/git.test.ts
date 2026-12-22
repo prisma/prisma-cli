@@ -316,7 +316,7 @@ describe("prisma git connect", () => {
     expect(result.envelope).toMatchObject({
       ok: false,
       error: {
-        code: "GIT.USAGE_ERROR",
+        code: "GIT.REPO_URL_REQUIRED",
         summary: "Repository connection requires a GitHub repository URL",
         why: "No git-url was provided and the local repo does not have an origin remote.",
         nextActions: [
@@ -949,7 +949,7 @@ describe("prisma git disconnect", () => {
       ok: false,
       error: {
         code: "GIT.REPO_CONNECTION_FAILED",
-        why: "Backend exploded.",
+        why: "The Management API failed with status 500, for reasons we are not sure about. You can try again, or contact support.",
         meta: { status: 500 },
         nextActions: [
           {

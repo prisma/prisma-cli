@@ -9,7 +9,7 @@ import { CliStructuredError, ok } from "@prisma/cli-engine/protocol";
 import { outputSchemaFor } from "../../result-schemas";
 import { resolvePinnedProject } from "../project/context";
 import { resolveActiveWorkspace } from "../resources-shared/workspace";
-import { buildApiError } from "./errors";
+import { buildApiError, buildLogsApiError } from "./errors";
 
 const MAX_TAIL = 1000;
 
@@ -134,7 +134,7 @@ export const buildLogsCommand = defineCommand({
       (!Number.isInteger(tail) || tail < 1 || tail > MAX_TAIL)
     ) {
       throw new CliStructuredError(
-        "BUILD.USAGE_ERROR",
+        "BUILD.TAIL_INVALID",
         "--tail must be a whole number from 1 to 1000",
         {
           why: `--tail was ${tail}.`,
@@ -198,7 +198,11 @@ export const buildLogsCommand = defineCommand({
       },
     );
     if (error || !data) {
-      throw buildApiError("Failed to read the build's log", response, error);
+      throw buildLogsApiError(
+        "Failed to read the build's log",
+        response,
+        error,
+      );
     }
 
     const log = data.data;

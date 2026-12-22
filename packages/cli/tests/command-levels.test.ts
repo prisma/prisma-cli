@@ -39,6 +39,35 @@ const RESULT_OPERATIONS: Readonly<Record<string, readonly string[]>> = {
   "project env update": ["PATCH /v1/environment-variables/{envVarId}"],
   "project env list": ["GET /v1/environment-variables"],
   "project env delete": ["DELETE /v1/environment-variables/{envVarId}"],
+  "project variable add": [
+    "PUT /v1/projects/{projectId}/variable-groups/{groupName}/variables/{key}",
+  ],
+  "project variable update": [
+    "PUT /v1/projects/{projectId}/variable-groups/{groupName}/variables/{key}",
+  ],
+  "project variable list": [
+    "GET /v1/projects/{projectId}/variable-groups",
+    "GET /v1/projects/{projectId}/variable-groups/{groupName}",
+    "GET /v1/projects/{projectId}/variable-groups/{groupName}/variables",
+    "GET /v1/projects/{projectId}/branches",
+    "GET /v1/branches/{branchId}/variables",
+    "GET /v1/services/{serviceId}/variables",
+  ],
+  "project variable delete": [
+    "DELETE /v1/projects/{projectId}/variable-groups/{groupName}/variables/{key}",
+  ],
+  "project variable group create": [
+    "POST /v1/projects/{projectId}/variable-groups",
+  ],
+  "project variable group update": [
+    "PATCH /v1/projects/{projectId}/variable-groups/{groupName}",
+  ],
+  "project variable group list": [
+    "GET /v1/projects/{projectId}/variable-groups",
+  ],
+  "project variable group delete": [
+    "DELETE /v1/projects/{projectId}/variable-groups/{groupName}",
+  ],
   "postgres list": ["GET /v1/databases"],
   "postgres show": [
     "GET /v1/databases/{databaseId}",

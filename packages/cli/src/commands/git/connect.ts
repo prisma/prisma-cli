@@ -236,7 +236,7 @@ export const gitConnectCommand = defineCommand({
     if (!remoteUrl) {
       const example = `${CLI_NAME} git connect git@github.com:prisma/prisma-cli.git`;
       throw new CliStructuredError(
-        "GIT.USAGE_ERROR",
+        "GIT.REPO_URL_REQUIRED",
         "Repository connection requires a GitHub repository URL",
         {
           why: "No git-url was provided and the local repo does not have an origin remote.",

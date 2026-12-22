@@ -1,6 +1,6 @@
 {
   "name": "prisma-cli",
-  "version": "8.0.0-rc.44",
+  "version": "8.0.0-rc.45",
   "private": true,
   "engines": {
     "node": "^24.11.0 || >=26.0.0"
@@ -18,6 +18,7 @@
     "lint": "biome check . --error-on-warnings",
     "lint:fix": "biome check . --write",
     "bump-version": "node scripts/bump-version.ts",
+    "promote-together": "node scripts/promote-together.mjs",
     "test": "turbo run test",
     "test:scripts": "node --test scripts/determine-version-utils.test.ts scripts/orm-pin.test.ts scripts/set-version-utils.test.ts scripts/bump-cli-engine-version-utils.test.ts scripts/resolve-package-version.test.mjs scripts/update-product-versions.test.mjs scripts/verify-published.test.mjs scripts/node-engines.test.mjs scripts/check-cloud-deploy-action.test.mjs scripts/promote-release-utils.test.ts scripts/promote-workflow.test.mjs scripts/promote-together.test.mjs",
     "typecheck": "turbo run typecheck",

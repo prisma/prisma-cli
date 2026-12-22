@@ -1,0 +1,100 @@
+[
+  {
+    "code": "ADDRESS.USAGE_ERROR",
+    "lastRelease": "8.0.0-rc.45",
+    "replacedBy": [
+      "ADDRESS.CONFLICTING_FLAGS",
+      "ADDRESS.ENVIRONMENT_NOT_ALLOWED",
+      "ADDRESS.INVALID"
+    ],
+    "reason": "before 8.0 (prisma/prisma-cli#482), one code for every kind of bad input in the group was split into one code per situation, so a script can tell them apart"
+  },
+  {
+    "code": "AUTH.USAGE_ERROR",
+    "lastRelease": "8.0.0-rc.45",
+    "replacedBy": [
+      "AUTH.SERVICE_TOKEN_WORKSPACE_MISSING",
+      "AUTH.SESSION_WORKSPACE_MISSING"
+    ],
+    "reason": "before 8.0 (prisma/prisma-cli#482), one code for every kind of bad input in the group was split into one code per situation, so a script can tell them apart"
+  },
+  {
+    "code": "BUCKET.USAGE_ERROR",
+    "lastRelease": "8.0.0-rc.45",
+    "replacedBy": ["BUCKET.ID_REQUIRED", "BUCKET.KEY_ID_REQUIRED"],
+    "reason": "before 8.0 (prisma/prisma-cli#482), one code for every kind of bad input in the group was split into one code per situation, so a script can tell them apart"
+  },
+  {
+    "code": "BUILD.USAGE_ERROR",
+    "lastRelease": "8.0.0-rc.45",
+    "replacedBy": ["BUILD.TAIL_INVALID"],
+    "reason": "before 8.0 (prisma/prisma-cli#482), one code for every kind of bad input in the group was split into one code per situation, so a script can tell them apart"
+  },
+  {
+    "code": "GIT.USAGE_ERROR",
+    "lastRelease": "8.0.0-rc.45",
+    "replacedBy": ["GIT.REPO_URL_REQUIRED"],
+    "reason": "before 8.0 (prisma/prisma-cli#482), one code for every kind of bad input in the group was split into one code per situation, so a script can tell them apart"
+  },
+  {
+    "code": "POSTGRES.USAGE_ERROR",
+    "lastRelease": "8.0.0-rc.45",
+    "replacedBy": [
+      "POSTGRES.BACKUP_ID_REQUIRED",
+      "POSTGRES.BACKUP_LIMIT_INVALID",
+      "POSTGRES.CONNECTION_ID_REQUIRED",
+      "POSTGRES.DATABASE_REQUIRED",
+      "POSTGRES.NAME_REQUIRED",
+      "POSTGRES.RESTORE_TIME_INVALID",
+      "POSTGRES.RESTORE_TIME_REQUIRED",
+      "POSTGRES.USAGE_DATE_INVALID",
+      "POSTGRES.USAGE_PERIOD_REVERSED"
+    ],
+    "reason": "before 8.0 (prisma/prisma-cli#482), one code for every kind of bad input in the group was split into one code per situation, so a script can tell them apart"
+  },
+  {
+    "code": "PROJECT.USAGE_ERROR",
+    "lastRelease": "8.0.0-rc.45",
+    "replacedBy": [
+      "PROJECT.CONFLICTING_FLAGS",
+      "PROJECT.ENV_ASSIGNMENT_INVALID",
+      "PROJECT.ENV_ASSIGNMENT_REQUIRED",
+      "PROJECT.ENV_CONFLICTING_FLAGS",
+      "PROJECT.ENV_FILE_DUPLICATE_KEY",
+      "PROJECT.ENV_FILE_EMPTY",
+      "PROJECT.ENV_FILE_PATH_REQUIRED",
+      "PROJECT.ENV_FILE_UNREADABLE",
+      "PROJECT.ENV_KEY_INVALID",
+      "PROJECT.ENV_ROLE_INVALID",
+      "PROJECT.ENV_SCOPE_REQUIRED",
+      "PROJECT.ENV_VALUE_EMPTY",
+      "PROJECT.ENV_VALUE_MISSING",
+      "PROJECT.NAME_REQUIRED",
+      "CLI.PROMPT_CANCELLED"
+    ],
+    "reason": "before 8.0 (prisma/prisma-cli#482), one code for every kind of bad input in the group was split into one code per situation, so a script can tell them apart; the Cancel choice in project link's picker raises CLI.PROMPT_CANCELLED"
+  },
+  {
+    "code": "SERVICE.WORKSPACE_REQUIRED",
+    "lastRelease": "8.0.0-rc.45",
+    "replacedBy": ["AUTH.SESSION_WORKSPACE_MISSING"],
+    "reason": "before 8.0 (prisma/prisma-cli#482), the service commands raise the code every other command group already raised for a session with no workspace"
+  },
+  {
+    "code": "VARIABLE.USAGE_ERROR",
+    "lastRelease": "8.0.0-rc.45",
+    "replacedBy": [
+      "VARIABLE.ASSIGNMENT_REQUIRED",
+      "VARIABLE.BRANCH_REQUIRED",
+      "VARIABLE.FILE_DUPLICATE_KEY",
+      "VARIABLE.FILE_EMPTY",
+      "VARIABLE.FILE_UNREADABLE",
+      "VARIABLE.KEY_INVALID",
+      "VARIABLE.SERVICE_AMBIGUOUS",
+      "VARIABLE.VALUE_EMPTY",
+      "VARIABLE.VALUE_MISSING",
+      "VARIABLE.VALUE_TOO_LONG"
+    ],
+    "reason": "before 8.0 (prisma/prisma-cli#482), one code for every kind of bad input in the group was split into one code per situation, so a script can tell them apart"
+  }
+]

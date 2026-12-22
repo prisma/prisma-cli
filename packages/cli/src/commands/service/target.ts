@@ -14,6 +14,7 @@ import {
 } from "../../lib/app/app-provider";
 import { resolveDefaultBranch } from "../../lib/branch/default-branch";
 import { type BranchRecord, listProjectBranches } from "../../lib/branch/list";
+import { ApiAnswerError } from "../../lib/management-api-error";
 import { projectApiError } from "../../lib/project/provider";
 import {
   type ProjectCandidate,
@@ -25,7 +26,10 @@ import {
 import type { AuthWorkspace } from "../../types/auth";
 import type { BranchRole } from "../../types/branch";
 import type { ProjectResolution, ProjectSummary } from "../../types/project";
-import { environmentTokenWithoutWorkspace } from "../resources-shared/workspace";
+import {
+  environmentTokenWithoutWorkspace,
+  workspaceRequiredError,
+} from "../resources-shared/workspace";
 import {
   branchNotFoundError,
   branchValueEmptyError,
@@ -41,7 +45,6 @@ import {
   serviceTargetRequiredError,
   versionDetachedError,
   versionNotFoundError,
-  workspaceRequiredError,
 } from "./errors";
 import type {
   ServiceBranch,
@@ -315,7 +318,7 @@ function sortServices(services: AppRecord[]): AppRecord[] {
 }
 
 function isMissingProjectError(error: unknown): boolean {
-  return error instanceof Error && error.message === "Resource Not Found";
+  return ApiAnswerError.is(error) && error.status === 404;
 }
 
 export async function listServices(

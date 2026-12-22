@@ -2,7 +2,11 @@ import { CliStructuredError } from "@prisma/cli-engine/protocol";
 import type { ManagementApiClient } from "@prisma/management-api-sdk";
 import type { EnvVarRole } from "../lib/app/env-config";
 import { runCommand, userChoice } from "../lib/app/env-errors";
-import { type ApiErrorBody, apiErrorDetail } from "../lib/management-api-error";
+import {
+  type ApiErrorBody,
+  apiErrorDetail,
+  apiFailure,
+} from "../lib/management-api-error";
 import type { EnvScopeDescriptor, EnvVariableMetadata } from "../types/app-env";
 
 export interface ResolvedEnvApiScope {
@@ -91,33 +95,22 @@ export function apiCallError(
   error: ApiErrorBody | undefined,
 ): CliStructuredError {
   const status = response?.status ?? 0;
-  const apiCode = apiErrorDetail(error).code;
-  const apiMessage = apiErrorDetail(error).message;
-  const apiHint = apiErrorDetail(error).hint;
+  const failure = apiFailure(status, apiErrorDetail(error));
 
   if (status === 401 || status === 403) {
     return new CliStructuredError("PROJECT.ENV_API_ERROR", summary, {
       why: "The Management API rejected the request as unauthorized or forbidden.",
-      meta: { status },
+      meta: failure.meta,
       nextActions: [runCommand("prisma auth login")],
     });
   }
 
   return new CliStructuredError("PROJECT.ENV_API_ERROR", summary, {
-    why:
-      apiMessage ??
-      `The Management API returned status ${status || "unknown"}.`,
-    ...(status || apiCode !== undefined
-      ? {
-          meta: {
-            ...(status ? { status } : {}),
-            ...(apiCode !== undefined ? { apiCode } : {}),
-          },
-        }
-      : {}),
+    why: failure.why,
+    ...(failure.meta === undefined ? {} : { meta: failure.meta }),
     nextActions: [
       userChoice(
-        apiHint ??
+        failure.hint ??
           "Re-run with --log-level verbose for the underlying API response details.",
       ),
     ],

@@ -5,9 +5,14 @@
  */
 import type { MountedTree } from "../command-family";
 import { defineCommand } from "../commands";
-import { noDataLines, type Presentations } from "../presentation";
+import {
+  type DataLine,
+  noDataLines,
+  type Presentations,
+} from "../presentation";
 import { CliStructuredError, notOk, ok } from "../protocol";
 import { resolveGating, type TelemetryStatusReason } from "./gating";
+import { telemetryOutputSchema } from "./output-schemas";
 import { readUserConfig, userConfigPath, writeUserConfig } from "./user-config";
 
 /**
@@ -30,6 +35,12 @@ export interface TelemetryStatus {
   readonly reason: TelemetryStatusReason;
   readonly configPath: string;
   readonly installationIdStored: boolean;
+}
+
+/** What `telemetry enable` and `telemetry disable` report. */
+export interface TelemetryPreference {
+  readonly enableTelemetry: boolean;
+  readonly configPath: string;
 }
 
 /**
@@ -76,12 +87,12 @@ export function statusSummaryLine(status: TelemetryStatus): string {
  *  `stored-opt-out`, which is what a script compares against. */
 export function formatTelemetryStatusLines(
   status: TelemetryStatus,
-): readonly string[] {
+): readonly DataLine[] {
   return [
-    `enabled\t${status.enabled}`,
-    `reason\t${status.reason}`,
-    `config file\t${status.configPath}`,
-    `installation id stored\t${status.installationIdStored}`,
+    ["enabled", status.enabled],
+    ["reason", status.reason],
+    ["config file", status.configPath],
+    ["installation id stored", status.installationIdStored],
   ];
 }
 
@@ -106,8 +117,11 @@ function statusPresentations(status: TelemetryStatus): Presentations {
   };
 }
 
-/** One confirmation line, with the stored decision as the json result. */
-function consentPresentations(line: string, json: unknown): Presentations {
+/** One confirmation line, with the stored preference as the json result. */
+function consentPresentations(
+  line: string,
+  json: TelemetryPreference,
+): Presentations {
   return {
     human: () => [{ kind: "summary", status: "ok", text: line }],
     stdout: noDataLines(
@@ -119,6 +133,7 @@ function consentPresentations(line: string, json: unknown): Presentations {
 }
 
 export const telemetryStatusCommand = defineCommand({
+  outputSchema: telemetryOutputSchema("telemetry status"),
   help: {
     summary: "Show whether anonymous CLI telemetry is enabled and why",
     description:
@@ -140,6 +155,7 @@ export const telemetryStatusCommand = defineCommand({
 });
 
 export const telemetryEnableCommand = defineCommand({
+  outputSchema: telemetryOutputSchema("telemetry enable"),
   help: {
     summary: "Enable anonymous CLI telemetry",
     description:
@@ -152,13 +168,16 @@ export const telemetryEnableCommand = defineCommand({
       return notOk(preferenceUnavailableError());
     }
     writeUserConfig(ctx.env, { enableTelemetry: true });
-    const decision = { enableTelemetry: true, configPath };
+    const preference: TelemetryPreference = {
+      enableTelemetry: true,
+      configPath,
+    };
     return ok(
       ctx.present(
-        { data: decision },
+        { data: preference },
         consentPresentations(
           `Telemetry enabled. Preference stored in ${configPath}.`,
-          decision,
+          preference,
         ),
       ),
     );
@@ -166,6 +185,7 @@ export const telemetryEnableCommand = defineCommand({
 });
 
 export const telemetryDisableCommand = defineCommand({
+  outputSchema: telemetryOutputSchema("telemetry disable"),
   help: {
     summary: "Disable anonymous CLI telemetry",
     description:
@@ -178,13 +198,16 @@ export const telemetryDisableCommand = defineCommand({
       return notOk(preferenceUnavailableError());
     }
     writeUserConfig(ctx.env, { enableTelemetry: false });
-    const decision = { enableTelemetry: false, configPath };
+    const preference: TelemetryPreference = {
+      enableTelemetry: false,
+      configPath,
+    };
     return ok(
       ctx.present(
-        { data: decision },
+        { data: preference },
         consentPresentations(
           `Telemetry disabled. Preference stored in ${configPath}.`,
-          decision,
+          preference,
         ),
       ),
     );

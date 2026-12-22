@@ -64,6 +64,7 @@ export function resolveEnvWriteSource(
 ): EnvWriteSource {
   if (filePath !== undefined && rawAssignment !== undefined) {
     throw envUsageError(
+      "PROJECT.ENV_CONFLICTING_FLAGS",
       `prisma project env ${command} accepts either KEY=VALUE or --file`,
       "The command received both a positional assignment and a dotenv file path.",
       "Pass one input source.",
@@ -77,6 +78,7 @@ export function resolveEnvWriteSource(
   if (filePath !== undefined) {
     if (filePath.length === 0) {
       throw envUsageError(
+        "PROJECT.ENV_FILE_PATH_REQUIRED",
         `prisma project env ${command} --file requires a path`,
         "The --file flag was passed without a file path.",
         "Pass a readable dotenv file path.",
@@ -88,6 +90,7 @@ export function resolveEnvWriteSource(
 
   if (rawAssignment === undefined) {
     throw envUsageError(
+      "PROJECT.ENV_ASSIGNMENT_REQUIRED",
       `prisma project env ${command} requires KEY=VALUE or --file`,
       "No environment variable input was supplied.",
       "Pass a single KEY=VALUE assignment or a dotenv file path.",

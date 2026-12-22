@@ -35,7 +35,7 @@ export const postgresConnectionRotateCommand = defineCommand({
     if (!connectionId) {
       const example = `${CLI_NAME} postgres connection rotate <connection-id> --confirm <connection-id>`;
       throw new CliStructuredError(
-        "POSTGRES.USAGE_ERROR",
+        "POSTGRES.CONNECTION_ID_REQUIRED",
         "Connection id required",
         {
           why: "Database connection rotation needs a connection id.",

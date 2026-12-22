@@ -239,6 +239,9 @@ The `result` a command prints. A concept with a name here keeps that name in eve
 | `synced{skill, library, version, dirs}`, `pruned`, `refused`, `orphaned` | Skills a sync wrote, removed, left alone (unmanaged), or that nothing wants any more: each `skill`, `library`, `version` where known, `dirs` | `skills sync`, `skills list` |
 | `targets{dir, syncedVersion, state}` | A skill's copy in each agent's directory: `dir`, `syncedVersion`, `state` | `skills list` |
 | `createdAt`, `updatedAt` | ISO 8601 times | Resources |
+| `enabled`, `reason`, `installationIdStored` | Whether telemetry is on; why, one of `ci`, `env-opt-out`, `stored-opt-out`, `stored-opt-in`, `default-on` (a closed set); and whether an installation ID is stored | `telemetry status` |
+| `enableTelemetry` | The telemetry preference the command stored | `telemetry enable`, `telemetry disable` |
+| `configPath` | The user-level config file that stores the telemetry preference | `telemetry` commands |
 
 ### Composer's results
 

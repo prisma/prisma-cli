@@ -9,11 +9,13 @@ import {
 } from "@prisma/cli-engine";
 import { CliStructuredError, ok } from "@prisma/cli-engine/protocol";
 import { CLI_NAME } from "../../cli-name";
+import { formatCommandArgument } from "../../command-arguments";
 import type { BucketKeyDeleteJson } from "../../presenters/bucket";
 import { outputSchemaFor } from "../../result-schemas";
 import type { BucketKeyDeleteResult } from "../../types/bucket";
 import {
   bucketPositional,
+  LIST_BUCKETS_COMMAND,
   resolveBucket,
   resolveBucketProviderOnly,
 } from "./context";
@@ -49,15 +51,28 @@ export const bucketKeyDeleteCommand = defineCommand({
   handler: async (args, ctx) => {
     const bucketRef = args.positionals.bucketId.trim();
     const keyId = args.positionals.keyId.trim();
-    if (!bucketRef || !keyId) {
-      const listKeysCommand = `${CLI_NAME} bucket key list <bucketId>`;
+    if (!bucketRef) {
+      throw new CliStructuredError("BUCKET.ID_REQUIRED", "Bucket id required", {
+        why: "Bucket key deletion needs a bucket id.",
+        nextActions: [
+          { kind: "user-choice", label: "Pass the bucket id." },
+          {
+            kind: "run-command",
+            label: LIST_BUCKETS_COMMAND,
+            command: LIST_BUCKETS_COMMAND,
+          },
+        ],
+      });
+    }
+    if (!keyId) {
+      const listKeysCommand = `${CLI_NAME} bucket key list ${formatCommandArgument(bucketRef)}`;
       throw new CliStructuredError(
-        "BUCKET.USAGE_ERROR",
-        "Bucket id and key id required",
+        "BUCKET.KEY_ID_REQUIRED",
+        "Key id required",
         {
-          why: "Bucket key deletion needs both a bucket id and a key id.",
+          why: "Bucket key deletion needs a key id.",
           nextActions: [
-            { kind: "user-choice", label: "Pass the bucket id and key id." },
+            { kind: "user-choice", label: "Pass the key id to delete." },
             {
               kind: "run-command",
               label: listKeysCommand,

@@ -38,7 +38,7 @@ export const postgresConnectionDeleteCommand = defineCommand({
     if (!connectionId) {
       const example = `${CLI_NAME} postgres connection delete <connection-id> --confirm <connection-id>`;
       throw new CliStructuredError(
-        "POSTGRES.USAGE_ERROR",
+        "POSTGRES.CONNECTION_ID_REQUIRED",
         "Connection id required",
         {
           why: "Database connection deletion needs a connection id.",

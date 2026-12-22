@@ -264,6 +264,10 @@ export function createTestCli(spec: {
   /** Overrides detection, the same way a host's Runtime does; absent
    *  means the engine detects from the run's cwd. */
   readonly packageManager?: PackageManagerId;
+  /** The CLI's name and version, exactly as `createCli` takes them;
+   *  default to "prisma-test" and "0.0.0". */
+  readonly name?: string;
+  readonly version?: string;
   /** What the run reports itself as running on; defaults to a fixed
    *  host so a bug-report payload asserts the same on every machine. */
   readonly host?: Host;
@@ -337,8 +341,8 @@ export function createTestCli(spec: {
   const openUrl = spec.openUrl ?? ((): void => {});
   const engine = buildEngine(
     {
-      name: "prisma-test",
-      version: "0.0.0",
+      name: spec.name ?? "prisma-test",
+      version: spec.version ?? "0.0.0",
       commandFamilies: spec.commandFamilies ?? [],
       groups: spec.groups ?? {},
       commands: spec.commands,

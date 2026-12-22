@@ -315,7 +315,20 @@ async function missingPreviewDefaultWarnings(
   ];
 }
 
-function envFileApplyFailedError(
+/** The failed answer's `status` and `apiCode`, when the write failed on
+ *  one. */
+function apiAnswerMeta(error: unknown): Record<string, unknown> {
+  if (!CliStructuredError.is(error) || error.meta === undefined) {
+    return {};
+  }
+  const { status, apiCode } = error.meta;
+  return {
+    ...(status === undefined ? {} : { status }),
+    ...(apiCode === undefined ? {} : { apiCode }),
+  };
+}
+
+export function envFileApplyFailedError(
   command: "add" | "update",
   filePath: string,
   scope: EnvScope,
@@ -340,6 +353,7 @@ function envFileApplyFailedError(
         file: filePath,
         failedKey,
         writtenKeys,
+        ...apiAnswerMeta(error),
       },
       cause: error,
       nextActions: [

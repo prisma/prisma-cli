@@ -221,7 +221,7 @@ describe("isReleasePublish", () => {
 });
 
 describe("assertDispatchDistTag", () => {
-  it("refuses latest, which only the promote workflow moves", () => {
+  it("refuses latest, which only a promotion moves", () => {
     assert.throws(() => assertDispatchDistTag("latest"), LATEST_REFUSED);
   });
 

@@ -164,10 +164,11 @@ jobs:
       - name: Build the prisma package
         run: pnpm exec turbo run build --filter=prisma
 
-      # Compares the command list and schemas of this build with those of
-      # the last release of `prisma` on npm, and fails on a break that
-      # packages/cli/cli-breaks.json does not record (ADR 0008, "The
-      # check"; docs/oss/release-automation.md).
+      # Compares the command list, schemas and error codes of this build
+      # with those of the last release of `prisma` on npm, and fails on a
+      # break that packages/cli/cli-breaks.json does not record, or a
+      # removed code that packages/cli/removed-error-codes.json does not
+      # (ADR 0008, "The check"; docs/oss/release-automation.md).
       - name: Check compatibility with the last release
         env:
           COMPAT_SCRATCH_DIR: ${{ runner.temp }}/compat-check

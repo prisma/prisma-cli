@@ -1,6 +1,6 @@
 // biome-ignore-all lint/performance/noAwaitInLoops: Environment variable pagination must run sequentially.
 import type { ManagementApiClient } from "@prisma/management-api-sdk";
-import { type ApiErrorBody, apiErrorDetail } from "../management-api-error";
+import { ApiAnswerError } from "../management-api-error";
 
 export interface EnvironmentVariableRecord {
   id: string;
@@ -63,7 +63,7 @@ export async function createBranchDatabase(
   });
 
   if (result.error || !result.data) {
-    throw apiCallError(
+    throw ApiAnswerError.fromResponse(
       `Failed to create database for branch "${options.branchName}"`,
       result.response,
       result.error,
@@ -101,7 +101,7 @@ export async function listEnvironmentVariables(
       signal: options.signal,
     });
     if (result.error || !result.data) {
-      throw apiCallError(
+      throw ApiAnswerError.fromResponse(
         "Failed to list environment variables",
         result.response,
         result.error,
@@ -142,7 +142,7 @@ export async function createEnvironmentVariable(
   });
 
   if (result.error || !result.data) {
-    throw apiCallError(
+    throw ApiAnswerError.fromResponse(
       `Failed to add ${options.key}`,
       result.response,
       result.error,
@@ -169,7 +169,7 @@ export async function deleteBranchDatabase(
   });
 
   if (result.error) {
-    throw apiCallError(
+    throw ApiAnswerError.fromResponse(
       "Failed to delete branch database",
       result.response,
       result.error,
@@ -196,7 +196,7 @@ export async function updateEnvironmentVariable(
   });
 
   if (result.error || !result.data) {
-    throw apiCallError(
+    throw ApiAnswerError.fromResponse(
       "Failed to update environment variable",
       result.response,
       result.error,
@@ -223,7 +223,7 @@ export async function deleteEnvironmentVariable(
   });
 
   if (result.error) {
-    throw apiCallError(
+    throw ApiAnswerError.fromResponse(
       "Failed to delete environment variable",
       result.response,
       result.error,
@@ -263,22 +263,4 @@ function normalizeBranchDatabaseRecord(
     databaseUrl,
     directUrl,
   };
-}
-
-function apiCallError(
-  summary: string,
-  response: Response,
-  error: ApiErrorBody,
-): Error {
-  if (response.status === 404) {
-    return new Error("Resource Not Found");
-  }
-
-  const message =
-    apiErrorDetail(error).message ??
-    `Management API returned HTTP ${response.status}.`;
-  const hint = apiErrorDetail(error).hint
-    ? ` ${apiErrorDetail(error).hint}`
-    : "";
-  return new Error(`${summary}: ${message}${hint}`);
 }

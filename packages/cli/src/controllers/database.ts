@@ -54,13 +54,18 @@ export function parseUsageDate(
     return trimmed;
   }
 
-  throw new CliStructuredError("POSTGRES.USAGE_ERROR", "Invalid usage period", {
-    why: `${flagName} must be an ISO date such as 2026-06-01 or an ISO datetime such as 2026-06-01T12:00:00Z.`,
-    nextActions: [
-      userChoice(`Pass an ISO date or datetime to ${flagName}.`),
-      runCommand(USAGE_PERIOD_EXAMPLE_COMMAND),
-    ],
-  });
+  throw new CliStructuredError(
+    "POSTGRES.USAGE_DATE_INVALID",
+    "Invalid usage period",
+    {
+      why: `${flagName} must be an ISO date such as 2026-06-01 or an ISO datetime such as 2026-06-01T12:00:00Z.`,
+      nextActions: [
+        userChoice(`Pass an ISO date or datetime to ${flagName}.`),
+        runCommand(USAGE_PERIOD_EXAMPLE_COMMAND),
+      ],
+      meta: { flag: flagName },
+    },
+  );
 }
 
 function isValidCalendarDate(datePart: string): boolean {
@@ -81,7 +86,7 @@ export function parseBackupLimit(
   const limit = Number(value.trim());
   if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
     throw new CliStructuredError(
-      "POSTGRES.USAGE_ERROR",
+      "POSTGRES.BACKUP_LIMIT_INVALID",
       "Invalid backup limit",
       {
         why: "--limit must be an integer between 1 and 100.",
@@ -106,7 +111,7 @@ export async function resolveDatabase(
   const ref = databaseRef.trim();
   if (!ref) {
     throw new CliStructuredError(
-      "POSTGRES.USAGE_ERROR",
+      "POSTGRES.DATABASE_REQUIRED",
       "Database id or name required",
       {
         why: "This command needs a database id or name.",

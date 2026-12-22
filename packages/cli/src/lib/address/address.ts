@@ -14,7 +14,11 @@ import type { ManagementApiClient } from "@prisma/management-api-sdk";
 import { CLI_NAME } from "../../cli-name";
 import { formatCommandArgument } from "../../command-arguments";
 import { type BranchRecord, listProjectBranches } from "../branch/list";
-import { type ApiErrorBody, apiErrorDetail } from "../management-api-error";
+import {
+  type ApiErrorBody,
+  apiErrorDetail,
+  apiFailure,
+} from "../management-api-error";
 
 const PRODUCTION_ENVIRONMENT = "production";
 const WHITESPACE = /\s/;
@@ -241,7 +245,7 @@ function rejectScopeFlags(subject: string, flags: ScopeFlags): void {
     return;
   }
   throw new CliStructuredError(
-    "ADDRESS.USAGE_ERROR",
+    "ADDRESS.CONFLICTING_FLAGS",
     `${given.join(" and ")} cannot be combined with an address`,
     {
       why: `"${subject}" already names its Project and Branch, so ${given.join(" and ")} would name them a second time.`,
@@ -430,7 +434,7 @@ function malformedAddressError(
   why: string,
 ): CliStructuredError {
   return new CliStructuredError(
-    "ADDRESS.USAGE_ERROR",
+    "ADDRESS.INVALID",
     `"${subject}" is not a valid address`,
     {
       why: `${why} Name a deployed resource with @, then an optional environment and ':', then its address, such as @shop.api for production or @pr-42:shop.api.`,
@@ -448,7 +452,7 @@ function malformedAddressError(
 function projectEnvironmentError(subject: AddressSubject): CliStructuredError {
   const projectAddress = `@${subject.appName}`;
   return new CliStructuredError(
-    "ADDRESS.USAGE_ERROR",
+    "ADDRESS.ENVIRONMENT_NOT_ALLOWED",
     `A Project's address takes no environment: "${subject.text}"`,
     {
       why: `A Project spans every environment of app "${subject.appName}", so naming one environment would still act on all of them. Write ${projectAddress}.`,
@@ -568,24 +572,18 @@ function rowsAmbiguousError(
   );
 }
 
-function addressApiError(
+export function addressApiError(
   summary: string,
   response: Response,
   error: ApiErrorBody | undefined,
 ): CliStructuredError {
-  const status = response.status;
-  const apiCode = apiErrorDetail(error).code;
+  const failure = apiFailure(response.status, apiErrorDetail(error));
   return new CliStructuredError("ADDRESS.API_ERROR", summary, {
-    why:
-      apiErrorDetail(error).message ??
-      `The Management API returned status ${status || "unknown"}.`,
-    meta: {
-      ...(status ? { status } : {}),
-      ...(apiCode !== undefined ? { apiCode } : {}),
-    },
+    why: failure.why,
+    ...(failure.meta === undefined ? {} : { meta: failure.meta }),
     nextActions: [
       userChoice(
-        apiErrorDetail(error).hint ??
+        failure.hint ??
           "Re-run with --log-level verbose for the underlying API response details.",
       ),
     ],

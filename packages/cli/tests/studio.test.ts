@@ -21,6 +21,7 @@ import type { StudioBFFRequest } from "@prisma/studio-core/data/bff";
 import { afterAll, describe, expect, it } from "vitest";
 import { buildCli } from "../src/cli";
 import { findAssetDirectory } from "../src/commands/studio/assets";
+import { studioCommand } from "../src/commands/studio/command";
 import { configuredConnection } from "../src/commands/studio/config";
 import { redactIn, resolveConnection } from "../src/commands/studio/connection";
 import { openDatabase } from "../src/commands/studio/database";
@@ -30,8 +31,10 @@ import {
   type StudioServer,
   startStudioServer,
 } from "../src/commands/studio/server";
+import { outputSchemaFor } from "../src/result-schemas";
 import { assembleRuntime, type HostProcess } from "../src/runtime";
 import { envelopeFromStdout } from "./helpers/json-output";
+import { printedResult } from "./helpers/printed-result";
 
 const WORK_DIR = mkdtempSync(join(tmpdir(), "studio-"));
 const CONFIG_HOME = join(WORK_DIR, "config-home");
@@ -588,11 +591,18 @@ function makeProcess(argv: readonly string[], cwd: string) {
       isTTY: false,
       async *[Symbol.asyncIterator]() {},
     } as unknown as HostProcess["stdin"],
-    on() {
+    handlers: new Map<string, Set<() => void>>(),
+    on(event: string, handler: () => void) {
+      const set = proc.handlers.get(event) ?? new Set();
+      proc.handlers.set(event, set.add(handler));
       return proc;
     },
-    off() {
+    off(event: string, handler: () => void) {
+      proc.handlers.get(event)?.delete(handler);
       return proc;
+    },
+    emit(event: string) {
+      for (const handler of proc.handlers.get(event) ?? []) handler();
     },
     exit(code: number): never {
       throw new Error(`process.exit(${code})`);
@@ -616,6 +626,24 @@ async function runStudio(args: readonly string[]) {
 }
 
 describe("prisma studio", () => {
+  it("publishes its result schema, and a run stopped with Ctrl-C prints a result that matches it", async () => {
+    expect(studioCommand.outputSchema).toBe(outputSchemaFor("studio"));
+
+    const path = join(WORK_DIR, "stopped.db");
+    new DatabaseSync(path).close();
+    const argv = ["studio", "--db", `file:${path}`, "--no-browser", "--json"];
+    const proc = makeProcess(argv, WORK_DIR);
+    const runtime = await assembleRuntime(proc as unknown as HostProcess);
+    const run = buildCli().run(argv, runtime);
+    await expect
+      .poll(() => proc.stderrText + proc.stdoutText, { timeout: 10_000 })
+      .toContain("Press Ctrl-C to stop it");
+    proc.emit("SIGINT");
+
+    expect(await run).toBe(130);
+    expect(printedResult(proc.stdoutText)).toEqual({});
+  });
+
   it("is a mounted command, not the Prisma 7 redirect", async () => {
     const { error } = await runStudio([]);
     expect(error.code).not.toBe("CLI.V7_COMMAND");
