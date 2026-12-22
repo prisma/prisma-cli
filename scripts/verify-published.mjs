@@ -13,8 +13,8 @@ import { promisify } from "node:util";
 
 const execFileAsync = promisify(execFile);
 
-// Fifteen minutes. The registry took over five to show 8.0.0-rc.45, and a
-// run that gives up leaves the release without its GitHub Release.
+// Fifteen minutes: npm has taken up to nine to show a version it accepted,
+// and a run that gives up first leaves the release without its GitHub Release.
 const ATTEMPTS = 60;
 const DELAY_MS = 15_000;
 const NPM_NOT_FOUND_PATTERN = /\bE404\b/;
