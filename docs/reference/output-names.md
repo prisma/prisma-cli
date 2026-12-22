@@ -284,7 +284,7 @@ Names in the results of the ORM's commands (`contract`, `db`, `migration` and `o
 | `state` | Where a space stands against `targetContract`: `up-to-date`, `pending` or `no-path` | `migration status` |
 | `currentContract`, `targetContract` | The contract the space is at, when known, and the one it is moving to | `migration status` |
 | `status` | Two meanings. A migration's state: `applied` or `pending`, absent when the migration is on neither side of the path (`migration status`). Whether packages were installed: `installed` or `skipped` (`orm init`'s `packagesInstalled`) | `migration status`, `orm init` |
-| `policiesUnreadable` | Says that the database was read but its policies were not; absent otherwise | `migration status` |
+| `policiesUnreadable{code, databaseConfigLocation}` | Present when the database was read but its policies could not be. `code` is the code of the error the read failed with, an open set; `databaseConfigLocation` says where the database keeps its policies, as text for people | `migration status` |
 | `policyDifferences{setting, declared, inForce}`, `databasePoliciesUpdated{setting, declared, inForce}` | Policies whose declared value differs from the one in force; and the policies a run updated in the database | `migration status`; `db init`, `db update`, `db migrate` |
 | `target{familyId, id}` | The database target | `contract infer`, `contract print`, `db init`, `db update`, `db schema`, `db verify` |
 | `ref{name, hash, invariants, policies}` | A ref; `policies` when it has any. Commands that report only the name give `ref{name}` | `migration ref` commands, `db migrate` |
