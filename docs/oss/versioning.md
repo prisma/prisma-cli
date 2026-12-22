@@ -32,7 +32,7 @@ The move onto the RC line was a one-time bump from the pre-8 base to `8.0.0-rc.1
 
 ## `prisma/config` keeps working until Prisma 9
 
-Every application's `prisma.config.ts` imports from `prisma/config`. A config file that compiles and loads with one 8.x release does so with every later 8.x release. The rules below bind once a release from 8.0 onwards contains the export or type; before that, it may change.
+Every application's `prisma.config.ts` imports from `prisma/config`. A config file that compiles and loads with one 8.x release does so with every later 8.x release. This is about writing a config. Code that does more with the `ServiceConfig` type, such as reading a field or listing every key, may need a change when the table below allows one. The rules below bind once a release from 8.0 onwards contains the export or type; before that, it may change.
 
 The promise covers every export (`definePrismaConfig` and `ServiceConfig`, although `ServiceConfig` comes from `@prisma/compute-sdk`, which is `0.x`), the `service` and `skills` sections, which this repository owns, and the engine's `parent` key. What the `orm` and `deploy` (formerly `composer`) sections accept is covered by the ORM's and Composer's own policies.
 
@@ -40,7 +40,7 @@ The promise covers every export (`definePrismaConfig` and `ServiceConfig`, altho
 | --- | --- |
 | A new export | Removing or renaming an export |
 | A new optional field of `ServiceConfig` | Removing or renaming a field, adding a required one, or making an optional one required |
-| A field accepting more values, though code that reads the field from a `ServiceConfig` value may then have to handle them | A field accepting fewer values, such as `build` no longer accepting `null` |
+| A field accepting more values | A field accepting fewer values, such as `build` no longer accepting `null` |
 | A new section, typed or not, under a name no earlier 8.x release accepted | Giving a type to a section or key an earlier 8.x release accepted |
 | | A new required type parameter of `definePrismaConfig` |
 
