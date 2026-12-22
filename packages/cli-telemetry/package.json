@@ -32,7 +32,7 @@
     "test": "pnpm run build && pnpm run typecheck && vitest run"
   },
   "dependencies": {
-    "@vercel/detect-agent": "^1.2.3"
+    "@vercel/detect-agent": "1.2.3"
   },
   "devDependencies": {
     "@repo/tsconfig": "workspace:8.0.0-rc.45",

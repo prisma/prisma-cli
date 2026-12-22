@@ -63,8 +63,8 @@ importers:
         specifier: 8.0.0-rc.29
         version: 8.0.0-rc.29(@prisma/cli-engine@packages+cli-engine)(@prisma/orm-framework@8.0.0-rc.29(typescript@6.0.3))(magicast@0.5.3)(typescript@6.0.3)
       '@vercel/detect-agent':
-        specifier: ^1.2.3
-        version: 1.2.4
+        specifier: 1.2.3
+        version: 1.2.3
       better-result:
         specifier: ^2.9.2
         version: 2.9.2
@@ -215,8 +215,8 @@ importers:
   packages/cli-telemetry:
     dependencies:
       '@vercel/detect-agent':
-        specifier: ^1.2.3
-        version: 1.2.4
+        specifier: 1.2.3
+        version: 1.2.3
     devDependencies:
       '@repo/tsconfig':
         specifier: workspace:8.0.0-rc.45
@@ -291,8 +291,8 @@ importers:
         specifier: 8.0.0-rc.29
         version: 8.0.0-rc.29(@prisma/cli-engine@packages+cli-engine)(@prisma/orm-framework@8.0.0-rc.29(typescript@6.0.3))(magicast@0.5.3)(typescript@6.0.3)
       '@vercel/detect-agent':
-        specifier: ^1.2.3
-        version: 1.2.4
+        specifier: 1.2.3
+        version: 1.2.3
       better-result:
         specifier: ^2.9.2
         version: 2.9.2
@@ -1608,6 +1608,10 @@ packages:
 
   '@types/ws@8.18.2':
     resolution: {integrity: sha512-67MQl+fpWKVTT1NYdnmo3U4sc/xPo/zQBncVnI74qmQa0z/b+1g6iYqNmGCPbxO+zz2aklb08a0oHfegiVd0/w==}
+
+  '@vercel/detect-agent@1.2.3':
+    resolution: {integrity: sha512-VYNCgUc0nOmC4WJmWw9GkrKdfr8Zl4/rxhC5SvgacBgxiW9W/9NRttUoHHXV8xdII3MaRgkZZVX8Ikzc/Jmjag==}
+    engines: {node: '>=14'}
 
   '@vercel/detect-agent@1.2.4':
     resolution: {integrity: sha512-euARTdvCVoi2k7/mqRUGyareO98jiVjwUyfJ8VFpN53aUv3R6ZgwSpU3ErOwFQKT6Fq8dOplEsy+DSmEoJPQdQ==}
@@ -4211,6 +4215,8 @@ snapshots:
   '@types/ws@8.18.2':
     dependencies:
       '@types/node': 22.19.19
+
+  '@vercel/detect-agent@1.2.3': {}
 
   '@vercel/detect-agent@1.2.4': {}
 
