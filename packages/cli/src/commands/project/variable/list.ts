@@ -266,7 +266,6 @@ function groupsPresentations(
 }
 
 export const projectVariableListCommand = defineCommand({
-  maturity: "preview",
   outputSchema: outputSchemaFor("project variable list"),
   args: {
     flags: {

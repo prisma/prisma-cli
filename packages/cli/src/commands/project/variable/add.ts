@@ -92,7 +92,6 @@ function addFilePresentations(
 }
 
 export const projectVariableAddCommand = defineCommand({
-  maturity: "preview",
   outputSchema: outputSchemaFor("project variable add"),
   args: {
     positionals: {
