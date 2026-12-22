@@ -280,23 +280,28 @@ Names in the results of the ORM's commands (`contract`, `db`, `migration` and `o
 | `operationCount`, `operationsExecuted` | How many operations a migration holds, and how many ran | `migration status`, `migration list`, `migration log`, `db migrate` |
 | `createdAt`, `appliedAt` | When a migration was created, and applied | `migration status`, `migration list`, `migration show`, `migration log` |
 | `records` | The log's records | `migration log` |
-| `origin` | Where a space's status starts: `signed` (the database's signature), `given` (`--from`), `unsigned`, `signature-not-in-graph` or `unknown` | `migration status` |
-| `state` | Where a space stands against `targetContract`: `up-to-date`, `pending` or `no-path`; absent when `origin` is `unknown` | `migration status` |
+| `origin` | Where a space's status starts: `signed` (the database's signature), `unsigned` or `signature-not-in-graph` | `migration status` |
+| `state` | Where a space stands against `targetContract`: `up-to-date`, `pending` or `no-path` | `migration status` |
 | `currentContract`, `targetContract` | The contract the space is at, when known, and the one it is moving to | `migration status` |
 | `status` | Two meanings. A migration's state: `applied` or `pending`, absent when the migration is on neither side of the path (`migration status`). Whether packages were installed: `installed` or `skipped` (`orm init`'s `packagesInstalled`) | `migration status`, `orm init` |
+| `policiesUnreadable{code, databaseConfigLocation}` | Present when the database was read but its policies could not be. `code` is the code of the error the read failed with, an open set; `databaseConfigLocation` says where the database keeps its policies, as text for people | `migration status` |
 | `policyDifferences{setting, declared, inForce}`, `databasePoliciesUpdated{setting, declared, inForce}` | Policies whose declared value differs from the one in force; and the policies a run updated in the database | `migration status`; `db init`, `db update`, `db migrate` |
 | `target{familyId, id}` | The database target | `contract infer`, `contract print`, `db init`, `db update`, `db schema`, `db verify` |
 | `ref{name, hash, invariants, policies}` | A ref; `policies` when it has any. Commands that report only the name give `ref{name}` | `migration ref` commands, `db migrate` |
 | `refs` | An array of refs (`migration ref list`), or of ref names on a migration or contract | `migration ref list`, `migration status`, `migration list`, `migration graph` |
 | `advancedRef{name, hash}` | The ref a run moved, or under `--dry-run` would move | `db init`, `db update`, `db migrate` |
 | `advancedRefs{spaceId, name, hash}` | The refs a command moved, one per space | `db sign` |
-| `policies{change, dataProtection{dataLoss, accessWidening}}` | A ref's policies; each undeclared one left out | `migration ref` commands |
+| `policies{change, dataProtection{dataLoss, accessWidening}}` | A ref's policies; each undeclared one left out. In `migration status`, the database's, with an unrecorded one at its default | `migration ref` commands, `migration status` |
+| `invariants`, `added`, `deleted` | The invariants a ref requires after the command, and those the command added or deleted | `migration ref invariant add`, `migration ref invariant delete` |
+| `addedInvariants` | The invariants a ref took from the ref it was pointed at; empty when the contract was not given as a ref | `migration ref set` |
 | `changes{setting, before, after, effect}` | Policy changes; `effect` is `tightens`, `loosens` or `unchanged` | `migration ref policy set`, `migration ref policy delete` |
 | `mode` | `plan` (`--dry-run`: nothing applied) or `apply`; in `db verify`, `full`, `signature-only` or `schema-only` | `db init`, `db update`, `db migrate`, `db verify` |
 | `outcome` | `db verify`: `match`, `signature-mismatch`, `schema-drift`. `migration check`: `passed`, `failed`. Each `db sign` space: an open set, today `created`, `updated` or `unchanged`. Each of `orm init`'s `requiredPeers`: `already-listed`, `installed`, `left-at-another-version`, `to-install` | `db verify`, `migration check`, `db sign`, `orm init` |
 | `schemaVerification`, `strict`, `issues`, `warnings`, `unclaimed`, `missingCodecs`, `codecCoverageSkipped` | Whether the schema was verified (`performed` or `skipped`), the strict setting, each space's issues and warnings, what no space claims, codecs missing, and whether codec coverage was skipped | `db verify` |
 | `path`, `expected`, `actual`, `dependsOn`, `explanation{cause, notProvided}` | A schema issue: where (an array of names), what was expected and found, what it depends on, and why | `db verify` |
 | `signature{storageHash, profileHash}` | A database's signature after a run, or as `db verify` found it; `profileHash` when present. In `db verify` both fields may be absent, and `signature` is absent under `--schema-only` or when the database has none | `db init`, `db update`, `db migrate` (and each of `perSpace`), `db verify` |
+| `removedSignatures{spaceId, storageHash}`, `signaturesNotRemoved{spaceId, storageHash, reason}` | Signatures of contract spaces the project no longer has: those the run removed, and those it was to remove and did not | `db init`, `db update`, `db migrate`, `db sign` |
+| `signaturesToRemove{spaceId, storageHash}`, `leftoverSignatures{spaceId, storageHash}` | The same signatures before they are removed: what a run would remove, under `--dry-run`; and what `db verify` found | `db init`, `db update`, `db migrate`; `db verify` |
 | `contract{storageHash, profileHash, executionHash}`, `previous{storageHash, profileHash}` | A contract's hashes; `executionHash` from `contract emit` only. `previous` is the signature `db sign` replaced | `contract emit`, `db sign`, `db verify` |
 | `operations{id, label, operationClass}` | Operations; `label` is text for people, not promised; `operationClass` is an open set | `db init`, `db update`, `db migrate` (in `perSpace`), `migration plan`, `migration show` |
 | `preview{statements{body, language}}` | The statements a plan runs; `language` is the database family's own name | `db init`, `db update`, `migration plan`, `migration show` |
@@ -313,6 +318,7 @@ Names in the results of the ORM's commands (`contract`, `db`, `migration` and `o
 | `emittedExtensionMigrations{spaceId, dirName}` | The extension spaces' migrations a plan wrote beside the application's | `migration plan` |
 | `dbRefOutsideGraph` | `true` when the `db` ref points at a contract that no migration ends at, this plan's included; absent otherwise | `migration plan` |
 | `files{json, dts}`, `pinnedFiles{spaceId, path}` | The contract files written, and the pinned files | `contract emit` |
+| `removedSpaceFolders{spaceId, path}` | Folders under the migrations directory removed because no configured extension has their contract space any more | `contract emit`, `migration plan` |
 | `rewrittenSnapshot{path, previousProfileHash, profileHash}` | A snapshot the command rewrote | `contract emit` |
 | `psl` | `path` or `text` of the schema | `contract infer`, `contract print` |
 | `sourcePaths`, `sourceSettings{defaultControlPolicy}`, `formatted`, `paths` | The files the contract came from (`contract print`), its settings, whether it was formatted, and the paths formatted | `contract print`, `contract format` |
