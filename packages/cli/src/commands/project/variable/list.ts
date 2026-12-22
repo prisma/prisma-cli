@@ -284,9 +284,9 @@ export const projectVariableListCommand = defineCommand({
     },
   },
   help: {
-    summary: "List branch variables by group, or what a branch receives",
+    summary: "List the variables of each group, or what a branch receives",
     description:
-      "Lists keys, never values. Without flags, shows every group with its keys, one section per group. --group shows one group only. --branch shows what one branch receives at its next deploy: the group it gets and where each key comes from. A key marked 'Override' was set for that one branch with 'prisma project env --branch'. A key marked 'Managed by Prisma' is set by Prisma. Add --service to include that service's service variables: values stored on that one service, which win over branch variables for it.",
+      "Lists keys, never values. Without flags, shows every group with its keys, one section per group. --group shows one group only. --branch shows what one branch receives at its next deploy: the group it gets and where each key comes from. A key marked 'Override' was set for that one branch with 'prisma project env --branch'. A key marked 'Managed by Prisma' is set by Prisma. Add --service to include that service's service variables: values stored on that one service, which win over the group's values for it.",
     examples: [
       "project variable list",
       "project variable list --group production",

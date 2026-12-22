@@ -15,6 +15,8 @@ const run = promisify(execFile);
 
 const TGZ_SUFFIX = /\.tgz$/;
 
+const BUILD_SCRIPTS = ["preinstall", "install", "postinstall"] as const;
+
 /**
  * The real seam. Packs with pnpm (npm pack would leave `workspace:`
  * specifiers unrewritten); installs with npm because that is what real
@@ -179,6 +181,34 @@ export function realTarballIo(
         }
       }
       return Promise.resolve(copies);
+    },
+
+    listBuildScripts(sandboxDir) {
+      const { packages } = JSON.parse(
+        readFileSync(
+          join(sandboxDir, "node_modules", ".package-lock.json"),
+          "utf8",
+        ),
+      ) as { packages: Record<string, unknown> };
+      const built: { name: string; version: string }[] = [];
+      for (const location of Object.keys(packages)) {
+        const dir = join(sandboxDir, location);
+        // The installed files, not the lockfile's `hasInstallScript`: the
+        // registry sets that for fsevents, whose tarball has no script.
+        const manifest = JSON.parse(
+          readFileSync(join(dir, "package.json"), "utf8"),
+        ) as PackedManifest & { scripts?: Record<string, string> };
+        if (
+          BUILD_SCRIPTS.some((name) => manifest.scripts?.[name]) ||
+          existsSync(join(dir, "binding.gyp"))
+        ) {
+          built.push({
+            name: manifestName(manifest),
+            version: manifest.version ?? "?",
+          });
+        }
+      }
+      return Promise.resolve(built);
     },
 
     async startBin({

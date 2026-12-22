@@ -208,7 +208,7 @@ export function previewDefaultDiagnostics(
 /** The warn diagnostic every `prisma project env` run carries, because
  *  these commands will soon be deprecated. A write with a `--branch` scope
  *  changes a branch override, which `prisma project variable` cannot write,
- *  so that warning points to branch variables and service variables instead.
+ *  so that warning points to variable groups and service variables instead.
  *  The suggested commands repeat the run's `--project` and quote every
  *  value for the shell. An override's replacements need values only the
  *  user has, so they are named in text, not as commands to run. A branch
@@ -250,7 +250,7 @@ export function envDeprecationDiagnostic(
         userChoice(
           `Give this branch its own variable group. First list the keys it receives now: \`${branchList}\`. Then create the group: \`prisma project variable group create <group-name> --equals ${branch}${projectArg}\`. From then on the branch receives only that group's variables, so add every key it needs before its next deploy. Values are never shown, so take each value from where you keep it.`,
         ),
-        userChoice(`Add a branch variable to the group: \`${addVariable}\`.`),
+        userChoice(`Add a variable to the group: \`${addVariable}\`.`),
       ];
     } else {
       const received =
@@ -259,7 +259,7 @@ export function envDeprecationDiagnostic(
           : `the group it receives, \`${branchGroup.name}\``;
       groupActions = [
         userChoice(
-          `A group rule cannot name this branch: its name has characters a rule does not allow. To give it a branch variable, use ${received}, so the key also reaches every other branch that receives that group. \`${branchList}\` shows the group and the keys the branch receives.`,
+          `A group rule cannot name this branch: its name has characters a rule does not allow. To give it a value, add the key to ${received}, so the key also reaches every other branch that receives that group. \`${branchList}\` shows the group and the keys the branch receives.`,
         ),
         ...existingGroupActions(
           branchGroup === undefined
@@ -272,8 +272,8 @@ export function envDeprecationDiagnostic(
       code: "PROJECT.ENV_OVERRIDE_SOON_DEPRECATED",
       severity: "warn",
       summary:
-        "Branch overrides and `prisma project env` will soon be deprecated. Use a branch variable or a service variable instead.",
-      why: "A branch variable is stored in a variable group, and every branch that receives the group gets it. A service variable is stored on one service, and wins over branch variables for that service only.",
+        "Branch overrides and `prisma project env` will soon be deprecated. Use a variable group or a service variable instead.",
+      why: "A variable in a variable group reaches every branch that receives the group. A service variable is stored on one service, and wins over the group's value for that service only.",
       nextActions: [
         ...groupActions,
         userChoice(

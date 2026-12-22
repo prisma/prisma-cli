@@ -58,6 +58,11 @@ export interface TarballIo {
     sandboxDir: string,
     name: string,
   ): Promise<readonly { version: string; path: string }[]>;
+  /** Every installed package a package manager would run a build script
+   *  for: an install script, or a `binding.gyp`. */
+  listBuildScripts(
+    sandboxDir: string,
+  ): Promise<readonly { name: string; version: string }[]>;
   startBin(input: {
     readonly sandboxDir: string;
     readonly binName: string;
@@ -96,6 +101,13 @@ export interface TarballInput {
      * 3a's import purity over the packed files.
      */
     allowedUnimported?: readonly string[];
+    /**
+     * The only packages with a build script that may be in this package's
+     * installed tree. Listing one means it may be present, not that its
+     * script runs. pnpm 11 and later fail an install on a build script
+     * nobody decided about.
+     */
+    allowedBuildScripts: readonly string[] | "not-checked";
   }[];
   readonly shellPackage: string;
   readonly enginePackage: string;
@@ -375,7 +387,30 @@ async function sandboxFindings(
   return [
     ...(await binFindings(input, packageName, sandboxDir, root.manifest, io)),
     ...(await installedPinFindings(input, sandboxDir, root.manifest, io)),
+    ...(await buildScriptFindings(input, packageName, sandboxDir, io)),
   ];
+}
+
+async function buildScriptFindings(
+  input: TarballInput,
+  packageName: string,
+  sandboxDir: string,
+  io: TarballIo,
+): Promise<readonly Finding[]> {
+  const allowed = input.packages.find(
+    (pkg) => pkg.name === packageName,
+  )?.allowedBuildScripts;
+  if (allowed === undefined || allowed === "not-checked") return [];
+  const built = await io.listBuildScripts(sandboxDir);
+  return built
+    .filter(({ name }) => !allowed.includes(name))
+    .map(({ name, version }) =>
+      finding(
+        "unexpected-build-script",
+        packageName,
+        `installing ${packageName} brings ${name}@${version}, which has a build script, which nobody decided about, so \`prisma orm init\` fails under pnpm 11 and later — drop the dependency, or have \`prisma orm init\` (in prisma/orm) tell pnpm to skip that script and then allow the package here`,
+      ),
+    );
 }
 
 async function binFindings(
