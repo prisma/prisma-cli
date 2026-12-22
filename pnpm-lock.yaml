@@ -43,10 +43,10 @@ importers:
         version: 0.45.0(@prisma/cli-engine@packages+cli-engine)(@prisma/orm-framework@8.0.0-rc.29(typescript@6.0.3))(@prisma/orm-postgres@8.0.0-rc.29(776dd091fd1ee600ad58a97458246a57))(@types/pg@8.23.1)(@types/react@19.3.3)(magicast@0.5.3)(pg@8.23.1)(redis@6.4.0)(rollup@4.62.2)(tsx@4.22.4)(typescript@6.0.3)(unrun@0.2.39)(vite@7.3.5(@types/node@22.19.19)(jiti@2.7.0)(tsx@4.22.4)(yaml@2.9.1))(ws@8.23.1)
       '@prisma/compute-sdk':
         specifier: 0.53.0
-        version: 0.53.0(@prisma/management-api-sdk@1.119.0)(rollup@4.62.2)
+        version: 0.53.0(@prisma/management-api-sdk@1.126.0)(rollup@4.62.2)
       '@prisma/management-api-sdk':
-        specifier: ^1.119.0
-        version: 1.119.0
+        specifier: ^1.126.0
+        version: 1.126.0
       '@prisma/orm-family-sql':
         specifier: 8.0.0-rc.29
         version: 8.0.0-rc.29(@prisma/orm-framework@8.0.0-rc.29(typescript@6.0.3))(@prisma/orm-toolchain@8.0.0-rc.29(@prisma/cli-engine@packages+cli-engine)(@prisma/orm-framework@8.0.0-rc.29(typescript@6.0.3))(magicast@0.5.3)(typescript@6.0.3))(typescript@6.0.3)
@@ -182,8 +182,8 @@ importers:
         version: 8.2.2
     devDependencies:
       '@prisma/management-api-sdk':
-        specifier: 1.119.0
-        version: 1.119.0
+        specifier: 1.126.0
+        version: 1.126.0
       '@repo/cli-conformance':
         specifier: workspace:8.0.0-rc.45
         version: link:../cli-conformance
@@ -271,10 +271,10 @@ importers:
         version: 0.45.0(@prisma/cli-engine@packages+cli-engine)(@prisma/orm-framework@8.0.0-rc.29(typescript@6.0.3))(@prisma/orm-postgres@8.0.0-rc.29(776dd091fd1ee600ad58a97458246a57))(@types/pg@8.23.1)(@types/react@19.3.3)(magicast@0.5.3)(pg@8.23.1)(redis@6.4.0)(rollup@4.62.2)(tsx@4.22.4)(typescript@6.0.3)(unrun@0.2.39)(vite@7.3.5(@types/node@22.19.19)(jiti@2.7.0)(tsx@4.22.4)(yaml@2.9.1))(ws@8.23.1)
       '@prisma/compute-sdk':
         specifier: 0.53.0
-        version: 0.53.0(@prisma/management-api-sdk@1.119.0)(rollup@4.62.2)
+        version: 0.53.0(@prisma/management-api-sdk@1.126.0)(rollup@4.62.2)
       '@prisma/management-api-sdk':
-        specifier: ^1.119.0
-        version: 1.119.0
+        specifier: ^1.126.0
+        version: 1.126.0
       '@prisma/orm-family-sql':
         specifier: 8.0.0-rc.29
         version: 8.0.0-rc.29(@prisma/orm-framework@8.0.0-rc.29(typescript@6.0.3))(@prisma/orm-toolchain@8.0.0-rc.29(@prisma/cli-engine@packages+cli-engine)(@prisma/orm-framework@8.0.0-rc.29(typescript@6.0.3))(magicast@0.5.3)(typescript@6.0.3))(typescript@6.0.3)
@@ -959,8 +959,8 @@ packages:
   '@prisma/get-platform@7.2.0':
     resolution: {integrity: sha512-k1V0l0Td1732EHpAfi2eySTezyllok9dXb6UQanajkJQzPUGi3vO2z7jdkz67SypFTdmbnyGYxvEvYZdZsMAVA==}
 
-  '@prisma/management-api-sdk@1.119.0':
-    resolution: {integrity: sha512-7UcysMXBSkmvax5jN5AD0OgNzVXVuA/c/T8lsmPlbNd/LvNiVWpVH8dTG4ZQl2NXMGAX2StgqxL0PqyH1rSPbA==}
+  '@prisma/management-api-sdk@1.126.0':
+    resolution: {integrity: sha512-484MEY5qO+BShZg9a5H3zMNSu/0jL3oNVpyDBUO6eDNpwK9GNoHgT+RQ/UMPWHnSiRu7Y1CbxfrDjADS4z8OFw==}
 
   '@prisma/orm-family-sql@8.0.0-rc.29':
     resolution: {integrity: sha512-N5X8FO8kjV6Vjf8D+xgV/9pSIa4LnElIxDZBrPJsjHL6lvl4uXyVJaXE67JZULJhq/JkB80sPS2EiXz34r8A6w==}
@@ -3582,7 +3582,7 @@ snapshots:
     dependencies:
       '@prisma/cli-engine': link:packages/cli-engine
       '@prisma/composer': 0.45.0(@effect/platform-bun@4.2.0(effect@4.2.0))(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.4.0))(@types/react@19.3.3)(arktype@2.2.10)(vite@7.3.5(@types/node@22.19.19)(jiti@2.7.0)(tsx@4.22.4)(yaml@2.9.1))(ws@8.23.1)
-      '@prisma/management-api-sdk': 1.119.0
+      '@prisma/management-api-sdk': 1.126.0
       alchemy: 2.0.0-beta.88(@effect/platform-bun@4.2.0(effect@4.2.0))(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.4.0))(@types/react@19.3.3)(effect@4.2.0)(vite@7.3.5(@types/node@22.19.19)(jiti@2.7.0)(tsx@4.22.4)(yaml@2.9.1))(ws@8.23.1)
       effect: 4.2.0
       esbuild: 0.28.2
@@ -3605,9 +3605,9 @@ snapshots:
       '@effect/platform-node': 4.2.0(effect@4.2.0)(redis@6.4.0)
       '@effect/platform-node-shared': 4.2.0(effect@4.2.0)
       '@prisma/composer': 0.45.0(@effect/platform-bun@4.2.0(effect@4.2.0))(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.4.0))(@types/react@19.3.3)(arktype@2.2.10)(vite@7.3.5(@types/node@22.19.19)(jiti@2.7.0)(tsx@4.22.4)(yaml@2.9.1))(ws@8.23.1)
-      '@prisma/compute-sdk': 0.53.0(@prisma/management-api-sdk@1.119.0)(rollup@4.62.2)
+      '@prisma/compute-sdk': 0.53.0(@prisma/management-api-sdk@1.126.0)(rollup@4.62.2)
       '@prisma/dev': 0.25.2(typescript@6.0.3)(vite@7.3.5(@types/node@22.19.19)(jiti@2.7.0)(tsx@4.22.4)(yaml@2.9.1))
-      '@prisma/management-api-sdk': 1.119.0
+      '@prisma/management-api-sdk': 1.126.0
       '@prisma/orm-postgres': 8.0.0-rc.29(776dd091fd1ee600ad58a97458246a57)
       '@prisma/orm-toolchain': 8.0.0-rc.29(@prisma/cli-engine@packages+cli-engine)(@prisma/orm-framework@8.0.0-rc.29(typescript@6.0.3))(magicast@0.5.3)(typescript@6.0.3)
       '@standard-schema/spec': 1.1.0
@@ -3655,7 +3655,7 @@ snapshots:
 
   '@prisma/composer@0.45.0(@effect/platform-bun@4.2.0(effect@4.2.0))(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.4.0))(@types/react@19.3.3)(arktype@2.2.10)(vite@7.3.5(@types/node@22.19.19)(jiti@2.7.0)(tsx@4.22.4)(yaml@2.9.1))(ws@8.23.1)':
     dependencies:
-      '@prisma/management-api-sdk': 1.119.0
+      '@prisma/management-api-sdk': 1.126.0
       '@standard-schema/spec': 1.1.0
       alchemy: 2.0.0-beta.88(@effect/platform-bun@4.2.0(effect@4.2.0))(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.4.0))(@types/react@19.3.3)(effect@4.2.0)(vite@7.3.5(@types/node@22.19.19)(jiti@2.7.0)(tsx@4.22.4)(yaml@2.9.1))(ws@8.23.1)
       dotenv-flow: 4.1.0
@@ -3672,9 +3672,9 @@ snapshots:
       - vite
       - ws
 
-  '@prisma/compute-sdk@0.53.0(@prisma/management-api-sdk@1.119.0)(rollup@4.62.2)':
+  '@prisma/compute-sdk@0.53.0(@prisma/management-api-sdk@1.126.0)(rollup@4.62.2)':
     dependencies:
-      '@prisma/management-api-sdk': 1.119.0
+      '@prisma/management-api-sdk': 1.126.0
       '@vercel/nft': 1.11.18(rollup@4.62.2)
       better-result: 2.9.2
       esbuild: 0.28.2
@@ -3727,7 +3727,7 @@ snapshots:
     dependencies:
       '@prisma/debug': 7.2.0
 
-  '@prisma/management-api-sdk@1.119.0':
+  '@prisma/management-api-sdk@1.126.0':
     dependencies:
       openapi-fetch: 0.14.0
 
