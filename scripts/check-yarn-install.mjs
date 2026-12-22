@@ -2,9 +2,9 @@
 
 // Installs the packed `prisma` in a new Yarn 4 project with
 // `nodeLinker: node-modules`, then runs `prisma orm init` and
-// `prisma contract emit` there. Both stop with CLI.SECOND_PACKAGE_COPY
-// when Yarn gives `prisma` and the project separate copies of a product
-// package (ADR 0007).
+// `prisma contract emit` there, and counts the installed copies of the
+// product packages. Commands stop with CLI.SECOND_PACKAGE_COPY when Yarn
+// gives `prisma` and the project separate copies of one (ADR 0007).
 //
 // Usage: node scripts/check-yarn-install.mjs <tarball-directory>
 //   The directory `pnpm check:conformance` packs into: artifacts/tarballs.
@@ -124,25 +124,31 @@ function yarn(args) {
     process.stdout.write(`ok  ${label}\n`);
     return;
   }
-  const duplicated = SINGLE_COPY.map((name) => ({
-    name,
-    copies: installedCopies(name),
-  }))
-    .filter(({ copies }) => copies.length > 1)
-    .map(({ name, copies }) => `${name}:\n  ${copies.join("\n  ")}`);
   fail(
     [
       `\`${label}\` failed under ${YARN} (${result.error?.message ?? `exit ${result.status}`})`,
       result.stdout,
       result.stderr,
-      ...(duplicated.length === 0
-        ? []
-        : [
-            `Yarn installed more than one copy of:\n${duplicated.join("\n")}`,
-            "This happens when prisma and a package it depends on resolve a shared peer to different versions. Compare the ranges they list, starting with @prisma/management-api-sdk (docs/architecture/adrs/0004-engine-version-pinning.md).",
-          ]),
+      ...wrongCopyCounts(),
     ].join("\n"),
   );
+}
+
+/** What to report about the SINGLE_COPY packages; empty when each has one. */
+function wrongCopyCounts() {
+  if (!existsSync(join(project, "node_modules"))) return [];
+  const wrong = SINGLE_COPY.map((name) => ({
+    name,
+    copies: installedCopies(name),
+  })).filter(({ copies }) => copies.length !== 1);
+  if (wrong.length === 0) return [];
+  return [
+    "Yarn should install exactly one copy of each of these packages:",
+    ...wrong.map(({ name, copies }) =>
+      [`${name}: ${copies.length} installed`, ...copies].join("\n  "),
+    ),
+    "Two copies mean that prisma and a package it depends on ask for different versions of the package, or of a peer they share. Compare the versions they list, starting with @prisma/management-api-sdk (docs/architecture/adrs/0004-engine-version-pinning.md). No copy means the package was renamed or dropped: update SINGLE_COPY in this script.",
+  ];
 }
 
 createProject();
@@ -158,3 +164,9 @@ yarn([
   "psl",
 ]);
 yarn(["prisma", "contract", "emit"]);
+
+// `orm init` and `contract emit` do not compare @prisma/composer, so a
+// second copy of it would pass until someone ran a Composer command.
+const wrong = wrongCopyCounts();
+if (wrong.length > 0) fail(wrong.join("\n"));
+process.stdout.write(`ok  one copy each of ${SINGLE_COPY.join(", ")}\n`);
