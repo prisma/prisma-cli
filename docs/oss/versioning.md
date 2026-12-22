@@ -4,9 +4,9 @@ This page covers the **version contract** the unified Prisma CLI offers to its u
 
 ## The Prisma 8 RC line
 
-Prisma 8 ships as a release-candidate line ahead of `8.0.0` final: releases are versioned `8.0.0-rc.1`, `8.0.0-rc.2`, … with the counter advancing on every release publish. "The Prisma 8 RC" is the product name; the version number underneath iterates freely, and there is no promise that the final RC is literally numbered `rc.1`. Versions are immutable on npm — a botched publish burns a counter value, which is fine; skip it and never reuse a number.
+Before release 8.0, which is `8.0.1`, Prisma 8 shipped as release candidates, versioned `8.0.0-rc.1`, `8.0.0-rc.2` and so on. There is no `8.0.0`. Release candidates could include breaking changes, and had no patch releases: a fix shipped as the next `rc.N`. The next section says how versions go from release 8.0.
 
-RC respins may include breaking changes until `8.0.0` final ships. There are no patch releases on the RC line — a fix ships as the next `rc.N`.
+Versions are immutable on npm. A broken release uses up its number: skip it, and never reuse it.
 
 For `prisma` and `@prisma/cli`, **every release publishes under `next`, and `latest` moves later**, when a maintainer promotes the version with a run of [`publish.yml`](../../.github/workflows/publish.yml) that sets `promote-version`. The ORM and Composer do the same. A CLI release usually ships beside ORM and Composer releases, and the reason for the split is to check those releases together, installed from npm by exact version, before `npm install prisma` gives them to users (December 2026; from the 2026-08-25 cutover until then, every release went straight to `latest`, and before that the RC line lived on `next`). Merging a version-bump PR publishes under `next`; promoting moves `latest`; both are a maintainer's deliberate act. `@prisma/cli-engine` is the exception: nothing installs it by tag, because every package that uses it pins an exact version, so it still publishes under `latest` at its own version bump. Existing installs are unaffected — lockfiles pin resolved versions.
 
@@ -28,7 +28,7 @@ To roll a release back, promote the earlier release in each repository with `all
 
 **History of the bare `prisma` name.** Its `latest` served Prisma 7 (`7.9.1`) until the 2026-08-25 cutover, so the v8 RC line lived on `next` while it matured. The product-family packages (`@prisma/composer-cli`, `@prisma/orm-toolchain` and their siblings — not this repository's three) were never held back — all new names with no version-7 audience — so they always published releases straight to `latest`, pre-release versions included, and this repository followed `latest` for them (operator ruling 2026-08-17). From December 2026 they publish releases under `next` like this repository, and it follows `next`, falling back to `latest` ([release-automation.md](release-automation.md)).
 
-The move onto the RC line was a one-time bump from the pre-8 base to `8.0.0-rc.1`, in August 2026. `pnpm bump-version` now advances the counter of an `8.0.0-rc.N` base, until release 8.0.
+The move onto the RC line was a one-time bump from the pre-8 base to `8.0.0-rc.1`, in August 2026. Until release 8.0, `pnpm bump-version` advanced that counter.
 
 ## `prisma/config` keeps working until Prisma 9
 
@@ -191,5 +191,4 @@ The pure version-computation helpers are covered by `pnpm test:scripts` (run in 
 ## Non-goals
 
 - **Independent per-package versioning** (beyond the ruled exclusions: `@prisma/compute`, and `@prisma/cli-engine` per ADR 0004). Lockstep is the invariant the rest of the contract is built on for everything else.
-- **A scripted `beta` cadence.** The `beta` dist-tag exists but cutting beta builds is a manual `workflow_dispatch`. (The RC cadence, by contrast, *is* the routine scripted path.)
-- **Patch releases on the RC line.** A fix ships as the next `rc.N`.
+- **A scripted `beta` cadence.** The `beta` dist-tag exists but cutting beta builds is a manual `workflow_dispatch`.

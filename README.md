@@ -1,15 +1,12 @@
 # Prisma CLI
 
-Release candidate of the unified Prisma CLI.
-
 This repository contains the unified Prisma command-line experience: one
 binary for the ORM, Composer, and the Prisma Developer Platform — projects,
 branches, services, service versions, environment variables, and the Prisma ORM
 schema and migration workflow.
 
-The 8.0.0 release candidates publish as `prisma` (binary `prisma`) and
-`@prisma/cli` (binary `prisma-cli`) on the `next` dist-tag, and move to `latest`
-once checked.
+Each release publishes as `prisma` (binary `prisma`) and `@prisma/cli` (binary
+`prisma-cli`) on the `next` dist-tag, and moves to `latest` once checked.
 
 ## Install
 
@@ -107,7 +104,7 @@ The npm package README lives at `packages/cli/README.md`.
 
 ## Community
 
-Issues and feedback are welcome while the CLI is a release candidate. Pull
+Issues and feedback are welcome. Pull
 requests should be tied to an existing issue or maintainer agreement so product
 behavior, docs, and tests stay aligned.
 
@@ -136,7 +133,7 @@ lockstep) is the release source of truth. The workflow publishes
 
 Release channels:
 
-- `next`: every release, as soon as it publishes (today, the Prisma 8 RC line, `8.0.0-rc.N`). A merged PR that bumps the root version (via `pnpm bump-version`) publishes automatically: a maintainer's release PR, or the version-follow PR a product release opens; `workflow_dispatch` is the manual escape hatch and the dry-run path.
+- `next`: every release, as soon as it publishes. A merged PR that bumps the root version (via `pnpm bump-version`) publishes automatically: a maintainer's release PR, or the version-follow PR a product release opens; `workflow_dispatch` is the manual escape hatch and the dry-run path.
 - `latest`: the release a maintainer has checked and promoted. See [versioning](docs/oss/versioning.md).
 - `dev`: latest successful `main` build. Every push to `main` that does not
   change the root version publishes `<base>-dev.N` under the `dev` dist-tag.

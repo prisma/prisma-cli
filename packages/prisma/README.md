@@ -8,12 +8,11 @@
 [![license](https://img.shields.io/npm/l/prisma)](https://github.com/prisma/prisma-cli/blob/main/LICENSE)
 [![Node.js](https://img.shields.io/node/v/prisma)](https://www.npmjs.com/package/prisma)
 
-[Quickstart](#quickstart) • [Commands](#commands) • [Release candidate notes](#release-candidate-notes) • [Documentation](#documentation) • [Support](#support)
+[Quickstart](#quickstart) • [Commands](#commands) • [Notes](#notes) • [Documentation](#documentation) • [Support](#support)
 
 ---
 
-`prisma` is the release candidate of the new CLI for the
-Prisma Developer Platform.
+`prisma` is the command-line tool for Prisma 8.
 
 It is one binary for the ORM, Composer, and the Prisma Developer
 Platform: projects, branches, services, service versions, environment
@@ -101,11 +100,11 @@ npx prisma service version promote VERSION_ID
 
 ---
 
-## Release candidate notes
+## Notes
 
 - Requires Node.js 22.18 or newer on the 22 line, 24.11 or newer on the 24 line, or 26 or newer.
-- This is a release-candidate package and may change quickly.
-- The 8.0.0 release candidates publish as `prisma` on the `next` dist-tag, and move to `latest` once checked.
+- A command or flag whose help names a maturity level, such as Preview, may still change, as the [versioning and support policy](https://www.prisma.io/docs/versioning-and-support) says for that level. The policy covers the other commands and flags too.
+- Each release publishes under the `next` dist-tag, and moves to `latest` once checked.
 - The package binary is `prisma`.
 - Local project context is cached in `.prisma/local.json`, which is gitignored and not a declarative repo config file.
 
