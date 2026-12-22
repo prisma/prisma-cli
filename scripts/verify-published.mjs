@@ -13,41 +13,66 @@ import { promisify } from "node:util";
 
 const execFileAsync = promisify(execFile);
 
-// Fifteen minutes: npm has taken up to nine to show a version it accepted,
-// and a run that gives up first leaves the release without its GitHub Release.
-const ATTEMPTS = 60;
+// npm has taken up to nine minutes to show a version it accepted, and a run
+// that gives up first leaves the release without its GitHub Release.
+const TIMEOUT_MS = 15 * 60_000;
 const DELAY_MS = 15_000;
+const NPM_VIEW_TIMEOUT_MS = 60_000;
 const NPM_NOT_FOUND_PATTERN = /\bE404\b/;
 
 /**
  * Polls until every spec resolves, or reports the first that never does.
+ * All specs share one deadline. A registry error is retried until then,
+ * and reported if it was the last answer.
  *
  * @param {readonly string[]} specs
- * @param {{ check: (spec: string) => Promise<boolean>, sleep: (ms: number) => Promise<void>, attempts?: number }} io
- * @returns {Promise<{ ok: true } | { ok: false, spec: string }>}
+ * @param {{
+ *   check: (spec: string) => Promise<boolean>,
+ *   sleep: (ms: number) => Promise<void>,
+ *   now: () => number,
+ *   timeoutMs: number,
+ *   delayMs: number,
+ * }} io
+ * @returns {Promise<{ ok: true } | { ok: false, spec: string, error: unknown }>}
  */
 export async function waitForAll(specs, io) {
-  const attempts = io.attempts ?? ATTEMPTS;
+  const deadline = io.now() + io.timeoutMs;
   for (const spec of specs) {
-    let resolved = false;
-    for (let attempt = 1; attempt <= attempts; attempt++) {
-      // biome-ignore lint/performance/noAwaitInLoops: each attempt exists only because the previous one failed
-      if (await io.check(spec)) {
-        resolved = true;
-        break;
-      }
-      if (attempt < attempts) await io.sleep(DELAY_MS);
-    }
-    if (!resolved) return { ok: false, spec };
+    // biome-ignore lint/performance/noAwaitInLoops: the specs share one deadline, and the first one missing ends the run
+    const missing = await waitFor(spec, deadline, io);
+    if (missing !== undefined) return { ok: false, spec, error: missing.error };
   }
   return { ok: true };
 }
 
+/** Undefined once the spec resolves; at the deadline, its last error. */
+async function waitFor(spec, deadline, io) {
+  for (;;) {
+    // biome-ignore lint/performance/noAwaitInLoops: each attempt exists only because the previous one failed
+    const answer = await ask(spec, io.check);
+    if (answer.resolved) return undefined;
+    if (io.now() + io.delayMs > deadline) return { error: answer.error };
+    await io.sleep(io.delayMs);
+  }
+}
+
+async function ask(spec, check) {
+  try {
+    return { resolved: await check(spec), error: undefined };
+  } catch (error) {
+    if (isSpawnFailure(error)) throw error;
+    return { resolved: false, error };
+  }
+}
+
+/** Node gives a string code when npm could not start, a number when it ran. */
+function isSpawnFailure(error) {
+  return typeof error?.code === "string";
+}
+
 /**
  * Whether a failed `npm view` means the version is absent (E404), as
- * opposed to npm itself failing — no binary, no network, no auth. Only
- * the absence is worth polling through; everything else must stop the
- * run and name the real cause.
+ * opposed to npm itself failing — no binary, no network, no auth.
  *
  * @param {unknown} error
  * @returns {boolean}
@@ -61,12 +86,18 @@ export function isNotFoundError(error) {
 
 async function resolvesOnRegistry(spec) {
   try {
-    await execFileAsync("npm", ["view", spec, "version", "--prefer-online"]);
+    await execFileAsync("npm", ["view", spec, "version", "--prefer-online"], {
+      timeout: NPM_VIEW_TIMEOUT_MS,
+    });
     return true;
   } catch (error) {
     if (isNotFoundError(error)) return false;
     throw error;
   }
+}
+
+function describe(error) {
+  return error.stderr?.trim() || error.message;
 }
 
 async function main() {
@@ -77,16 +108,27 @@ async function main() {
   }
   const result = await waitForAll(specs, {
     check: async (spec) => {
-      const ok = await resolvesOnRegistry(spec);
-      console.log(ok ? `${spec} resolves.` : `${spec} not resolvable yet...`);
-      return ok;
+      try {
+        const ok = await resolvesOnRegistry(spec);
+        console.log(ok ? `${spec} resolves.` : `${spec} not resolvable yet...`);
+        return ok;
+      } catch (error) {
+        console.log(`${spec} could not be looked up: ${describe(error)}`);
+        throw error;
+      }
     },
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    now: Date.now,
+    timeoutMs: TIMEOUT_MS,
+    delayMs: DELAY_MS,
   });
   if (!result.ok) {
     console.error(
-      `::error::${result.spec} never became resolvable. It may still be propagating, but this run cannot say it shipped.`,
+      `::error::${result.spec} never became resolvable in ${TIMEOUT_MS / 60_000} minutes. It may still be propagating, but this run cannot say it shipped. When it appears, re-run this run's failed jobs.`,
     );
+    if (result.error !== undefined) {
+      console.error(`The last lookup failed: ${describe(result.error)}`);
+    }
     process.exit(1);
   }
   console.log(`All ${specs.length} published version(s) resolve.`);
