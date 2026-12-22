@@ -122,7 +122,7 @@ export const serviceConfigSection = defineConfigSection({
     "start?": "string > 0",
     "static?": "string > 0",
     "port?": "1 <= number.integer <= 65535",
-  }),
+  } as const satisfies Record<"+" | `${keyof ServiceConfig}?`, string>),
 });
 
 /** The Service config the loaded config files declare. It is empty when none declares a `service` section. */

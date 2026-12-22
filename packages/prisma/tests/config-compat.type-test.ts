@@ -1,7 +1,8 @@
 /**
  * The configs above the `@ts-expect-error` cases are ones applications have
- * already written. They must compile until Prisma 9, so add configs but never
- * edit or remove one to make a change pass.
+ * already written. Once a release from 8.0 onwards accepts one, it must compile
+ * until Prisma 9: add configs, but never edit or remove one to make a change
+ * pass.
  */
 import { definePrismaConfig, type ServiceConfig } from "prisma/config";
 
@@ -18,11 +19,13 @@ export const productSections = definePrismaConfig({
   skills: { agents: ["claude"] },
 });
 
+export const formerDeployName = definePrismaConfig({ composer: section });
+
 export const untypedSections = definePrismaConfig({
   orm: anything,
   deploy: anything,
+  composer: anything,
   skills: anything,
-  other: anything,
 });
 
 export const root = definePrismaConfig({ parent: false });

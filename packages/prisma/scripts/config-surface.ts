@@ -9,7 +9,7 @@ const printer = ts.createPrinter({
 
 const LEADING_EXPORT = /^export (?:default )?/;
 
-export function configCompilerOptions(packageDir: string): ts.CompilerOptions {
+export function packageCompilerOptions(packageDir: string): ts.CompilerOptions {
   const configFile = path.join(packageDir, "tsconfig.json");
   const { config, error } = ts.readConfigFile(configFile, ts.sys.readFile);
   if (error) {
@@ -63,6 +63,14 @@ export function describeTypes(
   };
   for (const { target } of exported) {
     visit(target);
+  }
+
+  for (const { name, target } of exported) {
+    if (target.declarations?.some(ts.isSourceFile)) {
+      throw new Error(
+        `Cannot record the export ${name}: it is a whole module. Export its members by name.`,
+      );
+    }
   }
 
   const exportLines = exported.map(({ name, target }) =>
@@ -123,6 +131,11 @@ function referencedSymbols(
 ): ts.Symbol[] {
   const symbols: ts.Symbol[] = [];
   const walk = (node: ts.Node) => {
+    if (ts.isImportTypeNode(node)) {
+      throw new Error(
+        `Cannot record the type ${node.getText()}: import the type by name.`,
+      );
+    }
     if (ts.isIdentifier(node)) {
       const symbol = checker.getSymbolAtLocation(node);
       if (symbol?.declarations) {

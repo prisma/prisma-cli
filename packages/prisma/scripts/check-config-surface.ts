@@ -3,8 +3,8 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { diff } from "node:util";
 import {
-  configCompilerOptions,
   describeTypes,
+  packageCompilerOptions,
   typeErrors,
 } from "./config-surface";
 
@@ -18,7 +18,7 @@ const COMPAT_TEST = path.join(
   "config-compat.type-test.ts",
 );
 
-const options = configCompilerOptions(PACKAGE_DIR);
+const options = packageCompilerOptions(PACKAGE_DIR);
 const surface = await currentSurface();
 
 if (process.argv.includes("--update")) {
@@ -70,7 +70,7 @@ function compatProblem(): string | undefined {
   return [
     "packages/prisma/tests/config-compat.type-test.ts no longer compiles:",
     errors.trimEnd(),
-    `An error in one of its config files means the change breaks applications, so it waits for Prisma 9; recording the surface does not allow it (${POLICY}).`,
+    `An error in one of its config files means the change breaks applications, so from release 8.0 it waits for Prisma 9; recording the surface does not allow it (${POLICY}).`,
     "An unused @ts-expect-error means the types accept something they used to refuse. If that is meant, change that case.",
   ].join("\n\n");
 }

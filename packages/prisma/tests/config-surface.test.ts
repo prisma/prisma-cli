@@ -1,11 +1,11 @@
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
-  configCompilerOptions,
   describeTypes,
+  packageCompilerOptions,
 } from "../scripts/config-surface";
 
-const options = configCompilerOptions(path.join(import.meta.dirname, ".."));
+const options = packageCompilerOptions(path.join(import.meta.dirname, ".."));
 
 function fixture(name: string): string {
   return path.join(import.meta.dirname, "fixtures/config-surface", name);
@@ -33,6 +33,18 @@ declare const define: <T extends Record<string, Settings>>(config: T) => T;`,
   it("refuses a type it cannot find", () => {
     expect(() => describeTypes(fixture("unresolved.d.ts"), options)).toThrow(
       "Cannot find the declaration of Missing",
+    );
+  });
+
+  it("refuses to export a whole module", () => {
+    expect(() =>
+      describeTypes(fixture("namespace-export.d.ts"), options),
+    ).toThrow("Cannot record the export settings: it is a whole module");
+  });
+
+  it("refuses an import type", () => {
+    expect(() => describeTypes(fixture("import-type.d.ts"), options)).toThrow(
+      'Cannot record the type import("./settings").Settings',
     );
   });
 });
