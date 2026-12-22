@@ -39,7 +39,7 @@ The promise covers every export (`definePrismaConfig` and `ServiceConfig`, altho
 | Compatible | Breaking, so it waits for Prisma 9 |
 | --- | --- |
 | A new export | Removing or renaming an export |
-| A new optional field of `ServiceConfig` | Removing or renaming a field, adding a required one, or making an optional one required |
+| A new optional field of `ServiceConfig` (a file that already used that key with another type may stop compiling; `prisma deploy` already refused it) | Removing or renaming a field, adding a required one, or making an optional one required |
 | A field accepting more values | A field accepting fewer values, such as `build` no longer accepting `null` |
 | A new section, typed or not, under a name no earlier 8.x release accepted | Giving a type to a section or key an earlier 8.x release accepted |
 | | A new required type parameter of `definePrismaConfig` |
