@@ -434,7 +434,7 @@ export function variableGroupOutput(group: VariableGroup): VariableGroupOutput {
   };
 }
 
-/** A branch variable in a `--json` result. Its value is never shown. */
+/** A variable in a group, in a `--json` result. Its value is never shown. */
 export interface VariableOutput {
   key: string;
   /** Whether Prisma sets the variable, as the Management API reports it. */
