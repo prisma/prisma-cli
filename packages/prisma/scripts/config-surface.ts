@@ -15,7 +15,13 @@ export function configCompilerOptions(packageDir: string): ts.CompilerOptions {
   if (error) {
     throw new Error(ts.flattenDiagnosticMessageText(error.messageText, "\n"));
   }
-  return ts.parseJsonConfigFileContent(config, ts.sys, packageDir).options;
+  return ts.parseJsonConfigFileContent(
+    config,
+    ts.sys,
+    packageDir,
+    undefined,
+    configFile,
+  ).options;
 }
 
 /**

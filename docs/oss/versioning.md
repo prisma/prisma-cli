@@ -37,16 +37,22 @@ Every application's `prisma.config.ts` imports from `prisma/config`. From releas
 | Compatible | Breaking, so it waits for Prisma 9 |
 | --- | --- |
 | A new export | Removing or renaming an export |
-| A new optional field | Removing or renaming a field |
+| A new optional field of `ServiceConfig` | Removing or renaming a field |
 | A field accepting more values | A field accepting fewer values, such as `build` no longer accepting `null` |
 | | A new required field, or an optional field becoming required |
+| | Giving a type to a section or top-level key that accepted any value |
+| | A new required type parameter of `definePrismaConfig` |
+
+A field accepting more values is compatible because config files write these fields. Code that reads a field from a value annotated as `ServiceConfig` may then have to handle the new values.
 
 The `CLI Compatibility` job checks this on every pull request with `pnpm check:config-surface`, which has two parts:
 
 - [`packages/prisma/config-surface.txt`](../../packages/prisma/config-surface.txt) records every export of the built package and the full text of every type it exposes, including types from other packages. The check fails when the build differs from it.
 - [`packages/prisma/tests/config-compat.type-test.ts`](../../packages/prisma/tests/config-compat.type-test.ts) holds config files that must keep compiling. The check fails when one does not, even if the record was updated.
 
-To make a compatible change, build with `pnpm exec turbo run build --filter=prisma`, run `pnpm check:config-surface --update`, and commit the updated record in the same pull request, where the reviewer sees what changed. Add a case to the type test for anything new. Never edit or remove an existing case to make a change pass: that case is an application's config file. The same steps apply when a new `@prisma/compute-sdk` version changes `ServiceConfig`.
+This check covers types and export names only. How a config file is loaded and what `definePrismaConfig` does at run time are covered by the engine's config tests ([`packages/cli-engine/tests/config.test.ts`](../../packages/cli-engine/tests/config.test.ts)), and a change to either needs a reviewer to compare it with the promise above.
+
+To make a compatible change, run `pnpm check:config-surface --update` from the repository root, which builds `prisma` first, and commit the updated record in the same pull request, where the reviewer sees what changed. Add a case to the type test for anything new. Never edit or remove one of its config files to make a change pass: applications have written files like it. The `@ts-expect-error` cases at its end only prove that the types are not `any`, so change one when the types deliberately accept more. The same steps apply when a new `@prisma/compute-sdk` version changes `ServiceConfig`, or when a tool update only changes how the same types are written.
 
 ## Lockstep across the workspace
 

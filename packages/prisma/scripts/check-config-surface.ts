@@ -58,14 +58,19 @@ function recordProblem(): string | undefined {
   return [
     "The public surface of prisma/config is not the recorded one (- recorded, + built):",
     lines.join("\n"),
-    `If the change is meant and ${POLICY} allows it, record it with \`${UPDATE_COMMAND}\` and commit packages/prisma/config-surface.txt.`,
+    `If the change is meant and ${POLICY} allows it, record it: run \`${UPDATE_COMMAND}\` from the repository root and commit packages/prisma/config-surface.txt. If a tool or dependency update only changed how the same types are written, record it the same way.`,
   ].join("\n\n");
 }
 
 function compatProblem(): string | undefined {
   const errors = typeErrors(COMPAT_TEST, options);
-  return (
-    errors &&
-    `A config file that compiled with an earlier prisma/config no longer does. This breaks applications, and recording the surface does not allow it (${POLICY}):\n\n${errors}`
-  );
+  if (!errors) {
+    return undefined;
+  }
+  return [
+    "packages/prisma/tests/config-compat.type-test.ts no longer compiles:",
+    errors.trimEnd(),
+    `An error in one of its config files means the change breaks applications, so it waits for Prisma 9; recording the surface does not allow it (${POLICY}).`,
+    "An unused @ts-expect-error means the types accept something they used to refuse. If that is meant, change that case.",
+  ].join("\n\n");
 }

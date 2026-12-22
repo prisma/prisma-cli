@@ -25,6 +25,7 @@
         // must invalidate the unit run that enforces it.
         "e2e/**",
         "fixtures/**",
+        "scripts/**",
         "package.json",
         "tsconfig.json",
         "tsdown.config.ts",
@@ -62,6 +63,12 @@
       // dev-build check answers differently per channel. Undeclared, it
       // would silently read `release` in every run.
       "env": ["PUBLISH_CHANNEL"]
+    },
+    "check:config-surface": {
+      // Reads the package's own dist/, so a stale build would check, or
+      // record, the previous surface.
+      "dependsOn": ["build"],
+      "cache": false
     },
     "typecheck": {
       "dependsOn": ["^build"],

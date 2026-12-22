@@ -1,20 +1,33 @@
 /**
- * Config files applications have already written. They must compile until
- * Prisma 9, so add cases but never edit or remove one to make a change pass.
+ * The configs above the `@ts-expect-error` cases are ones applications have
+ * already written. They must compile until Prisma 9, so add configs but never
+ * edit or remove one to make a change pass.
  */
 import { definePrismaConfig, type ServiceConfig } from "prisma/config";
 
 declare const text: string;
 declare const count: number;
+declare const anything: unknown;
 declare const section: { readonly contract: string; run(): Promise<void> };
 
 export const empty = definePrismaConfig({});
 
 export const productSections = definePrismaConfig({
   orm: section,
-  composer: () => section,
+  deploy: () => section,
   skills: { agents: ["claude"] },
 });
+
+export const untypedSections = definePrismaConfig({
+  orm: anything,
+  deploy: anything,
+  skills: anything,
+  other: anything,
+});
+
+export const root = definePrismaConfig({ parent: false });
+
+export const child = definePrismaConfig({ parent: "../prisma.config.ts" });
 
 export const everyServiceField = definePrismaConfig({
   service: {
@@ -29,6 +42,10 @@ export const everyServiceField = definePrismaConfig({
 export const noBuildStep = definePrismaConfig({ service: { build: null } });
 
 export const emptyService = definePrismaConfig({ service: {} });
+
+export const explicitType = definePrismaConfig<{ service: ServiceConfig }>({
+  service: {},
+});
 
 export const annotated: ServiceConfig = {
   install: text,
@@ -57,6 +74,11 @@ export const agents: string[] = productSections.skills.agents;
 export const install: string = everyServiceField.service.install;
 export const port: number = everyServiceField.service.port;
 export const service: ServiceConfig = fromAnnotated.service;
+
+/**
+ * These prove that the types are not `any`. No application depends on them,
+ * so change one when `prisma/config` deliberately accepts more.
+ */
 
 // @ts-expect-error a config is required
 definePrismaConfig();
