@@ -174,6 +174,12 @@ jobs:
           COMPAT_SCRATCH_DIR: ${{ runner.temp }}/compat-check
         run: pnpm check:compat
 
+      # Compares what `prisma/config` exports with the committed
+      # packages/prisma/config-surface.txt, and compiles config files that
+      # must keep working until Prisma 9 (docs/oss/versioning.md).
+      - name: Check the public surface of prisma/config
+        run: pnpm check:config-surface
+
   test:
     name: Test
     runs-on: ubuntu-latest

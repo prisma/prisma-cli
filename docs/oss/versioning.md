@@ -30,6 +30,29 @@ To roll a release back, promote the earlier release in each repository with `all
 
 The move onto the RC line was a one-time bump from the pre-8 base to `8.0.0-rc.1`, in August 2026. `pnpm bump-version` now advances the counter of an `8.0.0-rc.N` base, until release 8.0.
 
+## `prisma/config` keeps working until Prisma 9
+
+Every application's `prisma.config.ts` imports from `prisma/config`. A config file that compiles and loads with one 8.x release does so with every later 8.x release. This is about writing a config. Code that does more with the `ServiceConfig` type, such as reading a field or listing every key, may need a change when the table below allows one. The rules below bind once a release from 8.0 onwards contains the export or type; before that, it may change.
+
+The promise covers every export (`definePrismaConfig` and `ServiceConfig`, although `ServiceConfig` comes from `@prisma/compute-sdk`, which is `0.x`), the `service` and `skills` sections, which this repository owns, and the engine's `parent` key. What the `orm` and `deploy` (formerly `composer`) sections accept is covered by the ORM's and Composer's own policies.
+
+| Compatible | Breaking, so it waits for Prisma 9 |
+| --- | --- |
+| A new export | Removing or renaming an export |
+| A new optional field of `ServiceConfig` (a file that already used that key with another type may stop compiling; `prisma deploy` already refused it) | Removing or renaming a field, adding a required one, or making an optional one required |
+| A field accepting more values | A field accepting fewer values, such as `build` no longer accepting `null` |
+| A new section, typed or not, under a name no earlier 8.x release accepted | Giving a type to a section or key an earlier 8.x release accepted |
+| | A new required type parameter of `definePrismaConfig` |
+
+The `CLI Compatibility` job runs `pnpm check:config-surface` on every pull request. It fails when:
+
+- the built exports or their types, including those from other packages, differ from the record in [`packages/prisma/config-surface.txt`](../../packages/prisma/config-surface.txt);
+- a config file in [`packages/prisma/tests/config-compat.type-test.ts`](../../packages/prisma/tests/config-compat.type-test.ts) no longer compiles, even if the record was updated.
+
+**To make a compatible change**, or when a dependency or tool update changes the record, run `pnpm check:config-surface --update` from the repository root and commit the record in the same pull request. Add a config to the type test for anything new. Never edit or remove a config to make a change pass. The `@ts-expect-error` cases at the end only prove that the types are not `any`, so they may change when the types deliberately accept more.
+
+**Loading is not checked here.** A reviewer compares a change to any of these with the promise: the engine's loader ([`config-loader.ts`](../../packages/cli-engine/src/config-loader.ts)), the `service` validator ([`deploy/config.ts`](../../packages/cli/src/commands/deploy/config.ts)), the `skills` validator ([`skills/config.ts`](../../packages/cli/src/commands/skills/config.ts)), and [`runtime.ts`](../../packages/cli/src/runtime.ts), which passes a `composer` section on as `deploy`, so that files using the old name still load. A new `ServiceConfig` field must also be added to the `service` validator, or `prisma deploy` refuses it; `pnpm typecheck` fails until it is.
+
 ## Lockstep across the workspace
 
 Every lockstep workspace package — publishable, private, and the workspace root — carries the same `version`. One read of root [`package.json`](../../package.json) answers "what version is this code?" for the repository.
