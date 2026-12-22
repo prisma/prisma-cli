@@ -69,6 +69,7 @@
         "src/**",
         "tests/**",
         "e2e/**",
+        "scripts/**",
         "package.json",
         "tsconfig.json",
         "$TURBO_ROOT$/packages/tsconfig/base.json"

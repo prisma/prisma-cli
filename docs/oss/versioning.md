@@ -30,6 +30,24 @@ To roll a release back, promote the earlier release in each repository with `all
 
 The move onto the RC line was a one-time bump from the pre-8 base to `8.0.0-rc.1`, in August 2026. `pnpm bump-version` now advances the counter of an `8.0.0-rc.N` base, until release 8.0.
 
+## `prisma/config` keeps working until Prisma 9
+
+Every application's `prisma.config.ts` imports from `prisma/config`. From release 8.0, a config file that compiles and loads with one 8.x release does so with every later 8.x release. The promise is to applications, and it covers everything `prisma/config` exports: `definePrismaConfig`, and the `ServiceConfig` type of the `service` section. `ServiceConfig` is covered although it comes from `@prisma/compute-sdk`, which is `0.x`: a new version of that package that breaks `ServiceConfig` cannot ship in `prisma` before Prisma 9. The contents of the other sections are typed by the package each belongs to, and that package's own policy covers them.
+
+| Compatible | Breaking, so it waits for Prisma 9 |
+| --- | --- |
+| A new export | Removing or renaming an export |
+| A new optional field | Removing or renaming a field |
+| A field accepting more values | A field accepting fewer values, such as `build` no longer accepting `null` |
+| | A new required field, or an optional field becoming required |
+
+The `CLI Compatibility` job checks this on every pull request with `pnpm check:config-surface`, which has two parts:
+
+- [`packages/prisma/config-surface.txt`](../../packages/prisma/config-surface.txt) records every export of the built package and the full text of every type it exposes, including types from other packages. The check fails when the build differs from it.
+- [`packages/prisma/tests/config-compat.type-test.ts`](../../packages/prisma/tests/config-compat.type-test.ts) holds config files that must keep compiling. The check fails when one does not, even if the record was updated.
+
+To make a compatible change, build with `pnpm exec turbo run build --filter=prisma`, run `pnpm check:config-surface --update`, and commit the updated record in the same pull request, where the reviewer sees what changed. Add a case to the type test for anything new. Never edit or remove an existing case to make a change pass: that case is an application's config file. The same steps apply when a new `@prisma/compute-sdk` version changes `ServiceConfig`.
+
 ## Lockstep across the workspace
 
 Every lockstep workspace package — publishable, private, and the workspace root — carries the same `version`. One read of root [`package.json`](../../package.json) answers "what version is this code?" for the repository.

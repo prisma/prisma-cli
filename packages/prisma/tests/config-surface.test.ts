@@ -1,0 +1,38 @@
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import {
+  configCompilerOptions,
+  describeTypes,
+} from "../scripts/config-surface";
+
+const options = configCompilerOptions(path.join(import.meta.dirname, ".."));
+
+function fixture(name: string): string {
+  return path.join(import.meta.dirname, "fixtures/config-surface", name);
+}
+
+describe("describeTypes", { timeout: 30_000 }, () => {
+  it("writes out every declaration the exports reach, and nothing else", () => {
+    expect(describeTypes(fixture("entry.d.ts"), options)).toBe(
+      `export Options = Settings
+export define
+
+// from prisma
+interface Settings {
+    port?: number;
+    source: Source;
+}
+
+// from prisma
+type Source = "file" | "flag";
+
+declare const define: <T extends Record<string, Settings>>(config: T) => T;`,
+    );
+  });
+
+  it("refuses a type it cannot find", () => {
+    expect(() => describeTypes(fixture("unresolved.d.ts"), options)).toThrow(
+      "Cannot find the declaration of Missing",
+    );
+  });
+});

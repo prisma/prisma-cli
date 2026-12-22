@@ -47,7 +47,8 @@
     "build": "tsdown && node ../cli/scripts/build-studio-assets.mjs dist/studio && tsx ../cli/scripts/write-result-schemas.ts dist",
     "prepack": "pnpm run build && node ../../scripts/stage-skills.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "check:config-surface": "tsx scripts/check-config-surface.ts"
   },
   "dependencies": {
     "@manypkg/tools": "^2.1.2",
