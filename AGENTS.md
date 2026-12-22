@@ -33,7 +33,7 @@ Why this rule exists: `prisma project list` reported "No projects found." and ex
 
 ## A Command's Level Follows the Platform's Endpoints
 
-A command of this repository is Preview when an operation its result comes from is marked experimental in the management API (`x-prisma-stability: experimental` in pdp-control-plane's OpenAPI spec), and GA otherwise ([ADR 0008](docs/architecture/adrs/0008-what-scripts-may-depend-on.md#the-command-list-and-maturity)). The platform serves one live API to every installed `prisma`, so a command built on an experimental endpoint cannot keep a GA promise. `packages/cli/tests/command-levels.test.ts` lists each command's result operations and checks its declared `maturity` against the SDK. It cannot see what the code calls: when a command starts reading its result from another operation, update its entry.
+A command of this repository is Preview when an operation its result comes from is marked experimental in the management API (`x-prisma-stability: experimental` in pdp-control-plane's OpenAPI spec), and GA otherwise; one that runs another product's command, as `deploy` runs Composer's, is never above that command's level ([ADR 0008](docs/architecture/adrs/0008-what-scripts-may-depend-on.md#the-command-list-and-maturity)). The platform serves one live API to every installed `prisma`, so a command built on an experimental endpoint cannot keep a GA promise. `packages/cli/tests/command-levels.test.ts` lists each command's result operations and checks its declared `maturity` against the SDK. It cannot see what the code calls: when a command starts reading its result from another operation, update its entry.
 
 ## Error and Diagnostic Codes
 

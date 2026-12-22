@@ -11,7 +11,8 @@ import { type ComposerDeployHandler, deployService } from "./service";
  * `deploy`: Composer's deploy for a repository with a Composer config. A
  * repository without one is deployed as one Service, built from its own
  * commands. Composer's command is taken as a parameter so its flags stay
- * Composer's own definitions.
+ * Composer's own definitions. Its level is Composer's too, because this
+ * command can promise no more than what it passes on (ADR 0008).
  */
 export function createDeployCommand(composerDeploy: AnyCommand) {
   if (composerDeploy.kind !== "result-command") {
@@ -20,6 +21,7 @@ export function createDeployCommand(composerDeploy: AnyCommand) {
   const runComposerDeploy = composerDeploy.handler as ComposerDeployHandler;
 
   return defineCommand({
+    maturity: composerDeploy.maturity,
     streams: true,
     exitCodes: composerDeploy.exitCodes,
     outputSchema: composerDeploy.outputSchema,
