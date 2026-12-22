@@ -77,3 +77,54 @@ describe("realTarballIo.readInstalledManifest", () => {
     ).rejects.toThrow();
   });
 });
+
+describe("realTarballIo.listBuildScripts", () => {
+  let sandbox: string;
+  beforeEach(() => {
+    sandbox = mkdtempSync(join(tmpdir(), "tarball-io-"));
+  });
+  afterEach(() => rmSync(sandbox, { recursive: true, force: true }));
+
+  test("finds install scripts and binding.gyp, and ignores the lockfile's own flag", async () => {
+    const modules = join(sandbox, "node_modules");
+    writeManifest(join(modules, "esbuild"), {
+      name: "esbuild",
+      version: "0.28.2",
+      scripts: { postinstall: "node install.js" },
+    });
+    writeManifest(join(modules, "a/node_modules/native"), {
+      name: "native",
+      version: "1.0.0",
+    });
+    writeFileSync(join(modules, "a/node_modules/native/binding.gyp"), "{}");
+    writeManifest(join(modules, "a"), {
+      name: "a",
+      version: "2.0.0",
+      scripts: { build: "tsc", prepare: "tsc" },
+    });
+    writeManifest(join(modules, "fsevents"), {
+      name: "fsevents",
+      version: "2.3.3",
+    });
+    writeFileSync(
+      join(modules, ".package-lock.json"),
+      JSON.stringify({
+        packages: {
+          "node_modules/esbuild": {},
+          "node_modules/a": {},
+          "node_modules/a/node_modules/native": {},
+          "node_modules/fsevents": { hasInstallScript: true },
+        },
+      }),
+    );
+
+    const built = await realTarballIo(join(sandbox, "work")).listBuildScripts(
+      sandbox,
+    );
+
+    expect(built).toEqual([
+      { name: "esbuild", version: "0.28.2" },
+      { name: "native", version: "1.0.0" },
+    ]);
+  });
+});

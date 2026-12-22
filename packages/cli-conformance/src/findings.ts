@@ -36,6 +36,8 @@ export type FindingKind =
    *  different versions, so which one an install resolves depends on
    *  hoisting. */
   | "sibling-pin-mismatch"
+  /** The installed tree has a build script that fails a pnpm install. */
+  | "unapproved-build-script"
   /** A release depends on a dev build. */
   | "dev-build-in-release";
 

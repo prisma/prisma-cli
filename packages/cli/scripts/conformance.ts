@@ -111,6 +111,8 @@ async function tarball(): Promise<readonly Finding[]> {
           name: "prisma",
           dir: PRISMA_DIR,
           allowedUnimported: SHELL_ALLOWED_UNIMPORTED,
+          // `prisma orm init` tells pnpm to skip esbuild's script.
+          allowedBuildScripts: ["esbuild"],
         },
         {
           name: "@prisma/cli-engine",

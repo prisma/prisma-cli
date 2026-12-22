@@ -76,6 +76,7 @@ function fakeIo(overrides: Partial<TarballIo> = {}): TarballIo {
             ]
           : [],
       ),
+    listBuildScripts: () => Promise.resolve([]),
     startBin: () =>
       Promise.resolve({
         exitCode: 0,
@@ -818,5 +819,42 @@ describe("sibling manifests and per-package sandboxes (the rc.8 class)", () => {
     const failed = findings.filter((f) => f.kind === "bin-failed");
     expect(failed).toHaveLength(1);
     expect(failed[0]?.subject).toBe("prisma");
+  });
+});
+
+describe("build scripts in the installed tree", () => {
+  const io = fakeIo({
+    listBuildScripts: () =>
+      Promise.resolve([
+        { name: "esbuild", version: "0.28.2" },
+        { name: "workerd", version: "1.20260901.0" },
+      ]),
+  });
+  const withAllowed = (allowedBuildScripts?: readonly string[]) =>
+    input({
+      packages: [
+        {
+          name: "@prisma/cli",
+          dir: "packages/cli",
+          ...(allowedBuildScripts === undefined ? {} : { allowedBuildScripts }),
+        },
+        { name: "@prisma/cli-engine", dir: "packages/cli-engine" },
+      ],
+    });
+  const buildFindings = async (checked: TarballInput) =>
+    (await checkTarball(checked, io)).filter(
+      (f) => f.kind === "unapproved-build-script",
+    );
+
+  test("one that is not allowed is reported with what to do", async () => {
+    const findings = await buildFindings(withAllowed(["esbuild"]));
+    expect(findings).toHaveLength(1);
+    expect(findings[0]?.summary).toContain("workerd@1.20260901.0");
+    expect(findings[0]?.summary).toContain("drop the dependency");
+    expect(findings[0]?.summary).toContain("prisma orm init");
+  });
+
+  test("a package that names no allowed list is not checked", async () => {
+    expect(await buildFindings(withAllowed())).toEqual([]);
   });
 });
