@@ -3,6 +3,7 @@ import { lstat, readdir, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import { type ResolvedPackage, resolvePackage } from "../resolve-package";
 import { compareVersionStrings } from "../semver-order";
+import { workspaceMemberDirs } from "../workspace";
 import {
   AGENT_SKILL_DIRS,
   type AgentName,
@@ -15,7 +16,6 @@ import {
 } from "./allowlist";
 import { readSkillStamp, type SkillStamp } from "./frontmatter";
 import { readSkillsCheckDisabled } from "./opt-out";
-import { workspaceMemberDirs } from "./workspace-members";
 
 export interface InstalledSourcePackage {
   readonly name: string;

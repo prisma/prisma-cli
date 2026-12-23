@@ -8,7 +8,8 @@ import path from "node:path";
 import { Writable } from "node:stream";
 import { setImmediate } from "node:timers/promises";
 import { describe, expect, it } from "vitest";
-import { cliGroups, ormCommandFamily } from "../src/cli";
+import { writeNotice } from "../src/advisory-notice";
+import { cliGroups, mountedCommands, ormCommandFamily } from "../src/cli";
 import { main } from "../src/main";
 import { makeProcess, stubCli, stubMarkdownCli } from "./helpers/bin-process";
 import {
@@ -21,12 +22,12 @@ import {
 isolateModuleResolution();
 
 const NOTICE =
-  "This project has prisma 8 and @prisma/client, which is Prisma 7's client. Prisma 8 doesn't use @prisma/client. To set up Prisma ORM, run 'prisma orm init', which installs the packages Prisma 8 needs. After that, remove @prisma/client only if nothing in your code imports it.\n";
+  "This project has @prisma/client, which is Prisma 7's client. Prisma 8 and later don't use it. To set up Prisma ORM and install the packages it needs, run 'prisma orm init --target postgres --authoring psl' (or --target mongodb). After that, remove @prisma/client only if nothing in your code imports it.\n";
 
 const MARKDOWN_NOTICE = `
 ### Notice
-This project has prisma 8 and @prisma/client, which is Prisma 7's client. Prisma 8 doesn't use @prisma/client.
-- Set up Prisma ORM and install the packages Prisma 8 needs: \`prisma orm init\`
+This project has @prisma/client, which is Prisma 7's client. Prisma 8 and later don't use it.
+- Set up Prisma ORM and install the packages it needs: \`prisma orm init --target postgres --authoring psl\` (or \`--target mongodb\`)
 - After that, remove \`@prisma/client\` only if nothing in your code imports it.
 `;
 
@@ -157,7 +158,7 @@ describe("the Prisma 7 client notice", () => {
     await setImmediate();
 
     expect(exitCode).toBe(0);
-    expect(written.join("")).toContain("This project has prisma 8");
+    expect(written.join("")).toContain("This project has @prisma/client");
   });
 
   it.each([
@@ -186,6 +187,50 @@ describe("the Prisma 7 client notice", () => {
 
   it("is silent in CI", async () => {
     expect(await noticeIn(await makeApp(), { env: { CI: "1" } })).toBe("");
+  });
+});
+
+describe("the Prisma 7 client notice after the real commands", () => {
+  it.each([
+    { argv: ["--help"], exitCode: 0, stream: "stdoutText", output: "Workflow" },
+    {
+      argv: ["generate"],
+      exitCode: 2,
+      stream: "stderrText",
+      output: "CLI.V7_COMMAND",
+    },
+  ] as const)("$argv", async ({ argv, exitCode, stream, output }) => {
+    const proc = makeProcess({
+      cwd: await makeApp(),
+      argv: [...argv],
+      env: { PRISMA_SKILLS_CHECK: "0" },
+    });
+
+    expect(await main(proc)).toBe(exitCode);
+
+    expect(proc[stream]).toContain(output);
+    expect(proc.stderrText.endsWith(NOTICE)).toBe(true);
+    expect(proc.stderrText.split(NOTICE)).toHaveLength(2);
+  });
+});
+
+describe("a notice whose stream fails", () => {
+  it("ignores a closed pipe and nothing else", () => {
+    let listener: (error: Error) => void = () => undefined;
+    const stderr = {
+      write: () => true,
+      on: (_event: "error", added: typeof listener) => {
+        listener = added;
+      },
+    };
+    writeNotice(
+      { argv: [], stdout: stderr, stderr },
+      { text: "", markdown: "" },
+    );
+    const failure = (code: string) => Object.assign(new Error(code), { code });
+
+    expect(() => listener(failure("EPIPE"))).not.toThrow();
+    expect(() => listener(failure("ENOSPC"))).toThrow("ENOSPC");
   });
 });
 
@@ -223,7 +268,17 @@ describe("the Prisma 7 client notice stays silent", () => {
   it.each([
     ["prisma generate"],
     ["cd libs/db && prisma generate"],
-    ["npx prisma@7 generate"],
+    ["cd libs/db && npx prisma@7 studio"],
+    ["npx prisma@^6.19.0 studio"],
+    ["pnpm dlx @prisma/prisma7 studio"],
+    ["prisma7 studio"],
+    ["npx prisma@latest --no-color validate"],
+    ["cd libs/db && prisma migrate dev"],
+    ["prisma db push"],
+    ["prisma db pull"],
+    ["prisma db seed"],
+    ["prisma db execute --file seed.sql"],
+    ["prisma format"],
     ["prisma generate --config libs/db/prisma.config.ts"],
     ["prisma migrate deploy --config=libs/db/prisma.config.ts"],
     ["prisma db push --schema db/main.prisma"],
@@ -236,11 +291,32 @@ describe("the Prisma 7 client notice stays silent", () => {
   it.each([
     ["prisma contract emit && nuxt generate"],
     ["prisma deploy"],
+    ["npx prisma@8 db migrate"],
+    ["prisma db migrate && prisma db verify"],
+    ["prisma contract format"],
+    ["prisma migration plan"],
+    ["prisma skills sync || exit 0"],
     ["prisma orm init --schema-path db/contract.prisma"],
   ])("but not when a script runs %s", async (script) => {
     const root = await makeApp({ ...MISMATCHED_PAIR, scripts: { db: script } });
 
     expect(await noticeIn(root)).toBe(NOTICE);
+  });
+
+  it.each([
+    "generate",
+    "validate",
+    "format",
+    "migrate",
+    "db pull",
+    "db push",
+    "db seed",
+    "db execute",
+  ])("on scripts running %s, which Prisma 8 doesn't have", (command) => {
+    const mounted = Object.keys(mountedCommands).filter((path) =>
+      `${path} `.startsWith(`${command} `),
+    );
+    expect(mounted).toEqual([]);
   });
 
   it("when the installed prisma is 7, whatever package.json says", async () => {
@@ -347,9 +423,12 @@ describe("the Prisma 7 client notice in a workspace", () => {
   });
 });
 
-const NEW_APP_ADVICE = /new app.*in an empty folder.*npm create prisma/i;
-const EXISTING_APP_ADVICE =
-  /to an app you already have.{1,8}run 'prisma orm init'/i;
+const EMPTY_FOLDER_ADVICE =
+  /in an empty folder, run.*npm create prisma@latest \. -- --yes --template next/i;
+const OTHER_FILES_ADVICE =
+  /only other files, such as a README, give a new folder name in place of '\.'/;
+const PACKAGE_JSON_ADVICE =
+  /has a package\.json, .*\(or use --target mongodb\): prisma orm init --target postgres --authoring psl/;
 
 describe("help for Prisma ORM", () => {
   it.each([
@@ -370,7 +449,7 @@ describe("help for Prisma ORM", () => {
     [["--help", "--format", "markdown"]],
     [["orm", "--help"]],
     [["orm", "--help", "--format", "markdown"]],
-  ])("%j sends a new app to the starter and an existing one to orm init, within 60 lines", async (argv) => {
+  ])("%j says what to run in an empty folder, one with other files and one with a package.json, within 60 lines", async (argv) => {
     const proc = makeProcess({ cwd: await makeProjectRoot(), argv });
 
     await main(proc);
@@ -380,13 +459,16 @@ describe("help for Prisma ORM", () => {
       "npm create prisma@latest . -- --yes --template next",
     );
     const prose = lines.join(" ").replace(/[\s│]+/g, " ");
-    expect(prose).toMatch(NEW_APP_ADVICE);
-    expect(prose).toMatch(EXISTING_APP_ADVICE);
+    expect(prose).toMatch(EMPTY_FOLDER_ADVICE);
+    expect(prose).toMatch(OTHER_FILES_ADVICE);
+    expect(prose).toMatch(PACKAGE_JSON_ADVICE);
   });
 
-  it("names the flag that starts from a Prisma 7 schema, which orm init has", () => {
+  it("names only flags that orm init has", () => {
     const flags = ormCommandFamily.commands["orm init"].args.flags;
 
+    expect(flags).toHaveProperty("target");
+    expect(flags).toHaveProperty("authoring");
     expect(flags).toHaveProperty("fromPrisma7Schema");
     expect(cliGroups.orm?.description).toContain(
       "If it uses PostgreSQL, 'prisma orm init --from-prisma7-schema <path>'",

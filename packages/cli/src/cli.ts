@@ -10,7 +10,12 @@ import {
 } from "@prisma/cli-engine";
 import { createComposerFamily } from "@prisma/composer-cli/family";
 import { ormCommandFamily as ormToolchainFamily } from "@prisma/orm-toolchain/cli";
-import { CLI_DOCS_URL, CLI_NAME, DOCS_ERRORS_BASE_URL } from "./cli-name";
+import {
+  CLI_DOCS_URL,
+  CLI_NAME,
+  DOCS_ERRORS_BASE_URL,
+  ORM_INIT_COMMAND,
+} from "./cli-name";
 import { authLoginCommand } from "./commands/auth/login";
 import { authLogoutCommand } from "./commands/auth/logout";
 import { authWhoamiCommand } from "./commands/auth/whoami";
@@ -492,8 +497,11 @@ export const cliGroups: Readonly<
     brief:
       "Add Prisma ORM, the TypeScript database client, to an app you already have. Run 'prisma orm init'; Prisma 8 doesn't use @prisma/client, which is Prisma 7's client",
     description: [
-      "To add Prisma ORM to an app you already have, run 'prisma orm init'. It installs the packages Prisma 8 needs and writes prisma.config.ts, a starter schema and the client file your code imports. For a new app, run this in an empty folder instead:",
+      "In a folder that has a package.json, run this to set up Prisma ORM (or use --target mongodb):",
+      ORM_INIT_COMMAND,
+      "It installs the packages Prisma 8 needs and writes prisma.config.ts, a starter schema and the client file your code imports. In an empty folder, run this to start a new app instead:",
       NEW_APP_COMMAND,
+      "If the folder has only other files, such as a README, give a new folder name in place of '.'.",
       "Prisma 8 doesn't use the @prisma/client package. That package's newest release is Prisma 7's client, so its version is expected not to match this CLI's; in a new app, don't install both at version 7. An app built on Prisma 7 can keep @prisma/client while it moves to Prisma 8. If it uses PostgreSQL, 'prisma orm init --from-prisma7-schema <path>' sets up Prisma 8 from its schema.prisma.",
     ].join("\n\n"),
   },
@@ -694,7 +702,8 @@ export function buildCli(options: BuildCliOptions = {}): Cli {
       description: [
         "Starting a new app? In an empty folder, run:",
         NEW_APP_COMMAND,
-        "It writes a Next.js app with Prisma 8 set up and asks no questions. Other templates include minimal, hono, astro and nuxt. If the folder isn't empty, give a new folder name in place of '.'. To add Prisma ORM to an app you already have, run 'prisma orm init'.",
+        "It writes a Next.js app with Prisma 8 set up and asks no questions. Other templates include minimal, hono, astro and nuxt. If the folder has only other files, such as a README, give a new folder name in place of '.'. If it has a package.json, set up Prisma ORM there instead (or use --target mongodb):",
+        ORM_INIT_COMMAND,
         "Deploy your app with isolated infrastructure for every branch: a Project groups one product, and each of its Branches maps to a Git branch with its own services, databases, and buckets. The production branch serves live traffic; every other branch is a preview.",
       ].join("\n\n"),
       workflow: [

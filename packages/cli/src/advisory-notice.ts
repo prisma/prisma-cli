@@ -9,7 +9,7 @@ import { flagTokens, isFormat } from "./lib/argv";
 
 interface NoticeStream {
   write(text: string): unknown;
-  on?(event: "error", listener: () => void): unknown;
+  on?(event: "error", listener: (error: Error) => void): unknown;
 }
 
 export interface NoticeRuntime {
@@ -43,6 +43,10 @@ export function writeNotice(
   // A reader such as `head` may have closed the pipe once it had the
   // command's output. Unhandled, that error would end the process and
   // replace the command's exit code.
-  stream.on?.("error", () => undefined);
+  stream.on?.("error", (error) => {
+    if ((error as NodeJS.ErrnoException).code !== "EPIPE") {
+      throw error;
+    }
+  });
   stream.write(text);
 }

@@ -3,8 +3,9 @@
  * `@prisma/client`, Prisma 7's client, how to set up Prisma 8.
  *
  * Someone who does use Prisma 7 must not be talked into deleting their
- * client, so any sign of Prisma 7 keeps the notice silent, as does a
- * file the check needs and cannot read.
+ * client, so any sign of Prisma 7 keeps the notice silent, and so does a
+ * package.json that cannot be read. In a workspace with a member that
+ * cannot be read, only the package itself is checked.
  */
 import { existsSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
@@ -14,11 +15,14 @@ import {
   noticesAreOff,
   writeNotice,
 } from "./advisory-notice";
+import { ORM_INIT_COMMAND } from "./cli-name";
 import { commandWords } from "./lib/argv";
-import { findProjectPackage, searchDirs } from "./lib/package-copies";
-import { findEnclosingWorkspace } from "./lib/skills/anchor";
-import { workspaceMemberDirs } from "./lib/skills/workspace-members";
-import { getCliName } from "./lib/version";
+import { findProjectPackage } from "./lib/package-copies";
+import {
+  findEnclosingWorkspace,
+  repositoryDirs,
+  workspaceMemberDirs,
+} from "./lib/workspace";
 
 export async function maybeWritePrisma7ClientNotice(
   runtime: NoticeRuntime & { readonly cwd: string },
@@ -33,11 +37,10 @@ export async function maybeWritePrisma7ClientNotice(
     return;
   }
   const mismatch =
-    "This project has prisma 8 and @prisma/client, which is Prisma 7's client. Prisma 8 doesn't use @prisma/client.";
-  const ormInit = `${getCliName()} orm init`;
+    "This project has @prisma/client, which is Prisma 7's client. Prisma 8 and later don't use it.";
   writeNotice(runtime, {
-    text: `${mismatch} To set up Prisma ORM, run '${ormInit}', which installs the packages Prisma 8 needs. After that, remove @prisma/client only if nothing in your code imports it.`,
-    markdown: `${mismatch}\n- Set up Prisma ORM and install the packages Prisma 8 needs: \`${ormInit}\`\n- After that, remove \`@prisma/client\` only if nothing in your code imports it.`,
+    text: `${mismatch} To set up Prisma ORM and install the packages it needs, run '${ORM_INIT_COMMAND}' (or --target mongodb). After that, remove @prisma/client only if nothing in your code imports it.`,
+    markdown: `${mismatch}\n- Set up Prisma ORM and install the packages it needs: \`${ORM_INIT_COMMAND}\` (or \`--target mongodb\`)\n- After that, remove \`@prisma/client\` only if nothing in your code imports it.`,
   });
 }
 
@@ -47,7 +50,7 @@ function isOrmInit(argv: readonly string[]): boolean {
 }
 
 async function isNewAppWithPrisma7Client(cwd: string): Promise<boolean> {
-  const packageDir = searchDirs(path.resolve(cwd)).find((dir) =>
+  const packageDir = repositoryDirs(path.resolve(cwd)).find((dir) =>
     existsSync(path.join(dir, "package.json")),
   );
   if (packageDir === undefined) {
@@ -63,17 +66,22 @@ async function isNewAppWithPrisma7Client(cwd: string): Promise<boolean> {
   ) {
     return false;
   }
+  if (await alreadyUsesPrismaOrm(packageDir)) {
+    return false;
+  }
   const signs = await Promise.all(
-    (await projectDirs(packageDir)).map(alreadyUsesPrismaOrm),
+    (await otherWorkspaceDirs(packageDir)).map(alreadyUsesPrismaOrm),
   );
   return !signs.includes(true);
 }
 
-/** The package, and every package of the workspace it is in. The
+/** The root and the other members of the workspace the package is in. The
  *  workspace is looked for past the repository boundary, because a copy
  *  of a repository without its `.git`, as in a container build, is
  *  still the same project. */
-async function projectDirs(packageDir: string): Promise<readonly string[]> {
+async function otherWorkspaceDirs(
+  packageDir: string,
+): Promise<readonly string[]> {
   const workspace = await findEnclosingWorkspace(
     packageDir,
     ancestorDirs(packageDir),
@@ -82,7 +90,7 @@ async function projectDirs(packageDir: string): Promise<readonly string[]> {
     workspace === null
       ? await workspaceMemberDirs(packageDir)
       : [workspace.dir, ...workspace.members];
-  return [...new Set([packageDir, ...others])];
+  return others.filter((dir) => dir !== packageDir);
 }
 
 function ancestorDirs(start: string): readonly string[] {
@@ -97,7 +105,7 @@ async function alreadyUsesPrismaOrm(dir: string): Promise<boolean> {
   return (
     manifest.prisma !== undefined ||
     Object.values(manifest.scripts ?? {}).some((script) =>
-      PRISMA_7_SCRIPT.test(script),
+      PRISMA_7_SCRIPTS.some((pattern) => pattern.test(script)),
     ) ||
     dependencies.some(
       ({ name }) =>
@@ -113,11 +121,16 @@ async function alreadyUsesPrismaOrm(dir: string): Promise<boolean> {
   );
 }
 
-/** Runs `prisma generate`, which Prisma 8 doesn't have, or names a
- *  schema or config: often the only sign in a project that keeps both
- *  in a folder of its own. */
-const PRISMA_7_SCRIPT =
-  /\bprisma(?:@\S+)?\s(?:[^&|;]*\s)?(?:generate|--schema|--config)(?![\w-])/;
+/** Often the only sign in a project that keeps its schema and config in
+ *  a folder of its own. */
+const PRISMA_7_SCRIPTS = [
+  // Prisma 7's own CLI, or an older one.
+  /\bprisma(?:7\b|@[~^]?[0-7](?!\d))/,
+  // A command that Prisma 8 doesn't have.
+  /\bprisma(?:@\S+)?\s+(?:-\S+\s+)*(?:generate|validate|format|migrate|db\s+(?:pull|push|seed|execute))(?![\w-])/,
+  // A schema or config kept somewhere else.
+  /\bprisma(?:@\S+)?\s(?:[^&|;]*\s)?--(?:schema|config)(?![\w-])/,
+];
 
 async function hasPrisma7Schema(dir: string): Promise<boolean> {
   const inRoot = await entriesOf(dir);

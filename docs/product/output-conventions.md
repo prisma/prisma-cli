@@ -172,7 +172,7 @@ See https://www.prisma.io/docs/orm/release-status#what-you-get-when-you-install-
 `npm install prisma @prisma/client`, the Prisma 7 habit, gives a new app `prisma` 8 and Prisma 7's client. The CLI then prints a notice after normal command output:
 
 ```text
-This project has prisma 8 and @prisma/client, which is Prisma 7's client. Prisma 8 doesn't use @prisma/client. To set up Prisma ORM, run 'prisma orm init', which installs the packages Prisma 8 needs. After that, remove @prisma/client only if nothing in your code imports it.
+This project has @prisma/client, which is Prisma 7's client. Prisma 8 and later don't use it. To set up Prisma ORM and install the packages it needs, run 'prisma orm init --target postgres --authoring psl' (or --target mongodb). After that, remove @prisma/client only if nothing in your code imports it.
 ```
 
 It goes to the same stream as the out-of-date agent skills notice below, never changes the exit code, and is not conditioned on a TTY. When both apply, this one comes first. Under `--format markdown` it is a section on stdout:
@@ -180,20 +180,24 @@ It goes to the same stream as the out-of-date agent skills notice below, never c
 ```markdown
 
 ### Notice
-This project has prisma 8 and @prisma/client, which is Prisma 7's client. Prisma 8 doesn't use @prisma/client.
-- Set up Prisma ORM and install the packages Prisma 8 needs: `prisma orm init`
+This project has @prisma/client, which is Prisma 7's client. Prisma 8 and later don't use it.
+- Set up Prisma ORM and install the packages it needs: `prisma orm init --target postgres --authoring psl` (or `--target mongodb`)
 - After that, remove `@prisma/client` only if nothing in your code imports it.
 ```
 
-It appears when the nearest `package.json` at or above the working directory, within the repository, lists `@prisma/client` 7 and `prisma` 8 or later in `dependencies` or `devDependencies`. A project that uses Prisma 7 must never be told to replace its client, so any of these signs keeps the notice silent, in that package or, inside a workspace, in the workspace root or any member (as does a file the check needs and cannot read):
+It appears when the nearest `package.json` at or above the working directory, within the repository, lists `@prisma/client` 7 and `prisma` 8 or later in `dependencies` or `devDependencies`. A project that uses Prisma 7 must never be told to replace its client, so any of these signs keeps the notice silent, in that package or, inside a workspace, in the workspace root or any member:
 
 - an `@prisma/orm-*` dependency: Prisma ORM 8 is already set up
 - `@prisma/prisma7` is listed, or `prisma` below 8, also through an `npm:` alias
 - a `prisma7.config.*` file, or a `prisma.config.*` whose text mentions neither `definePrismaConfig` nor `$prismaConfig`, also in `.config/`; the file is read, never run
-- a `prisma` field in `package.json`, or a script there that runs `prisma generate` or passes `--schema` or `--config` to `prisma`
+- a `prisma` field in `package.json`, or a script there that runs a command Prisma 8 doesn't have (`prisma generate`, `validate`, `format`, `migrate`, or `db pull`, `push`, `seed` or `execute`), runs Prisma 7's own CLI (`prisma@7`, `prisma7`), or passes `--schema` or `--config` to `prisma`
 - `prisma/schema.prisma`, `schema.prisma` or `prisma/schema/`
 
+It is also silent when that package's own `package.json` cannot be read. If a workspace member's `package.json` cannot be parsed, the other members are not checked.
+
 It is also silent under `--quiet`, `--json` / `--format json` and `--version`, in CI, and after `orm init`, which does what it asks. It does appear after `init`, `skills` commands, help and failed commands. It is not a diagnostic: those are a command's own findings, and this is about the project.
+
+Unlike the skills notice, it has no off switch. Anyone it wrongly reaches has a lasting fix: remove the client if it is unused, or, to keep using Prisma 7, list its CLI as `@prisma/prisma7`, as the upgrade guide says. A switch for each notice would be a cost to everyone who reads these docs.
 
 ## Out-Of-Date Agent Skills
 
