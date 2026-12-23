@@ -5,6 +5,8 @@
  */
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { Writable } from "node:stream";
+import { setImmediate } from "node:timers/promises";
 import { describe, expect, it } from "vitest";
 import { cliGroups, ormCommandFamily } from "../src/cli";
 import { main } from "../src/main";
@@ -133,6 +135,29 @@ describe("the Prisma 7 client notice", () => {
 
     expect(proc.stdoutText).toBe(`# prisma\n${MARKDOWN_NOTICE}`);
     expect(proc.stderrText).toBe("");
+  });
+
+  it.each([
+    ["stderr", ["--help"]],
+    ["stdout", ["--help", "--format", "markdown"]],
+  ] as const)("keeps the exit code when the reader has closed %s, as head does", async (stream, argv) => {
+    const written: string[] = [];
+    const closedPipe = new Writable({
+      write(chunk, _encoding, done) {
+        written.push(String(chunk));
+        done(Object.assign(new Error("write EPIPE"), { code: "EPIPE" }));
+      },
+    });
+    const proc = {
+      ...makeProcess({ cwd: await makeApp(), argv: [...argv] }),
+      [stream]: closedPipe,
+    };
+
+    const exitCode = await main(proc, stubCli());
+    await setImmediate();
+
+    expect(exitCode).toBe(0);
+    expect(written.join("")).toContain("This project has prisma 8");
   });
 
   it.each([

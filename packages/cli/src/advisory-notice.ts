@@ -7,11 +7,16 @@
 import { detectCI } from "@prisma/cli-engine";
 import { flagTokens, isFormat } from "./lib/argv";
 
+interface NoticeStream {
+  write(text: string): unknown;
+  on?(event: "error", listener: () => void): unknown;
+}
+
 export interface NoticeRuntime {
   readonly env: NodeJS.ProcessEnv;
   readonly argv: readonly string[];
-  readonly stdout: { write(text: string): unknown };
-  readonly stderr: { write(text: string): unknown };
+  readonly stdout: NoticeStream;
+  readonly stderr: NoticeStream;
 }
 
 export function noticesAreOff({
@@ -32,9 +37,12 @@ export function writeNotice(
   runtime: Pick<NoticeRuntime, "argv" | "stdout" | "stderr">,
   notice: { readonly text: string; readonly markdown: string },
 ): void {
-  if (isFormat(flagTokens(runtime.argv), "markdown")) {
-    runtime.stdout.write(`\n### Notice\n${notice.markdown}\n`);
-  } else {
-    runtime.stderr.write(`${notice.text}\n`);
-  }
+  const [stream, text] = isFormat(flagTokens(runtime.argv), "markdown")
+    ? [runtime.stdout, `\n### Notice\n${notice.markdown}\n`]
+    : [runtime.stderr, `${notice.text}\n`];
+  // A reader such as `head` may have closed the pipe once it had the
+  // command's output. Unhandled, that error would end the process and
+  // replace the command's exit code.
+  stream.on?.("error", () => undefined);
+  stream.write(text);
 }
