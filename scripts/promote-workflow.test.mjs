@@ -20,8 +20,14 @@ const workflow = parse(
   ),
 );
 const moveStep = workflow.jobs.promote.steps.find((step) => step.id === "move");
+const waitStep = workflow.jobs.promote.steps.find(
+  (step) => step.name === "Wait for the pinned versions",
+);
 const markStep = workflow.jobs["mark-latest"].steps.at(-1);
 const semverLt = workflow.env.SEMVER_LT;
+
+/** A startup file can put the real `npm`, `gh` and `curl` back in front of the stand-ins. */
+const NO_STARTUP_FILES = ["--noprofile", "--norc"];
 
 function read(file) {
   try {
@@ -55,7 +61,7 @@ function runMove(
     writeFileSync(
       join(dir, "npm"),
       [
-        "#!/bin/bash",
+        "#!/usr/bin/env bash",
         `echo "$*" >> "${calls}"`,
         'if [ "$1" = view ] && [ "$3" = version ]; then',
         `  for m in ${list(missing)}; do [ "$m" = "$2" ] && exit 0; done`,
@@ -80,19 +86,23 @@ function runMove(
     chmodSync(join(dir, "npm"), 0o755);
     const output = join(dir, "output");
     writeFileSync(output, "");
-    const result = spawnSync("bash", ["-e", "-c", moveStep.run], {
-      encoding: "utf8",
-      env: {
-        PATH: `${dir}:${process.env.PATH}`,
-        PLAN: JSON.stringify(plan),
-        RUNNER_TEMP: dir,
-        GITHUB_OUTPUT: output,
-        GITHUB_RUN_ID: "7",
-        GITHUB_RUN_ATTEMPT: "1",
-        SEMVER_LT: semverLt,
-        ALLOW_DOWNGRADE: String(allowDowngrade),
+    const result = spawnSync(
+      "bash",
+      [...NO_STARTUP_FILES, "-e", "-c", moveStep.run],
+      {
+        encoding: "utf8",
+        env: {
+          PATH: `${dir}:${process.env.PATH}`,
+          PLAN: JSON.stringify(plan),
+          RUNNER_TEMP: dir,
+          GITHUB_OUTPUT: output,
+          GITHUB_RUN_ID: "7",
+          GITHUB_RUN_ATTEMPT: "1",
+          SEMVER_LT: semverLt,
+          ALLOW_DOWNGRADE: String(allowDowngrade),
+        },
       },
-    });
+    );
     const logged = read(calls).split("\n");
     return {
       status: result.status,
@@ -129,6 +139,11 @@ const LATEST_LOOKUP_FAILED = /Reading the repository's Latest release failed/;
 const MOVE_BACK = /from 8\.2\.0 back to 8\.1\.0.*allow-downgrade/;
 const LOOKUP_FAILED = /Reading the current latest of prisma failed/;
 const MARK_BACK = /v8\.2\.0, newer than v8\.1\.0.*allow-downgrade/;
+const NOT_LATEST_IN_TIME =
+  /::error::.*@prisma\/orm-toolchain@8\.1\.0 \(latest is 8\.0\.1\)\. Nothing moved\./;
+const ERROR_NAMES_COMPOSER = /::error::.*composer@/;
+const PIN_OVERTAKEN = /@prisma\/composer.*0\.49\.0.*Nothing moved/;
+const EVALUATED = /^ran$/m;
 const DIST_TAG_REFUSED = /a promotion always moves latest/;
 const DOWNGRADE_REFUSED = /allow-downgrade applies only to a promotion/;
 
@@ -190,7 +205,7 @@ describe("the promotion jobs of publish.yml", () => {
 
 describe("the inputs", () => {
   function runStep(step, env) {
-    return spawnSync("bash", ["-e", "-c", step.run], {
+    return spawnSync("bash", [...NO_STARTUP_FILES, "-e", "-c", step.run], {
       encoding: "utf8",
       env: { PATH: process.env.PATH, ...env },
     });
@@ -230,12 +245,16 @@ describe("the npm version check", () => {
   function accepts(version) {
     const dir = mkdtempSync(join(tmpdir(), "promote-npm-version-"));
     try {
-      writeFileSync(join(dir, "npm"), `#!/bin/bash\necho ${version}\n`);
+      writeFileSync(join(dir, "npm"), `#!/usr/bin/env bash\necho ${version}\n`);
       chmodSync(join(dir, "npm"), 0o755);
-      const result = spawnSync("bash", ["-e", "-c", step.run], {
-        encoding: "utf8",
-        env: { PATH: `${dir}:${process.env.PATH}`, SEMVER_LT: semverLt },
-      });
+      const result = spawnSync(
+        "bash",
+        [...NO_STARTUP_FILES, "-e", "-c", step.run],
+        {
+          encoding: "utf8",
+          env: { PATH: `${dir}:${process.env.PATH}`, SEMVER_LT: semverLt },
+        },
+      );
       return result.status === 0;
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -295,6 +314,150 @@ describe("the permission check before any move", () => {
     assert.equal(result.moves.length, 2);
     assert.match(result.log, UNREMOVED);
   });
+});
+
+// Runs the wait step against a stand-in registry: `latest` gives each package's successive
+// answers, the last one repeated; "fail" is a failed read.
+function runWait(waitsFor, latest = {}, { limit = "5" } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "promote-wait-"));
+  try {
+    const calls = join(dir, "calls");
+    for (const [name, answers] of Object.entries(latest)) {
+      writeFileSync(
+        join(dir, name.replace("/", "%2f")),
+        `${answers.join("\n")}\n`,
+      );
+    }
+    writeFileSync(
+      join(dir, "curl"),
+      [
+        "#!/usr/bin/env bash",
+        'url="$' + '{@: -1}"',
+        `echo "$url" >> "${calls}"`,
+        'name="$' + '{url#https://registry.npmjs.org/-/package/}"',
+        `file="${dir}/\${name%/dist-tags}"`,
+        'answer="$(head -n 1 "$file")"',
+        '[ "$(wc -l < "$file")" -gt 1 ] && sed -i 1d "$file"',
+        '[ "$answer" = fail ] && exit 22',
+        '[ "$answer" = unset ] && echo "{}" && exit 0',
+        `printf '{"latest":"%s"}' "$answer"`,
+      ].join("\n"),
+    );
+    chmodSync(join(dir, "curl"), 0o755);
+    const result = spawnSync(
+      "bash",
+      [...NO_STARTUP_FILES, "-e", "-c", waitStep.run],
+      {
+        encoding: "utf8",
+        env: {
+          PATH: `${dir}:${process.env.PATH}`,
+          PLAN: JSON.stringify({ ...plan, waitsFor }),
+          SEMVER_LT: semverLt,
+          WAIT_LIMIT_SECONDS: limit,
+          WAIT_INTERVAL_SECONDS: "0",
+        },
+      },
+    );
+    return {
+      status: result.status,
+      log: `${result.stdout}${result.stderr}`,
+      reads: read(calls).split("\n").filter(Boolean).length,
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+describe("the wait for the pinned versions", () => {
+  const TOOLCHAIN = "@prisma/orm-toolchain";
+  const COMPOSER = "@prisma/composer";
+  const pins = [
+    { name: TOOLCHAIN, version: "8.1.0" },
+    { name: COMPOSER, version: "0.48.0" },
+  ];
+
+  it("comes before the step that moves latest, and the job outlives its limit", () => {
+    const { steps, "timeout-minutes": timeout } = workflow.jobs.promote;
+    assert.ok(steps.indexOf(waitStep) < steps.indexOf(moveStep));
+    assert.ok(Number(waitStep.env.WAIT_LIMIT_SECONDS) < timeout * 60);
+    assert.equal(waitStep["continue-on-error"], undefined);
+    assert.equal(waitStep.if, undefined);
+  });
+
+  it("passes at once when every pinned version is latest", () => {
+    const result = runWait(pins, {
+      [TOOLCHAIN]: ["8.1.0"],
+      [COMPOSER]: ["0.48.0"],
+    });
+    assert.equal(result.status, 0, result.log);
+    assert.equal(result.reads, 2);
+  });
+
+  it("waits until every pinned version is latest, through older, unset, development and unreadable ones", () => {
+    const result = runWait(pins, {
+      [TOOLCHAIN]: ["8.0.1", "fail", "unset", "8.2.0-dev.3", "8.1.0"],
+      [COMPOSER]: ["0.48.0"],
+    });
+    assert.equal(result.status, 0, result.log);
+    assert.equal(result.reads, 10);
+  });
+
+  it("fails at the limit, naming what is missing and that nothing moved", () => {
+    const result = runWait(
+      pins,
+      { [TOOLCHAIN]: ["8.0.1"], [COMPOSER]: ["0.48.0"] },
+      { limit: "0" },
+    );
+    assert.notEqual(result.status, 0);
+    assert.match(result.log, NOT_LATEST_IN_TIME);
+    assert.doesNotMatch(result.log, ERROR_NAMES_COMPOSER);
+  });
+
+  it("fails at once when a pinned package's latest is newer, since waiting cannot help", () => {
+    const result = runWait(pins, {
+      [TOOLCHAIN]: ["8.0.1"],
+      [COMPOSER]: ["0.49.0"],
+    });
+    assert.notEqual(result.status, 0);
+    assert.equal(result.reads, 2);
+    assert.match(result.log, PIN_OVERTAKEN);
+  });
+
+  it("counts an answer that is not a version as not there yet, and never evaluates it", () => {
+    const result = runWait([pins[0]], {
+      [TOOLCHAIN]: ["a[$(echo ran >&2)].0.0", "8.1.0"],
+    });
+    assert.equal(result.status, 0, result.log);
+    assert.doesNotMatch(result.log, EVALUATED);
+  });
+
+  it("has nothing to wait for in a rollback, whose plan lists no pin", () => {
+    const result = runWait([]);
+    assert.equal(result.status, 0, result.log);
+    assert.equal(result.reads, 0);
+  });
+
+  for (const [what, waitsFor] of [
+    ["no list of pins", undefined],
+    [
+      "a package that is not the ORM's or Composer's",
+      [{ name: "left-pad", version: "8.1.0" }],
+    ],
+    [
+      "a name with a path in it",
+      [{ name: "@prisma/orm-x/../y", version: "8.1.0" }],
+    ],
+    [
+      "a version that is not a version",
+      [{ name: TOOLCHAIN, version: "8.1.0 x" }],
+    ],
+  ]) {
+    it(`refuses a plan with ${what}, before any registry call`, () => {
+      const result = runWait(waitsFor);
+      assert.notEqual(result.status, 0);
+      assert.equal(result.reads, 0);
+    });
+  }
 });
 
 describe("the move step", () => {
@@ -383,7 +546,7 @@ describe("semver_lt", () => {
           `! semver_lt ${version} ${version} || echo "wrong: ${version}"`,
       ),
     ].join("\n");
-    const result = spawnSync("bash", ["-c", script], {
+    const result = spawnSync("bash", [...NO_STARTUP_FILES, "-c", script], {
       encoding: "utf8",
       env: { LC_ALL: "C" },
     });
@@ -459,7 +622,7 @@ function runMark(
     writeFileSync(
       join(dir, "gh"),
       [
-        "#!/bin/bash",
+        "#!/usr/bin/env bash",
         `echo "$*" >> "${calls}"`,
         `if [ "$1 $2" = "release view" ]; then echo ${prerelease}; exit 0; fi`,
         latestLookup(latest, lookupFails),
@@ -468,17 +631,21 @@ function runMark(
       ].join("\n"),
     );
     chmodSync(join(dir, "gh"), 0o755);
-    const result = spawnSync("bash", ["-e", "-c", markStep.run], {
-      encoding: "utf8",
-      env: {
-        PATH: `${dir}:${process.env.PATH}`,
-        VERSION: version,
-        GITHUB_REPOSITORY: "prisma/prisma-cli",
-        RUNNER_TEMP: dir,
-        SEMVER_LT: semverLt,
-        ALLOW_DOWNGRADE: String(allowDowngrade),
+    const result = spawnSync(
+      "bash",
+      [...NO_STARTUP_FILES, "-e", "-c", markStep.run],
+      {
+        encoding: "utf8",
+        env: {
+          PATH: `${dir}:${process.env.PATH}`,
+          VERSION: version,
+          GITHUB_REPOSITORY: "prisma/prisma-cli",
+          RUNNER_TEMP: dir,
+          SEMVER_LT: semverLt,
+          ALLOW_DOWNGRADE: String(allowDowngrade),
+        },
       },
-    });
+    );
     return {
       status: result.status,
       log: `${result.stdout}${result.stderr}`,

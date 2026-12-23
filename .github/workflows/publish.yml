@@ -365,14 +365,15 @@ jobs:
 
   # --- Promotion to `latest`: a dispatch with `promote-version`, which
   # publishes nothing. It moves `latest` for `prisma` and `@prisma/cli`,
-  # and refuses while the ORM and Composer versions the release pins are
-  # not `latest` yet. See docs/oss/versioning.md. Three jobs, so that the
+  # once the ORM and Composer versions the release pins are `latest`: it
+  # waits for them after the approval, so the three promotions can be
+  # approved together. See docs/oss/versioning.md. Three jobs, so that the
   # promotion job that moves tags meets no code from the repository and no
   # repository write access. The dev and release jobs can sign in to npm
   # too, and so could move tags:
   #   - check: read-only, no id-token. Runs this workflow's own scripts on
   #     the release's tag, checked out as data only, and outputs what to
-  #     move. A dry run ends here, from any branch.
+  #     move and which versions to wait for. A dry run ends here, from any branch.
   #   - promote: main only, not a dry run. Moves the tags through npm
   #     trusted publishing (OIDC), which allows it for each package whose
   #     trusted publisher has "Allow npm dist-tag" ticked. Checks out
@@ -470,6 +471,7 @@ jobs:
     needs: check
     if: ${{ github.ref == 'refs/heads/main' && !inputs.dry-run && inputs.promote-version != '' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     environment: npm-promote
     permissions:
       id-token: write # npm trusted publishing (OIDC)
@@ -495,6 +497,62 @@ jobs:
             exit 1
           fi
           echo "npm $version"
+
+      # Every pin is read again, not only those pending at the check, because a
+      # rerun of this job alone can come long after it. Read with curl because
+      # `npm dist-tag` first exchanges this job's identity token for the package it
+      # names, here another repository's, and `npm view` can be minutes behind.
+      - name: Wait for the pinned versions
+        env:
+          PLAN: ${{ needs.check.outputs.plan }}
+          WAIT_LIMIT_SECONDS: "3600"
+          WAIT_INTERVAL_SECONDS: "15"
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          eval "$SEMVER_LT"
+          version_re='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'
+          name_re='^@prisma/(orm|composer)(-[a-z0-9-]+)?$'
+          pins="$(jq -r '.waitsFor[] | "\(.name) \(.version)"' <<<"$PLAN")"
+          if [ -z "$pins" ]; then
+            echo "Nothing to wait for: a rollback does not wait for the ORM or Composer."
+            exit 0
+          fi
+          while read -r name version <&3; do
+            [[ $name =~ $name_re ]] || { echo "::error::The plan waits for \"$name\", which is not an ORM or Composer package."; exit 1; }
+            [[ $version =~ $version_re ]] || { echo "::error::The plan waits for $name \"$version\", which is not a version."; exit 1; }
+          done 3<<<"$pins"
+
+          previous=""
+          while true; do
+            missing=""
+            while read -r name version <&3; do
+              latest="$(curl -fsS --max-time 30 "https://registry.npmjs.org/-/package/${name/\//%2f}/dist-tags" | jq -r '.latest // "unset"')" || latest="unreadable"
+              [ "$latest" = "$version" ] && continue
+              if [[ $latest =~ $version_re ]]; then
+                if [[ ! $latest =~ -dev\.[0-9]+$ ]] && semver_lt "$version" "$latest"; then
+                  echo "::error::This release pins $name@$version, but its latest is now $latest, which is newer. Nothing moved. Promote a release that pins $latest."
+                  exit 1
+                fi
+              elif [ "$latest" != unset ]; then
+                latest="unreadable"
+              fi
+              missing+="${missing:+, }$name@$version (latest is $latest)"
+            done 3<<<"$pins"
+            if [ -z "$missing" ]; then
+              echo "Every pinned ORM and Composer version is latest."
+              exit 0
+            fi
+            if ((SECONDS >= WAIT_LIMIT_SECONDS)); then
+              echo "::error::Waited $((WAIT_LIMIT_SECONDS / 60)) minutes, and these pinned versions are still not latest: $missing. Nothing moved. Promote them, then rerun this job."
+              exit 1
+            fi
+            if [ "$missing" != "$previous" ]; then
+              echo "Waiting for: $missing"
+              previous="$missing"
+            fi
+            sleep "$WAIT_INTERVAL_SECONDS"
+          done
 
       # Runs no code from the repository: the plan comes from the check job, and
       # each name and version in it is checked before use. npm signs in through
