@@ -361,7 +361,7 @@ describe("promote-release.ts", () => {
           "#!/usr/bin/env bash",
           'case "$1 $2 $3" in',
           `  "view @prisma/composer "*) echo '${view(composer.versions, composer.latest)}';;`,
-          `  "view "*) echo '${view(["8.0.0-rc.36", "8.0.0-rc.37"], "8.0.0-rc.36")}';;`,
+          `  "view "*) echo '${view(["8.0.0-rc.36", "8.0.0-rc.37"], "8.0.0-rc.38")}';;`,
           `  "dist-tag ls @prisma/composer") echo "latest: ${composer.latest}";;`,
           '  "dist-tag ls "*) echo "latest: 8.0.0-rc.36";;',
           "  *) exit 1;;",
