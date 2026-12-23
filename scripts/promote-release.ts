@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 // Checks a published release before the promotion workflow moves `latest` to it, and writes what
-// to move (docs/oss/versioning.md). It moves no tag and needs no token. Usage:
+// to move and what to wait for (docs/oss/versioning.md). It moves no tag and needs no token. Usage:
 //   node scripts/promote-release.ts <version> [--release-root <dir>] [--allow-downgrade]
 //                                   [--plan-out <file>]
 // `--release-root` is a checkout of the release's tag, `v<version>`, read as data only: its
@@ -16,6 +16,7 @@ import {
   type ProductPin,
   type Promotion,
   PromotionError,
+  pendingNotice,
   planPromotion,
   productPinsOf,
   promotionPlan,
@@ -113,12 +114,16 @@ function main(args: readonly string[]): number {
   let promotion: Promotion;
   try {
     const registry = new Map(
-      packages.map(({ name }) => [name, readRegistry(name)]),
+      packages.map(({ name }) => [
+        name,
+        { ...readRegistry(name), latest: readLatest(name) },
+      ]),
     );
     const pins: ProductPin[] = [...productPinsOf(manifests)].map(
       ([name, version]) => ({
         name,
         pinned: version,
+        published: readRegistry(name).versions.includes(version),
         latest: readLatest(name),
       }),
     );
@@ -135,6 +140,8 @@ function main(args: readonly string[]): number {
   }
   console.log(`Promoting release ${options.version} to latest:`);
   console.log(formatPromotion(promotion));
+  const notice = pendingNotice(promotion);
+  if (notice !== undefined) console.log(`::notice::${notice}`);
   if (options.planOut !== undefined) {
     writeFileSync(
       options.planOut,

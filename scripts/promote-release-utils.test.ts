@@ -1,7 +1,21 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, it } from "node:test";
 import {
+  formatPromotion,
   PromotionError,
+  pendingNotice,
   planPromotion,
   productPinsOf,
   promotionPlan,
@@ -12,7 +26,12 @@ import {
 
 const NOT_ON_REGISTRY = /not on the registry/;
 const MOVES_BACK = /back to an older version/;
-const PRODUCTS_FIRST = /Promote the ORM and Composer releases first/;
+const ROLLBACK_AHEAD =
+  /its latest is 8\.0\.0-rc\.25.*Roll the ORM or Composer back/;
+const NAMES_PENDING =
+  /would not move until.*@prisma\/orm-toolchain@8\.0\.0-rc\.26/;
+const PIN_NOT_ON_NPM =
+  /pins @prisma\/orm-toolchain@8\.0\.0-rc\.26, which is not on the registry/;
 const OLDER_PIN = /older than its latest, 8\.0\.0-rc\.26/;
 const COULD_NOT_READ = /Could not read prisma/;
 const NOT_EXACT = /not an exact version/;
@@ -20,6 +39,13 @@ const PINS_DIFFER =
   /pin different versions of:\n {2}@prisma\/composer: 0\.41\.0 and 0\.40\.0/;
 const NAMES_CLI = /@prisma\/cli@8\.0\.0-rc\.37/;
 const NAMES_TAG = /v8\.0\.0-rc\.37/;
+
+const NOTICE =
+  /^::notice::.*@prisma\/composer@0\.41\.0\. Approve this run only if they are being promoted too/m;
+const COMPOSER_NOT_ON_NPM =
+  /pins @prisma\/composer@0\.41\.0, which is not on the registry/;
+const NO_PINS = /pins no ORM or Composer version/;
+const ODD_NAME = /pins @prisma\/orm_x, whose name/;
 
 const release = [
   { name: "prisma", version: "8.0.0-rc.37" },
@@ -38,10 +64,23 @@ const promotedPins = [
   {
     name: "@prisma/orm-toolchain",
     pinned: "8.0.0-rc.26",
+    published: true,
     latest: "8.0.0-rc.26",
   },
-  { name: "@prisma/composer", pinned: "0.41.0", latest: "0.41.0" },
+  {
+    name: "@prisma/composer",
+    pinned: "0.41.0",
+    published: true,
+    latest: "0.41.0",
+  },
 ];
+
+const toolchainPin = (pinned: string, latest: string | undefined) => ({
+  name: "@prisma/orm-toolchain",
+  pinned,
+  published: true,
+  latest,
+});
 
 function refusal(run: () => unknown): string {
   let message = "";
@@ -73,7 +112,13 @@ describe("planPromotion", () => {
         { name: "@prisma/cli", version: "8.0.0-rc.37" },
         { name: "prisma", version: "8.0.0-rc.37" },
       ],
+      waitsFor: [
+        { name: "@prisma/orm-toolchain", version: "8.0.0-rc.26" },
+        { name: "@prisma/composer", version: "0.41.0" },
+      ],
     });
+    assert.deepEqual(promotion.pending, []);
+    assert.equal(pendingNotice(promotion), undefined);
   });
 
   it("changes nothing on a second run", () => {
@@ -134,30 +179,57 @@ describe("planPromotion", () => {
     );
   });
 
-  it("refuses a release pinning an ORM or Composer version newer than its latest, or with no latest", () => {
-    for (const latest of ["8.0.0-rc.25", undefined]) {
-      const message = refusal(() =>
-        planPromotion({
-          packages: release,
-          registry: onRegistry("8.0.0-rc.36"),
-          pins: [
-            { name: "@prisma/orm-toolchain", pinned: "8.0.0-rc.26", latest },
-          ],
-          allowDowngrade: false,
-        }),
+  it("waits for a pinned version that is newer than its latest, or whose latest is unset or a development build", () => {
+    for (const latest of ["8.0.0-rc.25", undefined, "8.0.0-rc.27-dev.3"]) {
+      const promotion = planPromotion({
+        packages: release,
+        registry: onRegistry("8.0.0-rc.36"),
+        pins: [toolchainPin("8.0.0-rc.26", latest), ...promotedPins.slice(1)],
+        allowDowngrade: false,
+      });
+      assert.deepEqual(
+        promotion.pending.map(({ name }) => name),
+        ["@prisma/orm-toolchain"],
       );
-      assert.match(message, PRODUCTS_FIRST);
+      const line = `  @prisma/orm-toolchain@8.0.0-rc.26 (latest is ${latest ?? "unset"})`;
+      assert.ok(formatPromotion(promotion).includes(line));
+      assert.match(pendingNotice(promotion) ?? "", NAMES_PENDING);
+      assert.equal(
+        promotionPlan("8.0.0-rc.37", promotion).waitsFor.length,
+        2,
+        "a rerun checks every pin again, not only those pending now",
+      );
     }
   });
 
+  it("refuses a pinned version that is not on the registry", () => {
+    const message = refusal(() =>
+      planPromotion({
+        packages: release,
+        registry: onRegistry("8.0.0-rc.36"),
+        pins: [
+          { ...toolchainPin("8.0.0-rc.26", "8.0.0-rc.25"), published: false },
+        ],
+        allowDowngrade: false,
+      }),
+    );
+    assert.match(message, PIN_NOT_ON_NPM);
+  });
+
+  it("refuses a rollback to a release pinning a version newer than latest, since no promotion is coming to wait for", () => {
+    const message = refusal(() =>
+      planPromotion({
+        packages: release.map(({ name }) => ({ name, version: "8.0.0-rc.35" })),
+        registry: onRegistry("8.0.0-rc.36"),
+        pins: [toolchainPin("8.0.0-rc.26", "8.0.0-rc.25")],
+        allowDowngrade: true,
+      }),
+    );
+    assert.match(message, ROLLBACK_AHEAD);
+  });
+
   it("refuses a release pinning an older version than latest, except in a rollback", () => {
-    const pins = [
-      {
-        name: "@prisma/orm-toolchain",
-        pinned: "8.0.0-rc.25",
-        latest: "8.0.0-rc.26",
-      },
-    ];
+    const pins = [toolchainPin("8.0.0-rc.25", "8.0.0-rc.26")];
     assert.match(
       refusal(() =>
         planPromotion({
@@ -176,10 +248,32 @@ describe("planPromotion", () => {
       allowDowngrade: true,
     });
     assert.equal(rollback.moves.length, 2);
+    assert.deepEqual(promotionPlan("8.0.0-rc.35", rollback).waitsFor, []);
   });
 });
 
 describe("product pins", () => {
+  for (const [what, pins, problem] of [
+    ["no pin at all", [], NO_PINS],
+    [
+      "a pin the promote job could not wait for",
+      [{ ...toolchainPin("8.0.0-rc.26", undefined), name: "@prisma/orm_x" }],
+      ODD_NAME,
+    ],
+  ] as const) {
+    it(`refuses ${what}`, () => {
+      const message = refusal(() =>
+        planPromotion({
+          packages: release,
+          registry: onRegistry("8.0.0-rc.36"),
+          pins,
+          allowDowngrade: false,
+        }),
+      );
+      assert.match(message, problem);
+    });
+  }
+
   it("refuses a pin that is not an exact version", () => {
     assert.match(
       refusal(() =>
@@ -187,7 +281,12 @@ describe("product pins", () => {
           packages: release,
           registry: onRegistry("8.0.0-rc.36"),
           pins: [
-            { name: "@prisma/composer", pinned: "^0.40.0", latest: "0.41.0" },
+            {
+              name: "@prisma/composer",
+              pinned: "^0.40.0",
+              published: false,
+              latest: "0.41.0",
+            },
           ],
           allowDowngrade: false,
         }),
@@ -233,18 +332,85 @@ describe("product pins", () => {
   });
 });
 
+describe("promote-release.ts", () => {
+  // `composer` is what the stand-in npm has of @prisma/composer, which the release pins at 0.41.0.
+  function check(composer: { versions: string[]; latest: string }) {
+    const dir = mkdtempSync(join(tmpdir(), "promote-release-"));
+    try {
+      const manifest = {
+        version: "8.0.0-rc.37",
+        dependencies: { "@prisma/composer": "0.41.0" },
+      };
+      for (const [folder, name] of [
+        [".", "root"],
+        ["packages/cli", "@prisma/cli"],
+        ["packages/prisma", "prisma"],
+      ] as const) {
+        mkdirSync(join(dir, folder), { recursive: true });
+        writeFileSync(
+          join(dir, folder, "package.json"),
+          JSON.stringify({ ...manifest, name }),
+        );
+      }
+      const view = (versions: string[], latest: string) =>
+        JSON.stringify({ versions, "dist-tags": { latest } });
+      mkdirSync(join(dir, "bin"));
+      writeFileSync(
+        join(dir, "bin", "npm"),
+        [
+          "#!/usr/bin/env bash",
+          'case "$1 $2 $3" in',
+          `  "view @prisma/composer "*) echo '${view(composer.versions, composer.latest)}';;`,
+          `  "view "*) echo '${view(["8.0.0-rc.36", "8.0.0-rc.37"], "8.0.0-rc.38")}';;`,
+          `  "dist-tag ls @prisma/composer") echo "latest: ${composer.latest}";;`,
+          '  "dist-tag ls "*) echo "latest: 8.0.0-rc.36";;',
+          "  *) exit 1;;",
+          "esac",
+        ].join("\n"),
+      );
+      chmodSync(join(dir, "bin", "npm"), 0o755);
+      const planOut = join(dir, "plan.json");
+      const script = new URL("./promote-release.ts", import.meta.url).pathname;
+      const result = spawnSync(
+        "node",
+        [script, "8.0.0-rc.37", "--release-root", dir, "--plan-out", planOut],
+        {
+          encoding: "utf8",
+          env: { PATH: `${join(dir, "bin")}:${process.env.PATH}` },
+        },
+      );
+      const plan = existsSync(planOut)
+        ? JSON.parse(readFileSync(planOut, "utf8"))
+        : undefined;
+      return { ...result, plan };
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  it("passes a pin that is on npm but not latest, with a notice and the pin in the plan", () => {
+    const result = check({ versions: ["0.40.0", "0.41.0"], latest: "0.40.0" });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, NOTICE);
+    assert.deepEqual(result.plan.waitsFor, [
+      { name: "@prisma/composer", version: "0.41.0" },
+    ]);
+  });
+
+  it("refuses a pin that is not on npm, and writes no plan", () => {
+    const result = check({ versions: ["0.40.0"], latest: "0.40.0" });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, COMPOSER_NOT_ON_NPM);
+    assert.equal(result.plan, undefined);
+  });
+});
+
 describe("a finished rollback", () => {
   it("passes a repeat run, so the second run is harmless as promised", () => {
     const promotion = planPromotion({
       packages: release.map(({ name }) => ({ name, version: "8.0.0-rc.35" })),
       registry: onRegistry("8.0.0-rc.35"),
-      pins: [
-        {
-          name: "@prisma/orm-toolchain",
-          pinned: "8.0.0-rc.25",
-          latest: "8.0.0-rc.26",
-        },
-      ],
+      pins: [toolchainPin("8.0.0-rc.25", "8.0.0-rc.26")],
       allowDowngrade: true,
     });
     assert.equal(promotion.moves.length, 0);
