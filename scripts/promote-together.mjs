@@ -153,7 +153,7 @@ function findRun(repository, before, title, started, dryRun) {
     }
     if (added.length > 1) {
       fail(
-        `Started ${repository}'s ${WORKFLOW}, and found ${added.length} new runs titled "${title}": ${added.map((candidate) => candidate.url).join(", ")}. Check them by hand: each moves latest if it is approved. ${alreadyStarted(started, dryRun)}`,
+        `Started ${repository}'s ${WORKFLOW}, and found ${added.length} new runs titled "${title}": ${added.map((candidate) => candidate.url).join(", ")}. Check them by hand${dryRun ? "" : ": each moves latest if it is approved"}. ${alreadyStarted(started, dryRun)}`,
       );
     }
     sleep(POLL_INTERVAL_MS);
@@ -233,7 +233,7 @@ function readRun({ databaseId, repository }) {
         "--repo",
         repository,
         "--json",
-        "status,conclusion",
+        "status,conclusion,jobs",
       ]),
     );
   } catch {
@@ -253,6 +253,14 @@ function stateOf(run, runs) {
   );
 }
 
+/** The job of every repository's publish.yml that runs before the approval. */
+const CHECK_JOB = "Check the promotion";
+
+/** Read from the job, since an approval can come between two reads of a run. */
+const passedCheck = ({ jobs }) =>
+  jobs.some(
+    ({ name, conclusion }) => name === CHECK_JOB && conclusion === "success",
+  );
 const succeeded = ({ status, conclusion }) =>
   status === "completed" && conclusion === "success";
 const failed = ({ status, conclusion }) =>
@@ -267,6 +275,10 @@ function reportFailure(runs) {
   const states = new Map(runs.map((run) => [run, stateOf(run, runs)]));
   const those = (matches) => runs.filter((run) => matches(states.get(run)));
   const failures = those(failed);
+  const unfinished = those(({ status }) => status !== "completed");
+  const orm = unfinished.find(
+    ({ repository }) => repository === ORM_REPOSITORY,
+  );
   fail(
     [
       ...section(
@@ -276,8 +288,13 @@ function reportFailure(runs) {
       ...section("Promoted:", those(succeeded)),
       ...section(
         "Not finished, and not stopped. Once approved, Composer and prisma wait for the versions they pin, and fail without moving anything if those do not become latest within an hour:",
-        those(({ status }) => status !== "completed"),
+        unfinished,
       ),
+      ...(orm === undefined
+        ? []
+        : [
+            "Do not approve the ORM until the failure is fixed: it waits for nothing, and moves latest at once.",
+          ]),
       "To finish, fix the cause and rerun the failed jobs; packages already at latest are left alone:",
       ...failures.map(
         ({ databaseId, repository }) =>
@@ -295,7 +312,7 @@ function progressOf({ status, conclusion }, dryRun) {
   }
   if (status === "waiting") return "checked, waiting for approval";
   if (status === "pending") {
-    return "queued behind an earlier promotion in its repository; approve, reject or cancel that one";
+    return "queued; if an earlier promotion in its repository has not finished, approve, reject or cancel that one";
   }
   return status.replaceAll("_", " ");
 }
@@ -306,7 +323,6 @@ const APPROVE =
 /** Follows every run at once, so a failure shows whichever run it is in. */
 function follow(runs, dryRun) {
   const states = new Map();
-  const checked = new Set();
   const read = (run) => {
     const state = stateOf(run, runs);
     const news = progressOf(state, dryRun);
@@ -314,7 +330,6 @@ function follow(runs, dryRun) {
       console.log(`${run.name} ${run.version}: ${news}`);
     }
     states.set(run, state);
-    if (state.status === "waiting") checked.add(run);
   };
   const unfinished = () =>
     runs.filter((run) => states.get(run)?.status !== "completed");
@@ -322,7 +337,7 @@ function follow(runs, dryRun) {
   while (unfinished().length > 0) {
     for (const run of unfinished()) read(run);
     if (!dryRun && [...states.values()].some(failed)) reportFailure(runs);
-    if (!announced && checked.size === runs.length) {
+    if (!dryRun && !announced && [...states.values()].every(passedCheck)) {
       announced = true;
       console.log(["", ...section(APPROVE, runs), ""].join("\n"));
     }

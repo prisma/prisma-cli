@@ -90,15 +90,9 @@ function runMove(
     chmodSync(join(dir, "npm"), 0o755);
     const output = join(dir, "output");
     writeFileSync(output, "");
-    const result = spawnSync(
-      "bash",
-      [
-        ...NO_STARTUP_FILES,
-        "-e",
-        "-c",
-        `${permissionStep.run}\n${moveStep.run}`,
-      ],
-      {
+    // Two shells, as on GitHub, so neither step can lean on the other's variables.
+    const run = (step) =>
+      spawnSync("bash", [...NO_STARTUP_FILES, "-e", "-c", step.run], {
         encoding: "utf8",
         env: {
           PATH: `${dir}:${process.env.PATH}`,
@@ -110,12 +104,13 @@ function runMove(
           SEMVER_LT: semverLt,
           ALLOW_DOWNGRADE: String(allowDowngrade),
         },
-      },
-    );
+      });
+    const results = [run(permissionStep)];
+    if (results[0].status === 0) results.push(run(moveStep));
     const logged = read(calls).split("\n");
     return {
-      status: result.status,
-      log: `${result.stdout}${result.stderr}`,
+      status: results.at(-1).status,
+      log: results.map(({ stdout, stderr }) => stdout + stderr).join(""),
       moves: logged.filter(
         (line) => line.startsWith("dist-tag add") && line.endsWith(" latest"),
       ),

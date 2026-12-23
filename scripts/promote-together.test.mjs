@@ -27,7 +27,9 @@ const ORM_HAD_STARTED =
 const NOTHING_STARTED = /Nothing was started/;
 const STOPPED_FOLLOWING =
   /Could not read https:\/\/run\/7, so stopped following/;
-const QUEUED = /Composer 0\.44\.0: queued behind an earlier promotion/;
+const QUEUED = /Composer 0\.44\.0: queued; if an earlier promotion/;
+const ALL_CHECKED = /All three have passed their checks/;
+const DO_NOT_APPROVE_ORM = /Do not approve the ORM until the failure is fixed/;
 const LINKS = [
   "  the ORM 8.4.0: https://run/7",
   "  Composer 0.44.0: https://run/17",
@@ -48,7 +50,8 @@ const script = new URL("./promote-together.mjs", import.meta.url).pathname;
  * or "publishFirst", an ordinary publish run listed before the one
  * promotion. `failing` lists repositories whose promotion run fails,
  * `queued` one whose run never leaves the queue, `unlisted` makes the first
- * search after a dispatch fail, and
+ * search after a dispatch fail, `approvedEarly` is one whose run is never
+ * seen waiting for its approval, and
  * `refusing` one whose run cannot be started. A run reads as waiting for
  * approval first and as finished from the next read on; `unreadable`
  * makes that many reads fail before it.
@@ -58,6 +61,7 @@ function promote(
   {
     failing = [],
     queued = "none",
+    approvedEarly = "none",
     unlisted = false,
     missing = false,
     runs = "one",
@@ -108,10 +112,12 @@ function promote(
         'if [ "$1 $2" = "run view" ]; then',
         `  reads="${dir}/reads-\${5////_}"; echo >> "$reads"; n=$(wc -l < "$reads")`,
         `  [ "$n" -le ${unreadable} ] && exit 1`,
-        `  if [ "$5" = "${queued}" ]; then echo '{"status":"pending","conclusion":""}'; exit 0; fi`,
-        `  if [ "$n" = ${unreadable + 1} ]; then echo '{"status":"waiting","conclusion":""}'; exit 0; fi`,
+        `  if [ "$5" = "${queued}" ]; then echo '{"status":"pending","conclusion":"","jobs":[]}'; exit 0; fi`,
+        `  jobs='[{"name":"Check the promotion","conclusion":"success"}]'`,
+        `  if [ "$5" = "${approvedEarly}" ]; then status=in_progress; else status=waiting; fi`,
+        `  if [ "$n" = ${unreadable + 1} ]; then echo "{\\"status\\":\\"$status\\",\\"conclusion\\":\\"\\",\\"jobs\\":$jobs}"; exit 0; fi`,
         `  case " ${failing.join(" ")} " in *" $5 "*) conclusion=failure;; *) conclusion=success;; esac`,
-        `  printf '{"status":"completed","conclusion":"%s"}' "$conclusion"`,
+        `  printf '{"status":"completed","conclusion":"%s","jobs":%s}' "$conclusion" "$jobs"`,
         "  exit 0",
         "fi",
         "exit 0",
@@ -222,6 +228,7 @@ describe("promote-together", () => {
 
     assert.equal(result.status, 1);
     assert.match(result.stderr, PRISMA_UNFINISHED);
+    assert.doesNotMatch(result.stderr, DO_NOT_APPROVE_ORM);
   });
 
   it("explains a run queued behind an earlier promotion", () => {
@@ -231,6 +238,23 @@ describe("promote-together", () => {
     });
 
     assert.match(result.stdout, QUEUED);
+    assert.doesNotMatch(result.stdout, ALL_CHECKED);
+  });
+
+  it("asks for the approvals even when one was given before it saw the run waiting", () => {
+    const result = promote(REAL, { approvedEarly: "prisma/composer" });
+
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, ALL_CHECKED);
+  });
+
+  it("warns against approving the ORM while another promotion has failed", () => {
+    const result = promote(REAL, {
+      failing: ["prisma/composer"],
+      queued: "prisma/orm",
+    });
+
+    assert.match(result.stderr, DO_NOT_APPROVE_ORM);
   });
 
   it("follows every dry run to its end and names all that failed", () => {
