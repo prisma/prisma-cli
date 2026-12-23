@@ -497,12 +497,13 @@ export const cliGroups: Readonly<
     brief:
       "Add Prisma ORM, the TypeScript database client, to an app you already have. Run 'prisma orm init'; Prisma 8 doesn't use @prisma/client, which is Prisma 7's client",
     description: [
-      "In a folder that has a package.json, run this to set up Prisma ORM (or use --target mongodb):",
+      "If the folder has a package.json and the app doesn't use Prisma yet, run this to add Prisma ORM:",
       ORM_INIT_COMMAND,
-      "It installs the packages Prisma 8 needs and writes prisma.config.ts, a starter schema and the client file your code imports. In an empty folder, run this to start a new app instead:",
+      "It installs the packages Prisma 8 needs and writes prisma.config.ts, a starter schema and the client file your code imports. For MongoDB, use --target mongodb. If the app already uses Prisma 6 or 7, run 'prisma orm init' without these flags: it finds your schema and says how to go on.",
+      "In an empty folder, run this to start a new app instead:",
       NEW_APP_COMMAND,
       "If the folder has only other files, such as a README, give a new folder name in place of '.'.",
-      "Prisma 8 doesn't use the @prisma/client package. That package's newest release is Prisma 7's client, so its version is expected not to match this CLI's; in a new app, don't install both at version 7. An app built on Prisma 7 can keep @prisma/client while it moves to Prisma 8. If it uses PostgreSQL, 'prisma orm init --from-prisma7-schema <path>' sets up Prisma 8 from its schema.prisma.",
+      "Prisma 8 doesn't use the @prisma/client package. That package's newest release is Prisma 7's client, so its version is expected not to match this CLI's; in a new app, don't install both at version 7. An app built on Prisma 7 can keep @prisma/client while it moves to Prisma 8.",
     ].join("\n\n"),
   },
   deploy: {
@@ -702,8 +703,9 @@ export function buildCli(options: BuildCliOptions = {}): Cli {
       description: [
         "Starting a new app? In an empty folder, run:",
         NEW_APP_COMMAND,
-        "It writes a Next.js app with Prisma 8 set up and asks no questions. Other templates include minimal, hono, astro and nuxt. If the folder has only other files, such as a README, give a new folder name in place of '.'. If it has a package.json, set up Prisma ORM there instead (or use --target mongodb):",
+        "It writes a Next.js app with Prisma 8 set up and asks no questions. Other templates include minimal, hono, astro and nuxt. If the folder has only other files, such as a README, give a new folder name in place of '.'. If it has a package.json and the app doesn't use Prisma yet, run this there instead:",
         ORM_INIT_COMMAND,
+        "For MongoDB, use --target mongodb. If the app already uses Prisma 6 or 7, run 'prisma orm init' without these flags: it finds your schema and says how to go on.",
         "Deploy your app with isolated infrastructure for every branch: a Project groups one product, and each of its Branches maps to a Git branch with its own services, databases, and buckets. The production branch serves live traffic; every other branch is a preview.",
       ].join("\n\n"),
       workflow: [

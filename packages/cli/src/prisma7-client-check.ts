@@ -37,7 +37,7 @@ export async function maybeWritePrisma7ClientNotice(
     return;
   }
   const mismatch =
-    "This project has @prisma/client, which is Prisma 7's client. Prisma 8 and later don't use it.";
+    "This project has Prisma 8 or later, which doesn't use @prisma/client: that package is Prisma 7's client.";
   writeNotice(runtime, {
     text: `${mismatch} To set up Prisma ORM and install the packages it needs, run '${ORM_INIT_COMMAND}' (or --target mongodb). After that, remove @prisma/client only if nothing in your code imports it.`,
     markdown: `${mismatch}\n- Set up Prisma ORM and install the packages it needs: \`${ORM_INIT_COMMAND}\` (or \`--target mongodb\`)\n- After that, remove \`@prisma/client\` only if nothing in your code imports it.`,

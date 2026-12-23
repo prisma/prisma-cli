@@ -9,7 +9,7 @@ import { Writable } from "node:stream";
 import { setImmediate } from "node:timers/promises";
 import { describe, expect, it } from "vitest";
 import { writeNotice } from "../src/advisory-notice";
-import { cliGroups, mountedCommands, ormCommandFamily } from "../src/cli";
+import { mountedCommands, ormCommandFamily } from "../src/cli";
 import { main } from "../src/main";
 import { makeProcess, stubCli, stubMarkdownCli } from "./helpers/bin-process";
 import {
@@ -22,11 +22,11 @@ import {
 isolateModuleResolution();
 
 const NOTICE =
-  "This project has @prisma/client, which is Prisma 7's client. Prisma 8 and later don't use it. To set up Prisma ORM and install the packages it needs, run 'prisma orm init --target postgres --authoring psl' (or --target mongodb). After that, remove @prisma/client only if nothing in your code imports it.\n";
+  "This project has Prisma 8 or later, which doesn't use @prisma/client: that package is Prisma 7's client. To set up Prisma ORM and install the packages it needs, run 'prisma orm init --target postgres --authoring psl' (or --target mongodb). After that, remove @prisma/client only if nothing in your code imports it.\n";
 
 const MARKDOWN_NOTICE = `
 ### Notice
-This project has @prisma/client, which is Prisma 7's client. Prisma 8 and later don't use it.
+This project has Prisma 8 or later, which doesn't use @prisma/client: that package is Prisma 7's client.
 - Set up Prisma ORM and install the packages it needs: \`prisma orm init --target postgres --authoring psl\` (or \`--target mongodb\`)
 - After that, remove \`@prisma/client\` only if nothing in your code imports it.
 `;
@@ -158,7 +158,7 @@ describe("the Prisma 7 client notice", () => {
     await setImmediate();
 
     expect(exitCode).toBe(0);
-    expect(written.join("")).toContain("This project has @prisma/client");
+    expect(written.join("")).toContain("This project has Prisma 8");
   });
 
   it.each([
@@ -230,6 +230,7 @@ describe("a notice whose stream fails", () => {
     const failure = (code: string) => Object.assign(new Error(code), { code });
 
     expect(() => listener(failure("EPIPE"))).not.toThrow();
+    expect(() => listener(failure("EOF"))).not.toThrow();
     expect(() => listener(failure("ENOSPC"))).toThrow("ENOSPC");
   });
 });
@@ -427,8 +428,10 @@ const EMPTY_FOLDER_ADVICE =
   /in an empty folder, run.*npm create prisma@latest \. -- --yes --template next/i;
 const OTHER_FILES_ADVICE =
   /only other files, such as a README, give a new folder name in place of '\.'/;
-const PACKAGE_JSON_ADVICE =
-  /has a package\.json, .*\(or use --target mongodb\): prisma orm init --target postgres --authoring psl/;
+const APP_WITHOUT_PRISMA_ADVICE =
+  /has a package\.json and the app doesn't use Prisma yet, run this [\w ]+: prisma orm init --target postgres --authoring psl .*For MongoDB, use --target mongodb\./;
+const APP_ON_PRISMA_7_ADVICE =
+  /If the app already uses Prisma 6 or 7, run 'prisma orm init' without these flags: it finds your schema and says how to go on\./;
 
 describe("help for Prisma ORM", () => {
   it.each([
@@ -449,7 +452,7 @@ describe("help for Prisma ORM", () => {
     [["--help", "--format", "markdown"]],
     [["orm", "--help"]],
     [["orm", "--help", "--format", "markdown"]],
-  ])("%j says what to run in an empty folder, one with other files and one with a package.json, within 60 lines", async (argv) => {
+  ])("%j says what to run in an empty folder, one with other files, an app without Prisma and one on Prisma 6 or 7, within 60 lines", async (argv) => {
     const proc = makeProcess({ cwd: await makeProjectRoot(), argv });
 
     await main(proc);
@@ -461,7 +464,8 @@ describe("help for Prisma ORM", () => {
     const prose = lines.join(" ").replace(/[\s│]+/g, " ");
     expect(prose).toMatch(EMPTY_FOLDER_ADVICE);
     expect(prose).toMatch(OTHER_FILES_ADVICE);
-    expect(prose).toMatch(PACKAGE_JSON_ADVICE);
+    expect(prose).toMatch(APP_WITHOUT_PRISMA_ADVICE);
+    expect(prose).toMatch(APP_ON_PRISMA_7_ADVICE);
   });
 
   it("names only flags that orm init has", () => {
@@ -469,9 +473,5 @@ describe("help for Prisma ORM", () => {
 
     expect(flags).toHaveProperty("target");
     expect(flags).toHaveProperty("authoring");
-    expect(flags).toHaveProperty("fromPrisma7Schema");
-    expect(cliGroups.orm?.description).toContain(
-      "If it uses PostgreSQL, 'prisma orm init --from-prisma7-schema <path>'",
-    );
   });
 });

@@ -33,6 +33,9 @@ export function noticesAreOff({
   );
 }
 
+/** Windows can report a write to a closed pipe as EOF. */
+const CLOSED_PIPE_CODES = new Set<string | undefined>(["EPIPE", "EOF"]);
+
 export function writeNotice(
   runtime: Pick<NoticeRuntime, "argv" | "stdout" | "stderr">,
   notice: { readonly text: string; readonly markdown: string },
@@ -44,7 +47,7 @@ export function writeNotice(
   // command's output. Unhandled, that error would end the process and
   // replace the command's exit code.
   stream.on?.("error", (error) => {
-    if ((error as NodeJS.ErrnoException).code !== "EPIPE") {
+    if (!CLOSED_PIPE_CODES.has((error as NodeJS.ErrnoException).code)) {
       throw error;
     }
   });
