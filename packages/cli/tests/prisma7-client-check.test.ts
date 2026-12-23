@@ -322,6 +322,10 @@ describe("the Prisma 7 client notice in a workspace", () => {
   });
 });
 
+const NEW_APP_ADVICE = /new app.*in an empty folder.*npm create prisma/i;
+const EXISTING_APP_ADVICE =
+  /to an app you already have.{1,8}run 'prisma orm init'/i;
+
 describe("help for Prisma ORM", () => {
   it.each([
     [["--help"]],
@@ -334,6 +338,25 @@ describe("help for Prisma ORM", () => {
     const help = `${proc.stdoutText}${proc.stderrText}`.replace(/\s+/g, " ");
     expect(help).toContain("Run 'prisma orm init'");
     expect(help).toContain("Prisma 8 doesn't use @prisma/client");
+  });
+
+  it.each([
+    [["--help"]],
+    [["--help", "--format", "markdown"]],
+    [["orm", "--help"]],
+    [["orm", "--help", "--format", "markdown"]],
+  ])("%j sends a new app to the starter and an existing one to orm init, within 60 lines", async (argv) => {
+    const proc = makeProcess({ cwd: await makeProjectRoot(), argv });
+
+    await main(proc);
+
+    const lines = proc.stdoutText.split("\n").slice(0, 60);
+    expect(lines.map((line) => line.replace("│", "").trim())).toContain(
+      "npm create prisma@latest . -- --yes --template next",
+    );
+    const prose = lines.join(" ").replace(/[\s│]+/g, " ");
+    expect(prose).toMatch(NEW_APP_ADVICE);
+    expect(prose).toMatch(EXISTING_APP_ADVICE);
   });
 
   it("names the flag that starts from a Prisma 7 schema, which orm init has", () => {

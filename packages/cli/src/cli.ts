@@ -230,6 +230,10 @@ export { skillsCommandFamily };
  *  text that belongs to them; both halves are spread in below. */
 const telemetry = telemetryCommandGroup({ docsUrl: CLI_DOCS_URL });
 
+/** The `--` keeps npm from taking `--yes` for itself, which would leave
+ *  the starter waiting at a prompt. */
+const NEW_APP_COMMAND = "npm create prisma@latest . -- --yes --template next";
+
 export const cliGroups: Readonly<
   Record<
     string,
@@ -486,9 +490,12 @@ export const cliGroups: Readonly<
   },
   orm: {
     brief:
-      "Set up Prisma ORM, the TypeScript database client, in your app. Run 'prisma orm init'; Prisma 8 doesn't use @prisma/client, which is Prisma 7's client",
-    description:
-      "Prisma 8 doesn't use the @prisma/client package. That package's newest release is Prisma 7's client, so its version is expected not to match this CLI's. For a new app, don't install both at version 7: run 'prisma orm init', which installs the packages Prisma 8 needs and writes prisma.config.ts, a starter schema and the client file your code imports. An app built on Prisma 7 can keep @prisma/client while it moves to Prisma 8. If it uses PostgreSQL, 'prisma orm init --from-prisma7-schema <path>' sets up Prisma 8 from its schema.prisma.",
+      "Add Prisma ORM, the TypeScript database client, to an app you already have. Run 'prisma orm init'; Prisma 8 doesn't use @prisma/client, which is Prisma 7's client",
+    description: [
+      "To add Prisma ORM to an app you already have, run 'prisma orm init'. It installs the packages Prisma 8 needs and writes prisma.config.ts, a starter schema and the client file your code imports. For a new app, run this in an empty folder instead:",
+      NEW_APP_COMMAND,
+      "Prisma 8 doesn't use the @prisma/client package. That package's newest release is Prisma 7's client, so its version is expected not to match this CLI's; in a new app, don't install both at version 7. An app built on Prisma 7 can keep @prisma/client while it moves to Prisma 8. If it uses PostgreSQL, 'prisma orm init --from-prisma7-schema <path>' sets up Prisma 8 from its schema.prisma.",
+    ].join("\n\n"),
   },
   deploy: {
     brief:
@@ -684,8 +691,12 @@ export function buildCli(options: BuildCliOptions = {}): Cli {
     ),
     help: {
       tagline: "The Prisma Developer Platform, from your terminal",
-      description:
+      description: [
+        "Starting a new app? In an empty folder, run:",
+        NEW_APP_COMMAND,
+        "It writes a Next.js app with Prisma 8 set up and asks no questions. Other templates include minimal, hono, astro and nuxt. If the folder isn't empty, give a new folder name in place of '.'. To add Prisma ORM to an app you already have, run 'prisma orm init'.",
         "Deploy your app with isolated infrastructure for every branch: a Project groups one product, and each of its Branches maps to a Git branch with its own services, databases, and buckets. The production branch serves live traffic; every other branch is a preview.",
+      ].join("\n\n"),
       workflow: [
         { run: "auth login", brief: "Sign in to your Prisma workspace" },
         {
