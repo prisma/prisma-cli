@@ -10,7 +10,12 @@ import {
 } from "@prisma/cli-engine";
 import { createComposerFamily } from "@prisma/composer-cli/family";
 import { ormCommandFamily as ormToolchainFamily } from "@prisma/orm-toolchain/cli";
-import { CLI_DOCS_URL, CLI_NAME, DOCS_ERRORS_BASE_URL } from "./cli-name";
+import {
+  CLI_DOCS_URL,
+  CLI_NAME,
+  DOCS_ERRORS_BASE_URL,
+  ORM_INIT_COMMAND,
+} from "./cli-name";
 import { authLoginCommand } from "./commands/auth/login";
 import { authLogoutCommand } from "./commands/auth/logout";
 import { authWhoamiCommand } from "./commands/auth/whoami";
@@ -229,6 +234,10 @@ export { skillsCommandFamily };
 /** The engine ships the three telemetry commands and the group help
  *  text that belongs to them; both halves are spread in below. */
 const telemetry = telemetryCommandGroup({ docsUrl: CLI_DOCS_URL });
+
+/** The `--` keeps npm from taking `--yes` for itself, which would leave
+ *  the starter waiting at a prompt. */
+const NEW_APP_COMMAND = "npm create prisma@latest . -- --yes --template next";
 
 export const cliGroups: Readonly<
   Record<
@@ -484,7 +493,19 @@ export const cliGroups: Readonly<
     description:
       "A ref names an environment, such as staging or production, and can require data changes, such as filling a new column from existing data. Each data change is listed by its invariant: the invariantId that a migration's dataTransform sets. A deploy to the ref takes a route through your migrations that runs each required data change its database has not had. These commands write only the ref's file under migrations/app/refs/, and never connect to a database.",
   },
-  orm: { brief: "Initialize a Prisma ORM project" },
+  orm: {
+    brief:
+      "Add Prisma ORM, the TypeScript database client, to an app you already have. Run 'prisma orm init'; Prisma 8 doesn't use @prisma/client, which is Prisma 7's client",
+    description: [
+      "If the folder has a package.json and the app doesn't use Prisma yet, run this to add Prisma ORM:",
+      ORM_INIT_COMMAND,
+      "It installs the packages Prisma 8 needs and writes prisma.config.ts, a starter schema and the client file your code imports. For MongoDB, use --target mongodb. If the app already uses Prisma 6 or 7, run 'prisma orm init' without these flags: it finds your schema and says how to go on.",
+      "In an empty folder, run this to start a new app instead:",
+      NEW_APP_COMMAND,
+      "If the folder has only other files, such as a README, give a new folder name in place of '.'.",
+      "Prisma 8 doesn't use the @prisma/client package. That package's newest release is Prisma 7's client, so its version is expected not to match this CLI's; in a new app, don't install both at version 7. An app built on Prisma 7 can keep @prisma/client while it moves to Prisma 8.",
+    ].join("\n\n"),
+  },
   deploy: {
     brief:
       "Deploy your app to Prisma Cloud, and list what a stage has deployed",
@@ -679,8 +700,14 @@ export function buildCli(options: BuildCliOptions = {}): Cli {
     ),
     help: {
       tagline: "The Prisma Developer Platform, from your terminal",
-      description:
+      description: [
+        "Starting a new app? In an empty folder, run:",
+        NEW_APP_COMMAND,
+        "It writes a Next.js app with Prisma 8 set up and asks no questions. Other templates include minimal, hono, astro and nuxt. If the folder has only other files, such as a README, give a new folder name in place of '.'. If it has a package.json and the app doesn't use Prisma yet, run this there instead:",
+        ORM_INIT_COMMAND,
+        "For MongoDB, use --target mongodb. If the app already uses Prisma 6 or 7, run 'prisma orm init' without these flags: it finds your schema and says how to go on.",
         "Deploy your app with isolated infrastructure for every branch: a Project groups one product, and each of its Branches maps to a Git branch with its own services, databases, and buckets. The production branch serves live traffic; every other branch is a preview.",
+      ].join("\n\n"),
       workflow: [
         { run: "auth login", brief: "Sign in to your Prisma workspace" },
         {

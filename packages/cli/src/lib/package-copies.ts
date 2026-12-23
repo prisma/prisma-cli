@@ -4,6 +4,7 @@ import path from "node:path";
 import { realpathOr } from "@prisma/cli-engine";
 import { Result, TaggedError } from "better-result";
 import { resolvePackage } from "./resolve-package";
+import { repositoryDirs } from "./workspace";
 
 export interface CheckedPackage {
   readonly name: string;
@@ -78,8 +79,9 @@ export function projectPackageDir(
   }
   const start = realpathOr(path.resolve(cwd));
   return (
-    searchDirs(start).find((dir) => isFile(path.join(dir, CONFIG_FILE_NAME))) ??
-    start
+    repositoryDirs(start).find((dir) =>
+      isFile(path.join(dir, CONFIG_FILE_NAME)),
+    ) ?? start
   );
 }
 
@@ -150,7 +152,7 @@ export async function findProjectInstall(
   dir: string,
   name: string,
 ): Promise<Result<ProjectInstall | null, PackageCopyUnreadableError>> {
-  const nodeModules = searchDirs(path.resolve(dir))
+  const nodeModules = repositoryDirs(path.resolve(dir))
     .map((candidate) => path.join(candidate, "node_modules"))
     .find((candidate) =>
       existsSync(path.join(candidate, name, "package.json")),
@@ -202,23 +204,6 @@ function readCopy(
     }
     return Result.ok({ version: manifest.version, path: dir });
   });
-}
-
-/** Upward from `start` to the first directory holding a `.git` entry,
- *  that directory included; `start` alone when there is none. The same
- *  range config discovery searches. */
-function searchDirs(start: string): readonly string[] {
-  const dirs = [start];
-  let current = start;
-  while (!existsSync(path.join(current, ".git"))) {
-    const parent = path.dirname(current);
-    if (parent === current) {
-      return [start];
-    }
-    current = parent;
-    dirs.push(current);
-  }
-  return dirs;
 }
 
 function isFile(file: string): boolean {

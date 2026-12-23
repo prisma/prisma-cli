@@ -1,8 +1,5 @@
-// biome-ignore-all lint/performance/noAwaitInLoops: the walk goes up one directory at a time and stops at the first workspace declaration; members are compared one at a time and the first match ends the search.
-import { existsSync } from "node:fs";
-import { realpath } from "node:fs/promises";
 import path from "node:path";
-import { declaresWorkspace, workspaceMemberDirs } from "./workspace-members";
+import { findEnclosingWorkspace, repositoryDirs } from "../workspace";
 
 export interface SkillsAnchor {
   /** Where the copies, the opt-out and the skills config are read. */
@@ -26,69 +23,11 @@ export interface SkillsAnchor {
  */
 export async function resolveSkillsAnchor(cwd: string): Promise<SkillsAnchor> {
   const here = path.resolve(cwd);
-  const alone: SkillsAnchor = { dir: here, member: null, members: undefined };
-  for (const dir of repositoryDirs(here)) {
-    if (!(await declaresWorkspace(dir))) {
-      continue;
-    }
-    if (dir === here) {
-      return alone;
-    }
-    const members = await workspaceMemberDirs(dir);
-    const member = await memberContaining(members, here);
-    return member === null ? alone : { dir, member, members };
-  }
-  return alone;
-}
-
-/** `start` and each directory above it up to the nearest one holding a
- *  `.git` entry; `start` alone when there is none. */
-function repositoryDirs(start: string): string[] {
-  const dirs = [start];
-  for (let dir = start; ; dir = path.dirname(dir)) {
-    if (existsSync(path.join(dir, ".git"))) {
-      return dirs;
-    }
-    if (path.dirname(dir) === dir) {
-      return [start];
-    }
-    dirs.push(path.dirname(dir));
-  }
-}
-
-/** The member `cwd` is in. Paths are compared as written first, and
- *  through symbolic links only when that finds nothing. */
-async function memberContaining(
-  members: readonly string[],
-  cwd: string,
-): Promise<string | null> {
-  const written = members.find((member) => isSameOrInside(cwd, member));
-  if (written !== undefined) {
-    return written;
-  }
-  const realCwd = await realpathOr(cwd);
-  for (const member of members) {
-    if (isSameOrInside(realCwd, await realpathOr(member))) {
-      return member;
-    }
-  }
-  return null;
-}
-
-async function realpathOr(target: string): Promise<string> {
-  try {
-    return await realpath(target);
-  } catch {
-    return target;
-  }
-}
-
-function isSameOrInside(target: string, dir: string): boolean {
-  const relative = path.relative(dir, target);
   return (
-    relative === "" ||
-    (relative !== ".." &&
-      !relative.startsWith(`..${path.sep}`) &&
-      !path.isAbsolute(relative))
+    (await findEnclosingWorkspace(here, repositoryDirs(here))) ?? {
+      dir: here,
+      member: null,
+      members: undefined,
+    }
   );
 }

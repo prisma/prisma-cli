@@ -167,6 +167,38 @@ Update available: prisma <current> -> <latest>
 See https://www.prisma.io/docs/orm/release-status#what-you-get-when-you-install-today for installation commands.
 ```
 
+## Prisma 7 Client In A New App
+
+`npm install prisma @prisma/client`, the Prisma 7 habit, gives a new app `prisma` 8 and Prisma 7's client. The CLI then prints a notice after normal command output:
+
+```text
+This project has Prisma 8 or later, which doesn't use @prisma/client: that package is Prisma 7's client. To set up Prisma ORM and install the packages it needs, run 'prisma orm init --target postgres --authoring psl' (or --target mongodb). After that, remove @prisma/client only if nothing in your code imports it.
+```
+
+It goes to the same stream as the out-of-date agent skills notice below, never changes the exit code, and is not conditioned on a TTY. When both apply, this one comes first. Under `--format markdown` it is a section on stdout:
+
+```markdown
+
+### Notice
+This project has Prisma 8 or later, which doesn't use @prisma/client: that package is Prisma 7's client.
+- Set up Prisma ORM and install the packages it needs: `prisma orm init --target postgres --authoring psl` (or `--target mongodb`)
+- After that, remove `@prisma/client` only if nothing in your code imports it.
+```
+
+It appears when the nearest `package.json` at or above the working directory, within the repository, lists `@prisma/client` 7 and `prisma` 8 or later in `dependencies` or `devDependencies`. A project that uses Prisma 7 must never be told to replace its client, so any of these signs keeps the notice silent, in that package or, inside a workspace, in the workspace root or any member:
+
+- an `@prisma/orm-*` dependency: Prisma ORM 8 is already set up
+- `@prisma/prisma7` is listed, or `prisma` below 8, also through an `npm:` alias
+- a `prisma7.config.*` file, or a `prisma.config.*` whose text mentions neither `definePrismaConfig` nor `$prismaConfig`, also in `.config/`; the file is read, never run
+- a `prisma` field in `package.json`, or a script there that runs a command Prisma 8 doesn't have (`prisma generate`, `validate`, `format`, `migrate`, or `db pull`, `push`, `seed` or `execute`), runs Prisma 7's own CLI (`prisma@7`, `prisma7`), or passes `--schema` or `--config` to `prisma`
+- `prisma/schema.prisma`, `schema.prisma` or `prisma/schema/`
+
+It is also silent when that package's own `package.json` cannot be read. If a workspace member's `package.json` cannot be parsed, only the package itself is checked.
+
+It is also silent under `--quiet`, `--json` / `--format json` and `--version`, in CI, and after `orm init`, which does what it asks. It does appear after `init`, `skills` commands, help and failed commands. It is not a diagnostic: those are a command's own findings, and this is about the project.
+
+Unlike the skills notice, it has no off switch. Anyone it wrongly reaches has a lasting fix: remove the client if it is unused, or, to keep using Prisma 7, list its CLI as `@prisma/prisma7`, as the [upgrade guide](https://www.prisma.io/docs/guides/upgrade-prisma-orm/postgresql) says. A switch for each notice would be a cost to everyone who reads these docs.
+
 ## Out-Of-Date Agent Skills
 
 The CLI prints one advisory line after normal command output when the agent skills copied into the project's harness skill directories do not match the Prisma packages the project has installed:
@@ -615,7 +647,7 @@ ADR 0008 lists the other rules each command's result follows: one name for one c
 
 ## `--format markdown`
 
-`--format markdown` renders the same blocks a command describes for human output as plain Markdown: a summary line, `label: value` rows, GFM pipe tables, bullet lists, nested bullets for trees, and fenced code for drawings, followed by `### Next` for the suggested next actions and `### Diagnostics` for any findings. It exists for an agent that reads CLI output as text rather than parsing JSON: every value is labelled, nothing is padded, wrapped, aligned, or coloured, and no tokens go to envelope keys. Every part of the run's output — blocks, next actions, diagnostics, structured errors, help, `--version`, and live events — lands on stdout, and the engine writes nothing to stderr. The out-of-date agent skills notice follows the same rule: under this format it is a trailing `### Notice` section on stdout rather than a stderr line. The format is only ever explicit: without `--format markdown` or `--json`, a terminal and a pipe both get human output.
+`--format markdown` renders the same blocks a command describes for human output as plain Markdown: a summary line, `label: value` rows, GFM pipe tables, bullet lists, nested bullets for trees, and fenced code for drawings, followed by `### Next` for the suggested next actions and `### Diagnostics` for any findings. It exists for an agent that reads CLI output as text rather than parsing JSON: every value is labelled, nothing is padded, wrapped, aligned, or coloured, and no tokens go to envelope keys. Every part of the run's output — blocks, next actions, diagnostics, structured errors, help, `--version`, and live events — lands on stdout, and the engine writes nothing to stderr. The notices about [Prisma 7's client in a new app](#prisma-7-client-in-a-new-app) and [out-of-date agent skills](#out-of-date-agent-skills) follow the same rule: under this format each is a trailing `### Notice` section on stdout rather than stderr output. The format is only ever explicit: without `--format markdown` or `--json`, a terminal and a pipe both get human output.
 
 A script may rely on three parts of the Markdown output: an error starts with a line `[error] CODE: summary`, and the headings `### Next` and `### Diagnostics`. The rest is human text and may change; a reader that needs fields uses `--json`. Markdown output does not include the command's data lines.
 

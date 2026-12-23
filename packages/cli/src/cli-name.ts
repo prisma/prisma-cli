@@ -18,3 +18,7 @@ export const CLI_DOCS_URL = "https://www.prisma.io/docs/cli";
  */
 export const DOCS_ERRORS_BASE_URL =
   "https://www.prisma.io/docs/cli/error-reference/";
+
+/** With the flags, because without a terminal `orm init` cannot ask for
+ *  them and refuses to run. */
+export const ORM_INIT_COMMAND = `${CLI_NAME} orm init --target postgres --authoring psl`;

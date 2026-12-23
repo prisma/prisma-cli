@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 
 import { resolveSkillsAnchor } from "../src/lib/skills/anchor";
 import { parseSkillStamp } from "../src/lib/skills/frontmatter";
-import { workspaceMemberDirs } from "../src/lib/skills/workspace-members";
+import { workspaceMemberDirs } from "../src/lib/workspace";
 import {
   makeProjectRoot,
   writeMember,
