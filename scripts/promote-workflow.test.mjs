@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { parse } from "yaml";
+import { PIN_NAME, PIN_VERSION } from "./promote-release-utils.ts";
 
 const ALLOW_DOWNGRADE_GUARD = /^\$\{\{ inputs\.allow-downgrade \}\}$/;
 const workflow = parse(
@@ -20,6 +21,9 @@ const workflow = parse(
   ),
 );
 const moveStep = workflow.jobs.promote.steps.find((step) => step.id === "move");
+const permissionStep = workflow.jobs.promote.steps.find(
+  (step) => step.name === "Check npm lets this job move the tags",
+);
 const waitStep = workflow.jobs.promote.steps.find(
   (step) => step.name === "Wait for the pinned versions",
 );
@@ -37,7 +41,7 @@ function read(file) {
   }
 }
 
-// Runs the move step against a stand-in registry client that logs its calls. `latest` gives a
+// Runs the permission step and then the move step against a stand-in registry client that logs its calls. `latest` gives a
 // package's current latest; `missing` lists name@version the registry lacks; `failing` lists
 // name@version whose move of latest fails; `unticked` lists packages whose trusted publisher
 // refuses every tag change; `removalFails` lists packages whose throwaway tag cannot be
@@ -88,7 +92,12 @@ function runMove(
     writeFileSync(output, "");
     const result = spawnSync(
       "bash",
-      [...NO_STARTUP_FILES, "-e", "-c", moveStep.run],
+      [
+        ...NO_STARTUP_FILES,
+        "-e",
+        "-c",
+        `${permissionStep.run}\n${moveStep.run}`,
+      ],
       {
         encoding: "utf8",
         env: {
@@ -318,13 +327,17 @@ describe("the permission check before any move", () => {
 
 // Runs the wait step against a stand-in registry: `latest` gives each package's successive
 // answers, the last one repeated; "fail" is a failed read.
-function runWait(waitsFor, latest = {}, { limit = "5" } = {}) {
+function runWait(
+  waitsFor,
+  latest = {},
+  { limit = "60", allowDowngrade = false, rawPlan } = {},
+) {
   const dir = mkdtempSync(join(tmpdir(), "promote-wait-"));
   try {
     const calls = join(dir, "calls");
     for (const [name, answers] of Object.entries(latest)) {
       writeFileSync(
-        join(dir, name.replace("/", "%2f")),
+        join(dir, name.replaceAll("/", "%2f")),
         `${answers.join("\n")}\n`,
       );
     }
@@ -351,7 +364,8 @@ function runWait(waitsFor, latest = {}, { limit = "5" } = {}) {
         encoding: "utf8",
         env: {
           PATH: `${dir}:${process.env.PATH}`,
-          PLAN: JSON.stringify({ ...plan, waitsFor }),
+          PLAN: rawPlan ?? JSON.stringify({ ...plan, waitsFor }),
+          ALLOW_DOWNGRADE: String(allowDowngrade),
           SEMVER_LT: semverLt,
           WAIT_LIMIT_SECONDS: limit,
           WAIT_INTERVAL_SECONDS: "0",
@@ -376,8 +390,9 @@ describe("the wait for the pinned versions", () => {
     { name: COMPOSER, version: "0.48.0" },
   ];
 
-  it("comes before the step that moves latest, and the job outlives its limit", () => {
+  it("comes after the permission check, before the step that moves latest, and the job outlives its limit", () => {
     const { steps, "timeout-minutes": timeout } = workflow.jobs.promote;
+    assert.ok(steps.indexOf(permissionStep) < steps.indexOf(waitStep));
     assert.ok(steps.indexOf(waitStep) < steps.indexOf(moveStep));
     assert.ok(Number(waitStep.env.WAIT_LIMIT_SECONDS) < timeout * 60);
     assert.equal(waitStep["continue-on-error"], undefined);
@@ -432,9 +447,23 @@ describe("the wait for the pinned versions", () => {
   });
 
   it("has nothing to wait for in a rollback, whose plan lists no pin", () => {
-    const result = runWait([]);
+    const result = runWait([], {}, { allowDowngrade: true });
     assert.equal(result.status, 0, result.log);
     assert.equal(result.reads, 0);
+  });
+
+  it("refuses an empty list outside a rollback, and an empty plan always", () => {
+    assert.notEqual(runWait([]).status, 0);
+    const emptyPlan = { allowDowngrade: true, rawPlan: "" };
+    assert.notEqual(runWait([], {}, emptyPlan).status, 0);
+  });
+
+  it("accepts the same names and versions as the check, so no pin is refused only after the approval", () => {
+    const inShell = (name) =>
+      waitStep.run.match(new RegExp(`^${name}='(.*)'$`, "m"))[1];
+    const inScript = (pattern) => pattern.source.replaceAll("\\/", "/");
+    assert.equal(inShell("version_re"), inScript(PIN_VERSION));
+    assert.equal(inShell("name_re"), inScript(PIN_NAME));
   });
 
   for (const [what, waitsFor] of [

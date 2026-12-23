@@ -1,4 +1,16 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, it } from "node:test";
 import {
   formatPromotion,
@@ -27,6 +39,13 @@ const PINS_DIFFER =
   /pin different versions of:\n {2}@prisma\/composer: 0\.41\.0 and 0\.40\.0/;
 const NAMES_CLI = /@prisma\/cli@8\.0\.0-rc\.37/;
 const NAMES_TAG = /v8\.0\.0-rc\.37/;
+
+const NOTICE =
+  /^::notice::.*@prisma\/composer@0\.41\.0\. Approve this run only if they are being promoted too/m;
+const COMPOSER_NOT_ON_NPM =
+  /pins @prisma\/composer@0\.41\.0, which is not on the registry/;
+const NO_PINS = /pins no ORM or Composer version/;
+const ODD_NAME = /pins @prisma\/orm_x, whose name/;
 
 const release = [
   { name: "prisma", version: "8.0.0-rc.37" },
@@ -234,6 +253,27 @@ describe("planPromotion", () => {
 });
 
 describe("product pins", () => {
+  for (const [what, pins, problem] of [
+    ["no pin at all", [], NO_PINS],
+    [
+      "a pin the promote job could not wait for",
+      [{ ...toolchainPin("8.0.0-rc.26", undefined), name: "@prisma/orm_x" }],
+      ODD_NAME,
+    ],
+  ] as const) {
+    it(`refuses ${what}`, () => {
+      const message = refusal(() =>
+        planPromotion({
+          packages: release,
+          registry: onRegistry("8.0.0-rc.36"),
+          pins,
+          allowDowngrade: false,
+        }),
+      );
+      assert.match(message, problem);
+    });
+  }
+
   it("refuses a pin that is not an exact version", () => {
     assert.match(
       refusal(() =>
@@ -289,6 +329,78 @@ describe("product pins", () => {
       ),
       PINS_DIFFER,
     );
+  });
+});
+
+describe("promote-release.ts", () => {
+  // `composer` is what the stand-in npm has of @prisma/composer, which the release pins at 0.41.0.
+  function check(composer: { versions: string[]; latest: string }) {
+    const dir = mkdtempSync(join(tmpdir(), "promote-release-"));
+    try {
+      const manifest = {
+        version: "8.0.0-rc.37",
+        dependencies: { "@prisma/composer": "0.41.0" },
+      };
+      for (const [folder, name] of [
+        [".", "root"],
+        ["packages/cli", "@prisma/cli"],
+        ["packages/prisma", "prisma"],
+      ] as const) {
+        mkdirSync(join(dir, folder), { recursive: true });
+        writeFileSync(
+          join(dir, folder, "package.json"),
+          JSON.stringify({ ...manifest, name }),
+        );
+      }
+      const view = (versions: string[], latest: string) =>
+        JSON.stringify({ versions, "dist-tags": { latest } });
+      mkdirSync(join(dir, "bin"));
+      writeFileSync(
+        join(dir, "bin", "npm"),
+        [
+          "#!/usr/bin/env bash",
+          'case "$1 $2 $3" in',
+          `  "view @prisma/composer "*) echo '${view(composer.versions, composer.latest)}';;`,
+          `  "view "*) echo '${view(["8.0.0-rc.36", "8.0.0-rc.37"], "8.0.0-rc.36")}';;`,
+          `  "dist-tag ls @prisma/composer") echo "latest: ${composer.latest}";;`,
+          "  *) exit 1;;",
+          "esac",
+        ].join("\n"),
+      );
+      chmodSync(join(dir, "bin", "npm"), 0o755);
+      const planOut = join(dir, "plan.json");
+      const script = new URL("./promote-release.ts", import.meta.url).pathname;
+      const result = spawnSync(
+        "node",
+        [script, "8.0.0-rc.37", "--release-root", dir, "--plan-out", planOut],
+        {
+          encoding: "utf8",
+          env: { PATH: `${join(dir, "bin")}:${process.env.PATH}` },
+        },
+      );
+      const plan = existsSync(planOut)
+        ? JSON.parse(readFileSync(planOut, "utf8"))
+        : undefined;
+      return { ...result, plan };
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  it("passes a pin that is on npm but not latest, with a notice and the pin in the plan", () => {
+    const result = check({ versions: ["0.40.0", "0.41.0"], latest: "0.40.0" });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, NOTICE);
+    assert.deepEqual(result.plan.waitsFor, [
+      { name: "@prisma/composer", version: "0.41.0" },
+    ]);
+  });
+
+  it("refuses a pin that is not on npm, and writes no plan", () => {
+    const result = check({ versions: ["0.40.0"], latest: "0.40.0" });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, COMPOSER_NOT_ON_NPM);
+    assert.equal(result.plan, undefined);
   });
 });
 

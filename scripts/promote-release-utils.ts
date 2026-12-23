@@ -5,7 +5,7 @@
 
 import { compareVersions } from "./update-product-versions.mjs";
 
-export interface ReleasePackage {
+export interface PackageVersion {
   readonly name: string;
   readonly version: string;
 }
@@ -24,7 +24,7 @@ export interface ProductPin {
   readonly latest: string | undefined;
 }
 
-export interface Move extends ReleasePackage {
+export interface Move extends PackageVersion {
   readonly from: string | undefined;
   /** The move takes `latest` to an older version than the one it is on. */
   readonly back: boolean;
@@ -34,7 +34,7 @@ export interface Promotion {
   /** Packages whose `latest` moves to the release's version. */
   readonly moves: readonly Move[];
   /** Packages whose `latest` is already at the release's version. */
-  readonly unchanged: readonly ReleasePackage[];
+  readonly unchanged: readonly PackageVersion[];
   /** Every pin that must be `latest` before anything moves; none in a rollback. */
   readonly waitsFor: readonly ProductPin[];
   /** Those of `waitsFor` that are not `latest` yet. */
@@ -44,8 +44,8 @@ export interface Promotion {
 /** What the promote job moves, and the pinned versions it first waits to see at `latest`. */
 export interface PromotionPlan {
   readonly version: string;
-  readonly packages: readonly ReleasePackage[];
-  readonly waitsFor: readonly ReleasePackage[];
+  readonly packages: readonly PackageVersion[];
+  readonly waitsFor: readonly PackageVersion[];
 }
 
 export class PromotionError extends Error {}
@@ -53,8 +53,11 @@ export class PromotionError extends Error {}
 const EMPTY: RegistryState = { versions: [], latest: undefined };
 const NOT_FOUND = /E404|404 Not Found/;
 const DEVELOPMENT_BUILD = /-dev\.\d+$/;
-const EXACT_VERSION = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
-const NOT_UNTIL =
+/** The same patterns as the wait step in publish.yml, so nothing is refused only after the approval. */
+export const PIN_VERSION =
+  /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$/;
+export const PIN_NAME = /^@prisma\/(orm|composer)(-[a-z0-9-]+)?$/;
+const LATEST_WAITS_FOR =
   "If promoted now, latest would not move until these pinned versions are latest";
 const PRODUCT_PIN = /^@prisma\/(orm|composer)/;
 
@@ -97,6 +100,7 @@ export function releaseRootMismatch(
  * What promoting a release does to each package. Refuses, naming them:
  * - when any package's version is not on the registry, so a promotion changes all packages or none;
  * - when a move takes `latest` back to an older version, unless `allowDowngrade`;
+ * - when it pins no ORM or Composer version, except in a rollback;
  * - when a pinned ORM or Composer version is not on the registry;
  * - when a pinned version is older than that package's `latest`, except in a rollback;
  * - in a rollback, when a pinned version is newer than that package's `latest`.
@@ -105,7 +109,7 @@ export function releaseRootMismatch(
  * A `latest` on a development build is not a release, so moving off it is never a move back.
  */
 export function planPromotion(options: {
-  packages: readonly ReleasePackage[];
+  packages: readonly PackageVersion[];
   registry: ReadonlyMap<string, RegistryState>;
   pins: readonly ProductPin[];
   allowDowngrade: boolean;
@@ -128,7 +132,7 @@ export function planPromotion(options: {
     );
   }
   const moves: Move[] = [];
-  const unchanged: ReleasePackage[] = [];
+  const unchanged: PackageVersion[] = [];
   for (const pkg of packages) {
     const from = stateOf(pkg.name).latest;
     if (from === pkg.version) {
@@ -155,6 +159,11 @@ export function planPromotion(options: {
   }
   // A rollback, or a repeat run of one that already finished: nothing moves forward.
   const rollback = options.allowDowngrade && moves.every(({ back }) => back);
+  if (!rollback && options.pins.length === 0) {
+    throw new PromotionError(
+      "The release pins no ORM or Composer version, so the order of the promotions cannot be kept.",
+    );
+  }
   const pinProblems = options.pins.flatMap(
     (pin) => productPinProblem(pin, rollback) ?? [],
   );
@@ -174,8 +183,11 @@ function productPinProblem(
   { name, pinned, published, latest }: ProductPin,
   rollback: boolean,
 ): string | undefined {
-  if (!EXACT_VERSION.test(pinned)) {
+  if (!PIN_VERSION.test(pinned)) {
     return `The release pins ${name} as "${pinned}", which is not an exact version, so it cannot be compared with latest.`;
+  }
+  if (!PIN_NAME.test(name)) {
+    return `The release pins ${name}, whose name is not one the promote job can wait for.`;
   }
   if (!published) {
     return `The release pins ${name}@${pinned}, which is not on the registry. If it was published only minutes ago, wait a few minutes and run again.`;
@@ -237,7 +249,7 @@ export function formatPromotion(promotion: Promotion): string {
     ...(promotion.pending.length === 0
       ? []
       : [
-          `${NOT_UNTIL}:`,
+          `${LATEST_WAITS_FOR}:`,
           ...promotion.pending.map(
             ({ name, pinned, latest }) =>
               `  ${name}@${pinned} (latest is ${latest ?? "unset"})`,
@@ -250,7 +262,7 @@ export function formatPromotion(promotion: Promotion): string {
 export function pendingNotice(promotion: Promotion): string | undefined {
   if (promotion.pending.length === 0) return undefined;
   const pins = promotion.pending.map(({ name, pinned }) => `${name}@${pinned}`);
-  return `${NOT_UNTIL}: ${pins.join(", ")}. The promote job waits for them after its approval, for a limited time.`;
+  return `${LATEST_WAITS_FOR}: ${pins.join(", ")}. Approve this run only if they are being promoted too: it waits for them for up to an hour, then fails.`;
 }
 
 export function promotionPlan(

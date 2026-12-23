@@ -9,10 +9,10 @@
  * then Composer, then `prisma`, because Composer's and `prisma`'s runs
  * wait, after their approval, until the versions they pin are `latest`.
  *
- * This prints the three links, then follows the runs until all have
- * finished or one has failed. Running it again after a failure moves the
- * rest, because a promotion of a release already at `latest` changes
- * nothing.
+ * This prints the three links, says when all three have passed their
+ * checks and can be approved, and follows them until all have finished or
+ * one has failed. Rerunning a failed run's failed jobs moves the rest,
+ * because a promotion of a release already at `latest` changes nothing.
  *
  * A maintainer runs this on their own machine, signed in with `gh`: a
  * workflow's GITHUB_TOKEN cannot start workflows in another repository,
@@ -122,6 +122,15 @@ function listRuns(repository) {
   );
 }
 
+/** For a search that goes on: a failed listing is one that shows nothing new. */
+function newestRuns(repository) {
+  try {
+    return listRuns(repository);
+  } catch {
+    return [];
+  }
+}
+
 /** The title publish.yml's run-name gives a promotion. */
 function promotionTitle(version, dryRun) {
   return `Promote ${version} to latest${dryRun ? " (dry run)" : ""}`;
@@ -135,7 +144,7 @@ function promotionTitle(version, dryRun) {
  */
 function findRun(repository, before, title, started, dryRun) {
   for (let attempt = 0; attempt < POLL_ATTEMPTS; attempt++) {
-    const added = listRuns(repository).filter(
+    const added = newestRuns(repository).filter(
       (candidate) =>
         !before.has(candidate.databaseId) && candidate.displayTitle === title,
     );
@@ -144,7 +153,7 @@ function findRun(repository, before, title, started, dryRun) {
     }
     if (added.length > 1) {
       fail(
-        `Started ${repository}'s ${WORKFLOW}, and found ${added.length} new runs titled "${title}": ${added.map((candidate) => candidate.url).join(", ")}. Check them by hand. ${alreadyStarted(started, dryRun)}`,
+        `Started ${repository}'s ${WORKFLOW}, and found ${added.length} new runs titled "${title}": ${added.map((candidate) => candidate.url).join(", ")}. Check them by hand: each moves latest if it is approved. ${alreadyStarted(started, dryRun)}`,
       );
     }
     sleep(POLL_INTERVAL_MS);
@@ -152,19 +161,25 @@ function findRun(repository, before, title, started, dryRun) {
   return undefined;
 }
 
+/** A repository runs one real promotion at a time, so a new one queues behind an old one. */
+const BEFORE_RUNNING_AGAIN =
+  "Before running this command again, approve, reject or cancel every one that has not finished, since a new run cannot start behind it:";
+
 const describe = ({ name, version, url }) => `  ${name} ${version}: ${url}`;
 
-/** What a failure to start leaves behind: runs that may already be approved. */
+/** What a failure to start leaves behind: earlier runs, which can still be approved. */
 function alreadyStarted(started, dryRun) {
-  if (started.length === 0) return "Nothing was started.";
+  if (started.length === 0) return "";
   return [
     dryRun
       ? "These dry runs had started, and move nothing:"
-      : "These had started, and each moves latest if it is approved:",
+      : `These had started, and each moves latest if it is approved. ${BEFORE_RUNNING_AGAIN}`,
     ...started.map(describe),
-    "Running the command again starts new runs.",
   ].join("\n");
 }
+
+const workflowPage = (repository) =>
+  `https://github.com/${repository}/actions/workflows/${WORKFLOW}`;
 
 function start(step, dryRun, started) {
   let before;
@@ -188,7 +203,7 @@ function start(step, dryRun, started) {
     ]);
   } catch {
     fail(
-      `Could not start ${step.repository}'s ${WORKFLOW}. Check that \`gh auth status\` shows a login that can run workflows there. ${alreadyStarted(started, dryRun)}`,
+      `Could not start ${step.repository}'s ${WORKFLOW}. Check that \`gh auth status\` shows a login that can run workflows there, and at ${workflowPage(step.repository)} that no run did start. ${alreadyStarted(started, dryRun)}`,
     );
   }
   const run =
@@ -202,7 +217,7 @@ function start(step, dryRun, started) {
     );
   if (run === undefined) {
     fail(
-      `Started ${step.repository}'s ${WORKFLOW}, but could not find its run. Look for it at https://github.com/${step.repository}/actions/workflows/${WORKFLOW}. ${alreadyStarted(started, dryRun)}`,
+      `Started ${step.repository}'s ${WORKFLOW}, but could not find its run${dryRun ? "" : ", which moves latest if it is approved"}. Look for it at ${workflowPage(step.repository)}. ${alreadyStarted(started, dryRun)}`,
     );
   }
   return { ...step, ...run };
@@ -226,24 +241,6 @@ function readRun({ databaseId, repository }) {
   }
 }
 
-function failureOf(failed, runs, done, dryRun) {
-  if (dryRun) {
-    return `${failed.repository}'s dry run failed: ${failed.url}. A dry run moves nothing.`;
-  }
-  const others = runs.filter((run) => run !== failed && !done.has(run));
-  return [
-    `${failed.repository}'s promotion failed: ${failed.url}. It may have moved some tags before it failed; its log says which.`,
-    ...(done.size === 0 ? [] : ["Promoted:", ...[...done].map(describe)]),
-    ...(others.length === 0
-      ? []
-      : [
-          "Not finished, and not stopped. Once approved, each still waits for the versions it pins, and fails without moving anything if they do not become latest in time:",
-          ...others.map(describe),
-        ]),
-    "To finish, rerun the failed jobs of the runs that fail, or run this command again; promoting a release already at latest changes nothing.",
-  ].join("\n");
-}
-
 /** Reads a run again when GitHub does not answer, so that is not taken for a failure. */
 function stateOf(run, runs) {
   for (let attempt = 0; attempt < POLL_ATTEMPTS; attempt++) {
@@ -256,31 +253,89 @@ function stateOf(run, runs) {
   );
 }
 
-/** Follows every run at once, so a failure shows whichever run it is in. */
-function follow(runs, dryRun) {
-  const done = new Set();
-  const shown = new Map();
-  while (done.size < runs.length) {
-    for (const run of runs.filter((candidate) => !done.has(candidate))) {
-      const { status, conclusion } = stateOf(run, runs);
-      if (status === "completed" && conclusion !== "success") {
-        fail(failureOf(run, runs, done, dryRun));
-      }
-      if (status === "completed") done.add(run);
-      const news = progressOf(status, dryRun);
-      if (news !== shown.get(run)) {
-        console.log(`${run.name} ${run.version}: ${news}`);
-        shown.set(run, news);
-      }
-    }
-    if (done.size < runs.length) sleep(WATCH_INTERVAL_MS);
-  }
+const succeeded = ({ status, conclusion }) =>
+  status === "completed" && conclusion === "success";
+const failed = ({ status, conclusion }) =>
+  status === "completed" && conclusion !== "success";
+
+function section(title, runs) {
+  return runs.length === 0 ? [] : [title, ...runs.map(describe)];
 }
 
-function progressOf(status, dryRun) {
-  if (status === "completed") return dryRun ? "dry run passed" : "promoted";
-  if (status === "waiting") return "waiting for approval";
+/** Reads every run once more, since the others went on while one failed. */
+function reportFailure(runs) {
+  const states = new Map(runs.map((run) => [run, stateOf(run, runs)]));
+  const those = (matches) => runs.filter((run) => matches(states.get(run)));
+  const failures = those(failed);
+  fail(
+    [
+      ...section(
+        "Failed. Each may have moved some tags first; its log says which:",
+        failures,
+      ),
+      ...section("Promoted:", those(succeeded)),
+      ...section(
+        "Not finished, and not stopped. Once approved, Composer and prisma wait for the versions they pin, and fail without moving anything if those do not become latest within an hour:",
+        those(({ status }) => status !== "completed"),
+      ),
+      "To finish, fix the cause and rerun the failed jobs; packages already at latest are left alone:",
+      ...failures.map(
+        ({ databaseId, repository }) =>
+          `  gh run rerun ${databaseId} --failed --repo ${repository}`,
+      ),
+      "Or run this command again, once every run above has finished or been cancelled: a new run cannot start behind an old one.",
+    ].join("\n"),
+  );
+}
+
+function progressOf({ status, conclusion }, dryRun) {
+  if (status === "completed") {
+    if (conclusion !== "success") return `failed (${conclusion})`;
+    return dryRun ? "dry run passed" : "promoted";
+  }
+  if (status === "waiting") return "checked, waiting for approval";
+  if (status === "pending") {
+    return "queued behind an earlier promotion in its repository; approve, reject or cancel that one";
+  }
   return status.replaceAll("_", " ");
+}
+
+const APPROVE =
+  "All three have passed their checks. Approve the npm-promote deployment of each, in any order:";
+
+/** Follows every run at once, so a failure shows whichever run it is in. */
+function follow(runs, dryRun) {
+  const states = new Map();
+  const checked = new Set();
+  const read = (run) => {
+    const state = stateOf(run, runs);
+    const news = progressOf(state, dryRun);
+    if (!states.has(run) || news !== progressOf(states.get(run), dryRun)) {
+      console.log(`${run.name} ${run.version}: ${news}`);
+    }
+    states.set(run, state);
+    if (state.status === "waiting") checked.add(run);
+  };
+  const unfinished = () =>
+    runs.filter((run) => states.get(run)?.status !== "completed");
+  let announced = false;
+  while (unfinished().length > 0) {
+    for (const run of unfinished()) read(run);
+    if (!dryRun && [...states.values()].some(failed)) reportFailure(runs);
+    if (!announced && checked.size === runs.length) {
+      announced = true;
+      console.log(["", ...section(APPROVE, runs), ""].join("\n"));
+    }
+    if (unfinished().length > 0) sleep(WATCH_INTERVAL_MS);
+  }
+  const failures = runs.filter((run) => failed(states.get(run)));
+  if (failures.length > 0) {
+    fail(
+      section("These dry runs failed. A dry run moves nothing:", failures).join(
+        "\n",
+      ),
+    );
+  }
 }
 
 const { version, dryRun } = parseArgs(process.argv.slice(2));
@@ -307,7 +362,7 @@ console.log(
     "",
     dryRun
       ? "Started three dry runs:"
-      : "Started. Approve the npm-promote deployment of all three, in any order; each moves latest only once the versions it pins are latest:",
+      : "Started all three. Approve none until this says that all have passed their checks:",
     ...runs.map(describe),
     "",
   ].join("\n"),

@@ -498,13 +498,77 @@ jobs:
           fi
           echo "npm $version"
 
+      # Runs no code from the repository: the plan comes from the check job, and
+      # each name and version in it is checked before use. npm signs in through
+      # trusted publishing (OIDC): it exchanges this job's GitHub identity token
+      # for a short-lived npm token per package. No npm token is stored anywhere,
+      # and NODE_AUTH_TOKEN must stay unset, since any value blocks OIDC.
+      #
+      # A package whose trusted publisher cannot move tags would stop the promotion
+      # part-way, so each proves the permission here, before the wait, and nobody
+      # waits an hour to learn that a move was never possible.
+      - name: Check npm lets this job move the tags
+        env:
+          PLAN: ${{ needs.check.outputs.plan }}
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          version_re='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'
+          name_re='^(prisma|@prisma/cli)$'
+          release="$(jq -r '.version' <<<"$PLAN")"
+          entries="$(jq -r '.packages[] | "\(.name) \(.version)"' <<<"$PLAN")"
+          [[ $release =~ $version_re ]] || { echo "::error::The plan's version \"$release\" is not a version."; exit 1; }
+          [ -n "$entries" ] || { echo "::error::The plan lists no package."; exit 1; }
+          while read -r name version <&3; do
+            [[ $name =~ $name_re ]] || { echo "::error::The plan names \"$name\", which is not one of ours."; exit 1; }
+            [[ $version =~ $version_re ]] || { echo "::error::The plan gives $name \"$version\", which is not a version."; exit 1; }
+          done 3<<<"$entries"
+
+          while read -r name version <&3; do
+            if ! found="$(npm view "$name@$version" version 2>/dev/null)"; then
+              echo "::error::Reading $name@$version from the registry failed. Nothing moved. Run the workflow again."
+              exit 1
+            fi
+            if [ "$found" != "$version" ]; then
+              echo "::error::$name@$version is not on the registry. Nothing moved."
+              exit 1
+            fi
+          done 3<<<"$entries"
+
+          # Each adds and removes a throwaway tag on the release's version, so
+          # promoting the release latest already names checks every package and
+          # moves nothing. The tag is new to this run, so its add is a real write
+          # that proves the permission, and no tag anyone else uses is touched.
+          probe="promote-check-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          refused=()
+          unremoved=()
+          while read -r name version <&3; do
+            if ! { npm dist-tag add "$name@$version" "$probe" || npm dist-tag add "$name@$version" "$probe"; }; then
+              refused+=("$name")
+            elif ! { npm dist-tag rm "$name" "$probe" || npm dist-tag rm "$name" "$probe"; }; then
+              unremoved+=("$name")
+            fi
+          done 3<<<"$entries"
+          if [ ${#unremoved[@]} -gt 0 ]; then
+            echo "::warning::Could not remove the $probe tag from: ${unremoved[*]}. Remove it by hand with: npm dist-tag rm <package> $probe"
+          fi
+          if [ ${#refused[@]} -gt 0 ]; then
+            echo "::error::npm refused a tag change on: ${refused[*]}. Nothing moved. Where npm said the trusted publisher cannot manage dist-tags, tick \"Allow npm dist-tag\" on that package's publish.yml trusted publisher on npmjs.com (docs/oss/versioning.md). Then run the workflow again."
+            exit 1
+          fi
+
       # Every pin is read again, not only those pending at the check, because a
       # rerun of this job alone can come long after it. Read with curl because
       # `npm dist-tag` first exchanges this job's identity token for the package it
       # names, here another repository's, and `npm view` can be minutes behind.
+      #
+      # Pins at latest mean the whole ORM and Composer releases are, because each
+      # repository moves its packages in name order and `prisma` pins the last of
+      # each: @prisma/orm-toolchain and @prisma/composer-prisma-cloud.
       - name: Wait for the pinned versions
         env:
           PLAN: ${{ needs.check.outputs.plan }}
+          ALLOW_DOWNGRADE: ${{ inputs.allow-downgrade }}
           WAIT_LIMIT_SECONDS: "3600"
           WAIT_INTERVAL_SECONDS: "15"
         run: |
@@ -513,8 +577,12 @@ jobs:
           eval "$SEMVER_LT"
           version_re='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'
           name_re='^@prisma/(orm|composer)(-[a-z0-9-]+)?$'
-          pins="$(jq -r '.waitsFor[] | "\(.name) \(.version)"' <<<"$PLAN")"
+          pins="$(jq -rn 'input | .waitsFor[] | "\(.name) \(.version)"' <<<"$PLAN")"
           if [ -z "$pins" ]; then
+            if [ "$ALLOW_DOWNGRADE" != "true" ]; then
+              echo "::error::The plan names no ORM or Composer version to wait for, and this is not a rollback. Nothing moved."
+              exit 1
+            fi
             echo "Nothing to wait for: a rollback does not wait for the ORM or Composer."
             exit 0
           fi
@@ -544,7 +612,7 @@ jobs:
               exit 0
             fi
             if ((SECONDS >= WAIT_LIMIT_SECONDS)); then
-              echo "::error::Waited $((WAIT_LIMIT_SECONDS / 60)) minutes, and these pinned versions are still not latest: $missing. Nothing moved. Promote them, then rerun this job."
+              echo "::error::Waited $((WAIT_LIMIT_SECONDS / 60)) minutes, and these pinned versions are still not latest: $missing. Nothing moved. If they are being promoted, rerun this job once they are latest. If one was rolled back, leave it, and promote a release that does not pin it."
               exit 1
             fi
             if [ "$missing" != "$previous" ]; then
@@ -554,11 +622,7 @@ jobs:
             sleep "$WAIT_INTERVAL_SECONDS"
           done
 
-      # Runs no code from the repository: the plan comes from the check job, and
-      # each name and version in it is checked before use. npm signs in through
-      # trusted publishing (OIDC): it exchanges this job's GitHub identity token
-      # for a short-lived npm token per package. No npm token is stored anywhere,
-      # and NODE_AUTH_TOKEN must stay unset, since any value blocks OIDC.
+      # The tag-permission step above checked the plan's names and versions.
       - name: Move latest
         id: move
         env:
@@ -568,28 +632,12 @@ jobs:
           set -euo pipefail
           export LC_ALL=C
           eval "$SEMVER_LT"
-          version_re='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'
-          name_re='^(prisma|@prisma/cli)$'
           release="$(jq -r '.version' <<<"$PLAN")"
           entries="$(jq -r '.packages[] | "\(.name) \(.version)"' <<<"$PLAN")"
-          [[ $release =~ $version_re ]] || { echo "::error::The plan's version \"$release\" is not a version."; exit 1; }
-          [ -n "$entries" ] || { echo "::error::The plan lists no package."; exit 1; }
-          while read -r name version <&3; do
-            [[ $name =~ $name_re ]] || { echo "::error::The plan names \"$name\", which is not one of ours."; exit 1; }
-            [[ $version =~ $version_re ]] || { echo "::error::The plan gives $name \"$version\", which is not a version."; exit 1; }
-          done 3<<<"$entries"
 
           # A latest on a development build, which a package's first publish
           # leaves, is not a release, so moving off it is never a move back.
           while read -r name version <&3; do
-            if ! found="$(npm view "$name@$version" version 2>/dev/null)"; then
-              echo "::error::Reading $name@$version from the registry failed. Nothing moved. Run the workflow again."
-              exit 1
-            fi
-            if [ "$found" != "$version" ]; then
-              echo "::error::$name@$version is not on the registry. Nothing moved."
-              exit 1
-            fi
             if ! current="$(npm view "$name" dist-tags.latest 2>/dev/null)"; then
               echo "::error::Reading the current latest of $name failed, so a move back cannot be ruled out. Nothing moved. Run the workflow again."
               exit 1
@@ -599,31 +647,6 @@ jobs:
               exit 1
             fi
           done 3<<<"$entries"
-
-          # A package whose trusted publisher cannot move tags would stop the
-          # run part-way, leaving latest split across releases. So every package
-          # proves the permission first, by adding and removing a throwaway tag
-          # on the release's version. Promoting the release latest already names
-          # therefore checks every package and moves nothing.
-          # The tag is new to this run, so its add is a real write that proves
-          # the permission, and no tag anyone else uses is touched.
-          probe="promote-check-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          refused=()
-          unremoved=()
-          while read -r name version <&3; do
-            if ! { npm dist-tag add "$name@$version" "$probe" || npm dist-tag add "$name@$version" "$probe"; }; then
-              refused+=("$name")
-            elif ! { npm dist-tag rm "$name" "$probe" || npm dist-tag rm "$name" "$probe"; }; then
-              unremoved+=("$name")
-            fi
-          done 3<<<"$entries"
-          if [ ${#unremoved[@]} -gt 0 ]; then
-            echo "::warning::Could not remove the $probe tag from: ${unremoved[*]}. Remove it by hand with: npm dist-tag rm <package> $probe"
-          fi
-          if [ ${#refused[@]} -gt 0 ]; then
-            echo "::error::npm refused a tag change on: ${refused[*]}. Nothing moved. Where npm said the trusted publisher cannot manage dist-tags, tick \"Allow npm dist-tag\" on that package's publish.yml trusted publisher on npmjs.com (docs/oss/versioning.md). Then run the workflow again."
-            exit 1
-          fi
 
           moved=()
           while read -r name version <&3; do

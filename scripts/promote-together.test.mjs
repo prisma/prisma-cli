@@ -13,15 +13,26 @@ import { describe, it } from "node:test";
 
 const DISPATCH_PREFIX = /^gh workflow run publish\.yml /;
 const FAILED_AT_COMPOSER =
-  /prisma\/composer's promotion failed: https:\/\/run\/7\. It may have moved some tags before it failed; its log says which\./;
-const ORM_PROMOTED = /Promoted:\n {2}the ORM 8\.4\.0: https:\/\/run\/7\n/;
-const PRISMA_STILL_WAITS =
-  /not stopped\. Once approved, each still waits for the versions it pins.*\n {2}prisma 8\.4\.1: https:\/\/run\/7\n/;
+  /^Failed\. Each may have moved some tags first.*\n {2}Composer 0\.44\.0: https:\/\/run\/17\nPromoted:\n {2}the ORM 8\.4\.0: https:\/\/run\/7\n {2}prisma 8\.4\.1: https:\/\/run\/27\nTo finish/;
+const PRISMA_UNFINISHED =
+  /Not finished, and not stopped\..*\n {2}prisma 8\.4\.1: https:\/\/run\/27\n/;
+const RERUN_COMPOSER = /gh run rerun 17 --failed --repo prisma\/composer/;
+const TWO_FAILED =
+  /^Failed\..*\n {2}Composer 0\.44\.0: https:\/\/run\/17\n {2}prisma 8\.4\.1: https:\/\/run\/27\nPromoted:/;
+const DRY_RUNS_FAILED =
+  /^These dry runs failed.*\n {2}the ORM 8\.4\.0: https:\/\/run\/7\n {2}prisma 8\.4\.1: https:\/\/run\/27\n$/;
 const COULD_NOT_START = /Could not start prisma\/composer's publish\.yml/;
 const ORM_HAD_STARTED =
-  /each moves latest if it is approved:\n {2}the ORM 8\.4\.0: https:\/\/run\/7/;
+  /each moves latest if it is approved\..*\n {2}the ORM 8\.4\.0: https:\/\/run\/7/;
+const NOTHING_STARTED = /Nothing was started/;
 const STOPPED_FOLLOWING =
   /Could not read https:\/\/run\/7, so stopped following/;
+const QUEUED = /Composer 0\.44\.0: queued behind an earlier promotion/;
+const LINKS = [
+  "  the ORM 8.4.0: https://run/7",
+  "  Composer 0.44.0: https://run/17",
+  "  prisma 8.4.1: https://run/27",
+].join("\n");
 const USAGE = /Usage: pnpm promote-together <prisma version> \[--no-dry-run\]/;
 const NOT_ON_NPM = /prisma 8\.4\.1 is not on npm/;
 const NOT_A_RELEASE = /not a release version/;
@@ -35,7 +46,9 @@ const script = new URL("./promote-together.mjs", import.meta.url).pathname;
  * Before any dispatch, `gh run list` reports one older run. After it,
  * `runs` decides what is new: "one" promotion, "two" promotions, "none",
  * or "publishFirst", an ordinary publish run listed before the one
- * promotion. `failing` names a repository whose promotion run fails, and
+ * promotion. `failing` lists repositories whose promotion run fails,
+ * `queued` one whose run never leaves the queue, `unlisted` makes the first
+ * search after a dispatch fail, and
  * `refusing` one whose run cannot be started. A run reads as waiting for
  * approval first and as finished from the next read on; `unreadable`
  * makes that many reads fail before it.
@@ -43,7 +56,9 @@ const script = new URL("./promote-together.mjs", import.meta.url).pathname;
 function promote(
   args,
   {
-    failing = "none",
+    failing = [],
+    queued = "none",
+    unlisted = false,
     missing = false,
     runs = "one",
     refusing = "none",
@@ -76,13 +91,15 @@ function promote(
         "fi",
         'if [ "$1 $2" = "run list" ]; then',
         `  old='{"databaseId":6,"url":"https://run/6","displayTitle":"Publish to npm"}'`,
+        `  base=0; case "$4" in prisma/composer) base=10;; prisma/prisma-cli) base=20;; esac`,
         `  if [ ! -f "${dir}/dispatched-\${4////_}" ]; then echo "[$old]"; exit 0; fi`,
         `  title="$(cat "${dir}/dispatched-\${4////_}")"`,
+        `  if [ ${unlisted} = true ] && [ ! -f "${dir}/listed" ]; then touch "${dir}/listed"; exit 1; fi`,
         `  run() { printf '{"databaseId":%s,"url":"https://run/%s","displayTitle":"%s"}' "$1" "$1" "$2"; }`,
         `  case "${runs}" in`,
-        `    one) echo "[$(run 7 "$title"),$old]";;`,
-        `    two) echo "[$(run 8 "$title"),$(run 7 "$title"),$old]";;`,
-        `    publishFirst) echo "[$(run 9 "Publish to npm"),$(run 7 "$title"),$old]";;`,
+        `    one) echo "[$(run $((base + 7)) "$title"),$old]";;`,
+        `    two) echo "[$(run $((base + 8)) "$title"),$(run $((base + 7)) "$title"),$old]";;`,
+        `    publishFirst) echo "[$(run $((base + 9)) "Publish to npm"),$(run $((base + 7)) "$title"),$old]";;`,
         `    none) echo "[$old]";;`,
         "  esac",
         "  exit 0",
@@ -91,8 +108,9 @@ function promote(
         'if [ "$1 $2" = "run view" ]; then',
         `  reads="${dir}/reads-\${5////_}"; echo >> "$reads"; n=$(wc -l < "$reads")`,
         `  [ "$n" -le ${unreadable} ] && exit 1`,
+        `  if [ "$5" = "${queued}" ]; then echo '{"status":"pending","conclusion":""}'; exit 0; fi`,
         `  if [ "$n" = ${unreadable + 1} ]; then echo '{"status":"waiting","conclusion":""}'; exit 0; fi`,
-        `  if [ "$5" = "${failing}" ]; then conclusion=failure; else conclusion=success; fi`,
+        `  case " ${failing.join(" ")} " in *" $5 "*) conclusion=failure;; *) conclusion=success;; esac`,
         `  printf '{"status":"completed","conclusion":"%s"}' "$conclusion"`,
         "  exit 0",
         "fi",
@@ -146,15 +164,13 @@ describe("promote-together", () => {
       call.startsWith("gh run view"),
     );
     assert.ok(lastStart < firstRead);
+    const [, started, checked] = result.stdout.split(LINKS);
+    assert.ok(started !== undefined && checked !== undefined, result.stdout);
     assert.ok(
-      result.stdout.includes(
-        [
-          "  the ORM 8.4.0: https://run/7",
-          "  Composer 0.44.0: https://run/7",
-          "  prisma 8.4.1: https://run/7",
-        ].join("\n"),
+      started.endsWith(
+        "All three have passed their checks. Approve the npm-promote deployment of each, in any order:\n",
       ),
-      result.stdout,
+      "asks for the approvals only once every run waits for one",
     );
     assert.ok(
       result.stdout.endsWith(
@@ -181,13 +197,56 @@ describe("promote-together", () => {
     assert.deepEqual(dispatches(result.calls), ALL_THREE(true));
   });
 
-  it("stops at a failed promotion, and says what moved and what still waits", () => {
-    const result = promote(REAL, { failing: "prisma/composer" });
+  it("stops at a failed promotion, reads the others once more, and says how to finish", () => {
+    const result = promote(REAL, { failing: ["prisma/composer"] });
 
     assert.equal(result.status, 1);
     assert.match(result.stderr, FAILED_AT_COMPOSER);
-    assert.match(result.stderr, ORM_PROMOTED);
-    assert.match(result.stderr, PRISMA_STILL_WAITS);
+    assert.match(result.stderr, RERUN_COMPOSER);
+  });
+
+  it("names every failed run, not only the first", () => {
+    const result = promote(REAL, {
+      failing: ["prisma/composer", "prisma/prisma-cli"],
+    });
+
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, TWO_FAILED);
+  });
+
+  it("says a run that has not finished goes on after another failed", () => {
+    const result = promote(REAL, {
+      failing: ["prisma/composer"],
+      queued: "prisma/prisma-cli",
+    });
+
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, PRISMA_UNFINISHED);
+  });
+
+  it("explains a run queued behind an earlier promotion", () => {
+    const result = promote(REAL, {
+      failing: ["prisma/orm"],
+      queued: "prisma/composer",
+    });
+
+    assert.match(result.stdout, QUEUED);
+  });
+
+  it("follows every dry run to its end and names all that failed", () => {
+    const result = promote(["8.4.1"], {
+      failing: ["prisma/orm", "prisma/prisma-cli"],
+    });
+
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, DRY_RUNS_FAILED);
+    assert.ok(result.stdout.includes("Composer 0.44.0: dry run passed"));
+  });
+
+  it("searches again when listing the runs fails after a dispatch", () => {
+    const result = promote(REAL, { unlisted: true });
+
+    assert.equal(result.status, 0, result.stderr);
   });
 
   it("when one cannot be started, names those that had, since they can still be approved", () => {
@@ -225,7 +284,7 @@ describe("promote-together", () => {
     assert.equal(result.status, 0, result.stderr);
     assert.ok(
       result.calls.some((call) =>
-        call.startsWith("gh run view 7 --repo prisma/composer"),
+        call.startsWith("gh run view 17 --repo prisma/composer"),
       ),
     );
   });
@@ -235,6 +294,7 @@ describe("promote-together", () => {
 
     assert.equal(result.status, 1);
     assert.match(result.stderr, TWO_RUNS);
+    assert.doesNotMatch(result.stderr, NOTHING_STARTED);
     assert.ok(!result.calls.some((call) => call.includes("run view")));
   });
 
@@ -243,6 +303,7 @@ describe("promote-together", () => {
 
     assert.equal(result.status, 1);
     assert.match(result.stderr, NO_RUN);
+    assert.doesNotMatch(result.stderr, NOTHING_STARTED);
     assert.ok(!result.calls.some((call) => call.includes("run view")));
   });
 
