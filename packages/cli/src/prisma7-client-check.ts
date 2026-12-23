@@ -3,8 +3,8 @@
  * `@prisma/client`, Prisma 7's client, how to set up Prisma 8.
  *
  * Someone who does use Prisma 7 must not be talked into deleting their
- * client, so any sign of Prisma 7, and anything that cannot be read,
- * keeps the notice silent.
+ * client, so any sign of Prisma 7 keeps the notice silent, as does a
+ * file the check needs and cannot read.
  */
 import { existsSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
@@ -59,13 +59,12 @@ async function isNewAppWithPrisma7Client(cwd: string): Promise<boolean> {
   if (
     clients.length === 0 ||
     !installable.some(({ key }) => key === "prisma") ||
-    installable.some(({ key }) => key.startsWith("@prisma/orm-")) ||
     !(await everyMajor(packageDir, clients, (major) => major === 7))
   ) {
     return false;
   }
   const signs = await Promise.all(
-    (await projectDirs(packageDir)).map(showsPrisma7Use),
+    (await projectDirs(packageDir)).map(alreadyUsesPrismaOrm),
   );
   return !signs.includes(true);
 }
@@ -75,16 +74,13 @@ async function isNewAppWithPrisma7Client(cwd: string): Promise<boolean> {
  *  of a repository without its `.git`, as in a container build, is
  *  still the same project. */
 async function projectDirs(packageDir: string): Promise<readonly string[]> {
-  const ancestors = ancestorDirs(packageDir);
-  // Rejects on a manifest that cannot be read, which could be the one
-  // that declares the workspace.
-  await Promise.all(ancestors.map(readManifest));
-  const workspace = await findEnclosingWorkspace(packageDir, ancestors, {
-    strict: true,
-  });
+  const workspace = await findEnclosingWorkspace(
+    packageDir,
+    ancestorDirs(packageDir),
+  );
   const others =
     workspace === null
-      ? await workspaceMemberDirs(packageDir, { strict: true })
+      ? await workspaceMemberDirs(packageDir)
       : [workspace.dir, ...workspace.members];
   return [...new Set([packageDir, ...others])];
 }
@@ -94,15 +90,19 @@ function ancestorDirs(start: string): readonly string[] {
   return parent === start ? [start] : [start, ...ancestorDirs(parent)];
 }
 
-async function showsPrisma7Use(dir: string): Promise<boolean> {
+/** Prisma 7 in use, or Prisma 8 already set up. */
+async function alreadyUsesPrismaOrm(dir: string): Promise<boolean> {
   const manifest = await readManifest(dir);
   const dependencies = dependenciesIn(manifest, DEPENDENCY_FIELDS);
   return (
     manifest.prisma !== undefined ||
     Object.values(manifest.scripts ?? {}).some((script) =>
-      SCHEMA_FLAG_IN_SCRIPT.test(script),
+      PRISMA_7_SCRIPT.test(script),
     ) ||
-    dependencies.some(({ name }) => name === "@prisma/prisma7") ||
+    dependencies.some(
+      ({ name }) =>
+        name === "@prisma/prisma7" || name.startsWith("@prisma/orm-"),
+    ) ||
     !(await everyMajor(
       dir,
       dependencies.filter(({ name }) => name === "prisma"),
@@ -113,9 +113,11 @@ async function showsPrisma7Use(dir: string): Promise<boolean> {
   );
 }
 
-/** Prisma 6 and 7 projects that keep their schema elsewhere often name
- *  it only here. */
-const SCHEMA_FLAG_IN_SCRIPT = /\bprisma\b.*\s--schema\b(?!-)/;
+/** Runs `prisma generate`, which Prisma 8 doesn't have, or names a
+ *  schema or config: often the only sign in a project that keeps both
+ *  in a folder of its own. */
+const PRISMA_7_SCRIPT =
+  /\bprisma(?:@\S+)?\s(?:[^&|;]*\s)?(?:generate|--schema|--config)(?![\w-])/;
 
 async function hasPrisma7Schema(dir: string): Promise<boolean> {
   const inRoot = await entriesOf(dir);

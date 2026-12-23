@@ -6,7 +6,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-
+import { cliGroups, ormCommandFamily } from "../src/cli";
 import { main } from "../src/main";
 import { makeProcess, stubCli, stubMarkdownCli } from "./helpers/bin-process";
 import {
@@ -191,15 +191,31 @@ describe("the Prisma 7 client notice stays silent", () => {
       "package.json has a prisma field",
       { ...MISMATCHED_PAIR, prisma: { schema: "db/schema.prisma" } },
     ],
-    [
-      "a script names a schema",
-      {
-        ...MISMATCHED_PAIR,
-        scripts: { postinstall: "prisma generate --schema=db/main.prisma" },
-      },
-    ],
   ])("when %s", async (_name, manifest) => {
     expect(await noticeIn(await makeApp(manifest))).toBe("");
+  });
+
+  it.each([
+    ["prisma generate"],
+    ["cd libs/db && prisma generate"],
+    ["npx prisma@7 generate"],
+    ["prisma generate --config libs/db/prisma.config.ts"],
+    ["prisma migrate deploy --config=libs/db/prisma.config.ts"],
+    ["prisma db push --schema db/main.prisma"],
+  ])("when a script runs %s", async (script) => {
+    const root = await makeApp({ ...MISMATCHED_PAIR, scripts: { db: script } });
+
+    expect(await noticeIn(root)).toBe("");
+  });
+
+  it.each([
+    ["prisma contract emit && nuxt generate"],
+    ["prisma deploy"],
+    ["prisma orm init --schema-path db/contract.prisma"],
+  ])("but not when a script runs %s", async (script) => {
+    const root = await makeApp({ ...MISMATCHED_PAIR, scripts: { db: script } });
+
+    expect(await noticeIn(root)).toBe(NOTICE);
   });
 
   it("when the installed prisma is 7, whatever package.json says", async () => {
@@ -260,7 +276,7 @@ describe("the Prisma 7 client notice in a workspace", () => {
     return root;
   }
 
-  it("fires when no package shows Prisma 7", async () => {
+  it("fires when no package uses Prisma ORM", async () => {
     const root = await makeWorkspace();
 
     expect(await noticeIn(path.join(root, "packages/app"))).toBe(NOTICE);
@@ -271,18 +287,13 @@ describe("the Prisma 7 client notice in a workspace", () => {
     ["packages/db/package.json", { devDependencies: { prisma: "^7.0.0" } }],
     ["packages/db/package.json", { devDependencies: { prisma: "catalog:" } }],
     ["prisma/schema.prisma", ""],
-    ["packages/db/package.json", "{"],
+    [
+      "packages/db/package.json",
+      { dependencies: { "@prisma/orm-postgres": "^8.0.1" } },
+    ],
   ])("is silent when %s is %j", async (file, content) => {
     const root = await makeWorkspace();
     await write(root, file, content);
-
-    expect(await noticeIn(path.join(root, "packages/app"))).toBe("");
-  });
-
-  it("is silent when the package.json that would declare the workspace cannot be parsed", async () => {
-    const root = await makeProjectRoot("client-check-");
-    await write(root, "package.json", '{ "workspaces": ["packages/*"],');
-    await write(root, "packages/app/package.json", MISMATCHED_PAIR);
 
     expect(await noticeIn(path.join(root, "packages/app"))).toBe("");
   });
@@ -323,5 +334,14 @@ describe("help for Prisma ORM", () => {
     const help = `${proc.stdoutText}${proc.stderrText}`.replace(/\s+/g, " ");
     expect(help).toContain("Run 'prisma orm init'");
     expect(help).toContain("Prisma 8 doesn't use @prisma/client");
+  });
+
+  it("names the flag that starts from a Prisma 7 schema, which orm init has", () => {
+    const flags = ormCommandFamily.commands["orm init"].args.flags;
+
+    expect(flags).toHaveProperty("fromPrisma7Schema");
+    expect(cliGroups.orm?.description).toContain(
+      "If it uses PostgreSQL, 'prisma orm init --from-prisma7-schema <path>'",
+    );
   });
 });

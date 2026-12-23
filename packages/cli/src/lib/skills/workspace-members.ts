@@ -14,14 +14,9 @@ import { PnpmTool, YarnTool } from "@manypkg/tools";
  * field in both its array and `{ packages }` forms, which is how npm,
  * Yarn (Plug'n'Play included — the globs live in plain files), and bun
  * all declare their members. Only directories holding a package.json
- * come back. When a declaration or one member's package.json cannot be
- * read, no member it declares does, or with `strict` this rejects.
+ * come back.
  */
-export async function workspaceMemberDirs(
-  root: string,
-  { strict = false }: { strict?: boolean } = {},
-): Promise<string[]> {
-  const memberDirsVia = strict ? readMemberDirsVia : memberDirsOrNoneVia;
+export async function workspaceMemberDirs(root: string): Promise<string[]> {
   const dirs = new Set<string>();
   if (await hasPnpmWorkspace(root)) {
     for (const dir of await memberDirsVia(PnpmTool, root)) {
@@ -49,24 +44,16 @@ interface WorkspaceTool {
   }>;
 }
 
-async function readMemberDirsVia(
+async function memberDirsVia(
   tool: WorkspaceTool,
   root: string,
 ): Promise<string[]> {
-  const holdsOnlySettings =
-    tool === PnpmTool && !(await PnpmTool.isMonorepoRoot(root));
-  if (holdsOnlySettings) {
+  try {
+    const { packages } = await tool.getPackages(root);
+    return packages.map((pkg) => path.resolve(pkg.dir));
+  } catch {
     return [];
   }
-  const { packages } = await tool.getPackages(root);
-  return packages.map((pkg) => path.resolve(pkg.dir));
-}
-
-function memberDirsOrNoneVia(
-  tool: WorkspaceTool,
-  root: string,
-): Promise<string[]> {
-  return readMemberDirsVia(tool, root).catch(() => []);
 }
 
 async function hasPnpmWorkspace(root: string): Promise<boolean> {

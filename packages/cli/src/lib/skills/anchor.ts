@@ -43,11 +43,10 @@ export interface EnclosingWorkspace {
 
 /** The workspace declared by the nearest of `candidates` that declares
  *  one, when it is above `here` and lists `here`, or a directory `here`
- *  is inside, as a member. `strict` is `workspaceMemberDirs`'s. */
+ *  is inside, as a member. */
 export async function findEnclosingWorkspace(
   here: string,
   candidates: readonly string[],
-  options?: { strict?: boolean },
 ): Promise<EnclosingWorkspace | null> {
   for (const dir of candidates) {
     if (!(await declaresWorkspace(dir))) {
@@ -56,7 +55,7 @@ export async function findEnclosingWorkspace(
     if (dir === here) {
       return null;
     }
-    const members = await workspaceMemberDirs(dir, options);
+    const members = await workspaceMemberDirs(dir);
     const member = await memberContaining(members, here);
     return member === null ? null : { dir, member, members };
   }

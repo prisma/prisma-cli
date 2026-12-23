@@ -488,7 +488,7 @@ export const cliGroups: Readonly<
     brief:
       "Set up Prisma ORM, the TypeScript database client, in your app. Run 'prisma orm init'; Prisma 8 doesn't use @prisma/client, which is Prisma 7's client",
     description:
-      "Prisma 8 doesn't use the @prisma/client package. That package's newest release is Prisma 7's client, so its version is expected not to match this CLI's, and installing both at version 7 is not the fix. For a new app, 'prisma orm init' installs the packages Prisma 8 needs and writes prisma.config.ts, a starter schema and the client file your code imports. An app already built on Prisma 7 can keep @prisma/client while it moves to Prisma 8: 'prisma orm init' can use its existing schema.prisma.",
+      "Prisma 8 doesn't use the @prisma/client package. That package's newest release is Prisma 7's client, so its version is expected not to match this CLI's. For a new app, don't install both at version 7: run 'prisma orm init', which installs the packages Prisma 8 needs and writes prisma.config.ts, a starter schema and the client file your code imports. An app built on Prisma 7 can keep @prisma/client while it moves to Prisma 8. If it uses PostgreSQL, 'prisma orm init --from-prisma7-schema <path>' sets up Prisma 8 from its schema.prisma.",
   },
   deploy: {
     brief:

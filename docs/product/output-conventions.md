@@ -185,12 +185,12 @@ This project has prisma 8 and @prisma/client, which is Prisma 7's client. Prisma
 - After that, remove `@prisma/client` only if nothing in your code imports it.
 ```
 
-It appears when the nearest `package.json` at or above the working directory, within the repository, lists `@prisma/client` 7 and `prisma` 8 or later in `dependencies` or `devDependencies`. A project that uses Prisma 7 must never be told to replace its client, so anything that cannot be read, and any of these signs, keeps the notice silent. The first is looked for in that package alone, the others also in the workspace root and every member of its workspace:
+It appears when the nearest `package.json` at or above the working directory, within the repository, lists `@prisma/client` 7 and `prisma` 8 or later in `dependencies` or `devDependencies`. A project that uses Prisma 7 must never be told to replace its client, so any of these signs keeps the notice silent, in that package or, inside a workspace, in the workspace root or any member (as does a file the check needs and cannot read):
 
 - an `@prisma/orm-*` dependency: Prisma ORM 8 is already set up
 - `@prisma/prisma7` is listed, or `prisma` below 8, also through an `npm:` alias
 - a `prisma7.config.*` file, or a `prisma.config.*` whose text mentions neither `definePrismaConfig` nor `$prismaConfig`, also in `.config/`; the file is read, never run
-- a `prisma` field in `package.json`, or a script that passes `--schema` to `prisma`
+- a `prisma` field in `package.json`, or a script there that runs `prisma generate` or passes `--schema` or `--config` to `prisma`
 - `prisma/schema.prisma`, `schema.prisma` or `prisma/schema/`
 
 It is also silent under `--quiet`, `--json` / `--format json` and `--version`, in CI, and after `orm init`, which does what it asks. It does appear after `init`, `skills` commands, help and failed commands. It is not a diagnostic: those are a command's own findings, and this is about the project.
