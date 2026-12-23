@@ -72,12 +72,7 @@ function runMove(
         '  echo "$' + '{2##*@}"; exit 0',
         "fi",
         'if [ "$1" = view ]; then',
-        `  for f in ${list(lookupFailsOnce)}; do [ "$f" = "$2" ] && [ ! -e "${dir}/lookup-failed" ] && touch "${dir}/lookup-failed" && exit 1; done`,
-        ...Object.entries(latest).map(
-          ([name, version]) =>
-            `  [ "$2" = "${name}" ] && echo "${version}" && exit 0`,
-        ),
-        "  echo 0.0.0; exit 0",
+        `  echo "${plan.version}"; exit 0 # up to five minutes old, so never to be used`,
         "fi",
         `for u in ${list(unticked)}; do [ "$1" = dist-tag ] && [ "$` +
           `{3%@*}" = "$u" ] && exit 1; done`,
@@ -88,6 +83,23 @@ function runMove(
       ].join("\n"),
     );
     chmodSync(join(dir, "npm"), 0o755);
+    writeFileSync(
+      join(dir, "curl"),
+      [
+        "#!/usr/bin/env bash",
+        'url="$' +
+          '{@: -1}"; name="$' +
+          '{url#https://registry.npmjs.org/-/package/}"',
+        'name="$' + '{name%/dist-tags}"; name="$' + '{name/\\%2f//}"',
+        `for f in ${list(lookupFailsOnce)}; do [ "$f" = "$name" ] && [ ! -e "${dir}/lookup-failed" ] && touch "${dir}/lookup-failed" && exit 22; done`,
+        ...Object.entries(latest).map(
+          ([name, version]) =>
+            `[ "$name" = "${name}" ] && echo '{"latest":"${version}"}' && exit 0`,
+        ),
+        `echo '{"latest":"0.0.0"}'`,
+      ].join("\n"),
+    );
+    chmodSync(join(dir, "curl"), 0o755);
     const output = join(dir, "output");
     writeFileSync(output, "");
     // Two shells, as on GitHub, so neither step can lean on the other's variables.
@@ -102,6 +114,7 @@ function runMove(
           GITHUB_RUN_ID: "7",
           GITHUB_RUN_ATTEMPT: "1",
           SEMVER_LT: semverLt,
+          LATEST_OF: workflow.env.LATEST_OF,
           ALLOW_DOWNGRADE: String(allowDowngrade),
         },
       });
@@ -362,6 +375,7 @@ function runWait(
           PLAN: rawPlan ?? JSON.stringify({ ...plan, waitsFor }),
           ALLOW_DOWNGRADE: String(allowDowngrade),
           SEMVER_LT: semverLt,
+          LATEST_OF: workflow.env.LATEST_OF,
           WAIT_LIMIT_SECONDS: limit,
           WAIT_INTERVAL_SECONDS: "0",
         },

@@ -87,6 +87,14 @@ env:
       done
       ((${#a_ids[@]} < ${#b_ids[@]}))
     }
+  # The current latest of a package, empty when not set. The registry does not
+  # cache this address; what npm view reads can be five minutes old. curl also
+  # keeps the promote job's identity out of the read: npm dist-tag ls exchanges it
+  # for the package it names, which can be another repository's.
+  LATEST_OF: |
+    latest_of() {
+      curl -fsS --max-time 30 "https://registry.npmjs.org/-/package/${1/\//%2f}/dist-tags" | jq -r '.latest // empty'
+    }
 
 jobs:
   version:
@@ -381,7 +389,7 @@ jobs:
   #     permission to this whole file; see docs/oss/versioning.md.
   #   - mark-latest: marks the GitHub Release as Latest, for a stable release.
   check:
-    name: Check the promotion
+    name: Check the promotion # scripts/promote-together.mjs finds this job by this name
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.promote-version != '' }}
     runs-on: ubuntu-latest
     permissions:
@@ -558,9 +566,7 @@ jobs:
           fi
 
       # Every pin is read again, not only those pending at the check, because a
-      # rerun of this job alone can come long after it. Read with curl because
-      # `npm dist-tag` first exchanges this job's identity token for the package it
-      # names, here another repository's, and `npm view` can be minutes behind.
+      # rerun of this job alone can come long after it.
       #
       # Pins at latest mean the whole ORM and Composer releases are, because each
       # repository moves its packages in name order and `prisma` pins the last of
@@ -575,6 +581,7 @@ jobs:
           set -euo pipefail
           export LC_ALL=C
           eval "$SEMVER_LT"
+          eval "$LATEST_OF"
           version_re='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'
           name_re='^@prisma/(orm|composer)(-[a-z0-9-]+)?$'
           pins="$(jq -rn 'input | .waitsFor[] | "\(.name) \(.version)"' <<<"$PLAN")"
@@ -595,17 +602,17 @@ jobs:
           while true; do
             missing=""
             while read -r name version <&3; do
-              latest="$(curl -fsS --max-time 30 "https://registry.npmjs.org/-/package/${name/\//%2f}/dist-tags" | jq -r '.latest // "unset"')" || latest="unreadable"
+              latest="$(latest_of "$name")" || latest="unreadable"
               [ "$latest" = "$version" ] && continue
               if [[ $latest =~ $version_re ]]; then
                 if [[ ! $latest =~ -dev\.[0-9]+$ ]] && semver_lt "$version" "$latest"; then
                   echo "::error::This release pins $name@$version, but its latest is now $latest, which is newer. Nothing moved. Promote a release that pins $latest."
                   exit 1
                 fi
-              elif [ "$latest" != unset ]; then
+              elif [ -n "$latest" ]; then
                 latest="unreadable"
               fi
-              missing+="${missing:+, }$name@$version (latest is $latest)"
+              missing+="${missing:+, }$name@$version (latest is ${latest:-unset})"
             done 3<<<"$pins"
             if [ -z "$missing" ]; then
               echo "Every pinned ORM and Composer version is latest."
@@ -632,13 +639,14 @@ jobs:
           set -euo pipefail
           export LC_ALL=C
           eval "$SEMVER_LT"
+          eval "$LATEST_OF"
           release="$(jq -r '.version' <<<"$PLAN")"
           entries="$(jq -r '.packages[] | "\(.name) \(.version)"' <<<"$PLAN")"
 
           # A latest on a development build, which a package's first publish
           # leaves, is not a release, so moving off it is never a move back.
           while read -r name version <&3; do
-            if ! current="$(npm view "$name" dist-tags.latest 2>/dev/null)"; then
+            if ! current="$(latest_of "$name")"; then
               echo "::error::Reading the current latest of $name failed, so a move back cannot be ruled out. Nothing moved. Run the workflow again."
               exit 1
             fi
@@ -650,7 +658,7 @@ jobs:
 
           moved=()
           while read -r name version <&3; do
-            if [ "$(npm view "$name" dist-tags.latest)" = "$version" ]; then
+            if [ "$(latest_of "$name")" = "$version" ]; then
               echo "$name: latest is already $version"
               continue
             fi

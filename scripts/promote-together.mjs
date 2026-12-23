@@ -253,11 +253,12 @@ function stateOf(run, runs) {
   );
 }
 
-/** The job of every repository's publish.yml that runs before the approval. */
+/** The job that runs before the approval. prisma/orm and prisma/composer must keep the same name. */
 const CHECK_JOB = "Check the promotion";
 
-/** Read from the job, since an approval can come between two reads of a run. */
-const passedCheck = ({ jobs }) =>
+/** Read from the job too, since an approval can come between two reads of a run. */
+const passedCheck = ({ status, jobs }) =>
+  status === "waiting" ||
   jobs.some(
     ({ name, conclusion }) => name === CHECK_JOB && conclusion === "success",
   );

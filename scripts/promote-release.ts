@@ -114,7 +114,10 @@ function main(args: readonly string[]): number {
   let promotion: Promotion;
   try {
     const registry = new Map(
-      packages.map(({ name }) => [name, readRegistry(name)]),
+      packages.map(({ name }) => [
+        name,
+        { ...readRegistry(name), latest: readLatest(name) },
+      ]),
     );
     const pins: ProductPin[] = [...productPinsOf(manifests)].map(
       ([name, version]) => ({

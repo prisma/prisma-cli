@@ -10,6 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
+import { parse } from "yaml";
 
 const DISPATCH_PREFIX = /^gh workflow run publish\.yml /;
 const FAILED_AT_COMPOSER =
@@ -41,6 +42,12 @@ const NOT_A_RELEASE = /not a release version/;
 const TWO_RUNS = /found 2 new runs titled "Promote 8\.4\.0 to latest"/;
 const NO_RUN = /could not find its run/;
 
+const workflow = parse(
+  readFileSync(
+    new URL("../.github/workflows/publish.yml", import.meta.url),
+    "utf8",
+  ),
+);
 const script = new URL("./promote-together.mjs", import.meta.url).pathname;
 
 /**
@@ -113,7 +120,7 @@ function promote(
         `  reads="${dir}/reads-\${5////_}"; echo >> "$reads"; n=$(wc -l < "$reads")`,
         `  [ "$n" -le ${unreadable} ] && exit 1`,
         `  if [ "$5" = "${queued}" ]; then echo '{"status":"pending","conclusion":"","jobs":[]}'; exit 0; fi`,
-        `  jobs='[{"name":"Check the promotion","conclusion":"success"}]'`,
+        `  jobs='[{"name":"${workflow.jobs.check.name}","conclusion":"success"}]'`,
         `  if [ "$5" = "${approvedEarly}" ]; then status=in_progress; else status=waiting; fi`,
         `  if [ "$n" = ${unreadable + 1} ]; then echo "{\\"status\\":\\"$status\\",\\"conclusion\\":\\"\\",\\"jobs\\":$jobs}"; exit 0; fi`,
         `  case " ${failing.join(" ")} " in *" $5 "*) conclusion=failure;; *) conclusion=success;; esac`,
