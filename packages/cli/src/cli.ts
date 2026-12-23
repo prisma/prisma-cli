@@ -484,7 +484,12 @@ export const cliGroups: Readonly<
     description:
       "A ref names an environment, such as staging or production, and can require data changes, such as filling a new column from existing data. Each data change is listed by its invariant: the invariantId that a migration's dataTransform sets. A deploy to the ref takes a route through your migrations that runs each required data change its database has not had. These commands write only the ref's file under migrations/app/refs/, and never connect to a database.",
   },
-  orm: { brief: "Initialize a Prisma ORM project" },
+  orm: {
+    brief:
+      "Set up Prisma ORM, the TypeScript database client, in your app. Run 'prisma orm init'; Prisma 8 doesn't use @prisma/client, which is Prisma 7's client",
+    description:
+      "Prisma 8 doesn't use the @prisma/client package. That package's newest release is Prisma 7's client, so its version is expected not to match this CLI's, and installing both at version 7 is not the fix. For a new app, 'prisma orm init' installs the packages Prisma 8 needs and writes prisma.config.ts, a starter schema and the client file your code imports. An app already built on Prisma 7 can keep @prisma/client while it moves to Prisma 8: 'prisma orm init' can use its existing schema.prisma.",
+  },
   deploy: {
     brief:
       "Deploy your app to Prisma Cloud, and list what a stage has deployed",

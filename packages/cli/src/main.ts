@@ -1,5 +1,6 @@
 import type { Cli } from "@prisma/cli-engine";
 import { type BuildCliOptions, buildCli } from "./cli";
+import { maybeWritePrisma7ClientNotice } from "./prisma7-client-check";
 import { assembleRuntime, type HostProcess } from "./runtime";
 import { refusedCommandsFor } from "./second-copy";
 import { maybeWriteSkillsStaleNotice } from "./skills-check";
@@ -45,22 +46,27 @@ export async function main(
   });
   const runtime = await assembleRuntime(proc);
   const exitCode = await cli.run(proc.argv.slice(2), runtime);
-  // After the command, so the notice does not push its output down, and
-  // without touching the exit code: the skills being stale is not a
-  // failure of the command that reported it. It lives here rather than
-  // in the engine because every mounted family dispatches through this
-  // one call, so one check covers all of them. Not after a run with
-  // refused commands: the notice can evaluate the project's config,
-  // loading the project's second copy into this process.
-  if (refusedCommands.length > 0) {
-    return exitCode;
-  }
-  await maybeWriteSkillsStaleNotice({
+  // The notices come after the command, so they do not push its output
+  // down, and without touching the exit code: neither is a failure of
+  // the command that reported it. They live here rather than in the
+  // engine because every mounted family dispatches through this one
+  // call, so one check covers all of them.
+  const noticeRuntime = {
     env: proc.env,
     argv: proc.argv.slice(2),
     cwd: proc.cwd(),
     stdout: proc.stdout,
     stderr: proc.stderr,
+  };
+  await maybeWritePrisma7ClientNotice(noticeRuntime);
+  // Not after a run with refused commands: the skills notice can
+  // evaluate the project's config, loading the project's second copy
+  // into this process.
+  if (refusedCommands.length > 0) {
+    return exitCode;
+  }
+  await maybeWriteSkillsStaleNotice({
+    ...noticeRuntime,
     loadConfig: runtime.loadConfig,
   });
   return exitCode;

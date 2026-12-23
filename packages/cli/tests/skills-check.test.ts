@@ -14,7 +14,7 @@ import { describe, expect, it } from "vitest";
 import { readSkillsStatus } from "../src/lib/skills/status";
 import { syncSkills } from "../src/lib/skills/sync";
 import { main } from "../src/main";
-import type { HostProcess } from "../src/runtime";
+import { makeProcess, stubCli, stubMarkdownCli } from "./helpers/bin-process";
 import {
   installPackage,
   isolateModuleResolution,
@@ -39,80 +39,6 @@ function configSource(skills: {
     $prismaConfig: PRISMA_CONFIG_VERSION,
     skills,
   })};\n`;
-}
-
-function makeProcess(overrides: {
-  cwd: string;
-  argv?: string[];
-  env?: NodeJS.ProcessEnv;
-  exitCode?: number;
-}): HostProcess & { stdoutText: string; stderrText: string } {
-  const proc = {
-    argv: ["node", "bin.js", ...(overrides.argv ?? ["auth", "whoami"])],
-    env: {
-      PRISMA_DISABLE_TELEMETRY: "1",
-      // The update check has its own suite; keep it out of this stderr.
-      NO_UPDATE_NOTIFIER: "1",
-      ...overrides.env,
-    },
-    cwd: () => overrides.cwd,
-    version: "v22.12.0",
-    versions: { node: "22.12.0" },
-    platform: "linux",
-    arch: "x64",
-    stdoutText: "",
-    stderrText: "",
-    stdout: {
-      isTTY: false,
-      write(text: string) {
-        proc.stdoutText += text;
-      },
-    },
-    stderr: {
-      isTTY: false,
-      write(text: string) {
-        proc.stderrText += text;
-      },
-    },
-    stdin: {
-      isTTY: false,
-      async *[Symbol.asyncIterator]() {},
-    } as unknown as HostProcess["stdin"],
-    on: () => proc,
-    off: () => proc,
-    exit(code: number): never {
-      throw new Error(`process.exit(${code})`);
-    },
-  };
-  return proc;
-}
-
-function stubCli(exitCode = 0, marker?: string) {
-  return () => ({
-    run: async (
-      _argv: readonly string[],
-      runtime: { stderr: { write(text: string): void } },
-    ) => {
-      if (marker !== undefined) {
-        runtime.stderr.write(`${marker}\n`);
-      }
-      return exitCode;
-    },
-  });
-}
-
-/** What a command writes under --format markdown: its document on
- *  stdout and nothing on stderr. */
-function stubMarkdownCli(document: string, exitCode = 0) {
-  return () => ({
-    run: async (
-      _argv: readonly string[],
-      runtime: { stdout: { write(text: string): void } },
-    ) => {
-      runtime.stdout.write(document);
-      return exitCode;
-    },
-  });
 }
 
 /** A project whose installed package is newer than the copies in its

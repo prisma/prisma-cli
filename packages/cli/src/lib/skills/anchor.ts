@@ -26,19 +26,41 @@ export interface SkillsAnchor {
  */
 export async function resolveSkillsAnchor(cwd: string): Promise<SkillsAnchor> {
   const here = path.resolve(cwd);
-  const alone: SkillsAnchor = { dir: here, member: null, members: undefined };
-  for (const dir of repositoryDirs(here)) {
+  return (
+    (await findEnclosingWorkspace(here, repositoryDirs(here))) ?? {
+      dir: here,
+      member: null,
+      members: undefined,
+    }
+  );
+}
+
+export interface EnclosingWorkspace {
+  readonly dir: string;
+  readonly member: string;
+  readonly members: readonly string[];
+}
+
+/** The workspace declared by the nearest of `candidates` that declares
+ *  one, when it is above `here` and lists `here`, or a directory `here`
+ *  is inside, as a member. `strict` is `workspaceMemberDirs`'s. */
+export async function findEnclosingWorkspace(
+  here: string,
+  candidates: readonly string[],
+  options?: { strict?: boolean },
+): Promise<EnclosingWorkspace | null> {
+  for (const dir of candidates) {
     if (!(await declaresWorkspace(dir))) {
       continue;
     }
     if (dir === here) {
-      return alone;
+      return null;
     }
-    const members = await workspaceMemberDirs(dir);
+    const members = await workspaceMemberDirs(dir, options);
     const member = await memberContaining(members, here);
-    return member === null ? alone : { dir, member, members };
+    return member === null ? null : { dir, member, members };
   }
-  return alone;
+  return null;
 }
 
 /** `start` and each directory above it up to the nearest one holding a

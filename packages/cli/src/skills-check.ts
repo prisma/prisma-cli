@@ -5,22 +5,21 @@
  * The project's postinstall normally does; this catches every way that
  * can be bypassed, by naming the mismatch once.
  *
- * It goes to stderr, except under `--format markdown`, which promises
- * that everything the command produces arrives on stdout as one
- * Markdown document; there the notice is a trailing `### Notice`
- * section on stdout instead.
- *
  * It never changes the exit code and is not conditioned on a TTY:
  * agents run without one and are who this is for.
  */
 
-import { detectCI } from "@prisma/cli-engine";
+import {
+  type NoticeRuntime,
+  noticesAreOff,
+  writeNotice,
+} from "./advisory-notice";
 import {
   loadSkillsConfig,
   type ProjectConfigLoader,
   skillsConfigLoader,
 } from "./commands/skills/config";
-import { configPathFromArgv, flagTokens } from "./lib/argv";
+import { commandWords, configPathFromArgv } from "./lib/argv";
 import { agentSkillDirs, DEFAULT_AGENTS } from "./lib/skills/allowlist";
 import { resolveSkillsAnchor } from "./lib/skills/anchor";
 import { readSkillsCheckDisabled } from "./lib/skills/opt-out";
@@ -31,12 +30,8 @@ import {
 } from "./lib/skills/status";
 import { getCliName } from "./lib/version";
 
-export interface SkillsCheckRuntime {
-  readonly env: NodeJS.ProcessEnv;
-  readonly argv: readonly string[];
+export interface SkillsCheckRuntime extends NoticeRuntime {
   readonly cwd: string;
-  readonly stdout: { write(text: string): unknown };
-  readonly stderr: { write(text: string): unknown };
   /** The Runtime's config loader, so the notice reads the same chain
    *  through the same seam as the commands. */
   readonly loadConfig: ProjectConfigLoader;
@@ -90,17 +85,14 @@ export async function maybeWriteSkillsStaleNotice(
       return;
     }
     const dirs = agentSkillDirs(agents);
-    if (isFormat(flagTokens(runtime.argv), "markdown")) {
-      const notice = renderStaleNoticeMarkdown(status, dirs);
-      if (notice !== null) {
-        runtime.stdout.write(notice);
-      }
+    const sentence = staleNoticeSentence(status, dirs);
+    if (sentence === null) {
       return;
     }
-    const notice = renderStaleNotice(status, dirs);
-    if (notice !== null) {
-      runtime.stderr.write(notice);
-    }
+    writeNotice(runtime, {
+      text: `${sentence}. Run: ${getCliName()} skills sync`,
+      markdown: `${sentence}.\n- Sync agent skills: \`${getCliName()} skills sync\``,
+    });
   } catch {
     // The check is advisory: a project it cannot read is not a failure
     // of the command the user actually ran.
@@ -125,7 +117,6 @@ function firstOutdatedSkillIn(
   );
 }
 
-/** The mismatch in words, without the stream's framing around it. */
 function staleNoticeSentence(
   status: SkillsStatus,
   dirs: readonly string[],
@@ -144,89 +135,14 @@ function staleNoticeSentence(
   );
 }
 
-export function renderStaleNotice(
-  status: SkillsStatus,
-  dirs: readonly string[],
-): string | null {
-  const sentence = staleNoticeSentence(status, dirs);
-  return sentence === null
-    ? null
-    : `${sentence}. Run: ${getCliName()} skills sync\n`;
-}
-
-/** The same notice as a trailing section of the Markdown document, in
- *  the heading-then-bullet shape the engine renders `### Diagnostics`
- *  in. The leading blank line separates it from the command's output. */
-export function renderStaleNoticeMarkdown(
-  status: SkillsStatus,
-  dirs: readonly string[],
-): string | null {
-  const sentence = staleNoticeSentence(status, dirs);
-  return sentence === null
-    ? null
-    : `\n### Notice\n${sentence}.\n- Sync agent skills: \`${getCliName()} skills sync\`\n`;
-}
-
-/** The shared flags that take a separate value, so the word after them
- *  is that value rather than the command being invoked. */
-const FLAGS_TAKING_A_VALUE = new Set([
-  "--format",
-  "--log-level",
-  "--config",
-  "--confirm",
-]);
-
-/** The first word of the invocation — the group, or the command when it
- *  is mounted top-level — skipping the shared flags that may precede it. */
-function invokedGroup(argv: readonly string[]): string | undefined {
-  for (let index = 0; index < argv.length; index += 1) {
-    const token = argv[index] as string;
-    if (!token.startsWith("-")) {
-      return token;
-    }
-    if (FLAGS_TAKING_A_VALUE.has(token)) {
-      index += 1;
-    }
-  }
-  return undefined;
-}
-
 /** The off switches that cost nothing to read. */
 function isSuppressedByInvocation(runtime: SkillsCheckRuntime): boolean {
-  const env = runtime.env;
-  if (env[SKILLS_CHECK_ENV_VAR] === "0") {
+  if (runtime.env[SKILLS_CHECK_ENV_VAR] === "0") {
     return true;
   }
-  if (detectCI(env)) {
-    return true;
-  }
-
-  const argv = flagTokens(runtime.argv);
   // The commands that fix this must not also complain about it: the
   // skills group, and init, which either syncs or was explicitly told
   // not to (--skills none) — nagging is wrong either way.
-  const group = invokedGroup(argv);
-  if (group === "skills" || group === "init") {
-    return true;
-  }
-  if (
-    argv.includes("--json") ||
-    argv.includes("--quiet") ||
-    argv.includes("-q")
-  ) {
-    return true;
-  }
-  // The same exemption the update check applies.
-  if (argv.includes("--version")) {
-    return true;
-  }
-  return isFormat(argv, "json");
-}
-
-function isFormat(tokens: readonly string[], format: string): boolean {
-  return tokens.some(
-    (token, index) =>
-      token === `--format=${format}` ||
-      (token === "--format" && tokens[index + 1] === format),
-  );
+  const [group] = commandWords(runtime.argv);
+  return group === "skills" || group === "init" || noticesAreOff(runtime);
 }

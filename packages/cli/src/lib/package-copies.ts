@@ -207,7 +207,7 @@ function readCopy(
 /** Upward from `start` to the first directory holding a `.git` entry,
  *  that directory included; `start` alone when there is none. The same
  *  range config discovery searches. */
-function searchDirs(start: string): readonly string[] {
+export function searchDirs(start: string): readonly string[] {
   const dirs = [start];
   let current = start;
   while (!existsSync(path.join(current, ".git"))) {

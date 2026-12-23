@@ -43,7 +43,7 @@ When a skill's content has to differ per database, split it into separately name
 `packages/cli/src/`:
 
 - `bin.ts`: process entrypoint for the `prisma-cli` binary; the `prisma` bin imports it.
-- `main.ts`: runs the second-copy check, builds the CLI, runs the cached update notice, hands the engine a runtime, and after the command runs reports out-of-date agent skills.
+- `main.ts`: runs the second-copy check, builds the CLI, runs the cached update notice, hands the engine a runtime, and after the command runs prints the notices about Prisma 7's client in a new app and out-of-date agent skills.
 - `second-copy.ts`: before the CLI is built, decides which ORM and Composer commands to refuse because the project has its own copy of a Prisma package they load, and builds the stand-ins and the `CLI.SECOND_PACKAGE_COPY` error. `lib/resolve-package.ts` resolves a package from a directory, for this check and for skills; `lib/package-copies.ts` picks the directory the project's packages are loaded from, finds the project's copies and the CLI's, and compares them; `lib/argv.ts` reads `--config` and the tokens before `--` from argv.
 - `cli.ts`: mounts every command and command family, including composer's and the ORM toolchain's, with any refused commands mounted over their paths.
 - `runtime.ts`: assembles the engine `Runtime` from `process`: streams, the credential manager, the API client config, the spawn and package-manager adapters, and the telemetry sender.
@@ -56,7 +56,8 @@ When a skill's content has to differ per database, split it into separately name
 - `output/*`: shared presentation patterns.
 - `types/*`: shared CLI data shapes.
 - `spawn.ts`, `package-manager-runner.ts`: the `node:child_process` adapters the engine's spawn and package-operation seams are wired to.
-- `skills-check.ts`, `update-check.ts`, `state-dir.ts`: the post-command skills staleness notice, the update notice, and local state directory resolution.
+- `prisma7-client-check.ts`, `skills-check.ts`, `advisory-notice.ts`: the two post-command notices, and what they share.
+- `update-check.ts`, `state-dir.ts`: the update notice, and local state directory resolution.
 
 ## Layering Rules
 
