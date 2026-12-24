@@ -10,21 +10,25 @@ import { type ComposerDeployHandler, deployService } from "./service";
 /**
  * `deploy`: Composer's deploy for a repository with a Composer config. A
  * repository without one is deployed as one Service, built from its own
- * commands. Composer's command is taken as a parameter so its flags stay
- * Composer's own definitions. Its level is Composer's too, because this
- * command can promise no more than what it passes on (ADR 0008).
+ * commands. Everything Composer's command declares is passed on, because
+ * its handler runs here and relies on it; this command replaces only the
+ * help, the config section and the text of `--name`. Its level is
+ * Composer's too, because it can promise no more than what it passes on
+ * (ADR 0008).
  */
-export function createDeployCommand(composerDeploy: AnyCommand) {
+export function createDeployCommand(composerDeploy: AnyCommand): AnyCommand {
   if (composerDeploy.kind !== "result-command") {
     throw new Error("Composer's deploy must be a result command");
   }
+  const { dependencies } = composerDeploy.needs;
+  if (dependencies.length > 0) {
+    throw new Error(
+      `Composer's deploy needs ${dependencies.join(", ")} installed in the user's folder, and a folder deployed as one Service has no Composer packages`,
+    );
+  }
   const runComposerDeploy = composerDeploy.handler as ComposerDeployHandler;
 
-  return defineCommand({
-    maturity: composerDeploy.maturity,
-    streams: true,
-    exitCodes: composerDeploy.exitCodes,
-    outputSchema: composerDeploy.outputSchema,
+  const { help, args, needs, handler } = defineCommand({
     help: {
       summary:
         "Deploy the app in this folder to Prisma Cloud: build it, upload it and start it",
@@ -38,6 +42,7 @@ export function createDeployCommand(composerDeploy: AnyCommand) {
       ],
     },
     args: {
+      positionals: composerDeploy.args.positionals,
       flags: {
         ...composerDeploy.args.flags,
         name: flag.string({
@@ -47,7 +52,7 @@ export function createDeployCommand(composerDeploy: AnyCommand) {
         }),
       },
     },
-    needs: { config: deployConfigSection, credentials: true },
+    needs: { config: deployConfigSection },
     handler: async (args, ctx) => {
       const { config } = ctx;
       if (config !== undefined) {
@@ -68,5 +73,13 @@ export function createDeployCommand(composerDeploy: AnyCommand) {
 
       return deployService(args, ctx, runComposerDeploy);
     },
+  });
+
+  return Object.freeze({
+    ...composerDeploy,
+    help,
+    args,
+    needs: { ...composerDeploy.needs, config: needs.config },
+    handler,
   });
 }
