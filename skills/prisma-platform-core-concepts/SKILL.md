@@ -457,7 +457,7 @@ Windows is not supported for the local stack yet.
    service.
 5. **A custom domain stays unverified.** The CNAME to the reported target
    must exist first. Fix DNS, then retry the verification.
-6. **A service shows a stale or missing value after a variable change.** Deploy the branch again to pick up the change. Promote only when you mean to release to production. If the value is still wrong in an app in code, the app may not pass the variable to this service: see rule 2 under "Rules that bite" in "Environment variables". If that is not the cause, run `prisma project variable list --branch <name> --service <name>`: the branch may receive a custom group that lacks the key, or an override or service variable may win over the group's value.
+6. **A service shows a stale or missing value after a variable change.** Deploy the branch again to pick up the change. Promote only when you mean to release to production. If the value is still wrong in an app in code, the app may not pass the variable to this service: see rule 2 under "Rules that bite" in "Environment variables". A Next.js app in a folder without a `module.ts` or a `config()` can keep the old value too, if it has no production `start` script and sets `generateBuildId`: add the script `"start": "next start"` and deploy again. If that is not the cause, run `prisma project variable list --branch <name> --service <name>`: the branch may receive a custom group that lacks the key, or an override or service variable may win over the group's value.
 7. **An environment name is rejected.** Environment names must be valid git
    ref names; rename it.
 8. **A resource disappeared from the platform after a deploy.** It was
