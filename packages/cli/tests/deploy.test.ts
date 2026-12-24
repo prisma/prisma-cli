@@ -15,6 +15,7 @@ import {
   type AnyCommand,
   type CommandContext,
   defineCommandFamily,
+  positional,
 } from "@prisma/cli-engine";
 import { ok } from "@prisma/cli-engine/protocol";
 import { createTestCli, mintTestJwt } from "@prisma/cli-engine/testing";
@@ -387,6 +388,12 @@ describe("deploy: what Composer's deploy declares", () => {
     }
     const declared = {
       ...composerDeploy,
+      args: {
+        ...composerDeploy.args,
+        positionals: {
+          app: positional.string({ brief: "The app", placeholder: "app" }),
+        },
+      },
       installsPackages: true,
       maySpawn: true,
       promisedEvents: ["endpoint"] as const,
