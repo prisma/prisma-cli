@@ -4305,3 +4305,19 @@ describe("prisma project env update --help", () => {
     );
   });
 });
+
+describe("prisma project env delete --help", () => {
+  it("says when running services keep the deleted value", async () => {
+    const result = await makeCli(envClient()).run([
+      "project",
+      "env",
+      "delete",
+      "--help",
+    ]);
+    const text = result.stdout.replace(/\s+│?\s*/g, " ");
+
+    expect(text).toContain(
+      "Deploy to remove the value from running services. A service that reads the variable without declaring it in the app's code can keep the value after that deploy. If the deletion leaves a service without a variable it requires, the deploy stops, and the running services keep the value.",
+    );
+  });
+});
