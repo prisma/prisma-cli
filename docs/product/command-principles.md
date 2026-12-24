@@ -150,7 +150,7 @@ The scaffolded config imports `definePrismaConfig` from `prisma/config` and spel
 
 ### `logs`
 
-Show the logs of one resource. `service logs` resolves a service version and shows or streams what it printed while running. `build logs` shows the CI job log of one build, the newest one when no build id is given. Build logs are a separate group because a build is not owned by one service: one build can deploy several.
+Show the logs of one resource. `service logs` resolves a service version and shows or streams what it printed while running. `build logs` shows the CI job log of one build, the newest one when no build id is given; for a failed build whose log can't be read, such as one Prisma ran itself, its error gives the reason the platform recorded. Build logs are a separate group because a build is not owned by one service: one build can deploy several.
 
 ### `delete` and `remove`
 

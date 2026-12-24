@@ -2,6 +2,7 @@ import {
   type Block,
   defineCommand,
   flag,
+  type ManagementApiClient,
   type Presentations,
   positional,
 } from "@prisma/cli-engine";
@@ -10,6 +11,7 @@ import { outputSchemaFor } from "../../result-schemas";
 import { resolvePinnedProject } from "../project/context";
 import { resolveActiveWorkspace } from "../resources-shared/workspace";
 import { buildApiError, buildLogsApiError } from "./errors";
+import type { BuildFailure } from "./failure";
 
 const MAX_TAIL = 1000;
 
@@ -88,15 +90,45 @@ function logsPresentations(result: BuildLogsResult): Presentations {
   };
 }
 
+/**
+ * The build's own record when its log was refused, because the platform keeps
+ * the reason a build failed there. Best effort: when this read fails too, the
+ * refusal is the error to report.
+ */
+async function readFailedBuild(
+  api: ManagementApiClient,
+  buildId: string,
+  logStatus: number | undefined,
+  signal: AbortSignal,
+): Promise<BuildFailure | undefined> {
+  const refused =
+    logStatus !== undefined &&
+    logStatus >= 400 &&
+    logStatus < 500 &&
+    logStatus !== 404;
+  if (!refused) {
+    return undefined;
+  }
+  try {
+    const { data } = await api.GET("/v1/builds/{buildId}", {
+      params: { path: { buildId } },
+      signal,
+    });
+    return data?.data.state === "failed" ? data.data : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export const buildLogsCommand = defineCommand({
   maturity: "preview",
   outputSchema: outputSchemaFor("build logs"),
   printsDocument: true,
   help: {
     summary:
-      "Print a build's log, to see why it failed (default: the newest build)",
+      "Print a build's log, or why it failed when it has no log (default: the newest build)",
     description:
-      "Prints the lines of the CI job that ran the build, from the build's start to its end, without the job's setup and cleanup. Only builds that ran in GitHub Actions have a log here; a 'prisma deploy' from your machine printed its log where it ran. Without a build id, it reads the newest build of the project. Build ids come from 'build list'.",
+      "Prints the lines of the CI job that ran the build, from the build's start to its end, without the job's setup and cleanup. Only builds that ran in GitHub Actions have a log here. For any other build that failed, the command exits with an error that gives the step that failed and the reason, when Prisma recorded them. Without a build id, it reads the newest build of the project. Build ids come from 'build list'.",
     examples: [
       "build logs --errors",
       "build logs bld_123",
@@ -202,6 +234,7 @@ export const buildLogsCommand = defineCommand({
         "Failed to read the build's log",
         response,
         error,
+        await readFailedBuild(ctx.api, buildId, response?.status, ctx.signal),
       );
     }
 

@@ -63,6 +63,83 @@ const LOG = {
   errors: ["2026-12-03T09:12:01.0000000Z ##[error]build failed: exit code 1"],
 };
 
+/** The recorded answer of the real API for a preview build that lacked two
+ *  variables (2026-12-24). */
+const PREFLIGHT_MESSAGE = [
+  "Deploy failed. 2 platform variables a service needs have no value:",
+  '  - EMAIL_DELIVERY_CREDENTIAL  (read by service "studio.mail.service", field "deliveryCredential")',
+  '  - OWNER_PASSWORD  (read by service "studio.app", field "ownerPassword")',
+  "",
+  "Set them on the platform, then deploy again:",
+  "  - prisma project variable add 'EMAIL_DELIVERY_CREDENTIAL=<value>' --project 'proj_mk9l9y09fkl4hhancrwxo66y' --group 'preview'",
+  "  - prisma project variable add 'OWNER_PASSWORD=<value>' --project 'proj_mk9l9y09fkl4hhancrwxo66y' --group 'preview'",
+].join("\n");
+
+const VARIABLE_COMMANDS = PREFLIGHT_MESSAGE.split("\n")
+  .filter((line) => line.includes("variable add"))
+  .map((line) => line.replace("  - ", ""));
+
+const PREVIEW_BUILD = {
+  ...FAILED_BUILD,
+  id: "bld_c5a80tlwz6j5fof18bbw6fit",
+  source: "webhook",
+  phase: "deploy",
+  commitSha: "654d8d04e2d26656bb23f88b3464dbbd0e4752dd",
+  branchName: "try-it",
+  errorMessage: PREFLIGHT_MESSAGE,
+  failingStep: "DEPLOY.PREFLIGHT_FAILED",
+  createdAt: "2026-12-24T02:42:38.226Z",
+};
+
+const MAIN_BUILD = {
+  ...PREVIEW_BUILD,
+  branchName: "main",
+  commitSha: "ef19d7c152fb49b6b2c412d1342b36c35f6020be",
+};
+
+const RECORDED_BUILDS = [
+  PREVIEW_BUILD,
+  {
+    ...MAIN_BUILD,
+    id: "bld_oojr626n4kquni2oks9mikm9",
+    state: "running",
+    errorMessage: null,
+    failingStep: null,
+    createdAt: "2026-12-24T02:42:36.819Z",
+  },
+  {
+    ...MAIN_BUILD,
+    id: "bld_p3c0hndjk352eltrxk5z6ji7",
+    state: "succeeded",
+    source: "cli",
+    errorMessage: null,
+    failingStep: null,
+    createdAt: "2026-12-24T02:41:12.753Z",
+  },
+  {
+    ...MAIN_BUILD,
+    id: "bld_cwzwe3dwz2fegotahbbktgwv",
+    source: "cli",
+    errorMessage: PREFLIGHT_MESSAGE.replaceAll("'preview'", "'production'"),
+    createdAt: "2026-12-24T02:41:04.123Z",
+  },
+];
+
+const NO_LOG =
+  "This build was not reported by a GitHub Actions run, so the platform has no log for it. A deploy run from the CLI prints its log where it ran.";
+
+const PUSH_AGAIN = {
+  kind: "user-choice",
+  label:
+    "To build again, push to branch try-it. If the fix leaves nothing to commit, push an empty commit.",
+};
+
+const VERBOSE = {
+  kind: "user-choice",
+  label:
+    "Re-run with --log-level verbose for the underlying API response details.",
+};
+
 interface Call {
   readonly path: string;
   readonly init: {
@@ -99,6 +176,44 @@ function buildClient(
       throw new Error(`unexpected GET ${apiPath}`);
     },
   } as unknown as ManagementApiClient;
+}
+
+function listing(builds: readonly unknown[]) {
+  return buildClient({
+    "/v1/builds": () => ({
+      data: {
+        data: builds,
+        pagination: { hasMore: false, nextCursor: null },
+      },
+    }),
+  });
+}
+
+/** A client that refuses the build's log, and answers `build` for the build. */
+function refusedLog(
+  status: number,
+  build: () => unknown,
+  calls: Call[] = [],
+): ManagementApiClient {
+  return buildClient(
+    {
+      "/v1/builds/{buildId}/logs": () => ({
+        error: { error: { code: "invalid", message: NO_LOG } },
+        response: new Response(null, { status }),
+      }),
+      "/v1/builds/{buildId}": build,
+    },
+    calls,
+  );
+}
+
+async function runList(
+  builds: readonly unknown[],
+  ...flags: readonly string[]
+) {
+  return makeCli(listing(builds)).run(["build", "list", ...flags], {
+    cwd: await linkedCwd(),
+  });
 }
 
 function makeCli(client: ManagementApiClient) {
@@ -150,6 +265,192 @@ describe("prisma build list", () => {
     expect(result.presented?.presentation.stdout).toEqual([
       "bld_2\tfailed\tfeature-x\t9f8e7d6c5b4a39281706f5e4d3c2b1a098765432\t2026-12-03T09:11:42.000Z\tci",
     ]);
+  });
+});
+
+describe("why a build failed, in prisma build list", () => {
+  it.each([
+    ["human", [], "stderr"],
+    ["markdown", ["--format", "markdown"], "stdout"],
+  ] as const)("prints the newest failure's reason in %s output", async (_format, flags, stream) => {
+    const result = await runList(RECORDED_BUILDS, ...flags);
+
+    expect(result.exitCode).toBe(0);
+    expect(result[stream]).toContain(
+      "Build bld_c5a80tlwz6j5fof18bbw6fit of branch try-it failed at step DEPLOY.PREFLIGHT_FAILED:",
+    );
+    expect(result[stream]).toContain(PREFLIGHT_MESSAGE);
+    for (const command of VARIABLE_COMMANDS) {
+      expect(result[stream]).toContain(command);
+    }
+    expect(result[stream]).toContain(PUSH_AGAIN.label);
+    expect(result[stream]).not.toContain("--group 'production'");
+  });
+
+  it("points to build logs for the newest other failed build", async () => {
+    const result = await runList(
+      [
+        ...RECORDED_BUILDS,
+        { ...PREVIEW_BUILD, id: "bld_dev", branchName: "dev" },
+        { ...PREVIEW_BUILD, id: "bld_old", branchName: "old" },
+      ],
+      "--json",
+    );
+
+    expect(envelope(result).nextActions).toEqual([
+      PUSH_AGAIN,
+      {
+        kind: "run-command",
+        label: "See why build bld_dev of branch dev failed",
+        command: "prisma build logs bld_dev",
+      },
+    ]);
+  });
+
+  it("points once to another failed GitHub Actions build, even with no recorded reason", async () => {
+    const result = await runList(
+      [PREVIEW_BUILD, { ...FAILED_BUILD, errorMessage: null }],
+      "--json",
+    );
+
+    expect(envelope(result).nextActions).toEqual([
+      PUSH_AGAIN,
+      {
+        kind: "run-command",
+        label: "See why build bld_2 of branch feature-x failed",
+        command: "prisma build logs bld_2",
+      },
+    ]);
+  });
+
+  it("leaves the reason out of the data lines", async () => {
+    const result = await runList(RECORDED_BUILDS);
+
+    expect(result.stdout.trimEnd().split("\n")).toHaveLength(
+      RECORDED_BUILDS.length,
+    );
+  });
+
+  it("neither explains nor points to a build that a newer one of its branch replaced", async () => {
+    const result = await runList(RECORDED_BUILDS.slice(1));
+
+    expect(result.stderr).not.toContain("Deploy failed.");
+    expect(result.presented?.presentation.next).toEqual([]);
+  });
+
+  it("says that Prisma recorded no reason when there is none", async () => {
+    const result = await runList([
+      { ...PREVIEW_BUILD, errorMessage: null, failingStep: null },
+    ]);
+
+    expect(result.stderr).toContain(
+      "Build bld_c5a80tlwz6j5fof18bbw6fit of branch try-it failed. Prisma recorded no reason.",
+    );
+  });
+
+  it("does not promise a reason for another failed build that has none", async () => {
+    const result = await runList(
+      [
+        PREVIEW_BUILD,
+        { ...MAIN_BUILD, id: "bld_unexplained", errorMessage: null },
+      ],
+      "--json",
+    );
+
+    expect(envelope(result).nextActions).toEqual([PUSH_AGAIN]);
+  });
+
+  it.each([
+    "setup",
+    "manual",
+  ])("says that a push builds again for a %s build", async (source) => {
+    const result = await runList([{ ...PREVIEW_BUILD, source }], "--json");
+
+    expect(envelope(result).nextActions).toEqual([PUSH_AGAIN]);
+  });
+
+  it.each([
+    "cli",
+    "template",
+    "vercel",
+  ])("does not say that a push builds again for a %s build", async (source) => {
+    const result = await runList([{ ...PREVIEW_BUILD, source }], "--json");
+
+    expect(envelope(result).nextActions).toEqual([]);
+  });
+
+  describe("for a failed GitHub Actions build below a newer one that succeeded", () => {
+    const succeeded = {
+      ...FAILED_BUILD,
+      id: "bld_main",
+      state: "succeeded",
+      branchName: "main",
+      errorMessage: null,
+      failingStep: null,
+    };
+    const readItsLog = {
+      kind: "run-command",
+      label: "Read the log of build bld_2",
+      command: "prisma build logs bld_2",
+    };
+
+    it("prints the reason and points to that build's log", async () => {
+      const builds = [succeeded, FAILED_BUILD];
+
+      expect((await runList(builds)).stderr).toContain(
+        "Build bld_2 of branch feature-x failed at step build:\n\nbuild failed: exit code 1\n",
+      );
+      expect(envelope(await runList(builds, "--json")).nextActions).toEqual([
+        readItsLog,
+      ]);
+    });
+
+    it("says that the build has a log when no reason was recorded", async () => {
+      const builds = [succeeded, { ...FAILED_BUILD, errorMessage: null }];
+
+      expect((await runList(builds)).stderr).toContain(
+        "Build bld_2 of branch feature-x failed at step build. Prisma recorded no reason. Its log may say why.",
+      );
+      expect(envelope(await runList(builds, "--json")).nextActions).toEqual([
+        readItsLog,
+      ]);
+    });
+  });
+
+  it("points to the newest GitHub Actions build's log when the shown failure has none", async () => {
+    const result = await runList(
+      [PREVIEW_BUILD, { ...FAILED_BUILD, id: "bld_ci", state: "succeeded" }],
+      "--json",
+    );
+
+    expect(envelope(result).nextActions).toEqual([
+      PUSH_AGAIN,
+      {
+        kind: "run-command",
+        label: "Read the log of build bld_ci",
+        command: "prisma build logs bld_ci",
+      },
+    ]);
+  });
+
+  it("removes terminal control characters, and keeps newlines and tabs", async () => {
+    const result = await runList([
+      {
+        ...PREVIEW_BUILD,
+        errorMessage:
+          "\u001b[31mfirst\u001b[0m\r\n\tsec\u0007ond\u001b]0;title\u0007\u001b[2J",
+      },
+    ]);
+
+    expect(result.stderr).toContain("\nfirst\n\tsecond\n");
+  });
+
+  it("starts a new line where the output redrew one", async () => {
+    const result = await runList([
+      { ...PREVIEW_BUILD, errorMessage: "10%\r20%\r\r\ndone" },
+    ]);
+
+    expect(result.stderr).toContain("\n10%\n20%\ndone\n");
   });
 });
 
@@ -244,6 +545,31 @@ describe("prisma build logs", () => {
 
     expect(result.exitCode).toBe(0);
     expect(result.presented?.presentation.stdout).toEqual(LOG.lines);
+  });
+
+  it("prints a readable log of a failed build without its recorded reason", async () => {
+    const calls: Call[] = [];
+    const result = await makeCli(buildClient({}, calls)).run([
+      "build",
+      "logs",
+      "bld_2",
+    ]);
+
+    expect(calls.map((call) => call.path)).toEqual([
+      "/v1/builds/{buildId}/logs",
+    ]);
+    expect(result.stdout).toBe(`${LOG.lines.join("\n")}\n`);
+    expect(result.stderr).toBe(
+      [
+        "build:   bld_2",
+        "job:     deploy",
+        "result:  failure",
+        `url:     ${LOG.job.url}`,
+        "",
+        ...LOG.lines,
+        "",
+      ].join("\n"),
+    );
   });
 
   it("reads the linked project's newest build when no id is given", async () => {
@@ -342,5 +668,122 @@ describe("prisma build logs", () => {
         meta: { status: 503 },
       },
     });
+  });
+
+  it.each([
+    ["human", [], "stderr"],
+    ["markdown", ["--format", "markdown"], "stdout"],
+  ] as const)("says why a build with no log failed in %s output", async (_format, flags, stream) => {
+    const result = await makeCli(
+      refusedLog(422, () => ({ data: { data: PREVIEW_BUILD } })),
+    ).run(["build", "logs", PREVIEW_BUILD.id, ...flags]);
+
+    expect(result.exitCode).toBe(2);
+    expect(result[stream]).toContain(NO_LOG);
+    for (const command of VARIABLE_COMMANDS) {
+      expect(result[stream]).toContain(command);
+    }
+    expect(result[stream]).toContain(PUSH_AGAIN.label);
+    expect(result[stream]).not.toContain("--log-level verbose");
+  });
+
+  it("adds the reason to the API's message, and keeps its meta", async () => {
+    const calls: Call[] = [];
+    const result = await makeCli(
+      refusedLog(422, () => ({ data: { data: PREVIEW_BUILD } }), calls),
+    ).run(["build", "logs", PREVIEW_BUILD.id, "--json"]);
+
+    expect(calls.at(-1)?.init.params).toEqual({
+      path: { buildId: PREVIEW_BUILD.id },
+    });
+    expect(envelope(result)).toMatchObject({
+      ok: false,
+      error: {
+        code: "BUILD.API_ERROR",
+        why: `${NO_LOG}\nThe build failed at step DEPLOY.PREFLIGHT_FAILED, for this reason:\n${PREFLIGHT_MESSAGE}`,
+        meta: { status: 422, apiCode: "invalid" },
+        nextActions: [PUSH_AGAIN],
+      },
+    });
+  });
+
+  it("suggests no push for a failed 'prisma deploy'", async () => {
+    const result = await makeCli(
+      refusedLog(422, () => ({
+        data: { data: { ...PREVIEW_BUILD, source: "cli" } },
+      })),
+    ).run(["build", "logs", PREVIEW_BUILD.id, "--json"]);
+
+    expect(envelope(result).nextActions).toEqual([]);
+  });
+
+  it.each([
+    ["webhook", PUSH_AGAIN],
+    ["cli", VERBOSE],
+  ])("says that Prisma recorded no reason for a failed %s build without one", async (source, action) => {
+    const result = await makeCli(
+      refusedLog(422, () => ({
+        data: { data: { ...PREVIEW_BUILD, source, errorMessage: null } },
+      })),
+    ).run(["build", "logs", PREVIEW_BUILD.id, "--json"]);
+
+    expect(envelope(result)).toMatchObject({
+      error: {
+        code: "BUILD.API_ERROR",
+        why: `${NO_LOG}\nThe build failed at step DEPLOY.PREFLIGHT_FAILED. Prisma recorded no reason.`,
+        meta: { status: 422, apiCode: "invalid" },
+        nextActions: [action],
+      },
+    });
+  });
+
+  it.each<[string, () => unknown]>([
+    [
+      "the build succeeded",
+      () => ({ data: { data: { ...PREVIEW_BUILD, state: "succeeded" } } }),
+    ],
+    [
+      "reading the build is refused",
+      () => ({
+        error: { error: { code: "forbidden", message: "No access" } },
+        response: new Response(null, { status: 403 }),
+      }),
+    ],
+    [
+      "reading the build throws",
+      () => {
+        throw new TypeError("fetch failed");
+      },
+    ],
+  ])("reports only the API's message when %s", async (_case, build) => {
+    const result = await makeCli(refusedLog(422, build)).run([
+      "build",
+      "logs",
+      PREVIEW_BUILD.id,
+      "--json",
+    ]);
+
+    expect(envelope(result)).toMatchObject({
+      error: {
+        code: "BUILD.API_ERROR",
+        why: NO_LOG,
+        meta: { status: 422, apiCode: "invalid" },
+        nextActions: [VERBOSE],
+      },
+    });
+  });
+
+  it.each([
+    404, 500, 503,
+  ])("does not read the build when the log answers %i", async (status) => {
+    const calls: Call[] = [];
+    const result = await makeCli(
+      refusedLog(status, () => ({ data: { data: PREVIEW_BUILD } }), calls),
+    ).run(["build", "logs", PREVIEW_BUILD.id, "--json"]);
+
+    expect(calls.map((call) => call.path)).toEqual([
+      "/v1/builds/{buildId}/logs",
+    ]);
+    expect(result.stdout).not.toContain("Deploy failed.");
   });
 });

@@ -396,6 +396,7 @@ Rules:
 - annotations are limited to one per row and use:
   - `(active)` for current context
   - `(default)` when the command defines a default item
+- `build list` may print, under its table and in text output only, why one failed build failed: the newest that no newer listed build of its branch replaced
 - human output prefers display labels over opaque ids
 - empty lists render a single dim sentence in the item area such as `No projects found.`
 

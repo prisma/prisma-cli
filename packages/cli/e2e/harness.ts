@@ -196,20 +196,8 @@ export class E2eSession {
     args: readonly string[],
     options: RunOptions = {},
   ): Promise<CliRun> {
-    // An unbuilt dist made every test here fail with "no terminal result
-    // frame", which reads like the CLI misbehaving rather than like a
-    // missing artifact. Say which it is.
-    if (!existsSync(CLI_BINARY)) {
-      throw new Error(
-        `the CLI is not built: ${CLI_BINARY} does not exist. Run \`pnpm build\` first.`,
-      );
-    }
     const argv = args.includes("--json") ? [...args] : [...args, "--json"];
-    const { stdout, stderr, exitCode } = await executeCli(argv, {
-      cwd: options.cwd ?? this.#home,
-      env: childEnvironment(this.#credentials, this.#home, options.env),
-      timeoutMs: options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
-    });
+    const { stdout, stderr, exitCode } = await this.runText(argv, options);
 
     const envelope = parseEnvelope(stdout);
     if (options.expectOk !== false && !envelope.ok) {
@@ -228,6 +216,27 @@ export class E2eSession {
       );
     }
     return { exitCode, stdout, stderr, envelope };
+  }
+
+  /** Runs the arguments as given, for the text a person or an agent
+   *  reads without `--json`. */
+  async runText(
+    args: readonly string[],
+    options: Omit<RunOptions, "expectOk"> = {},
+  ): Promise<Omit<CliRun, "envelope">> {
+    // An unbuilt dist made every test here fail with "no terminal result
+    // frame", which reads like the CLI misbehaving rather than like a
+    // missing artifact. Say which it is.
+    if (!existsSync(CLI_BINARY)) {
+      throw new Error(
+        `the CLI is not built: ${CLI_BINARY} does not exist. Run \`pnpm build\` first.`,
+      );
+    }
+    return executeCli(args, {
+      cwd: options.cwd ?? this.#home,
+      env: childEnvironment(this.#credentials, this.#home, options.env),
+      timeoutMs: options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+    });
   }
 }
 

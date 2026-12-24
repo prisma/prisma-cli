@@ -97,7 +97,11 @@ const RESULT_OPERATIONS: Readonly<Record<string, readonly string[]>> = {
   "bucket key delete": ["DELETE /v1/buckets/{bucketId}/keys/{keyId}"],
   "branch list": ["GET /v1/projects/{projectId}/branches"],
   "build list": ["GET /v1/builds"],
-  "build logs": ["GET /v1/builds", "GET /v1/builds/{buildId}/logs"],
+  "build logs": [
+    "GET /v1/builds",
+    "GET /v1/builds/{buildId}",
+    "GET /v1/builds/{buildId}/logs",
+  ],
   "git connect": [
     "GET /v1/source-repositories",
     "POST /v1/source-repositories",
