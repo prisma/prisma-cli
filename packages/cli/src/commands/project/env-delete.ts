@@ -69,7 +69,7 @@ export const projectEnvDeleteCommand = defineCommand({
     summary:
       "Delete an environment variable from one scope: production, preview, or one branch",
     description:
-      "Removes the variable from the named scope only; the same key in other scopes is untouched. Services lose the value on their next deploy. The key is the consent token; pass it with --confirm to run non-interactively.",
+      "Removes the variable from the named scope only; the same key in other scopes is untouched. Deploy to remove the value from running services. A service that reads the variable without declaring it in the app's code can keep the value after that deploy. If the deletion leaves a service without a variable it requires, the deploy stops, and the running services keep the value. The key is the consent token; pass it with --confirm to run non-interactively.",
     examples: [
       "project env delete STRIPE_KEY --role production --confirm STRIPE_KEY",
       "project env delete STRIPE_KEY --role preview --confirm STRIPE_KEY",
