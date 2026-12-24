@@ -2,6 +2,7 @@
 import type { Presentations } from "@prisma/cli-engine";
 import type { Diagnostic, NextAction } from "@prisma/cli-engine/protocol";
 import { CLI_NAME } from "../../cli-name";
+import { DEFAULT_PROJECT_REGION } from "../../lib/project/setup";
 import { serializeProjectSetup } from "../../presenters/project";
 import type { ProjectSetupResult } from "../../types/project";
 
@@ -25,6 +26,17 @@ export function localPinDiagnostics(warnings: readonly string[]): Diagnostic[] {
   }));
 }
 
+function createdRegion(project: ProjectSetupResult["project"]) {
+  if (project.defaultRegion === undefined) {
+    return [];
+  }
+  const text =
+    project.defaultRegion === DEFAULT_PROJECT_REGION
+      ? `Region: ${project.defaultRegion}, the default. It can't be changed later. For another region, create a Project with ${CLI_NAME} project create <name> --region <region>.`
+      : `Region: ${project.defaultRegion}. It can't be changed later.`;
+  return [{ kind: "summary" as const, status: "info" as const, text }];
+}
+
 export function setupPresentations(result: ProjectSetupResult): Presentations {
   return {
     stdout: () => [[result.project.id]],
@@ -36,6 +48,7 @@ export function setupPresentations(result: ProjectSetupResult): Presentations {
               status: "ok" as const,
               text: `Created Project "${result.project.name}"`,
             },
+            ...createdRegion(result.project),
           ]
         : []),
       {

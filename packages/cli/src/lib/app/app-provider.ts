@@ -177,7 +177,7 @@ export class DomainApiError extends Error {
 export interface AppProvider {
   createProject(options: {
     name: string;
-    region?: string;
+    region: string;
     signal?: AbortSignal;
   }): Promise<ProjectRecord>;
   resolveBranch(

@@ -10,6 +10,7 @@ import {
   sortProjects,
 } from "../../lib/project/resolution";
 import {
+  DEFAULT_PROJECT_REGION,
   isValidProjectSetupName,
   projectCreateFailedError,
   projectSetupNameRequiredError,
@@ -59,7 +60,11 @@ async function createProjectForLink(
   projectName: string,
 ): Promise<ProjectSummary> {
   const created = await createAppProvider(ctx.api)
-    .createProject({ name: projectName, signal: ctx.signal })
+    .createProject({
+      name: projectName,
+      region: DEFAULT_PROJECT_REGION,
+      signal: ctx.signal,
+    })
     .catch((error: unknown) => {
       /** A cancelled run is cancelled, not a failed creation. The
        *  provider flattens the underlying AbortError into a plain
@@ -82,7 +87,13 @@ async function createProjectForLink(
       });
     });
 
-  return { id: created.id, name: created.name };
+  return {
+    id: created.id,
+    name: created.name,
+    ...(created.defaultRegion == null
+      ? {}
+      : { defaultRegion: created.defaultRegion }),
+  };
 }
 
 async function pickProject(

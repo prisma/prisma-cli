@@ -103,6 +103,10 @@ function localStateWriteFailedError(
   );
 }
 
+/** Where the platform itself creates a service or a database when neither
+ *  the caller nor the project names a region. */
+export const DEFAULT_PROJECT_REGION = "us-east-1";
+
 export function toProjectSummary(
   project: Pick<ProjectCandidate, "id" | "name" | "url" | "defaultRegion">,
 ): ProjectSummary {

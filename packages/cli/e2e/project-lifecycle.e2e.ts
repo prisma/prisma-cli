@@ -34,6 +34,18 @@ describeCommand("project create", () => {
     expect(pin.projectId).toBe(project.id);
     expect(pin.workspaceId).toBeTruthy();
   });
+
+  it("gave the project a region, so an app with a database can be deployed to it", async () => {
+    const cli = await session();
+    const run = await cli.run(["project", "show"], {
+      cwd: scratch.project().cwd,
+    });
+    const shown = run.envelope.result as {
+      readonly project: { readonly defaultRegion?: string };
+    };
+
+    expect(shown.project.defaultRegion).toBe("us-east-1");
+  });
 });
 
 describeCommand("project link", () => {

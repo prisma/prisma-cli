@@ -607,11 +607,20 @@ describe("prisma project create", () => {
       name: "my-app",
       defaultRegion: "us-east-1",
     };
+    const seen: unknown[] = [];
     const result = await makeCli(
-      fakeClient({ post: () => ({ data: { data: created } }) }),
+      fakeClient({
+        post: (_path, options) => {
+          seen.push(options);
+          return { data: { data: created } };
+        },
+      }),
     ).run(["project", "create", "my-app"], { cwd, isTty: { stdout: true } });
 
     expect(result.exitCode).toBe(0);
+    expect(seen).toMatchObject([
+      { body: { name: "my-app", region: "us-east-1" } },
+    ]);
     expect(result.presented?.data).toMatchObject({
       project: { id: "proj_new", name: "my-app" },
       localPin: { path: ".prisma/local.json" },
@@ -619,6 +628,11 @@ describe("prisma project create", () => {
     });
     expect(blocks(result.presented)).toEqual([
       { kind: "summary", status: "ok", text: 'Created Project "my-app"' },
+      {
+        kind: "summary",
+        status: "info",
+        text: "Region: us-east-1, the default. It can't be changed later. For another region, create a Project with prisma project create <name> --region <region>.",
+      },
       {
         kind: "summary",
         status: "ok",
@@ -642,6 +656,38 @@ describe("prisma project create", () => {
         command: "prisma git connect",
       },
     ]);
+  });
+
+  it("creates the project in the region of --region and says so", async () => {
+    const seen: unknown[] = [];
+    const result = await makeCli(
+      fakeClient({
+        post: (_path, options) => {
+          seen.push(options);
+          return {
+            data: {
+              data: {
+                id: "proj_new",
+                name: "my-app",
+                defaultRegion: "eu-west-3",
+              },
+            },
+          };
+        },
+      }),
+    ).run(["project", "create", "my-app", "--region", "eu-west-3"], {
+      cwd: await tempCwd(),
+      isTty: { stdout: true },
+    });
+
+    expect(seen).toMatchObject([
+      { body: { name: "my-app", region: "eu-west-3" } },
+    ]);
+    expect(blocks(result.presented)).toContainEqual({
+      kind: "summary",
+      status: "info",
+      text: "Region: eu-west-3. It can't be changed later.",
+    });
   });
 
   it("rejects a whitespace-only name as PROJECT.NAME_REQUIRED", async () => {
@@ -876,7 +922,9 @@ describe("prisma project link", () => {
     });
 
     expect(result.exitCode).toBe(0);
-    expect(seen).toMatchObject([{ body: { name: path.basename(cwd) } }]);
+    expect(seen).toMatchObject([
+      { body: { name: path.basename(cwd), region: "us-east-1" } },
+    ]);
     expect(result.presented?.data).toMatchObject({
       project: { id: "proj_new" },
       action: "created",

@@ -126,6 +126,7 @@ old file's `extensions` and `state` into the section, then delete the
    here; the `auth` group manages which one you act in.
 2. **Project**: one product or codebase. Its region is chosen at creation and
    is immutable afterwards; every resource in the project inherits it.
+   `prisma project create` uses `us-east-1` unless you pass `--region`.
 3. **Branch**: the isolation boundary, named after a git branch. A branch is
    an environment: it owns its own services, its own databases, and its own
    buckets. It receives one variable group from the project (see
