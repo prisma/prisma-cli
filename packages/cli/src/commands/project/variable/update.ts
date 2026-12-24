@@ -113,7 +113,7 @@ export const projectVariableUpdateCommand = defineCommand({
   help: {
     summary: "Replace an existing variable's value in a group",
     description:
-      "Replaces one variable's value in the named group; the variable must already exist (use 'prisma project variable add' to create it). With --file, replaces every variable the dotenv file lists; every key in the file must already exist in the group. Deploy to apply the new value. A service that reads the variable without declaring it in the app's code can keep the old value after that deploy.",
+      "Replaces one variable's value in the named group; the variable must already exist (use 'prisma project variable add' to create it). With --file, replaces every variable the dotenv file lists; every key in the file must already exist in the group. Deploy to apply the new value. If your app defines its services in code, for example in a module.ts, a service that the code doesn't pass the variable to can keep the old value after that deploy.",
     examples: [
       "project variable update STRIPE_KEY=sk_new_xxx --group production",
       "project variable update STRIPE_KEY=sk_new_xxx --group preview",

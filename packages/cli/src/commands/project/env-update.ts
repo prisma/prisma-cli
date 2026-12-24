@@ -84,7 +84,7 @@ export const projectEnvUpdateCommand = defineCommand({
   help: {
     summary: "Replace an existing environment variable's value",
     description:
-      "Overwrites one variable's value in one scope; the variable must already exist there (use 'project env add' to create it). With --file, overwrites every variable the dotenv file lists. Deploy to apply the new value. A service that reads the variable without declaring it in the app's code can keep the old value after that deploy.",
+      "Overwrites one variable's value in one scope; the variable must already exist there (use 'project env add' to create it). With --file, overwrites every variable the dotenv file lists. Deploy to apply the new value. If your app defines its services in code, for example in a module.ts, a service that the code doesn't pass the variable to can keep the old value after that deploy.",
     examples: [
       "project env update STRIPE_KEY=sk_new_xxx --role production",
       "project env update STRIPE_KEY=sk_new_xxx --role preview",

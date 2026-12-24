@@ -73,7 +73,7 @@ export const projectVariableDeleteCommand = defineCommand({
   help: {
     summary: "Delete a variable from a group",
     description:
-      "Removes the variable from the named group. Deploy to remove the value from running services. A service that the app's code doesn't declare the variable for can keep the value after that deploy, even if it never reads it. To stop a leaked key from working, revoke it at its provider. If the deletion leaves a service without a variable it requires, the deploy stops, and the running services keep the value. The key is the consent token; pass it with --confirm to run non-interactively.",
+      "Removes the variable from the named group. Deploy to remove the value from running services. If your app defines its services in code, for example in a module.ts, a service that the code doesn't pass the variable to can keep the value after that deploy, even if it never reads it. To stop a leaked key from working, revoke it at its provider. If the deletion leaves a service without a variable it requires, the deploy stops, and the running services keep the value. The key is the consent token; pass it with --confirm to run non-interactively.",
     examples: [
       "project variable delete STRIPE_KEY --group production --confirm STRIPE_KEY",
       "project variable delete STRIPE_KEY --group preview --confirm STRIPE_KEY",

@@ -255,7 +255,7 @@ The fields are `install`, `build` (`null` skips the build), `start`, `static` (a
 
 ## Services and versions
 
-A **service** is an HTTP app inside a branch, reachable at a stable URL. A deploy that changes a service, in its files or in the variables declared for it, creates a new immutable **version**; exactly one version is live behind the stable URL at a time. Versions can be inspected, started, stopped, and deleted individually, and a version's logs can be read or followed; the `service` group covers all of it.
+A **service** is an HTTP app inside a branch, reachable at a stable URL. A deploy creates a new immutable **version** of a service when its files or its settings changed (rule 2 under "Rules that bite" says which variables count); exactly one version is live behind the stable URL at a time. Versions can be inspected, started, stopped, and deleted individually, and a version's logs can be read or followed; the `service` group covers all of it.
 
 Two movements between versions matter:
 
@@ -382,16 +382,16 @@ layer wins:
 2. the branch's overrides, if any exist;
 3. the service's own service variables.
 
-**Prefer variable groups.** They follow the branch: a new git branch that a group's rule matches gets that group's values on its first deploy, with no manual step. Each new branch also gets its own database, buckets, and services, so it gets a complete working environment with the right configuration. For a value that only one service reads, use a name that only that service reads, and set it in the group. Avoid service variables: a later `prisma deploy` that creates no new version puts back the last version it created, without a value you set on the service since.
+**Prefer variable groups.** They follow the branch: a new git branch that a group's rule matches gets that group's values on its first deploy, with no manual step. Each new branch also gets its own database, buckets, and services, so it gets a complete working environment with the right configuration. Use a service variable only for a value that belongs to one service, such as a key that only that service reads. In an app in code (see rule 2 below), declare a variable for it instead, and pass it only to that service.
 
 Rules that bite:
 
 1. Values are write-only. Listing shows keys, never values, and no API
    returns them. To change a value you replace it.
-2. A running version keeps the values it was created with. Change a group's variables at any time, then deploy. When only a variable in a group changed, that deploy gives a new version to the services the variable is declared for. Any other service can keep the old value until something else gives it a new version, such as changed code or a build whose output differs each time. How to declare it depends on the app:
-   - **An app with a `module.ts`,** or whose `config()` in `prisma.config.ts` takes a function: declare it and pass it to each service's `input`, as the start of this section says.
-   - **An app whose `config()` lists its services:** add an entry such as `setting: variable({ name: "NAME" })` to the list, or `variable.secret({ name: "NAME" })` for a secret. `variable` has the same import as `config`. This declares it for every service, and the code still reads `process.env`. A deploy then stops in an environment where the variable has no value.
-   - **A folder with neither:** the code reads `process.env`, and there is no place to declare a variable. To make every change arrive, install `@prisma/composer` and `@prisma/composer-prisma-cloud`, write the `config()` section yourself (see "Two ways to deploy") and declare the variable there. Keep the app's name, because another name deploys to a new project, and the key `web`, because another key replaces the service and its URL. A Next.js app without a `start` script needs one first.
+2. A running version keeps the values it was created with. Change a group's variables at any time, then deploy. Which services get the changed value depends on the app:
+   - **A folder without a `module.ts` or a `config()`:** its service gets it, and the code reads `process.env`.
+   - **An app whose `config()` in `prisma.config.ts` lists its services:** every service gets it, whether `config()` declares the variable or not, and the code reads `process.env`.
+   - **An app in code, with a `module.ts` or a `config()` that takes a function:** the services get it that the app passes the variable to, as the start of this section says; any other service can keep the old value until something else, such as changed code, gives it a new version.
 3. Manage the variables in groups with the `project variable` commands. Every write
    names a group with `--group <name>`, such as `--group production` or
    `--group preview`; no write picks a group by default. `--file` imports a
@@ -409,7 +409,7 @@ Rules that bite:
    to see whether your version can send service variables with a deploy.
 7. Keys that start with `COMPOSER_` are written by Composer and shown as
    "Managed by Prisma". They are not overrides; do not move or delete them.
-8. Branch overrides (layer 2 above) are per-branch values set with `project env add --branch <name>`. List a branch's overrides with `project variable list --branch <name>`, which marks them `Override`, and delete one with `project env delete KEY --branch <name> --confirm KEY`. Overrides and the `project env` commands will soon be deprecated, and every `project env` command warns about it. Do not add new overrides: put the value in a custom group.
+8. Branch overrides (layer 2 above) are per-branch values set with `project env add --branch <name>`. List a branch's overrides with `project variable list --branch <name>`, which marks them `Override`, and delete one with `project env delete KEY --branch <name> --confirm KEY`. Overrides and the `project env` commands will soon be deprecated, and every `project env` command warns about it. Do not add new overrides: put the value in a custom group, or in a service variable when only one service reads it (see "Prefer variable groups").
 9. **Database URLs.** In an app with a `module.ts`, a declared database's URL comes from `service.load()`; Composer does not set `DATABASE_URL`. In an app whose `config()` lists its services, an entry `database: prismaPostgres()` gives every service `DATABASE_URL`. Each branch gets its own database either way. For a database that the app does not declare, set the URL yourself; in an app with a `module.ts`, declare it as a secret under another name, because `variable.secret()` refuses `DATABASE_URL`.
 
 ## Local development
@@ -458,7 +458,7 @@ Windows is not supported for the local stack yet.
    service.
 5. **A custom domain stays unverified.** The CNAME to the reported target
    must exist first. Fix DNS, then retry the verification.
-6. **A service shows a stale or missing value after a variable change.** Deploy the branch again to pick up the change. Promote only when you mean to release to production. If the value is still wrong, the deploy may have kept the running version: rule 2 under "Rules that bite" in "Environment variables" says when, and what to do in each kind of app. If that is not the cause, run `prisma project variable list --branch <name> --service <name>`: the branch may receive a custom group that lacks the key, or an override or service variable may win over the group's value. If the value was set on the service itself, a later `prisma deploy` may have put back a version from before that: set it in the group instead.
+6. **A service shows a stale or missing value after a variable change.** Deploy the branch again to pick up the change. Promote only when you mean to release to production. If the value is still wrong in an app in code, the app may not pass the variable to this service: see rule 2 under "Rules that bite" in "Environment variables". If that is not the cause, run `prisma project variable list --branch <name> --service <name>`: the branch may receive a custom group that lacks the key, or an override or service variable may win over the group's value.
 7. **An environment name is rejected.** Environment names must be valid git
    ref names; rename it.
 8. **A resource disappeared from the platform after a deploy.** It was
