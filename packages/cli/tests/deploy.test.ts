@@ -380,7 +380,7 @@ describe("deploy: what Composer's deploy declares", () => {
     );
   });
 
-  it("passes on every declaration except the help, the config section and the added flag", () => {
+  it("passes on every declaration except the help, the config section and the text of --name", () => {
     const composerDeploy = createComposerFamily().commands.deploy;
     if (composerDeploy.kind !== "result-command") {
       throw new Error("expected a result command");
@@ -390,7 +390,6 @@ describe("deploy: what Composer's deploy declares", () => {
       installsPackages: true,
       maySpawn: true,
       promisedEvents: ["endpoint"] as const,
-      needs: { ...composerDeploy.needs, dependencies: ["alchemy"] },
       declaredByALaterEngine: true,
     };
 
@@ -406,6 +405,20 @@ describe("deploy: what Composer's deploy declares", () => {
       needs: { ...declared.needs, config: deployConfigSection },
       handler: deploy.handler,
     });
+  });
+
+  it("refuses a Composer deploy that needs packages in the user's folder, which one Service does not have", () => {
+    const composerDeploy = createComposerFamily().commands.deploy;
+    if (composerDeploy.kind !== "result-command") {
+      throw new Error("expected a result command");
+    }
+
+    expect(() =>
+      createDeployCommand({
+        ...composerDeploy,
+        needs: { ...composerDeploy.needs, dependencies: ["alchemy"] },
+      }),
+    ).toThrow("needs alchemy installed in the user's folder");
   });
 });
 

@@ -12,13 +12,19 @@ import { type ComposerDeployHandler, deployService } from "./service";
  * repository without one is deployed as one Service, built from its own
  * commands. Everything Composer's command declares is passed on, because
  * its handler runs here and relies on it; this command replaces only the
- * help and the config section, and adds to the flags. Its level is
+ * help, the config section and the text of `--name`. Its level is
  * Composer's too, because it can promise no more than what it passes on
  * (ADR 0008).
  */
 export function createDeployCommand(composerDeploy: AnyCommand): AnyCommand {
   if (composerDeploy.kind !== "result-command") {
     throw new Error("Composer's deploy must be a result command");
+  }
+  const { dependencies } = composerDeploy.needs;
+  if (dependencies.length > 0) {
+    throw new Error(
+      `Composer's deploy needs ${dependencies.join(", ")} installed in the user's folder, and a folder deployed as one Service has no Composer packages`,
+    );
   }
   const runComposerDeploy = composerDeploy.handler as ComposerDeployHandler;
 
@@ -71,7 +77,6 @@ export function createDeployCommand(composerDeploy: AnyCommand): AnyCommand {
 
   return Object.freeze({
     ...composerDeploy,
-    streams: true,
     help,
     args,
     needs: { ...composerDeploy.needs, config: needs.config },
