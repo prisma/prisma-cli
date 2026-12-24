@@ -506,6 +506,12 @@ Windows is not supported for the local stack yet.
     `.github/workflows/prisma-deploy.yml`, which must exist on the pushed
     branch; without it the platform records the branch and deploys nothing,
     and no error is raised anywhere.
+12. **A push to a connected repository failed to build.** `prisma build list`
+    shows why the newest failed build failed; `prisma build logs <id>` shows
+    it for any other. A common cause is a variable that only production has:
+    a preview never gets the `production` group's values, so add the variable
+    to the group the branch receives (`preview`, unless a custom group matches
+    it). Then push to build again; an empty commit is enough.
 
 ## What the platform doesn't do yet
 

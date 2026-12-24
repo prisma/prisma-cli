@@ -385,13 +385,13 @@ export const cliGroups: Readonly<
   },
   build: {
     brief:
-      "Inspect the runs that build and deploy your app. List recent builds, print one build's log",
+      "Inspect the runs that build and deploy your app. List recent builds, see why one failed, print one build's log",
     description:
-      "A build is one run that built and deployed your app from a Git commit: a Prisma Builds run on push, a GitHub Actions run of the deploy workflow, or a 'prisma deploy' from your machine. Each has an id (bld_...) and a state: pending, running, succeeded, failed, or cancelled. 'logs' reads a build's log from GitHub Actions, so it works only for builds that ran there.",
+      "A build is one run that built and deployed your app from a Git commit: a Prisma Builds run on push, a GitHub Actions run of the deploy workflow, or a 'prisma deploy' from your machine. Each has an id (bld_...) and a state: pending, running, succeeded, failed, or cancelled. 'list' shows why the newest failed build failed. 'logs' prints the log of a build that ran in GitHub Actions; for any other failed build, which has no log, it gives the reason it failed.",
     workflow: [
       {
         run: "build list --state failed",
-        brief: "Find the builds that failed, newest first",
+        brief: "Find the builds that failed, and why the newest one did",
       },
       {
         run: "build logs --errors",
