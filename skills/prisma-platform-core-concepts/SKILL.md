@@ -342,13 +342,13 @@ code written against it runs unchanged on the platform.
 
 ## Environment variables
 
-**To add a setting or a key to an app with a `module.ts`, declare it in the code and read it with `service.input()`, not with `process.env`.** Otherwise a value you add or change later can stay out of the live app, although the deploy says "Deployed". Most apps without a `module.ts` do read `process.env`; rule 2 below says how a changed value reaches them.
+**To add a setting or a key to an app with a `module.ts`, declare it in the code and read it with `service.input()`, not with `process.env`.** Otherwise a value you add or change later can stay out of the live app, although the deploy says "Deployed". Most apps without a `module.ts` do read `process.env`; rule 2 under "Rules that bite" says how a changed value reaches them.
 
 1. Read "Two channels" in the `prisma-composer-core-concepts` skill before you write the code. It has the exact syntax.
 2. Declare the variable in the app root, the `appRoot()` in `module.ts`: `provision(variable({ name: "NAME" }))`, or `provision(variable.secret({ name: "NAME" }))` for a secret.
 3. Add a field for it to the `input` schema of each service that needs it, and pass the variable to that field where `module.ts` provisions the service.
-4. Set its value: `prisma project variable add 'NAME=value' --project <project> --group production`. `<project>` is the project's name or ID; a deploy doesn't link the folder to it. Do the same for every other group whose branches deploy the app, such as `preview`, because a deploy stops when a required variable has no value.
-5. Deploy. To change the value later, run `prisma project variable update` in the same way and deploy again.
+4. Set its value: `prisma project variable add 'NAME=value' --project <project> --group production`. `<project>` is the project's name or ID; a deploy doesn't link the folder to it. The project must exist: before the first deploy, create it with `prisma project create <name> --region <region>`, with the app's name from `module.ts`. Do the same for every other group whose branches deploy the app, such as `preview`, because a deploy stops when a required variable has no value.
+5. Build the app, then deploy. To change the value later, run `prisma project variable update` in the same way and deploy again.
 
 A service receives its environment variables when a deploy creates a new version of it. You set two kinds:
 
@@ -456,7 +456,7 @@ Windows is not supported for the local stack yet.
    service.
 5. **A custom domain stays unverified.** The CNAME to the reported target
    must exist first. Fix DNS, then retry the verification.
-6. **A service shows a stale or missing value after a variable change.** Deploy the branch again to pick up the change. Promote only when you mean to release to production. If the value is still wrong, the deploy may have kept the running version: rule 2 under "Environment variables" says when, and what to do in each kind of app. If that is not the cause, run `prisma project variable list --branch <name> --service <name>`: the branch may receive a custom group that lacks the key, or an override or service variable may win over the group's value. If the value was set on the service itself, a later `prisma deploy` may have put back a version from before that: set it in the group instead.
+6. **A service shows a stale or missing value after a variable change.** Deploy the branch again to pick up the change. Promote only when you mean to release to production. If the value is still wrong, the deploy may have kept the running version: rule 2 under "Rules that bite" in "Environment variables" says when, and what to do in each kind of app. If that is not the cause, run `prisma project variable list --branch <name> --service <name>`: the branch may receive a custom group that lacks the key, or an override or service variable may win over the group's value. If the value was set on the service itself, a later `prisma deploy` may have put back a version from before that: set it in the group instead.
 7. **An environment name is rejected.** Environment names must be valid git
    ref names; rename it.
 8. **A resource disappeared from the platform after a deploy.** It was
