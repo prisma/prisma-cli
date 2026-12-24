@@ -118,13 +118,21 @@ function failureBlocks(build: BuildSummary): Block[] {
         {
           kind: "summary",
           status: "error",
-          text: `${headline}. Prisma recorded no reason.`,
+          text: `${headline}. ${build.source === "ci" ? "Prisma recorded no reason, but the build has a log." : "Prisma recorded no reason."}`,
         },
       ]
     : [
         { kind: "summary", status: "error", text: `${headline}:` },
         { kind: "drawing", lines: reason.split("\n") },
       ];
+}
+
+function readLogAction(build: BuildSummary): NextAction {
+  return {
+    kind: "run-command",
+    label: `Read the log of build ${build.id}`,
+    command: `${CLI_NAME} build logs ${build.id}`,
+  };
 }
 
 function listNextActions(
@@ -137,9 +145,11 @@ function listNextActions(
       build.state === "failed" &&
       (build.source === "ci" || failureReason(build) !== undefined),
   );
-  const logged = builds.find((build) => build.source === "ci");
+  const shownHasLog = shown?.source === "ci";
+  const newestLogged = builds.find((build) => build.source === "ci");
   return [
     ...(shown === undefined ? [] : buildAgainActions(shown)),
+    ...(shownHasLog ? [readLogAction(shown)] : []),
     ...(otherFailure === undefined
       ? []
       : [
@@ -149,15 +159,11 @@ function listNextActions(
             command: `${CLI_NAME} build logs ${otherFailure.id}`,
           },
         ]),
-    ...(logged === undefined || logged === otherFailure
+    ...(shownHasLog ||
+    newestLogged === undefined ||
+    newestLogged === otherFailure
       ? []
-      : [
-          {
-            kind: "run-command" as const,
-            label: "Read a build's log",
-            command: `${CLI_NAME} build logs ${logged.id}`,
-          },
-        ]),
+      : [readLogAction(newestLogged)]),
   ];
 }
 

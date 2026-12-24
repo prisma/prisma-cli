@@ -130,7 +130,8 @@ const NO_LOG =
 
 const PUSH_AGAIN = {
   kind: "user-choice",
-  label: "To build again, push to branch try-it. An empty commit is enough.",
+  label:
+    "To build again, push to branch try-it. If the fix leaves nothing to commit, push an empty commit.",
 };
 
 const VERBOSE = {
@@ -357,6 +358,60 @@ describe("why a build failed, in prisma build list", () => {
     const result = await runList([{ ...PREVIEW_BUILD, source }], "--json");
 
     expect(envelope(result).nextActions).toEqual([]);
+  });
+
+  describe("for a failed GitHub Actions build below a newer one that succeeded", () => {
+    const succeeded = {
+      ...FAILED_BUILD,
+      id: "bld_main",
+      state: "succeeded",
+      branchName: "main",
+      errorMessage: null,
+      failingStep: null,
+    };
+    const readItsLog = {
+      kind: "run-command",
+      label: "Read the log of build bld_2",
+      command: "prisma build logs bld_2",
+    };
+
+    it("prints the reason and points to that build's log", async () => {
+      const builds = [succeeded, FAILED_BUILD];
+
+      expect((await runList(builds)).stderr).toContain(
+        "Build bld_2 of branch feature-x failed at step build:\n\nbuild failed: exit code 1\n",
+      );
+      expect(envelope(await runList(builds, "--json")).nextActions).toEqual([
+        readItsLog,
+      ]);
+    });
+
+    it("says that the build has a log when no reason was recorded", async () => {
+      const builds = [succeeded, { ...FAILED_BUILD, errorMessage: null }];
+
+      expect((await runList(builds)).stderr).toContain(
+        "Build bld_2 of branch feature-x failed at step build. Prisma recorded no reason, but the build has a log.",
+      );
+      expect(envelope(await runList(builds, "--json")).nextActions).toEqual([
+        readItsLog,
+      ]);
+    });
+  });
+
+  it("points to the newest GitHub Actions build's log when the shown failure has none", async () => {
+    const result = await runList(
+      [PREVIEW_BUILD, { ...FAILED_BUILD, id: "bld_ci", state: "succeeded" }],
+      "--json",
+    );
+
+    expect(envelope(result).nextActions).toEqual([
+      PUSH_AGAIN,
+      {
+        kind: "run-command",
+        label: "Read the log of build bld_ci",
+        command: "prisma build logs bld_ci",
+      },
+    ]);
   });
 
   it("removes terminal control characters, and keeps newlines and tabs", async () => {

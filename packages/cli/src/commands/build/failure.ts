@@ -42,7 +42,7 @@ export function buildAgainActions(build: BuildFailure): NextAction[] {
     ? [
         {
           kind: "user-choice",
-          label: `To build again, push to branch ${build.branchName}. An empty commit is enough.`,
+          label: `To build again, push to branch ${build.branchName}. If the fix leaves nothing to commit, push an empty commit.`,
         },
       ]
     : [];
