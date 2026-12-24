@@ -1271,7 +1271,7 @@ describe("prisma postgres backup restore", () => {
         kind: "list",
         items: [
           'The restore is running; the database status is "recovering" until it completes.',
-          "Connections and credentials are preserved.",
+          "An in-place restore closes open connections. You can reconnect with the same connection strings when the restore finishes.",
         ],
       },
     ]);
