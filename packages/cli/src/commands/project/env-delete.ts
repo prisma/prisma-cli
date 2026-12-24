@@ -69,7 +69,7 @@ export const projectEnvDeleteCommand = defineCommand({
     summary:
       "Delete an environment variable from one scope: production, preview, or one branch",
     description:
-      "Removes the variable from the named scope only; the same key in other scopes is untouched. Services lose the value on their next deploy. The key is the consent token; pass it with --confirm to run non-interactively.",
+      "Removes the variable from the named scope only; the same key in other scopes is untouched. Deploy to remove the value from running services. If your app defines its services in code, for example in a module.ts, a service that the code doesn't pass the variable to can keep the value after that deploy, even if it never reads it. To stop a leaked key from working, revoke it at its provider. If the deletion leaves a service without a variable it requires, the deploy stops, and the running services keep the value. The key is the consent token; pass it with --confirm to run non-interactively.",
     examples: [
       "project env delete STRIPE_KEY --role production --confirm STRIPE_KEY",
       "project env delete STRIPE_KEY --role preview --confirm STRIPE_KEY",
