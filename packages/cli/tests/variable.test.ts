@@ -3019,6 +3019,20 @@ describe("help", () => {
     expect(result.stdout).not.toContain("API_URL=");
   });
 
+  it("says in update's help that a service can keep the old value after a deploy", async () => {
+    const result = await makeCli(variableClient()).run([
+      "project",
+      "variable",
+      "update",
+      "--help",
+    ]);
+    const text = result.stdout.replace(/\s+│?\s*/g, " ");
+
+    expect(text).toContain(
+      "Deploy to apply the new value. A service that reads the variable without declaring it in the app's code can keep the old value after that deploy.",
+    );
+  });
+
   it("says in group create's help that custom groups never apply to production, and which rule wins", async () => {
     const result = await makeCli(variableClient()).run([
       "project",
