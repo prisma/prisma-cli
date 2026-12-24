@@ -621,6 +621,11 @@ describe("prisma project create", () => {
       { kind: "summary", status: "ok", text: 'Created Project "my-app"' },
       {
         kind: "summary",
+        status: "info",
+        text: "Region: us-east-1. It can't be changed later.",
+      },
+      {
+        kind: "summary",
         status: "ok",
         text: `Linked "./${path.basename(cwd)}" to Project "my-app"`,
       },
@@ -880,6 +885,11 @@ describe("prisma project link", () => {
     expect(result.presented?.data).toMatchObject({
       project: { id: "proj_new" },
       action: "created",
+    });
+    expect(blocks(result.presented)).toContainEqual({
+      kind: "summary",
+      status: "info",
+      text: "The Project has no region. Deploys that name none create its services and databases in us-east-1, and those can't move later. To use another region, create a Project with prisma project create <name> --region <region>.",
     });
   });
 

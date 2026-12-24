@@ -25,7 +25,7 @@ export const projectCreateCommand = defineCommand({
     flags: {
       region: flag.string({
         brief:
-          "Prisma Compute region for the project's infrastructure; set it when data or users must stay near a location",
+          "Region where deploys create the project's services and databases, such as eu-central-1; set it when data or users must stay near a location, because it can't be changed later (default: none, and deploys that name no region use us-east-1)",
         placeholder: "region",
       }),
     },
@@ -35,7 +35,11 @@ export const projectCreateCommand = defineCommand({
       "Create a Project and link this directory: commands run here target it",
     description:
       "Creates a Project in your workspace and links the current directory to it, so later commands resolve it without --project. A Project groups one product or codebase; its Branches are isolated environments, each with its own services, databases, and buckets. This is usually the first command after 'auth login' in a new repository.",
-    examples: ["project create my-app", "project create my-app --json"],
+    examples: [
+      "project create my-app",
+      "project create my-app --region eu-central-1",
+      "project create my-app --json",
+    ],
   },
   needs: { credentials: true },
   handler: async (args, ctx) => {

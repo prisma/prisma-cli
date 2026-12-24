@@ -25,6 +25,12 @@ export function localPinDiagnostics(warnings: readonly string[]): Diagnostic[] {
   }));
 }
 
+function createdRegionText(region: string | undefined): string {
+  return region === undefined
+    ? `The Project has no region. Deploys that name none create its services and databases in us-east-1, and those can't move later. To use another region, create a Project with ${CLI_NAME} project create <name> --region <region>.`
+    : `Region: ${region}. It can't be changed later.`;
+}
+
 export function setupPresentations(result: ProjectSetupResult): Presentations {
   return {
     stdout: () => [[result.project.id]],
@@ -35,6 +41,11 @@ export function setupPresentations(result: ProjectSetupResult): Presentations {
               kind: "summary" as const,
               status: "ok" as const,
               text: `Created Project "${result.project.name}"`,
+            },
+            {
+              kind: "summary" as const,
+              status: "info" as const,
+              text: createdRegionText(result.project.defaultRegion),
             },
           ]
         : []),
