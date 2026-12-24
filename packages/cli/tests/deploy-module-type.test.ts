@@ -39,6 +39,12 @@ const COMMONJS_SERVER =
 const ES_MODULE_SERVER =
   'import { sep } from "node:path"; console.log("ES module", typeof sep);\n';
 
+/** The code alone also stands for a deploy that got no client, and for a real request that failed. */
+const FIRST_REQUEST_REFUSED = {
+  code: "DEPLOY.CONTAINER_FAILED",
+  summary: expect.stringContaining("service-testkit: unrouted request"),
+};
+
 /** Runs `prisma deploy` in `cwd`. The platform answers no request, so the deploy ends at the first one. */
 async function deploy(cwd: string) {
   const command = createDeployCommand(createComposerFamily().commands.deploy);
@@ -119,7 +125,7 @@ describe("deploy: the module type of the user's package.json", () => {
 
       const error = await deploy(cwd);
 
-      expect(error.code).toBe("DEPLOY.CONTAINER_FAILED");
+      expect(error).toMatchObject(FIRST_REQUEST_REFUSED);
       expect(await runUploadedServer(cwd, "web")).toBe(output);
       expect((await readdir(cwd)).sort()).toEqual([
         ".prisma",
@@ -175,7 +181,7 @@ describe("deploy: the module type of the user's package.json", () => {
 
       const error = await deploy(cwd);
 
-      expect(error.code).toBe("DEPLOY.CONTAINER_FAILED");
+      expect(error).toMatchObject(FIRST_REQUEST_REFUSED);
       expect(await runUploadedServer(cwd, "shop")).toBe(
         type === "module" ? "ES module string\n" : "CommonJS string\n",
       );
