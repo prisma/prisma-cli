@@ -3029,7 +3029,7 @@ describe("help", () => {
     const text = result.stdout.replace(/\s+│?\s*/g, " ");
 
     expect(text).toContain(
-      "Deploy to apply the new value. A service that reads the variable without declaring it in the app's code can keep the old value after that deploy.",
+      "Deploy to apply the new value. If your app defines its services in code, for example in a module.ts, a service that the code doesn't pass the variable to can keep the old value after that deploy.",
     );
   });
 
@@ -3043,7 +3043,7 @@ describe("help", () => {
     const text = result.stdout.replace(/\s+│?\s*/g, " ");
 
     expect(text).toContain(
-      "Deploy to remove the value from running services. A service that the app's code doesn't declare the variable for can keep the value after that deploy, even if it never reads it. To stop a leaked key from working, revoke it at its provider. If the deletion leaves a service without a variable it requires, the deploy stops, and the running services keep the value.",
+      "Deploy to remove the value from running services. If your app defines its services in code, for example in a module.ts, a service that the code doesn't pass the variable to can keep the value after that deploy, even if it never reads it. To stop a leaked key from working, revoke it at its provider. If the deletion leaves a service without a variable it requires, the deploy stops, and the running services keep the value.",
     );
   });
 
