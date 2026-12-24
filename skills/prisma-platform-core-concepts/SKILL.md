@@ -511,7 +511,8 @@ Windows is not supported for the local stack yet.
     it for any other. A common cause is a variable that only production has:
     a preview never gets the `production` group's values, so add the variable
     to the group the branch receives (`preview`, unless a custom group matches
-    it). Then push to build again; an empty commit is enough.
+    it). Then build again: push, with an empty commit if nothing else
+    changed, or have a person choose Retry on the build's page in the Console.
 
 ## What the platform doesn't do yet
 
@@ -521,8 +522,9 @@ Name the gap instead of inventing an API:
    lists. Branches are created by pushing or by deploying an environment,
    and removed by deleting the upstream git branch; there is no CLI teardown
    verb for an environment yet.
-2. **No build retry.** A failed build is finished; the retry is the next
-   push or the next deploy.
+2. **No build retry from the CLI.** Push or deploy again. The Console offers
+   Retry on a failed or cancelled build that Prisma ran from the connected
+   repository, when it is the newest build of its branch.
 3. **No reading environment-variable values back**, anywhere. This is a
    security stance, not a missing feature, but agents look for it often
    enough to name here.

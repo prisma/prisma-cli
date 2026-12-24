@@ -128,7 +128,7 @@ export const buildLogsCommand = defineCommand({
     summary:
       "Print a build's log, or why it failed when it has no log (default: the newest build)",
     description:
-      "Prints the lines of the CI job that ran the build, from the build's start to its end, without the job's setup and cleanup. Only builds that ran in GitHub Actions have a log here. For any other build that failed, the command exits with an error that gives the reason Prisma recorded: the step that failed and its message. Without a build id, it reads the newest build of the project. Build ids come from 'build list'.",
+      "Prints the lines of the CI job that ran the build, from the build's start to its end, without the job's setup and cleanup. Only builds that ran in GitHub Actions have a log here. For any other build that failed, the command exits with an error that gives the step that failed and the reason, when Prisma recorded them. Without a build id, it reads the newest build of the project. Build ids come from 'build list'.",
     examples: [
       "build logs --errors",
       "build logs bld_123",

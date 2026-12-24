@@ -9,11 +9,15 @@ export interface BuildFailure {
   readonly errorMessage: string | null;
 }
 
+/** With the newline they may precede: progress output redraws its line
+ *  with a lone one. */
+const CARRIAGE_RETURNS = /\r+\n?/g;
 const CONTROL_EXCEPT_NEWLINE_AND_TAB = /[^\P{Cc}\n\t]/gu;
 
 /** The message can end in a failed command's raw terminal output. */
 function printable(text: string): string {
   return stripVTControlCharacters(text)
+    .replace(CARRIAGE_RETURNS, "\n")
     .replace(CONTROL_EXCEPT_NEWLINE_AND_TAB, "")
     .trimEnd();
 }
@@ -23,6 +27,8 @@ export function failureReason(build: BuildFailure): string | undefined {
   const reason = printable(build.errorMessage ?? "");
   return reason.trim() === "" ? undefined : reason;
 }
+
+export const NO_RECORDED_REASON = "Prisma recorded no reason.";
 
 /** ` at step install`, or nothing when no step was recorded. */
 export function atFailingStep(build: BuildFailure): string {

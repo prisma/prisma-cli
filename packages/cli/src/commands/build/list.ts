@@ -10,7 +10,12 @@ import { outputSchemaFor } from "../../result-schemas";
 import { resolvePinnedProject } from "../project/context";
 import { resolveActiveWorkspace } from "../resources-shared/workspace";
 import { buildApiError } from "./errors";
-import { atFailingStep, buildAgainActions, failureReason } from "./failure";
+import {
+  atFailingStep,
+  buildAgainActions,
+  failureReason,
+  NO_RECORDED_REASON,
+} from "./failure";
 
 const BUILD_STATES = [
   "pending",
@@ -25,7 +30,7 @@ const DEFAULT_LIMIT = 20;
 export interface BuildSummary {
   readonly id: string;
   readonly state: (typeof BUILD_STATES)[number];
-  /** `ci` is a GitHub Actions run, the only source that has a log. */
+  /** `ci` is a GitHub Actions run, the only source that can have a log. */
   readonly source:
     | "webhook"
     | "setup"
@@ -48,7 +53,7 @@ export interface BuildOutput {
   readonly state: string;
   /** What started the build: the Management API's `source`. Known
    *  values: webhook, setup, manual, ci (a GitHub Actions run, the only
-   *  kind with a log), cli, vercel, template (an example app
+   *  kind that can have a log), cli, vercel, template (an example app
    *  that Prisma builds with no linked repository). The Management API
    *  owns the set. */
   readonly trigger: string;
@@ -96,18 +101,19 @@ export interface BuildListResult {
   readonly hasMore: boolean;
 }
 
-/** The newest failed build with no newer listed build of its branch. */
-function currentFailure(
+/** The failed builds that are the newest listed build of their branch. */
+function currentFailures(
   builds: readonly BuildSummary[],
-): BuildSummary | undefined {
-  const newerBranches = new Set<string>();
+): readonly BuildSummary[] {
+  const newestOfBranch = new Map<string, BuildSummary>();
   for (const build of builds) {
-    if (build.state === "failed" && !newerBranches.has(build.branchName)) {
-      return build;
+    if (!newestOfBranch.has(build.branchName)) {
+      newestOfBranch.set(build.branchName, build);
     }
-    newerBranches.add(build.branchName);
   }
-  return undefined;
+  return [...newestOfBranch.values()].filter(
+    (build) => build.state === "failed",
+  );
 }
 
 function failureBlocks(build: BuildSummary): Block[] {
@@ -118,7 +124,7 @@ function failureBlocks(build: BuildSummary): Block[] {
         {
           kind: "summary",
           status: "error",
-          text: `${headline}. ${build.source === "ci" ? "Prisma recorded no reason, but the build has a log." : "Prisma recorded no reason."}`,
+          text: `${headline}. ${NO_RECORDED_REASON}${build.source === "ci" ? " Its log may say why." : ""}`,
         },
       ]
     : [
@@ -137,13 +143,10 @@ function readLogAction(build: BuildSummary): NextAction {
 
 function listNextActions(
   builds: readonly BuildSummary[],
-  shown: BuildSummary | undefined,
+  [shown, ...otherFailures]: readonly BuildSummary[],
 ): NextAction[] {
-  const otherFailure = builds.find(
-    (build) =>
-      build !== shown &&
-      build.state === "failed" &&
-      (build.source === "ci" || failureReason(build) !== undefined),
+  const otherFailure = otherFailures.find(
+    (build) => build.source === "ci" || failureReason(build) !== undefined,
   );
   const shownHasLog = shown?.source === "ci";
   const newestLogged = builds.find((build) => build.source === "ci");
@@ -176,10 +179,11 @@ function listPresentations(result: BuildListResult): Presentations {
     build.commitSha.slice(0, 7),
     build.createdAt,
   ]);
-  const failure = currentFailure(result.builds);
+  const failures = currentFailures(result.builds);
+  const [shown] = failures;
   return {
     json: () => serializeBuildList(result),
-    next: () => listNextActions(result.builds, failure),
+    next: () => listNextActions(result.builds, failures),
     human: (): Block[] => [
       {
         kind: "fields",
@@ -201,7 +205,7 @@ function listPresentations(result: BuildListResult): Presentations {
             },
           ]
         : []),
-      ...(failure === undefined ? [] : failureBlocks(failure)),
+      ...(shown === undefined ? [] : failureBlocks(shown)),
     ],
     stdout: () =>
       result.builds.map((build) => [
@@ -222,7 +226,7 @@ export const buildListCommand = defineCommand({
     summary:
       "List a project's recent builds, newest first, with the reason the newest failed build failed",
     description:
-      "A build is one run that built and deployed your app from a Git commit, such as a Prisma Builds run on push, a GitHub Actions run of the deploy workflow, or a 'prisma deploy' from this machine. Under the list is the reason the newest failed build failed, skipping builds that a newer listed build of the same branch replaced. For any other failed build, pass its id to 'build logs'.",
+      "A build is one run that built and deployed your app from a Git commit, such as a Prisma Builds run on push, a GitHub Actions run of the deploy workflow, or a 'prisma deploy' from this machine. Under the list is the reason the newest failed build failed, skipping builds that a newer listed build of the same branch replaced. With --state failed, a newer build that fixed the branch isn't in the list. For any other failed build, pass its id to 'build logs'.",
     examples: ["build list", "build list --state failed"],
   },
   args: {

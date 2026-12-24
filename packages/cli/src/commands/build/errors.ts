@@ -10,6 +10,7 @@ import {
   type BuildFailure,
   buildAgainActions,
   failureReason,
+  NO_RECORDED_REASON,
 } from "./failure";
 
 /** The API's hint is not used, because it names API routes, not
@@ -41,14 +42,23 @@ export function buildLogsApiError(
     error,
     response?.status === 503,
   );
-  const reason = failed === undefined ? undefined : failureReason(failed);
-  if (failed === undefined || reason === undefined) {
+  if (failed === undefined) {
     return unreadable;
   }
+  const reason = failureReason(failed);
+  const buildAgain = buildAgainActions(failed);
+  const failure = `The build failed${atFailingStep(failed)}`;
   return new CliStructuredError(unreadable.code, summary, {
-    why: `${unreadable.why}\nThe build failed${atFailingStep(failed)}, for this reason:\n${reason}`,
+    why: `${unreadable.why}\n${
+      reason === undefined
+        ? `${failure}. ${NO_RECORDED_REASON}`
+        : `${failure}, for this reason:\n${reason}`
+    }`,
     ...(unreadable.meta === undefined ? {} : { meta: unreadable.meta }),
-    nextActions: buildAgainActions(failed),
+    nextActions:
+      reason === undefined && buildAgain.length === 0
+        ? unreadable.nextActions
+        : buildAgain,
   });
 }
 

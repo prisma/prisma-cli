@@ -288,15 +288,37 @@ describe("why a build failed, in prisma build list", () => {
   });
 
   it("points to build logs for the newest other failed build", async () => {
-    const result = await runList(RECORDED_BUILDS, "--json");
+    const result = await runList(
+      [
+        ...RECORDED_BUILDS,
+        { ...PREVIEW_BUILD, id: "bld_dev", branchName: "dev" },
+        { ...PREVIEW_BUILD, id: "bld_old", branchName: "old" },
+      ],
+      "--json",
+    );
 
     expect(envelope(result).nextActions).toEqual([
       PUSH_AGAIN,
       {
         kind: "run-command",
-        label:
-          "See why build bld_cwzwe3dwz2fegotahbbktgwv of branch main failed",
-        command: "prisma build logs bld_cwzwe3dwz2fegotahbbktgwv",
+        label: "See why build bld_dev of branch dev failed",
+        command: "prisma build logs bld_dev",
+      },
+    ]);
+  });
+
+  it("points once to another failed GitHub Actions build, even with no recorded reason", async () => {
+    const result = await runList(
+      [PREVIEW_BUILD, { ...FAILED_BUILD, errorMessage: null }],
+      "--json",
+    );
+
+    expect(envelope(result).nextActions).toEqual([
+      PUSH_AGAIN,
+      {
+        kind: "run-command",
+        label: "See why build bld_2 of branch feature-x failed",
+        command: "prisma build logs bld_2",
       },
     ]);
   });
@@ -309,14 +331,11 @@ describe("why a build failed, in prisma build list", () => {
     );
   });
 
-  it("prints no reason for a build that a newer one of its branch superseded", async () => {
+  it("neither explains nor points to a build that a newer one of its branch replaced", async () => {
     const result = await runList(RECORDED_BUILDS.slice(1));
 
     expect(result.stderr).not.toContain("Deploy failed.");
-    expect(result.stderr).not.toContain("push to branch");
-    expect(result.stderr).toContain(
-      "prisma build logs bld_cwzwe3dwz2fegotahbbktgwv",
-    );
+    expect(result.presented?.presentation.next).toEqual([]);
   });
 
   it("says that Prisma recorded no reason when there is none", async () => {
@@ -390,7 +409,7 @@ describe("why a build failed, in prisma build list", () => {
       const builds = [succeeded, { ...FAILED_BUILD, errorMessage: null }];
 
       expect((await runList(builds)).stderr).toContain(
-        "Build bld_2 of branch feature-x failed at step build. Prisma recorded no reason, but the build has a log.",
+        "Build bld_2 of branch feature-x failed at step build. Prisma recorded no reason. Its log may say why.",
       );
       expect(envelope(await runList(builds, "--json")).nextActions).toEqual([
         readItsLog,
@@ -424,6 +443,14 @@ describe("why a build failed, in prisma build list", () => {
     ]);
 
     expect(result.stderr).toContain("\nfirst\n\tsecond\n");
+  });
+
+  it("starts a new line where the output redrew one", async () => {
+    const result = await runList([
+      { ...PREVIEW_BUILD, errorMessage: "10%\r20%\r\r\ndone" },
+    ]);
+
+    expect(result.stderr).toContain("\n10%\n20%\ndone\n");
   });
 });
 
@@ -690,14 +717,30 @@ describe("prisma build logs", () => {
     expect(envelope(result).nextActions).toEqual([]);
   });
 
+  it.each([
+    ["webhook", PUSH_AGAIN],
+    ["cli", VERBOSE],
+  ])("says that Prisma recorded no reason for a failed %s build without one", async (source, action) => {
+    const result = await makeCli(
+      refusedLog(422, () => ({
+        data: { data: { ...PREVIEW_BUILD, source, errorMessage: null } },
+      })),
+    ).run(["build", "logs", PREVIEW_BUILD.id, "--json"]);
+
+    expect(envelope(result)).toMatchObject({
+      error: {
+        code: "BUILD.API_ERROR",
+        why: `${NO_LOG}\nThe build failed at step DEPLOY.PREFLIGHT_FAILED. Prisma recorded no reason.`,
+        meta: { status: 422, apiCode: "invalid" },
+        nextActions: [action],
+      },
+    });
+  });
+
   it.each<[string, () => unknown]>([
     [
       "the build succeeded",
       () => ({ data: { data: { ...PREVIEW_BUILD, state: "succeeded" } } }),
-    ],
-    [
-      "the failed build has no recorded reason",
-      () => ({ data: { data: { ...PREVIEW_BUILD, errorMessage: null } } }),
     ],
     [
       "reading the build is refused",
