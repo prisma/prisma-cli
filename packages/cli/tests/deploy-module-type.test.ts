@@ -43,7 +43,7 @@ const ES_MODULE_SERVER =
 async function deploy(cwd: string) {
   const command = createDeployCommand(createComposerFamily().commands.deploy);
   const client = fakeManagementClient({});
-  const result = await createTestCli({
+  const { envelope } = await createTestCli({
     commandFamilies: [
       platformCommandFamily,
       defineCommandFamily({
@@ -73,12 +73,11 @@ async function deploy(cwd: string) {
       PRISMA_REGION: "eu-central-1",
     },
   });
-  const { envelope } = result;
   if (envelope === undefined || envelope.ok) {
     throw new Error("expected the deploy to end at the first request");
   }
 
-  return { error: envelope.error, stderr: result.stderr };
+  return envelope.error;
 }
 
 /** Runs the server as Compute gets it: the uploaded folder alone, with none of the folders it was staged in. */
@@ -118,7 +117,7 @@ describe("deploy: the module type of the user's package.json", () => {
       );
       await writeFile(path.join(cwd, "server.js"), server);
 
-      const { error } = await deploy(cwd);
+      const error = await deploy(cwd);
 
       expect(error.code).toBe("DEPLOY.CONTAINER_FAILED");
       expect(await runUploadedServer(cwd, "web")).toBe(output);
@@ -174,7 +173,7 @@ describe("deploy: the module type of the user's package.json", () => {
         }),
       );
 
-      const { error } = await deploy(cwd);
+      const error = await deploy(cwd);
 
       expect(error.code).toBe("DEPLOY.CONTAINER_FAILED");
       expect(await runUploadedServer(cwd, "shop")).toBe(
