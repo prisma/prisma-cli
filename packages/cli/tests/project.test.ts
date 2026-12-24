@@ -4289,3 +4289,19 @@ describe("prisma project env add --help", () => {
     expect(result.stdout).not.toContain("API_URL=");
   });
 });
+
+describe("prisma project env update --help", () => {
+  it("says that a service can keep the old value after a deploy", async () => {
+    const result = await makeCli(envClient()).run([
+      "project",
+      "env",
+      "update",
+      "--help",
+    ]);
+    const text = result.stdout.replace(/\s+│?\s*/g, " ");
+
+    expect(text).toContain(
+      "Deploy to apply the new value. A service that reads the variable without declaring it in the app's code can keep the old value after that deploy.",
+    );
+  });
+});
