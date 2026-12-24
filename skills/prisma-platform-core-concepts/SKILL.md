@@ -405,8 +405,7 @@ Rules that bite:
 5. `project variable list --branch <name>` shows which group a branch
    receives and where each key comes from. Add `--service <name>` to include
    that service's service variables.
-6. `project variable` cannot set service variables. Use `prisma deploy --help`
-   to see whether your version can send service variables with a deploy.
+6. `project variable` cannot set service variables. A person sets one on the service's Variables page in the Console. That gives the service a new version with the value at once, and later deploys keep it.
 7. Keys that start with `COMPOSER_` are written by Composer and shown as
    "Managed by Prisma". They are not overrides; do not move or delete them.
 8. Branch overrides (layer 2 above) are per-branch values set with `project env add --branch <name>`. List a branch's overrides with `project variable list --branch <name>`, which marks them `Override`, and delete one with `project env delete KEY --branch <name> --confirm KEY`. Overrides and the `project env` commands will soon be deprecated, and every `project env` command warns about it. Do not add new overrides: put the value in a custom group, or in a service variable when only one service reads it (see "Prefer variable groups").
