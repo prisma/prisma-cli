@@ -57,10 +57,11 @@ function spell(
     case "install-dependencies":
       return installDependenciesCommand(manager, { yarnBerry });
     case "run":
-      return runCommand(manager, {
-        package: operation.package,
-        args: operation.args,
-      });
+      return runCommand(
+        manager,
+        { package: operation.package, args: operation.args },
+        { yarnBerry },
+      );
   }
 }
 
@@ -171,7 +172,7 @@ async function execute(
     host: runtime.packageManager,
   });
   const yarnBerry =
-    operation.form === "install-dependencies" &&
+    operation.form !== "install" &&
     manager === "yarn" &&
     usesYarnBerry(cwd, runtime.env);
   stopIfCancelled(signal);
