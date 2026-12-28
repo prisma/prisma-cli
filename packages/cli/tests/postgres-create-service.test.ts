@@ -896,7 +896,8 @@ describe("postgres create --service: refusals leave every file as it was", () =>
   it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
     "says so when the folder can't be written",
     async () => {
-      const dir = await app();
+      const dir = await app({ files: { "package-lock.json": "{}" } });
+      await chmod(path.join(dir, "package-lock.json"), 0o444);
       await chmod(dir, 0o555);
       try {
         expect(await refusal(dir, ["app-db", "--service", "web"])).toContain(
