@@ -44,6 +44,44 @@ export interface DatabaseConnectionCreateInput {
   signal?: AbortSignal;
 }
 
+export interface ServiceConnectInput {
+  databaseId: string;
+  serviceId: string;
+  /** The API uses the Service's name when it is left out. */
+  name?: string;
+  variable: string;
+  pooled: boolean;
+  signal?: AbortSignal;
+}
+
+/** The new version of a Service that the API could not put live. */
+export interface FailedRedeploy {
+  /** Left out when the API could not create the version. */
+  versionId?: string;
+  meta: Record<string, unknown> | undefined;
+}
+
+/** What the API answered to connecting a Service to a database. Every
+ *  other answer is thrown. */
+export type ServiceConnectOutcome =
+  | { status: "connected"; connection: DatabaseConnectionSummary }
+  /** The connection and the variable are saved. */
+  | {
+      status: "redeploy-failed";
+      connectionId: string;
+      redeploy: FailedRedeploy;
+    }
+  /** Nothing is saved. */
+  | {
+      status: "variable-taken" | "other-branch" | "no-access";
+      meta: Record<string, unknown> | undefined;
+    };
+
+export interface DatabaseConnectionShowRecord
+  extends DatabaseConnectionSummary {
+  database: { id: string; name: string };
+}
+
 export interface DatabaseCreateRecord {
   database: DatabaseSummary;
   connection: DatabaseConnectionSummary;
@@ -128,10 +166,26 @@ export interface DatabaseProvider {
   createConnection(
     options: DatabaseConnectionCreateInput,
   ): Promise<DatabaseConnectionCreateRecord>;
+  /** Every connection that a Service uses. */
+  listServiceConnections(
+    serviceId: string,
+    options?: { signal?: AbortSignal },
+  ): Promise<DatabaseConnectionSummary[]>;
+  /** `failureSummary` says which command could not read it. */
+  showConnection(
+    connectionId: string,
+    options: { failureSummary: string; signal?: AbortSignal },
+  ): Promise<DatabaseConnectionShowRecord>;
+  /** Creates a connection, saves its URL as a variable on the Service and
+   *  redeploys the Service. */
+  connectService(options: ServiceConnectInput): Promise<ServiceConnectOutcome>;
+  /** Deletes the connection. When a Service uses it, also deletes its
+   *  variables and redeploys the Service; the result is the redeploy that
+   *  failed, if it did. */
   removeConnection(
     connectionId: string,
     options?: { signal?: AbortSignal },
-  ): Promise<void>;
+  ): Promise<FailedRedeploy | null>;
   getUsage(
     databaseId: string,
     options?: {
@@ -188,6 +242,8 @@ interface RawDatabaseConnectionRecord {
     id?: string | null;
     name?: string | null;
   } | null;
+  service?: { id: string; name: string } | null;
+  variables?: { key: string; endpoint: "direct" | "pooled" }[];
 }
 
 interface RawDatabaseUsageRecord {
@@ -416,8 +472,110 @@ export function createManagementDatabaseProvider(
         );
       }
 
-      return (result.data.data as RawDatabaseConnectionRecord[]).map(
-        (connection) => normalizeConnection(connection, databaseId),
+      return result.data.data.map((connection) =>
+        normalizeConnection(connection, databaseId),
+      );
+    },
+
+    async listServiceConnections(serviceId, options) {
+      const connections: DatabaseConnectionSummary[] = [];
+      let cursor: string | undefined;
+
+      while (true) {
+        const result = await client.GET("/v1/connections", {
+          params: { query: { serviceId, cursor } },
+          signal: options?.signal,
+        });
+        if (result.error || !result.data) {
+          throw await toDatabaseApiError(
+            "Failed to list the Service's connections",
+            result.response,
+            result.error,
+            options?.signal,
+          );
+        }
+
+        connections.push(
+          ...result.data.data.map((connection) =>
+            normalizeConnection(connection, connection.database.id),
+          ),
+        );
+
+        if (
+          !result.data.pagination.hasMore ||
+          !result.data.pagination.nextCursor
+        ) {
+          return connections;
+        }
+        cursor = result.data.pagination.nextCursor;
+      }
+    },
+
+    async showConnection(connectionId, options) {
+      const result = await client.GET("/v1/connections/{id}", {
+        params: { path: { id: connectionId } },
+        signal: options.signal,
+      });
+      if (result.error || !result.data) {
+        throw await toDatabaseApiError(
+          options.failureSummary,
+          result.response,
+          result.error,
+          options.signal,
+        );
+      }
+
+      const { database, ...connection } = result.data.data;
+      return { ...normalizeConnection(connection, database.id), database };
+    },
+
+    async connectService(options) {
+      const result = await client.POST("/v1/connections", {
+        body: {
+          databaseId: options.databaseId,
+          serviceId: options.serviceId,
+          ...(options.name ? { name: options.name } : {}),
+          variableKey: options.variable,
+          variableEndpoint: options.pooled ? "pooled" : "direct",
+        },
+        signal: options.signal,
+      });
+      if (result.data) {
+        return {
+          status: "connected",
+          connection: normalizeConnection(result.data.data, options.databaseId),
+        };
+      }
+
+      const status = result.response.status;
+      const detail = apiErrorDetail(result.error);
+      const { meta } = apiFailure(status, detail);
+      if (
+        isDeploymentFailedBody(result.error) &&
+        result.error.error.connectionId
+      ) {
+        return {
+          status: "redeploy-failed",
+          connectionId: result.error.error.connectionId,
+          redeploy: failedRedeploy(status, result.error),
+        };
+      }
+      if (detail.code === "variable-key-taken") {
+        return { status: "variable-taken", meta };
+      }
+      if (detail.code === "database-on-another-branch") {
+        return { status: "other-branch", meta };
+      }
+      // The Service and the database were both just read, so a 404 here is
+      // the API refusing the change.
+      if (status === 404) {
+        return { status: "no-access", meta };
+      }
+      throw await toDatabaseApiError(
+        "Failed to connect the Service to the database",
+        result.response,
+        result.error,
+        options.signal,
       );
     },
 
@@ -457,6 +615,9 @@ export function createManagementDatabaseProvider(
         signal: options?.signal,
       });
       if (result.error) {
+        if (isDeploymentFailedBody(result.error)) {
+          return failedRedeploy(result.response.status, result.error);
+        }
         throw await toDatabaseApiError(
           "Failed to delete database connection",
           result.response,
@@ -464,6 +625,7 @@ export function createManagementDatabaseProvider(
           options?.signal,
         );
       }
+      return null;
     },
 
     async getUsage(databaseId, options) {
@@ -641,7 +803,7 @@ export function normalizeDatabase(
 }
 
 export function normalizeConnection(
-  connection: RawDatabaseConnectionRecord,
+  connection: Omit<RawDatabaseConnectionRecord, "endpoints">,
   fallbackDatabaseId: string,
 ): DatabaseConnectionSummary {
   return {
@@ -649,6 +811,13 @@ export function normalizeConnection(
     name: connection.name ?? connection.id,
     databaseId: connection.databaseId ?? fallbackDatabaseId,
     createdAt: connection.createdAt ?? null,
+    service: connection.service
+      ? { id: connection.service.id, name: connection.service.name }
+      : null,
+    variables: (connection.variables ?? []).map(({ key, endpoint }) => ({
+      key,
+      pooled: endpoint === "pooled",
+    })),
   };
 }
 
@@ -1033,6 +1202,27 @@ async function planLimitReachedError(options: {
       ],
     },
   );
+}
+
+/** The answer to a request that did its work, and then could not put the
+ *  Service's new version live. */
+type DeploymentFailedBody =
+  paths["/v1/connections/{id}"]["delete"]["responses"][409]["content"]["application/json"];
+
+function isDeploymentFailedBody(
+  body: ApiErrorBody | undefined,
+): body is DeploymentFailedBody {
+  return apiErrorDetail(body).code === "deployment-failed";
+}
+
+function failedRedeploy(
+  status: number,
+  body: DeploymentFailedBody,
+): FailedRedeploy {
+  return {
+    ...(body.error.deploymentId ? { versionId: body.error.deploymentId } : {}),
+    meta: apiFailure(status, body.error).meta,
+  };
 }
 
 function isPlanLimitApiError(error: ApiErrorBody | undefined): boolean {

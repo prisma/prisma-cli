@@ -322,6 +322,10 @@ export const cliGroups: Readonly<
         brief: "Mint one credential per consumer",
       },
       {
+        run: "postgres connection create app-db --service web",
+        brief: "Save a URL as DATABASE_URL on a Service and redeploy it",
+      },
+      {
         run: "postgres connection rotate conn_123",
         brief: "Replace a leaked credential",
       },
@@ -353,7 +357,7 @@ export const cliGroups: Readonly<
     brief:
       "Manage database connection credentials. Create, rotate, and revoke per-consumer connection URLs",
     description:
-      "A connection is one independent credential (a connection URL) for one database. Give each consumer (an app, CI, a teammate) its own, so one can be rotated or revoked without breaking the others. URLs print once, at create or rotate; list shows metadata only.",
+      "A connection is one independent credential (a connection URL) for one database. Give each consumer (an app, CI, a teammate) its own, so one can be rotated or revoked without breaking the others. URLs print once, at create or rotate; list shows metadata only. With 'create --service', the consumer is a Service, one deployed app of the project: the URL is saved as a variable on it and never printed, and deleting the connection disconnects the Service.",
   },
   bucket: {
     brief:

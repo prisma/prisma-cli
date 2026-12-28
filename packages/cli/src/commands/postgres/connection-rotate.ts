@@ -6,6 +6,7 @@ import { CLI_NAME } from "../../cli-name";
 import { serializeDatabaseConnectionRotate } from "../../presenters/database";
 import { outputSchemaFor } from "../../result-schemas";
 import type { DatabaseConnectionRotateResult } from "../../types/database";
+import { connectionInUseError } from "./connect-service-errors";
 import { resolvePostgresProviderOnly } from "./context";
 import { secretBlocks } from "./presentation";
 
@@ -26,7 +27,7 @@ export const postgresConnectionRotateCommand = defineCommand({
     summary:
       "Rotate connection credentials and print the new one-time connection URL",
     description:
-      "Replaces the connection's credentials: the old URL stops working and the new one prints exactly once. Use it after a suspected leak or on a rotation schedule. The exact connection id is the consent token. stdout gets the pooled URL your app connects with; the human output on stderr and --json (directConnectionString) also give a direct URL that skips the pooler, for pg_dump and pg_restore.",
+      "Replaces the connection's credentials: the old URL stops working and the new one prints exactly once. Use it after a suspected leak or on a rotation schedule. A connection that a Service uses can't be rotated: delete it, then connect the Service again with 'postgres connection create <database> --service <service>'. The exact connection id is the consent token. stdout gets the pooled URL your app connects with; the human output on stderr and --json (directConnectionString) also give a direct URL that skips the pooler, for pg_dump and pg_restore.",
     examples: ["postgres connection rotate conn_123 --confirm conn_123"],
   },
   needs: { credentials: true },
@@ -50,9 +51,17 @@ export const postgresConnectionRotateCommand = defineCommand({
       );
     }
 
+    const provider = await resolvePostgresProviderOnly(ctx);
+    const connection = await provider.showConnection(connectionId, {
+      failureSummary: "Failed to rotate database connection",
+      signal: ctx.signal,
+    });
+    if (connection.service) {
+      throw connectionInUseError(connection, connection.service);
+    }
+
     await ctx.prompt.consent(CONSENT_QUESTION, { token: connectionId });
 
-    const provider = await resolvePostgresProviderOnly(ctx);
     const rotated = await provider.rotateConnection(connectionId, {
       signal: ctx.signal,
     });

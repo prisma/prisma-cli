@@ -1,4 +1,11 @@
 {
-  "lastRelease": "8.0.0-rc.46",
-  "breaks": []
+  "lastRelease": "8.0.2",
+  "breaks": [
+    {
+      "subject": "postgres connection create",
+      "kind": "schema-property-made-optional",
+      "at": "$.connectionString",
+      "reason": "`postgres connection create --service` saves the URL on a Service and never prints it; without `--service` the field is always there, as before, and `target` says which form ran"
+    }
+  ]
 }

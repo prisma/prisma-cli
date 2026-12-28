@@ -21,6 +21,7 @@ import type {
   DatabaseSummary,
   DatabaseUsageMetric,
   DatabaseUsageResult,
+  ServiceConnectResult,
 } from "../types/database";
 import type { ProjectRef } from "../types/project";
 
@@ -42,6 +43,11 @@ export interface ConnectionOutput {
   id: string;
   name: string;
   createdAt?: string;
+  /** The Service that uses the connection. Left out when none does. */
+  service?: { id: string; name: string };
+  /** With `service`: the Service's variables that hold the connection's
+   *  URL, and whether that is the pooled URL. */
+  variables?: { key: string; pooled: boolean }[];
 }
 
 export interface DatabaseRef {
@@ -79,7 +85,7 @@ export interface DatabaseShowJson {
   connections: ConnectionOutput[];
 }
 
-/** `postgres create` and `postgres connection create`. */
+/** A new database, or a new connection, with its one-time URLs. */
 export interface DatabaseCreateJson {
   project: ProjectRef;
   database: DatabaseOutput;
@@ -92,6 +98,31 @@ export interface DatabaseCreateJson {
    *  tools that need their own session such as pg_dump and pg_restore.
    *  Left out when the API gives no separate direct URL. Shown once. */
   directConnectionString?: string;
+}
+
+/** `postgres connection create`. */
+export interface ConnectionCreateJson {
+  /** What the new connection is for: `service` when `--service` saved its
+   *  URL on a Service, `url` when the command printed it. */
+  target: "url" | "service";
+  project: ProjectRef;
+  database: DatabaseOutput;
+  connection: ConnectionOutput;
+  /** With `target: "url"`: the database's credentials, as the URL a client
+   *  connects with. Shown once. */
+  connectionString?: string;
+  /** With `target: "url"`: the same credentials as a URL that skips the
+   *  connection pooler. Left out when the API gives none. Shown once. */
+  directConnectionString?: string;
+  /** With `target: "service"`: `false` when the Service was already
+   *  connected, and the command changed nothing. */
+  changed?: boolean;
+  /** With `target: "service"`: the Service named with `--service`. */
+  service?: { id: string; name: string };
+  /** With `target: "service"`: the variable that holds the URL. */
+  variable?: { key: string };
+  /** With `target: "service"`: whether that URL is the pooled one. */
+  pooled?: boolean;
 }
 
 export interface DatabaseDeleteJson {
@@ -158,7 +189,8 @@ export interface ConnectionRotateJson {
 
 /** `postgres connection delete`. */
 export interface ConnectionDeleteJson {
-  connection: { id: string };
+  /** `service` and `variables` say what used the connection. */
+  connection: Pick<ConnectionOutput, "id" | "service" | "variables">;
 }
 
 export interface BackupListJson {
@@ -220,7 +252,15 @@ export function connectionOutput(
     id: connection.id,
     name: connection.name,
     createdAt: present(connection.createdAt),
+    ...connectionServiceOutput(connection),
   };
+}
+
+export function connectionServiceOutput({
+  service,
+  variables,
+}: DatabaseConnectionSummary): Pick<ConnectionOutput, "service" | "variables"> {
+  return service === null ? {} : { service, variables };
 }
 
 function backupOutput(backup: DatabaseBackupSummary): BackupOutput {
@@ -264,6 +304,22 @@ export function serializeDatabaseCreate(
     connection: connectionOutput(result.connection),
     connectionString: result.connectionString,
     directConnectionString: result.directConnectionString,
+  };
+}
+
+export function serializeServiceConnect(
+  result: ServiceConnectResult,
+): ConnectionCreateJson {
+  const { id, name, createdAt } = result.connection;
+  return {
+    target: "service",
+    changed: result.changed,
+    project: project(result),
+    database: databaseOutput(result.database),
+    connection: { id, name, createdAt: present(createdAt) },
+    service: result.service,
+    variable: { key: result.variable },
+    pooled: result.pooled,
   };
 }
 

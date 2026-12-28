@@ -57,6 +57,7 @@ export type {
 } from "./presenters/bucket";
 export type {
   BackupListJson,
+  ConnectionCreateJson,
   ConnectionDeleteJson,
   ConnectionListJson,
   ConnectionRotateJson,
