@@ -255,7 +255,7 @@ A command declared an optional peer dependency in `needs.dependencies` that does
 
 ### CLI.PACKAGE_MANAGER_FAILED
 
-A `ctx.packages` operation (adding packages, installing what `package.json` already lists, or running a package through the manager) exited non-zero — or nothing ran at all because the host wires no package-manager runner, recorded in `meta.reason`. The redacted command line is offered as a run-command next action so the user can run it themselves. When the install of `prisma postgres create --service` fails, `package.json` and the lockfile are put back as they were and `prisma.config.ts` is not created. Meta: `form` (`install` for both kinds of install, or `run`), `manager`, `command`, `exitCode`, `stderrTail`, `reason` (only when the runner is unavailable).
+A `ctx.packages` operation (adding packages, installing what `package.json` already lists, or running a package through the manager) exited non-zero — or nothing ran at all because the host wires no package-manager runner, recorded in `meta.reason`. The redacted command line is offered as a run-command next action so the user can run it themselves. When the install of `prisma postgres create --service` fails, `package.json` and the lockfile are put back as they were and `prisma.config.ts` is not created or changed. Meta: `form` (`install` for both kinds of install, or `run`), `manager`, `command`, `exitCode`, `stderrTail`, `reason` (only when the runner is unavailable).
 
 ### CLI.PROMPT_CANCELLED
 
@@ -319,7 +319,7 @@ A configured extension has no descriptor for a node type the app uses. `why` lis
 
 ### CONFIG.EDIT_UNSUPPORTED
 
-`prisma postgres create --service` can't make its change in this `prisma.config.ts`: the file exists already, or a `service` section in a config file above this folder says how the app is built. No file is changed. The `why` has the lines to add, and the next action says which file to add them to. `where.path` is the file. Exits 2. Meta: none.
+`prisma postgres create --service` can't make its change in this `prisma.config.ts`. It adds an entry only to a list that is written in place, as `config(name, { ... })`. It refuses an app written in code, a list built elsewhere, a `composer` section, a `service` section with comments or code that would be lost, and a `service` section in another config file. No file is changed. The `why` has the lines to add, and the next action says which file to add them to. `where.path` is the file. Exits 2. Meta: none.
 
 ### CONFIG.ENTRY_MISSING
 
@@ -625,7 +625,7 @@ A `prisma postgres` command that acts on one database was given an empty databas
 
 ### POSTGRES.NAME_TAKEN
 
-`prisma postgres create --service` was given a name whose id already belongs to something else in the app, such as the Service `web`. No file is changed. The fix is to use another name. Exits 2. Meta: none.
+`prisma postgres create --service` was given a name whose id already belongs to something else in the app, such as the Service `web`, or a database that has another variable than the one `--variable` names. No file is changed. The fix is to use another name. Exits 2. Meta: none.
 
 ### POSTGRES.NOT_FOUND
 
@@ -905,7 +905,7 @@ The resolved service has no usable version for the command — raised by `servic
 
 The named service could not be found among the resolved project branch's services — the match tries the stable platform id first, then the name. The fix is to pass the id or name of an existing service; the suggested command is `service list`, deliberately not `service version list`, which itself has to resolve a service and would fail the same way.
 
-`prisma postgres create --service` raises it when `prisma deploy` would deploy no Service of that name from this folder. Without a `prisma.config.ts`, the only one is `web`. No file is changed. Meta: none.
+`prisma postgres create --service` raises it when `prisma deploy` would deploy no Service of that name from this folder. Without a `deploy` section in `prisma.config.ts`, the only one is `web`. With one, the names are the keys of its Services, and the `why` lists them. No file is changed. Meta: none.
 
 ### SERVICE.TARGET_REQUIRED
 
@@ -991,7 +991,7 @@ The connection string is not one Studio opens: PostgreSQL (`postgres://` or `pos
 
 `prisma project variable add` named a key that already exists in the target group. With `--file`, every key in the file is checked before anything is written, and the error lists all keys that already exist. Nothing is written. The fix is `prisma project variable update` for those keys.
 
-`prisma postgres create --service` raises it when the variable already belongs to something else in the app, such as `WEB_URL`, which holds the URL of the Service `web`. No file is changed. The fix is to name another one with `--variable`. Meta: `keys`.
+`prisma postgres create --service` raises it when the variable already belongs to something else in the app: another database, or a Service, whose URL is in `WEB_URL` for `web`. No file is changed. The fix is to name another one with `--variable`. `where` is the line of the entry in `prisma.config.ts`, when it has one. Meta: `keys`.
 
 ### VARIABLE.API_ERROR
 

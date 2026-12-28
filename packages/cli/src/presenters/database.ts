@@ -122,7 +122,7 @@ export interface PostgresCreateJson {
   /** With `target: "config"`: the variables that hold the database's URLs. */
   variables?: { key: string }[];
   /** With `target: "config"`: the command that runs migrations on every
-   *  deploy. Left out when the entry has none. */
+   *  deploy. Left out when the entry has none, or when code works it out. */
   migrate?: string;
   /** With `target: "config"`: the files written, relative to the working directory. */
   filesWritten?: string[];

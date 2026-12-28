@@ -94,13 +94,13 @@ export function nameInvalidError(request: InConfigRequest): CliStructuredError {
 
 export function nameTakenError(
   request: InConfigRequest,
-  id: string,
+  why: string,
 ): CliStructuredError {
   return new CliStructuredError(
     "POSTGRES.NAME_TAKEN",
-    `The name "${id}" is already used in prisma.config.ts.`,
+    `The name "${request.name}" is already used in this app.`,
     {
-      why: `The file already has something at the address of a database with that name. No file was changed.`,
+      why: `${why} No file was changed.`,
       nextActions: [
         runAction(
           "Use another name",
@@ -136,30 +136,51 @@ export function variableInvalidError(
   );
 }
 
+/** The entry of the app that the variable already belongs to. */
+interface VariableOwner {
+  readonly summary: string;
+  readonly why: string;
+  readonly where?: { readonly path: string; readonly line: number };
+}
+
 /** Every Service gets its own URL as `<KEY>_URL`, so no database can use that variable. */
-export function serviceVariableError(
+export function serviceUrlOwner(
+  service: string,
+  variable: string,
+): VariableOwner {
+  return {
+    summary: `Service "${service}"`,
+    why: `The deploy gives every Service the URL of ${service} in ${variable}.`,
+  };
+}
+
+export function variableTakenError(
   request: InConfigRequest,
   variable: string,
-  service: string,
+  owner: VariableOwner,
+  /** The keys of the app's entries: `orders` for `ORDERS_URL`. */
+  keys: readonly string[],
 ): CliStructuredError {
+  const taken = keys.map((key) => `${key.toUpperCase()}_URL`);
+  const [free = variable] = [request.name, `${request.name}db`]
+    .map(variableFor)
+    .filter((candidate) => !taken.includes(candidate));
   return new CliStructuredError(
     "VARIABLE.ALREADY_EXISTS",
-    `${variable} already belongs to Service "${service}".`,
+    `${variable} already belongs to ${owner.summary}.`,
     {
-      why: `The deploy gives every Service the URL of ${service} in ${variable}. No file was changed.`,
+      why: `${owner.why} No file was changed.`,
       nextActions: [
-        runAction(
-          "Use another variable",
-          rerun(request, { variable: variableFor(request.name) }),
-        ),
+        runAction("Use another variable", rerun(request, { variable: free })),
       ],
+      ...(owner.where === undefined ? {} : { where: owner.where }),
       meta: { keys: [variable] },
     },
   );
 }
 
 /** `orders` gives `ORDERS_URL`. */
-export function variableFor(name: string): string {
+function variableFor(name: string): string {
   const stem = name
     .toUpperCase()
     .replace(NOT_VARIABLE_CHARACTERS, "")
@@ -169,13 +190,19 @@ export function variableFor(name: string): string {
 
 export function serviceNotFoundError(
   request: InConfigRequest,
+  services: readonly string[],
+  /** Such as `in prisma.config.ts`. */
+  place: string,
+  why: string,
 ): CliStructuredError {
   return new CliStructuredError(
     "SERVICE.SELECTION_INVALID",
-    `There is no Service "${request.service}" here.`,
+    `There is no Service "${request.service}" ${place}.`,
     {
-      why: `Without a prisma.config.ts, this folder deploys as one Service named "web". No file was changed.`,
-      nextActions: [runAction("Use web", rerun(request, { service: "web" }))],
+      why: `${why} No file was changed.`,
+      nextActions: services.map((service) =>
+        runAction(`Use ${service}`, rerun(request, { service })),
+      ),
     },
   );
 }
@@ -289,12 +316,14 @@ export function installFailedError(
   { cause, added }: InstallFailed,
   manager: PackageManagerId,
   request: InConfigRequest,
+  /** What did not happen to prisma.config.ts: `created` or `changed`. */
+  verb: string,
 ): CliStructuredError {
   return new CliStructuredError("CLI.PACKAGE_MANAGER_FAILED", cause.message, {
     why: `${cause.why}\n${
       added.length === 0
-        ? "prisma.config.ts was not created."
-        : "package.json was put back as it was, and prisma.config.ts was not created."
+        ? `prisma.config.ts was not ${verb}.`
+        : `package.json was put back as it was, and prisma.config.ts was not ${verb}.`
     }`,
     nextActions: [
       ...(added.length === 0
@@ -319,11 +348,12 @@ export function installFailedError(
 
 export function configWriteError(
   problem: ConfigTextInvalid | ConfigWriteFailed,
+  file: string,
 ): CliStructuredError {
   return problem._tag === "ConfigWriteFailed"
     ? new CliStructuredError(
         "CONFIG.FILE_UNWRITABLE",
-        "prisma.config.ts can't be written.",
+        `${file} can't be written.`,
         {
           why: `${problem.message}\nNo file was changed.`,
           nextActions: [
@@ -335,7 +365,7 @@ export function configWriteError(
       )
     : new CliStructuredError(
         "CONFIG.EDIT_INVALID",
-        "The new prisma.config.ts does not load, so it was not written.",
+        `With the database in it, ${file} does not load, so it was not written.`,
         {
           why: `${problem.message}\nNo file was changed.`,
           nextActions: [

@@ -1,7 +1,7 @@
 /**
  * `postgres create --service` with a real npm and a real pnpm: the
- * packages install, prisma.config.ts is created, and the project's own
- * `prisma deploy` accepts it. No credentials and no management API: the
+ * packages install, prisma.config.ts is created and then edited, and the
+ * project's own `prisma deploy` accepts it. No credentials and no management API: the
  * command changes only files, and the deploy stops at the sign-in, which
  * comes after the config file is checked.
  */
@@ -118,6 +118,22 @@ describe("postgres create --service with a real package manager", () => {
     expect(manifest.devDependencies["@prisma/composer-prisma-cloud"]).toEqual(
       composerRange,
     );
+
+    const second = await run(process.execPath, [
+      CLI_BINARY,
+      "postgres",
+      "create",
+      "orders",
+      "--service",
+      "web",
+      "--variable",
+      "ORDERS_URL",
+    ]);
+    expect(second.error).toBeUndefined();
+    expect(second.result).toMatchObject({
+      database: { address: "shop.orders" },
+      filesWritten: ["prisma.config.ts"],
+    });
 
     const deployed = await run(path.join(dir, "node_modules/.bin/prisma"), [
       "deploy",
