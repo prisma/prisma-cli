@@ -37,7 +37,7 @@ export const RESULT_TYPES = {
   "project variable group delete": "VariableGroupDeleteJson",
   "postgres list": "DatabaseListJson",
   "postgres show": "DatabaseShowJson",
-  "postgres create": "DatabaseCreateJson",
+  "postgres create": "PostgresCreateJson",
   "postgres usage": "DatabaseUsageJson",
   "postgres delete": "DatabaseDeleteJson",
   "postgres backup list": "BackupListJson",

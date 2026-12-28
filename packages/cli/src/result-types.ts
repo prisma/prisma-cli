@@ -68,6 +68,7 @@ export type {
   DatabaseUsageJson,
   PitrRestoreJson,
   PitrShowJson,
+  PostgresCreateJson,
 } from "./presenters/database";
 export type {
   GitConnectionJson,

@@ -20,7 +20,9 @@ import { composerSection } from "@prisma/composer-cli/family";
 import type { ServiceOptions } from "@prisma/composer-prisma-cloud/control";
 import type {
   BuiltService,
+  ReadFile,
   ServiceBuildSettings,
+  ServiceConfig,
   Source,
   Start,
 } from "@prisma/compute-sdk/service";
@@ -222,6 +224,32 @@ function foldersAbove(dir: string): number {
   return count;
 }
 
+/** Reads a file of the Service folder, or null when there is none. */
+export function serviceFileReader(dir: string): ReadFile {
+  return (file) => {
+    const filePath = path.join(dir, file);
+    return existsSync(filePath) ? readFileSync(filePath, "utf8") : null;
+  };
+}
+
+/** The Build settings of the Service in `dir` that are known before a build. */
+export async function resolveBuildSettings(
+  dir: string,
+  config: ServiceConfig,
+  signal: AbortSignal,
+): Promise<ServiceBuildSettings> {
+  const { resolveServiceBuildSettings } = await import(
+    "@prisma/compute-sdk/service"
+  );
+
+  return resolveServiceBuildSettings(
+    serviceFileReader(dir),
+    config,
+    signal,
+    foldersAbove(dir),
+  );
+}
+
 /** Where each command of the `deploy` section came from, for the lines that print them. */
 interface CommandSources {
   readonly install: Source;
@@ -409,19 +437,7 @@ export async function deployService(
     typeof args.flags.name === "string"
       ? args.flags.name
       : inferServiceName(ctx.cwd);
-  const { buildService, resolveServiceBuildSettings } = await import(
-    "@prisma/compute-sdk/service"
-  );
-
-  const resolved = await resolveServiceBuildSettings(
-    (file) => {
-      const filePath = path.join(ctx.cwd, file);
-      return existsSync(filePath) ? readFileSync(filePath, "utf8") : null;
-    },
-    config,
-    ctx.signal,
-    foldersAbove(ctx.cwd),
-  );
+  const resolved = await resolveBuildSettings(ctx.cwd, config, ctx.signal);
   const { start: resolvedStart } = resolved;
   if (resolvedStart !== "after build") {
     return deployTemplate(
@@ -441,6 +457,7 @@ export async function deployService(
     );
   }
 
+  const { buildService } = await import("@prisma/compute-sdk/service");
   const startedAt = Date.now();
   ctx.report({
     kind: "step-started",

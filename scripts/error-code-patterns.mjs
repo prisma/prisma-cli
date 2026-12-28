@@ -7,6 +7,7 @@ export const NAMESPACES = [
   "BUCKET",
   "BUILD",
   "CLI",
+  "CONFIG",
   "DEPLOY",
   "FEEDBACK",
   "GIT",

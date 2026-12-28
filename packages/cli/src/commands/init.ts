@@ -348,7 +348,9 @@ function detectIndent(source: string): string {
 
 const BOM = "\uFEFF";
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
+export function isPlainObject(
+  value: unknown,
+): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
@@ -361,7 +363,7 @@ function parseManifestObject(source: string): Record<string, unknown> | null {
   }
 }
 
-interface ManifestFile {
+export interface ManifestFile {
   readonly path: string;
   readonly object: Record<string, unknown>;
   readonly source: string;
@@ -374,7 +376,7 @@ type ManifestRead =
   | { readonly kind: "unparseable" }
   | { readonly kind: "parsed"; readonly file: ManifestFile };
 
-async function readManifest(cwd: string): Promise<ManifestRead> {
+export async function readManifest(cwd: string): Promise<ManifestRead> {
   const manifestPath = path.join(cwd, "package.json");
   let raw: string;
   try {
@@ -402,7 +404,7 @@ async function readManifest(cwd: string): Promise<ManifestRead> {
 
 /** Writes the edited object back in the file's own indentation, BOM and
  *  line endings; false when the write fails. */
-async function writeManifest(file: ManifestFile): Promise<boolean> {
+export async function writeManifest(file: ManifestFile): Promise<boolean> {
   const { source, crlf } = file;
   let rewritten = JSON.stringify(file.object, null, detectIndent(source));
   if (crlf) {
@@ -442,7 +444,7 @@ async function replaceFile(
   }
 }
 
-const DEPENDENCY_FIELDS = [
+export const DEPENDENCY_FIELDS = [
   "dependencies",
   "devDependencies",
   "optionalDependencies",
