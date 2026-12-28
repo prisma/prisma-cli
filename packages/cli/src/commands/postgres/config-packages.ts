@@ -31,7 +31,7 @@ const COMPOSER_PACKAGES = [
   "@prisma/composer-prisma-cloud",
 ] as const;
 
-/** One install adds `prisma`; a second one adds the Composer packages that `prisma` does not make resolvable. */
+/** One install adds `prisma`; a second one adds the packages that `prisma` does not make resolvable. */
 const MAX_INSTALLS = 2;
 
 type InstallContext = Pick<CommandContext<undefined, never>, "report"> & {
@@ -85,8 +85,8 @@ export function declaredRange(
 }
 
 /**
- * Installs until `prisma` and the Composer packages resolve from `dir`, and
- * returns what it added to package.json.
+ * Installs until `prisma` and what the config file loads with it resolve from
+ * `dir`, and returns what it added to package.json.
  */
 export async function installConfigPackages(
   dir: string,
@@ -201,7 +201,9 @@ async function declareMissing(
     // Only pnpm keeps what `prisma` depends on out of this folder.
     manager === "pnpm" ? COMPOSER_PACKAGES.filter(isLeftOver) : [],
   );
-  if (prisma !== null && composer.length === 0) {
+  const peers =
+    manager === "yarn" && prisma !== null ? await unresolvedPeers(dir) : [];
+  if (prisma !== null && composer.length === 0 && peers.length === 0) {
     return Result.ok(undefined);
   }
   if (read.kind !== "parsed") {
@@ -218,7 +220,10 @@ async function declareMissing(
     ...(needsComposer ? composer : []),
     ...(prisma === null ? ["prisma"] : []),
   ].filter((name) => !isListed(name));
-  const versions = await versionsOf(unlisted, prisma);
+  const versions = [
+    ...(await versionsOf(unlisted, prisma)),
+    ...peers.filter(([name]) => !isListed(name)),
+  ];
   const problem =
     versions.length === 0 ? undefined : await declare(read.file, versions);
   return problem === undefined
@@ -233,6 +238,29 @@ async function unresolvedComposerPackages(
     COMPOSER_PACKAGES.map((name) => installedPackage(dir, name)),
   );
   return COMPOSER_PACKAGES.filter((_, at) => resolved[at] === null);
+}
+
+/** What the ORM package needs from the app. Yarn doesn't install it, and without it prisma.config.ts doesn't load. */
+async function unresolvedPeers(
+  dir: string,
+): Promise<ReadonlyArray<readonly [string, string]>> {
+  const orm = await installedPackage(dir, "@prisma/orm-postgres");
+  const read = orm === null ? undefined : await readManifest(orm.dir);
+  if (orm === null || read?.kind !== "parsed") {
+    return [];
+  }
+  const { peerDependencies = {}, peerDependenciesMeta = {} } = read.file
+    .object as {
+    peerDependencies?: Record<string, string>;
+    peerDependenciesMeta?: Record<string, { optional?: boolean }>;
+  };
+  const required = Object.entries(peerDependencies).filter(
+    ([name]) => peerDependenciesMeta[name]?.optional !== true,
+  );
+  const resolved = await Promise.all(
+    required.map(([name]) => installedPackage(orm.dir, name)),
+  );
+  return required.filter((_, at) => resolved[at] === null);
 }
 
 /** `prisma` at this CLI's version, and each Composer package at the version that `prisma` uses, because a second copy stops `prisma deploy`. */

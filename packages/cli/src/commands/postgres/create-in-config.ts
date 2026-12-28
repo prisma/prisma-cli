@@ -67,6 +67,7 @@ import {
 } from "./config-packages";
 import type { PostgresCommandContext } from "./context";
 import {
+  configChangedError,
   configWriteError,
   editUnsupportedError,
   type InConfigRequest,
@@ -128,6 +129,8 @@ interface ChangedApp {
   readonly nameFrom?: string;
   readonly services: readonly string[];
   readonly migrations: FoundMigrations;
+  /** The tsconfig with which `tsc` also compiles a new file. */
+  readonly tsconfig?: string | undefined;
 }
 
 /** What the app has for `migrate`: a command and the file that shows it, or migrations that no command runs. */
@@ -151,6 +154,7 @@ export async function createInConfig(
   const key = variable.replace(URL_SUFFIX, "").toLowerCase();
   const database: NewDatabase = { key, id, variable };
   const cwd = realpathOr(ctx.cwd);
+  await refusePrisma7(cwd);
   const files = await loadedConfigFiles(ctx);
   const existing = configInUse(files, cwd);
   if (existing !== undefined && declaresDeploy(existing)) {
@@ -184,7 +188,6 @@ export async function createInConfig(
     throw nameTakenError(request, `The Service is named "${SERVICE_ENTRY}".`);
   }
   refuseOtherServiceSection(files, file, cwd);
-  await refusePrisma7(file.dir);
   return ok(
     await changeFile(file, database, request, ctx, () =>
       newApp(file, existing, database, ctx),
@@ -223,6 +226,9 @@ async function changeFile(
     const installed = await changedFiles(before, cwd, manager);
     // An install can create the lockfile that decides the install command.
     const changed = installed.length === 0 ? planned : await plan();
+    if ((await configFile(file.path, cwd)).text !== file.text) {
+      throw configChangedError(file.shown);
+    }
     const written = await writeConfigFile(file.path, changed.text);
     if (written.isErr()) {
       throw configWriteError(written.error, file.shown);
@@ -321,6 +327,7 @@ function refuseOtherServiceSection(
   }
 }
 
+/** Runs before the config is loaded, because this CLI can't load an older Prisma's config. */
 async function refusePrisma7(dir: string): Promise<void> {
   const read = await readManifest(dir);
   const range =
@@ -333,6 +340,7 @@ async function refusePrisma7(dir: string): Promise<void> {
   );
   if (major < 8) {
     throw prismaVersionError(
+      major,
       range === undefined
         ? `The installed prisma package is ${installed?.version}.`
         : `package.json lists "prisma": "${range}".`,
@@ -404,6 +412,8 @@ async function newApp(
     nameFrom: named ? "package.json" : "the folder",
     services: [SERVICE_ENTRY],
     migrations,
+    tsconfig:
+      file.text === undefined ? await tsconfigThatCompiles(dir) : undefined,
   };
   if (file.text === undefined) {
     return { ...described, text: newConfigText(app, service, database) };
@@ -554,6 +564,31 @@ function refuseTakenNames(
     },
     entries.map(({ key }) => key),
   );
+}
+
+const COMPILES_TYPESCRIPT = /\btsc\b(?!.*--noEmit)|\bnest build\b/;
+const LEAVES_CONFIG_OUT = /"(?:include|files)"\s*:|prisma\.config/;
+
+/**
+ * The tsconfig with which `tsc` also compiles a new prisma.config.ts. The
+ * build then fails, or writes to dist/src instead of dist.
+ */
+async function tsconfigThatCompiles(dir: string): Promise<string | undefined> {
+  const read = await readManifest(dir);
+  const scripts =
+    read.kind === "parsed" ? Object.values(read.file.object.scripts ?? {}) : [];
+  if (!scripts.some((script) => COMPILES_TYPESCRIPT.test(String(script)))) {
+    return undefined;
+  }
+  const configs = ["tsconfig.build.json", "tsconfig.json"].filter((name) =>
+    existsSync(path.join(dir, name)),
+  );
+  const texts = await Promise.all(
+    configs.map((name) => readFile(path.join(dir, name), "utf8")),
+  );
+  return texts.some((text) => LEAVES_CONFIG_OUT.test(text))
+    ? undefined
+    : configs[0];
 }
 
 async function installPackages(
@@ -832,9 +867,10 @@ function present(
         {
           kind: "summary",
           status: "info",
-          text: `If ${EITHER_FORMAT.format(services)} already has a ${created.variable} variable, the deploy replaces it.`,
+          text: `If ${EITHER_FORMAT.format(services)} already has a ${created.variable} variable, the deploy replaces it. The app then uses the new, empty database, and no data is moved.`,
         },
         ...noMigrationsBlocks(migrations),
+        ...compiledConfigBlocks(created.tsconfig),
         ...changes.map(fileChangeBlock),
         {
           kind: "fields",
@@ -869,6 +905,9 @@ function present(
         ]),
       json: () => json,
       next: () => [
+        ...(created.tsconfig === undefined
+          ? []
+          : [excludeConfigAction(created.tsconfig)]),
         ...(command === undefined ? [setMigrateAction(created)] : []),
         {
           kind: "run-command",
@@ -897,6 +936,25 @@ function setMigrateAction({ key, id, file }: Created): NextAction {
         ? `To run migrations on every deploy, set ${key}: prismaPostgres({ migrate: "<command>" }) in ${file}.`
         : `To run migrations on every deploy, set migrate: "<command>" on ${key} in ${file}.`,
   };
+}
+
+function excludeConfigAction(tsconfig: string): NextAction {
+  return {
+    kind: "edit-file",
+    label: `Add "${CONFIG_FILE}" to "exclude" in ${tsconfig}, and keep node_modules and the output folder in that list.`,
+  };
+}
+
+function compiledConfigBlocks(tsconfig: string | undefined): Block[] {
+  return tsconfig === undefined
+    ? []
+    : [
+        {
+          kind: "summary",
+          status: "warn",
+          text: `${tsconfig} has no "include", so tsc now also compiles ${CONFIG_FILE}. This can break the build or change its output folder.`,
+        },
+      ];
 }
 
 function noMigrationsBlocks({ found, unusable }: FoundMigrations): Block[] {

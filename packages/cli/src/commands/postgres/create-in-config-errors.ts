@@ -223,16 +223,19 @@ export function editUnsupportedError(
   );
 }
 
-export function prismaVersionError(found: string): CliStructuredError {
+export function prismaVersionError(
+  major: number,
+  found: string,
+): CliStructuredError {
   return new CliStructuredError(
     "CONFIG.PRISMA_VERSION_UNSUPPORTED",
-    "This app uses Prisma 7, and prisma.config.ts needs Prisma 8.",
+    `This app uses Prisma ${major}, and prisma.config.ts needs Prisma 8.`,
     {
       why: `${found} No file was changed.`,
       nextActions: [
         {
           kind: "open-url",
-          label: "Add Prisma 8 next to Prisma 7, then run the command again",
+          label: "Set up Prisma 8 in this app, then run the command again",
           url: UPGRADE_GUIDE_URL,
         },
       ],
@@ -344,6 +347,17 @@ export function installFailedError(
     ],
     meta: cause.meta,
   });
+}
+
+export function configChangedError(file: string): CliStructuredError {
+  return new CliStructuredError(
+    "CONFIG.FILE_CHANGED",
+    `${file} changed while this command was running, so it was not written.`,
+    {
+      why: "Writing the file would have removed that change.",
+      nextActions: [adviceAction("Run the command again.")],
+    },
+  );
 }
 
 export function configWriteError(

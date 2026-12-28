@@ -295,7 +295,7 @@ The user passed a Prisma 7 flag that the same-named Prisma 8 command does not ac
 
 ## CONFIG
 
-`prisma postgres create --service` raises the codes about writing `prisma.config.ts`: `CONFIG.EDIT_INVALID`, `CONFIG.EDIT_UNSUPPORTED`, `CONFIG.FILE_UNWRITABLE`, `CONFIG.PACKAGE_JSON_MISSING`, `CONFIG.PACKAGE_JSON_UNREADABLE` and `CONFIG.PRISMA_VERSION_UNSUPPORTED`. The other codes come from Composer, the command family behind `prisma dev` and `prisma deploy`. They report a problem with the `composer` section of `prisma.config.ts` (named `deploy` in the Composer releases that rename it), or with what its `config` and `secrets` adapters return, and are raised before Composer starts the app.
+`prisma postgres create --service` raises the codes about writing `prisma.config.ts`: `CONFIG.EDIT_INVALID`, `CONFIG.EDIT_UNSUPPORTED`, `CONFIG.FILE_CHANGED`, `CONFIG.FILE_UNWRITABLE`, `CONFIG.PACKAGE_JSON_MISSING`, `CONFIG.PACKAGE_JSON_UNREADABLE` and `CONFIG.PRISMA_VERSION_UNSUPPORTED`. The other codes come from Composer, the command family behind `prisma dev` and `prisma deploy`. They report a problem with the `composer` section of `prisma.config.ts` (named `deploy` in the Composer releases that rename it), or with what its `config` and `secrets` adapters return, and are raised before Composer starts the app.
 
 ### CONFIG.ADAPTER_FAILED
 
@@ -348,6 +348,10 @@ The `composer` section has a field Composer does not know. The section takes onl
 ### CONFIG.FILE_MISSING
 
 The config file Composer was given does not exist. The fix is to pass the path of the `prisma.config.ts` that declares the `composer` section. Meta: `field` (the field at fault, when there is one), `findings` (every problem the check found; the envelope reports the first).
+
+### CONFIG.FILE_CHANGED
+
+`prisma postgres create --service` installs packages before it writes `prisma.config.ts`, and the file changed during that time. It is not written, so the change stays. `package.json` and the lockfile are as they were. Packages that were installed stay in `node_modules`. The fix is to run the command again. Exits 2. Meta: none.
 
 ### CONFIG.FILE_RETIRED
 

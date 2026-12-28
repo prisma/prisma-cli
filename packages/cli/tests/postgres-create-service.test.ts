@@ -277,7 +277,7 @@ describe("postgres create --service, in an app with no prisma.config.ts", () => 
 
     expect(result.stderr).toBe(`✔ Added database "app-db" to prisma.config.ts.
 ℹ The database does not exist yet. The next deploy creates it.
-ℹ If web already has a DATABASE_URL variable, the deploy replaces it.
+ℹ If web already has a DATABASE_URL variable, the deploy replaces it. The app then uses the new, empty database, and no data is moved.
 
 Created prisma.config.ts
    1 + import { config, prismaPostgres, service } from "@prisma/composer-prisma-cloud/control";
@@ -461,7 +461,7 @@ describe("postgres create --service: the packages prisma.config.ts imports", () 
 ✔ npm install
 ✔ Added database "app-db" to prisma.config.ts.
 ℹ The database does not exist yet. The next deploy creates it.
-ℹ If web already has a DATABASE_URL variable, the deploy replaces it.
+ℹ If web already has a DATABASE_URL variable, the deploy replaces it. The app then uses the new, empty database, and no data is moved.
 ⚠ No Prisma migrations were found, so the deploy creates an empty database.
 
 Edited package.json
@@ -657,6 +657,100 @@ Edited pnpm-lock.yaml (by pnpm install)
   });
 });
 
+describe("postgres create --service: prisma.config.ts changes during the install", () => {
+  it.each([
+    ["is created", {}],
+    ["is edited", { "prisma.config.ts": SHOP_CONFIG }],
+  ])("keeps the change when the file %s", async (_, files) => {
+    const dir = await app({ files });
+    await rm(path.join(dir, "node_modules/@prisma/composer"));
+    const own = `// mine\n${SHOP_CONFIG}`;
+    const { runner } = packageManager("npm", async () => {
+      await write(dir, { "prisma.config.ts": own });
+      return { exitCode: 0, stderr: "" };
+    });
+    const result = await run(dir, ["app-db", "--service", "web"], runner);
+    expect(result.exitCode).toBe(2);
+    expect(result.stderr).toContain(
+      "[CONFIG.FILE_CHANGED] prisma.config.ts changed while this command was running, so it was not written.",
+    );
+    expect(await filesIn(dir)).toEqual({
+      "package.json": `${JSON.stringify(WITH_PRISMA, null, 2)}\n`,
+      "package-lock.json": "{}\n",
+      "prisma.config.ts": own,
+    });
+  });
+});
+
+describe("postgres create --service: the packages Yarn leaves out", () => {
+  it("adds what the ORM package needs from the app, except what is optional or there", async () => {
+    const dir = await app({
+      files: {
+        "yarn.lock": "",
+        "node_modules/@prisma/orm-postgres/package.json": JSON.stringify({
+          name: "@prisma/orm-postgres",
+          version: "8.0.1",
+          peerDependencies: { pg: "^8.22.0", prisma: "*", typescript: ">=5.9" },
+          peerDependenciesMeta: { typescript: { optional: true } },
+        }),
+      },
+    });
+    const installs: string[] = [];
+    const result = await run(
+      dir,
+      ["app-db", "--service", "web"],
+      async ({ file }) => {
+        installs.push(file);
+        await write(dir, {
+          "node_modules/pg/package.json":
+            '{ "name": "pg", "version": "8.23.1" }',
+        });
+        return { exitCode: 0, stderr: "" };
+      },
+    );
+    expect(result.exitCode).toBe(0);
+    expect(installs).toEqual(["yarn"]);
+    expect(
+      JSON.parse((await filesIn(dir))["package.json"] ?? "").devDependencies,
+    ).toEqual({ pg: "^8.22.0", ...WITH_PRISMA.devDependencies });
+  });
+});
+
+describe("postgres create --service, in an app that tsc compiles", () => {
+  const BUILD = '{ "extends": "./tsconfig.json", "exclude": ["dist"] }';
+
+  it.each([
+    ["tsconfig.json", { "tsconfig.json": "{}" }],
+    [
+      "tsconfig.build.json",
+      { "tsconfig.json": "{}", "tsconfig.build.json": BUILD },
+    ],
+  ])("says that %s also takes in prisma.config.ts", async (name, files) => {
+    const dir = await app({ files });
+    const { stderr } = await run(dir, ["app-db", "--service", "web"]);
+    expect(stderr).toContain(
+      `⚠ ${name} has no "include", so tsc now also compiles prisma.config.ts. This can break the build or change its output folder.\n`,
+    );
+    expect(stderr).toContain(
+      `→ Add "prisma.config.ts" to "exclude" in ${name}, and keep node_modules and the output folder in that list.\n`,
+    );
+  });
+
+  it.each([
+    ["include", '{ "include": ["src"] }', "tsc"],
+    ["exclude with the file", '{ "exclude": ["prisma.config.ts"] }', "tsc"],
+    ["only a type check", "{}", "tsc --noEmit && vite build"],
+  ])("says nothing with %s", async (_, tsconfig, build) => {
+    const dir = await app({
+      manifest: { ...WITH_PRISMA, scripts: { build, start: "node server.js" } },
+      files: { "tsconfig.json": tsconfig },
+    });
+    const { stderr } = await run(dir, ["app-db", "--service", "web"]);
+    expect(stderr).toContain("Created prisma.config.ts");
+    expect(stderr).not.toContain("tsc");
+  });
+});
+
 describe("postgres create --service: refusals leave every file as it was", () => {
   it("knows only the Service web when there is no prisma.config.ts", async () => {
     expect(
@@ -709,16 +803,22 @@ describe("postgres create --service: refusals leave every file as it was", () =>
 `);
   });
 
-  it("refuses an app that uses Prisma 7", async () => {
+  it.each([
+    [7, "^7.4.0", {}],
+    [6, "^6.19.0", {}],
+    // The config of Prisma 7 fails to load here.
+    [7, "^7.5.0", { "prisma.config.ts": 'throw new Error("not Prisma 8");' }],
+  ])("refuses an app that uses Prisma %i (%s)", async (major, range, files: Files) => {
     const dir = await app({
-      manifest: { ...SERVER_APP, devDependencies: { prisma: "^7.4.0" } },
+      manifest: { ...SERVER_APP, devDependencies: { prisma: range } },
+      files,
       installed: false,
     });
     expect(
       await refusal(dir, ["app-db", "--service", "web"]),
-    ).toBe(`✘ [CONFIG.PRISMA_VERSION_UNSUPPORTED] This app uses Prisma 7, and prisma.config.ts needs Prisma 8.
-  why: package.json lists "prisma": "^7.4.0". No file was changed.
-→ Add Prisma 8 next to Prisma 7, then run the command again: https://www.prisma.io/docs/guides/upgrade-prisma-orm/postgresql
+    ).toBe(`✘ [CONFIG.PRISMA_VERSION_UNSUPPORTED] This app uses Prisma ${major}, and prisma.config.ts needs Prisma 8.
+  why: package.json lists "prisma": "${range}". No file was changed.
+→ Set up Prisma 8 in this app, then run the command again: https://www.prisma.io/docs/guides/upgrade-prisma-orm/postgresql
 `);
   });
 
@@ -901,7 +1001,7 @@ describe("postgres create --service, in an app with a prisma.config.ts", () => {
 
     expect(result.stderr).toBe(`✔ Added database "app-db" to prisma.config.ts.
 ℹ The database does not exist yet. The next deploy creates it.
-ℹ If web already has a DATABASE_URL variable, the deploy replaces it.
+ℹ If web already has a DATABASE_URL variable, the deploy replaces it. The app then uses the new, empty database, and no data is moved.
 
 Edited prisma.config.ts
    1 - import { config, service } from "@prisma/composer-prisma-cloud/control";
@@ -932,7 +1032,7 @@ migrate:    npx prisma7 migrate deploy (found prisma/migrations; runs on every d
       "variables:  DATABASE_URL, DATABASE_URL_POOLED on api and web (every Service in the file gets them)\n",
     );
     expect(result.stderr).toContain(
-      "ℹ If api or web already has a DATABASE_URL variable, the deploy replaces it.\n",
+      "ℹ If api or web already has a DATABASE_URL variable, the deploy replaces it. The app then uses the new, empty database, and no data is moved.\n",
     );
     expect(result.stderr).toContain(
       "→ Create the database and deploy api and web: prisma deploy\n",
@@ -952,7 +1052,7 @@ migrate:    npx prisma7 migrate deploy (found prisma/migrations; runs on every d
     ]);
     expect(result.stderr).toBe(`✔ Added database "orders" to prisma.config.ts.
 ℹ The database does not exist yet. The next deploy creates it.
-ℹ If web already has a ORDERS_URL variable, the deploy replaces it.
+ℹ If web already has a ORDERS_URL variable, the deploy replaces it. The app then uses the new, empty database, and no data is moved.
 
 Edited prisma.config.ts
    8 +     orders: prismaPostgres(),
@@ -1006,7 +1106,7 @@ export default definePrismaConfig({
 
     expect(result.stderr).toBe(`✔ Added database "app-db" to prisma.config.ts.
 ℹ The database does not exist yet. The next deploy creates it.
-ℹ If web already has a DATABASE_URL variable, the deploy replaces it.
+ℹ If web already has a DATABASE_URL variable, the deploy replaces it. The app then uses the new, empty database, and no data is moved.
 
 Edited prisma.config.ts
    1 + import { config, prismaPostgres, service } from "@prisma/composer-prisma-cloud/control";
