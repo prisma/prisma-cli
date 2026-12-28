@@ -686,13 +686,19 @@ async function contentOf(file: string): Promise<Buffer | undefined> {
   }
 }
 
+/** Never throws, because the caller reports the error that made the restore necessary. */
 async function putBack(before: FileContents): Promise<void> {
-  await Promise.all(
-    [...before].map(([file, content]) =>
-      content === undefined
-        ? rm(file, { force: true })
-        : writeFile(file, content),
-    ),
+  await Promise.allSettled(
+    [...before].map(async ([file, content]) => {
+      if (content === undefined) {
+        await rm(file, { force: true });
+        return;
+      }
+      const now = await contentOf(file).catch(() => undefined);
+      if (now?.equals(content) !== true) {
+        await writeFile(file, content);
+      }
+    }),
   );
 }
 
