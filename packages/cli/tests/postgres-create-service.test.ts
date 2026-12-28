@@ -814,7 +814,8 @@ describe("postgres create --service: refusals leave every file as it was", () =>
     );
   });
 
-  it.skipIf(process.getuid?.() === 0)(
+  // Windows and root ignore a read-only mode on a folder.
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
     "says so when the folder can't be written",
     async () => {
       const dir = await app();
