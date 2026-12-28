@@ -566,8 +566,20 @@ function refuseTakenNames(
   );
 }
 
-const COMPILES_TYPESCRIPT = /\btsc\b(?!.*--noEmit)|\bnest build\b/;
-const LEAVES_CONFIG_OUT = /"(?:include|files)"\s*:|prisma\.config/;
+const COMPILES_TYPESCRIPT = /\btsc\b(?![^&|;]*--noEmit)|\bnest build\b/;
+
+const HANDLED_OR_NO_OUTPUT = /prisma\.config|"noEmit"\s*:\s*true/;
+const TSCONFIG_INPUTS = /"(?:include|files)"\s*:\s*\[([^\]]*)\]/;
+/** An input that is "." or starts with a star takes in the files in the app's own folder. */
+const TAKES_IN_APP_FOLDER = /"(?:\.\/)?\*|"\.\/?"/;
+
+function leavesConfigOut(tsconfig: string): boolean {
+  const inputs = TSCONFIG_INPUTS.exec(tsconfig)?.[1];
+  return (
+    HANDLED_OR_NO_OUTPUT.test(tsconfig) ||
+    (inputs !== undefined && !TAKES_IN_APP_FOLDER.test(inputs))
+  );
+}
 
 /**
  * The tsconfig with which `tsc` also compiles a new prisma.config.ts. The
@@ -586,9 +598,7 @@ async function tsconfigThatCompiles(dir: string): Promise<string | undefined> {
   const texts = await Promise.all(
     configs.map((name) => readFile(path.join(dir, name), "utf8")),
   );
-  return texts.some((text) => LEAVES_CONFIG_OUT.test(text))
-    ? undefined
-    : configs[0];
+  return texts.some(leavesConfigOut) ? undefined : configs[0];
 }
 
 async function installPackages(
@@ -677,15 +687,12 @@ async function contentOf(file: string): Promise<Buffer | undefined> {
 }
 
 async function putBack(before: FileContents): Promise<void> {
-  const now = await readFiles([...before.keys()]);
   await Promise.all(
-    [...before].map(async ([file, content]) => {
-      if (content === undefined) {
-        await rm(file, { force: true });
-      } else if (now.get(file)?.equals(content) !== true) {
-        await writeFile(file, content);
-      }
-    }),
+    [...before].map(([file, content]) =>
+      content === undefined
+        ? rm(file, { force: true })
+        : writeFile(file, content),
+    ),
   );
 }
 
@@ -952,7 +959,7 @@ function compiledConfigBlocks(tsconfig: string | undefined): Block[] {
         {
           kind: "summary",
           status: "warn",
-          text: `${tsconfig} has no "include", so tsc now also compiles ${CONFIG_FILE}. This can break the build or change its output folder.`,
+          text: `With ${tsconfig}, tsc now also compiles ${CONFIG_FILE}. This can break the build or change its output folder.`,
         },
       ];
 }

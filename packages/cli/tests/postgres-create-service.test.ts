@@ -729,7 +729,7 @@ describe("postgres create --service, in an app that tsc compiles", () => {
     const dir = await app({ files });
     const { stderr } = await run(dir, ["app-db", "--service", "web"]);
     expect(stderr).toContain(
-      `⚠ ${name} has no "include", so tsc now also compiles prisma.config.ts. This can break the build or change its output folder.\n`,
+      `⚠ With ${name}, tsc now also compiles prisma.config.ts. This can break the build or change its output folder.\n`,
     );
     expect(stderr).toContain(
       `→ Add "prisma.config.ts" to "exclude" in ${name}, and keep node_modules and the output folder in that list.\n`,
@@ -737,9 +737,23 @@ describe("postgres create --service, in an app that tsc compiles", () => {
   });
 
   it.each([
+    ['{ "include": ["**/*.ts"] }', "tsc"],
+    ['{ "include": ["src", "./*.ts"] }', "tsc"],
+    ["{}", "tsc && tsc --noEmit"],
+  ])("warns with tsconfig %s and build %s", async (tsconfig, build) => {
+    const dir = await app({
+      manifest: { ...WITH_PRISMA, scripts: { build, start: "node server.js" } },
+      files: { "tsconfig.json": tsconfig },
+    });
+    const { stderr } = await run(dir, ["app-db", "--service", "web"]);
+    expect(stderr).toContain("⚠ With tsconfig.json, tsc now also compiles");
+  });
+
+  it.each([
     ["include", '{ "include": ["src"] }', "tsc"],
     ["exclude with the file", '{ "exclude": ["prisma.config.ts"] }', "tsc"],
     ["only a type check", "{}", "tsc --noEmit && vite build"],
+    ["noEmit", '{ "compilerOptions": { "noEmit": true } }', "tsc"],
   ])("says nothing with %s", async (_, tsconfig, build) => {
     const dir = await app({
       manifest: { ...WITH_PRISMA, scripts: { build, start: "node server.js" } },
