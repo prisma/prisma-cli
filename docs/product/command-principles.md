@@ -143,7 +143,7 @@ Create one resource.
 `postgres create <name>` has two forms, and `--service` decides which one runs:
 
 - **Without `--service`** it creates the database on the platform now and prints its connection URL once.
-- **With `--service <service>`** it changes only files. It adds the database to `prisma.config.ts`, and the next `prisma deploy` creates the database, runs its migrations, sets its variables on every Service, and gives each preview its own database. It calls no platform API and needs no sign-in, so `--project`, `--branch` and `--region` are refused.
+- **With `--service <service>`** it changes only files. It adds the database to `prisma.config.ts`, and the next `prisma deploy` creates the database, runs its migrations when the command found out how, sets its variables on every Service, and gives each preview its own database. It calls no platform API and needs no sign-in, so `--project`, `--branch` and `--region` are refused.
 
 The form with `--service` works like this:
 
@@ -152,10 +152,10 @@ The form with `--service` works like this:
 - **Already there.** When the file already has a database with that id, the command succeeds, changes nothing, and shows the entry. It never changes an existing entry.
 - **No build.** The file has to state the start. When only a build shows the start, the command stops and asks for a `start` script (`DEPLOY.SERVICE_NO_START`). A build can run for minutes and can need variables this machine does not have, and what it writes would change the user's folder.
 - **The names.** `--variable` names the variable that holds the database URL, `DATABASE_URL` by default. The entry's key comes from it: `ORDERS_URL` gives the key `orders`. The database's id comes from the name: `app-db` gives `appDb`. The file states the id only when it differs from the key.
-- **Migrations.** The command sets `migrate` only when the project shows which command it is: Prisma 7 migrations with the `@prisma/prisma7` package installed, or `migrations/app/refs/production.json`. Otherwise it leaves `migrate` out and says so. When the app already has a database, the command also leaves it out, because the migrations can belong to that one.
+- **Migrations.** The command sets `migrate` only when the project shows which command it is: Prisma 7 migrations with the `@prisma/prisma7` package installed and a `prisma7.config.ts`, or `migrations/app/refs/production.json`. Otherwise it leaves `migrate` out and says so. When the app already has a database, the command also leaves it out, because the migrations can belong to that one.
 - **Packages.** `prisma.config.ts` imports `prisma` and `@prisma/composer-prisma-cloud`. The command adds a package to `package.json` only when it does not resolve from the folder of the file: `prisma` at the version of the running CLI, and Composer's packages at the versions that this `prisma` depends on, so that no second copy is installed. pnpm needs Composer's packages in `package.json`; npm does not. pnpm 11 and later fails an install until the project decides about each install script. So the command also writes `esbuild: false` under `allowBuilds` in `pnpm-workspace.yaml` when pnpm stops on esbuild.
 - **No question.** The command asks nothing, because every change is in files the user can see and undo. It prints every changed line.
-- **All or nothing.** The new file is loaded and checked by Composer's own section validator before it is put in place. The file of the user is replaced in one step. When a step fails, `package.json` and the lockfile are put back as they were.
+- **All or nothing.** The new file is loaded and checked by Composer's own section validator before it is put in place. The file of the user is replaced in one step. When a step fails, `package.json` and the lockfile are put back as they were. Packages that were installed stay in `node_modules`.
 
 ### `init`
 

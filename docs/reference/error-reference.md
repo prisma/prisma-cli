@@ -315,7 +315,7 @@ A configured extension has no descriptor for a node type the app uses. `why` lis
 
 ### CONFIG.EDIT_INVALID
 
-`prisma postgres create --service` worked out the new text of `prisma.config.ts`, but the file would not load, or Composer refused its `deploy` section. The new text was not written, and every other file is as it was. The `why` carries the reason, such as a variable that starts with `COMPOSER_`. The fix is to change what the `why` names and run the command again. Exits 2. Meta: none.
+`prisma postgres create --service` worked out the new text of `prisma.config.ts`, but the file would not load, or Composer refused its `deploy` section. The new text was not written, and `package.json` and the lockfile are as they were. Packages that were installed stay in `node_modules`. The `why` carries the reason, such as a variable that starts with `COMPOSER_`. The fix is to change what the `why` names and run the command again. Exits 2. Meta: none.
 
 ### CONFIG.EDIT_UNSUPPORTED
 
@@ -355,7 +355,7 @@ A `prisma-composer.config.*` file sits beside `prisma.config.ts`. Composer no lo
 
 ### CONFIG.FILE_UNWRITABLE
 
-`prisma postgres create --service` could not write `prisma.config.ts` or `package.json`, for example because the folder is read-only. Every file is as it was. The fix is to make the folder and the file writable and run the command again. Exits 2. Meta: none.
+`prisma postgres create --service` could not write `prisma.config.ts` or `package.json`, for example because the folder is read-only. `package.json` and the lockfile are as they were. Packages that were installed stay in `node_modules`. The fix is to make the folder and the file writable and run the command again. Exits 2. Meta: none.
 
 ### CONFIG.PACKAGE_JSON_MISSING
 

@@ -584,6 +584,14 @@ const MIGRATE_RUNNERS: Readonly<Record<PackageManagerId, string>> = {
   yarn: "yarn run",
 };
 
+/** Where Prisma 7 looks for its config first. It then reads prisma.config.ts, which it can't load when the file is Prisma 8's. */
+const PRISMA_7_CONFIGS = ["js", "ts", "mjs", "cjs", "mts", "cts"].flatMap(
+  (extension) => [
+    `prisma7.config.${extension}`,
+    `.config/prisma7.${extension}`,
+  ],
+);
+
 /** The two migration tools whose deploy command is known and safe to run on every deploy. */
 async function findMigrations(
   dir: string,
@@ -592,17 +600,13 @@ async function findMigrations(
   const runner = MIGRATE_RUNNERS[manager];
   const productionRef = "migrations/app/refs/production.json";
   if (existsSync(path.join(dir, "prisma/migrations"))) {
-    return (await installedPackage(dir, "@prisma/prisma7")) === null
-      ? {
-          unusable: {
-            folder: "prisma/migrations",
-            missing: "the package @prisma/prisma7",
-          },
-        }
-      : {
-          command: `${runner} prisma7 migrate deploy`,
-          found: "prisma/migrations",
-        };
+    const folder = "prisma/migrations";
+    if ((await installedPackage(dir, "@prisma/prisma7")) === null) {
+      return { unusable: { folder, missing: "the package @prisma/prisma7" } };
+    }
+    return PRISMA_7_CONFIGS.some((file) => existsSync(path.join(dir, file)))
+      ? { command: `${runner} prisma7 migrate deploy`, found: folder }
+      : { unusable: { folder, missing: "prisma7.config.ts" } };
   }
   if (existsSync(path.join(dir, productionRef))) {
     return {
@@ -620,12 +624,21 @@ type FileContents = ReadonlyMap<string, Buffer | undefined>;
 async function readFiles(files: readonly string[]): Promise<FileContents> {
   return new Map(
     await Promise.all(
-      files.map(
-        async (file) =>
-          [file, await readFile(file).catch(() => undefined)] as const,
-      ),
+      files.map(async (file) => [file, await contentOf(file)] as const),
     ),
   );
+}
+
+/** Only a missing file is `undefined`, because `putBack` deletes those. */
+async function contentOf(file: string): Promise<Buffer | undefined> {
+  try {
+    return await readFile(file);
+  } catch (cause) {
+    if ((cause as NodeJS.ErrnoException).code === "ENOENT") {
+      return undefined;
+    }
+    throw cause;
+  }
 }
 
 async function putBack(before: FileContents): Promise<void> {
@@ -677,7 +690,7 @@ function notAListError(
         file,
         [
           problem,
-          `To add the database, provision it in ${declaration.isFunction ? "that function" : "the app's code"} and pass it to ${service}:`,
+          `To add the database, import rawPostgres from "@prisma/composer-prisma-cloud", provision the database in ${declaration.isFunction ? "that function" : "the app's code"} and pass it to ${service}:`,
           "",
           `  const db = provision(rawPostgres({ name: "${database.id}" }));`,
           `  provision(${service}, { id: "${service}", deps: { db } });`,
