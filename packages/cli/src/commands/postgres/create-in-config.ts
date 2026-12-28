@@ -112,6 +112,7 @@ export async function createInConfig(
   }
   const key = variable.replace(URL_SUFFIX, "").toLowerCase();
   const cwd = realpathOr(ctx.cwd);
+  await refusePrisma7(cwd);
   const files = await loadedConfigFiles(ctx);
   const existing = configInUse(files, cwd);
   if (existing !== undefined) {
@@ -127,7 +128,6 @@ export async function createInConfig(
     throw nameTakenError(request, id);
   }
   refuseServiceSectionAbove(files, cwd);
-  await refusePrisma7(cwd);
   const { settings } = await knownStart(cwd, {}, ctx);
   const manager = settings.packageManager;
 
@@ -244,6 +244,7 @@ function refuseServiceSectionAbove(
   }
 }
 
+/** Runs before the config is loaded, because this CLI can't load an older Prisma's config. */
 async function refusePrisma7(dir: string): Promise<void> {
   const read = await readManifest(dir);
   const range =
@@ -256,6 +257,7 @@ async function refusePrisma7(dir: string): Promise<void> {
   );
   if (major < 8) {
     throw prismaVersionError(
+      major,
       range === undefined
         ? `The installed prisma package is ${installed?.version}.`
         : `package.json lists "prisma": "${range}".`,
@@ -311,6 +313,7 @@ async function newConfig(
   nameFrom: string;
   text: string;
   migrations: FoundMigrations;
+  tsconfig: string | undefined;
 }> {
   const { settings, start } = await knownStart(dir, {}, ctx);
   const migrations = await findMigrations(dir, manager);
@@ -326,7 +329,33 @@ async function newConfig(
     nameFrom: named ? "package.json" : "the folder",
     text,
     migrations,
+    tsconfig: await tsconfigThatCompiles(dir),
   };
+}
+
+const COMPILES_TYPESCRIPT = /\btsc\b(?!.*--noEmit)|\bnest build\b/;
+const LEAVES_CONFIG_OUT = /"(?:include|files)"\s*:|prisma\.config/;
+
+/**
+ * The tsconfig with which `tsc` also compiles a new prisma.config.ts. The
+ * build then fails, or writes to dist/src instead of dist.
+ */
+async function tsconfigThatCompiles(dir: string): Promise<string | undefined> {
+  const read = await readManifest(dir);
+  const scripts =
+    read.kind === "parsed" ? Object.values(read.file.object.scripts ?? {}) : [];
+  if (!scripts.some((script) => COMPILES_TYPESCRIPT.test(String(script)))) {
+    return undefined;
+  }
+  const configs = ["tsconfig.build.json", "tsconfig.json"].filter((name) =>
+    existsSync(path.join(dir, name)),
+  );
+  const texts = await Promise.all(
+    configs.map((name) => readFile(path.join(dir, name), "utf8")),
+  );
+  return texts.some((text) => LEAVES_CONFIG_OUT.test(text))
+    ? undefined
+    : configs[0];
 }
 
 async function installPackages(
@@ -511,6 +540,8 @@ interface Created extends NewDatabase {
   readonly nameFrom: string;
   readonly variable: string;
   readonly migrations: FoundMigrations;
+  /** The tsconfig with which `tsc` also compiles the new file. */
+  readonly tsconfig: string | undefined;
   readonly changes: readonly FileChange[];
   readonly added: readonly string[];
 }
@@ -552,9 +583,10 @@ function present(
         {
           kind: "summary",
           status: "info",
-          text: `If ${request.service} already has a ${created.variable} variable, the deploy replaces it.`,
+          text: `If ${request.service} already has a ${created.variable} variable, the deploy replaces it. The app then uses the new, empty database, and no data is moved.`,
         },
         ...noMigrationsBlocks(migrations),
+        ...compiledConfigBlocks(created.tsconfig),
         ...changes.map(fileChangeBlock),
         {
           kind: "fields",
@@ -590,6 +622,9 @@ function present(
         ]),
       json: () => json,
       next: () => [
+        ...(created.tsconfig === undefined
+          ? []
+          : [excludeConfigAction(created.tsconfig)]),
         ...(command === undefined ? [setMigrateAction(key)] : []),
         {
           kind: "run-command",
@@ -606,6 +641,25 @@ function setMigrateAction(key: string): NextAction {
     kind: "edit-file",
     label: `To run migrations on every deploy, set migrate: "<command>" on ${key} in ${CONFIG_FILE}.`,
   };
+}
+
+function excludeConfigAction(tsconfig: string): NextAction {
+  return {
+    kind: "edit-file",
+    label: `Add "${CONFIG_FILE}" to "exclude" in ${tsconfig}, and keep node_modules and the output folder in that list.`,
+  };
+}
+
+function compiledConfigBlocks(tsconfig: string | undefined): Block[] {
+  return tsconfig === undefined
+    ? []
+    : [
+        {
+          kind: "summary",
+          status: "warn",
+          text: `${tsconfig} has no "include", so tsc now also compiles ${CONFIG_FILE}. This can break the build or change its output folder.`,
+        },
+      ];
 }
 
 function noMigrationsBlocks({ command, unusable }: FoundMigrations): Block[] {
