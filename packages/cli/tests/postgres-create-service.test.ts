@@ -243,10 +243,14 @@ export default definePrismaConfig({
 });
 `;
 
-const PRISMA_7_BESIDE_8 = {
+const PRISMA_7_WITHOUT_CONFIG = {
   "prisma/migrations/0_init/migration.sql": "",
   "node_modules/@prisma/prisma7/package.json":
     '{ "name": "@prisma/prisma7", "version": "7.9.0" }',
+};
+const PRISMA_7_BESIDE_8 = {
+  ...PRISMA_7_WITHOUT_CONFIG,
+  "prisma7.config.ts": "",
 };
 
 describe("postgres create --service, in an app with no prisma.config.ts", () => {
@@ -352,8 +356,10 @@ migrate:    npx prisma7 migrate deploy (found prisma/migrations; runs on every d
     const dir = await app({ manifest });
     const before = await deployedService(dir);
 
-    await run(dir, ["app-db", "--service", "web"]);
+    const result = await run(dir, ["app-db", "--service", "web"]);
 
+    expect(result.exitCode).toBe(0);
+    expect(await filesIn(dir)).toHaveProperty(["prisma.config.ts"]);
     expect(await deployedService(dir)).toEqual(before);
     expect(before.address).toBe("shop.web");
   });
@@ -820,6 +826,10 @@ describe("postgres create --service: the migrate command", () => {
   it.each([
     ["npx prisma7 migrate deploy", PRISMA_7_BESIDE_8],
     [
+      "npx prisma7 migrate deploy",
+      { ...PRISMA_7_WITHOUT_CONFIG, ".config/prisma7.mts": "" },
+    ],
+    [
       'npx prisma db migrate --to production --db "$DATABASE_URL"',
       PRODUCTION_REF,
     ],
@@ -844,6 +854,10 @@ describe("postgres create --service: the migrate command", () => {
     [
       "prisma/migrations was found, but not the package @prisma/prisma7",
       { "prisma/migrations/0_init/migration.sql": "" },
+    ],
+    [
+      "prisma/migrations was found, but not prisma7.config.ts",
+      PRISMA_7_WITHOUT_CONFIG,
     ],
     [
       "migrations/app was found, but not migrations/app/refs/production.json",
@@ -874,7 +888,7 @@ describe("postgres create --service, in an app with a prisma.config.ts", () => {
 
          database: prismaPostgres({ id: "orders", migrate: "npx prisma7 migrate deploy" }),
 
-       If the app is written in code, as config(name, ({ provision }) => ...), add these lines to that function instead:
+       If the app is written in code, as config(name, ({ provision }) => ...), import rawPostgres from "@prisma/composer-prisma-cloud" and add these lines to that function instead:
 
          const db = provision(rawPostgres({ name: "orders" }));
          provision(web, { id: "web", deps: { db } });
