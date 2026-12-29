@@ -1,4 +1,4 @@
-/** Adds the packages that prisma.config.ts imports, for `postgres create --service`. */
+/** Adds the packages that prisma.config.ts imports, for `postgres add`. */
 import { existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";

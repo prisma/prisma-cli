@@ -59,6 +59,8 @@ const LOCAL_EMULATOR_REASON =
   "Local emulators only: no management API involved. Composer's own integration tests run it against real emulators.";
 
 const EXCLUSIONS: Readonly<Record<string, string>> = {
+  "postgres add":
+    "Changes only local files: no management API involved. e2e/postgres-add.e2e.ts runs it with real package managers.",
   "contract emit": ORM_FAMILY_REASON,
   "contract infer": ORM_FAMILY_REASON,
   "db init": ORM_FAMILY_REASON,

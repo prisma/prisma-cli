@@ -247,7 +247,7 @@ A bug, not a user error: a non-structured throw from a handler, an engine invari
 
 ### CLI.INVALID_ARGUMENTS
 
-The invocation's arguments did not parse or contradict each other. Raise sites: stricli's argument-parse failure mapped at the adapter boundary (its usage text becomes summary and `why`), `--config=` given an empty value, a statement flag (such as `--delete`) given the wrong number of values for its declared arity or an empty value, `prisma init --skills` given `none` combined with agent names or an unknown agent name, `prisma skills sync` given both `--disable` and `--enable`, and `--json` or `--format` given to a server command such as `lsp`, which speaks its own protocol on stdout and takes no output format; that refusal is printed in human form on stderr, so nothing reaches the protocol client. `prisma postgres create` raises it when `--service` is combined with `--project`, `--branch` or `--region`, and when `--variable` is given without `--service`. Exits 2 as a usage error. Meta: none.
+The invocation's arguments did not parse or contradict each other. Raise sites: stricli's argument-parse failure mapped at the adapter boundary (its usage text becomes summary and `why`), `--config=` given an empty value, a statement flag (such as `--delete`) given the wrong number of values for its declared arity or an empty value, `prisma init --skills` given `none` combined with agent names or an unknown agent name, `prisma skills sync` given both `--disable` and `--enable`, and `--json` or `--format` given to a server command such as `lsp`, which speaks its own protocol on stdout and takes no output format; that refusal is printed in human form on stderr, so nothing reaches the protocol client. Exits 2 as a usage error. Meta: none.
 
 ### CLI.MISSING_DEPENDENCY
 
@@ -255,7 +255,7 @@ A command declared an optional peer dependency in `needs.dependencies` that does
 
 ### CLI.PACKAGE_MANAGER_FAILED
 
-A `ctx.packages` operation (adding packages, installing what `package.json` already lists, or running a package through the manager) exited non-zero — or nothing ran at all because the host wires no package-manager runner, recorded in `meta.reason`. The redacted command line is offered as a run-command next action so the user can run it themselves. When the install of `prisma postgres create --service` fails, `package.json` and the lockfile are put back as they were and `prisma.config.ts` is not created or changed. Meta: `form` (`install` for both kinds of install, or `run`), `manager`, `command`, `exitCode`, `stderrTail`, `reason` (only when the runner is unavailable).
+A `ctx.packages` operation (adding packages, installing what `package.json` already lists, or running a package through the manager) exited non-zero — or nothing ran at all because the host wires no package-manager runner, recorded in `meta.reason`. The redacted command line is offered as a run-command next action so the user can run it themselves. When the install of `prisma postgres add` fails, `package.json` and the lockfile are put back as they were and `prisma.config.ts` is not created or changed. Meta: `form` (`install` for both kinds of install, or `run`), `manager`, `command`, `exitCode`, `stderrTail`, `reason` (only when the runner is unavailable).
 
 ### CLI.PROMPT_CANCELLED
 
@@ -295,7 +295,7 @@ The user passed a Prisma 7 flag that the same-named Prisma 8 command does not ac
 
 ## CONFIG
 
-`prisma postgres create --service` raises the codes about writing `prisma.config.ts`: `CONFIG.EDIT_INVALID`, `CONFIG.EDIT_UNSUPPORTED`, `CONFIG.FILE_CHANGED`, `CONFIG.FILE_UNWRITABLE`, `CONFIG.PACKAGE_JSON_MISSING`, `CONFIG.PACKAGE_JSON_UNREADABLE` and `CONFIG.PRISMA_VERSION_UNSUPPORTED`. The other codes come from Composer, the command family behind `prisma dev` and `prisma deploy`. They report a problem with the `composer` section of `prisma.config.ts` (named `deploy` in the Composer releases that rename it), or with what its `config` and `secrets` adapters return, and are raised before Composer starts the app.
+`prisma postgres add` raises the codes about writing `prisma.config.ts`: `CONFIG.EDIT_INVALID`, `CONFIG.EDIT_UNSUPPORTED`, `CONFIG.FILE_CHANGED`, `CONFIG.FILE_UNWRITABLE`, `CONFIG.PACKAGE_JSON_MISSING`, `CONFIG.PACKAGE_JSON_UNREADABLE` and `CONFIG.PRISMA_VERSION_UNSUPPORTED`. The other codes come from Composer, the command family behind `prisma dev` and `prisma deploy`. They report a problem with the `composer` section of `prisma.config.ts` (named `deploy` in the Composer releases that rename it), or with what its `config` and `secrets` adapters return, and are raised before Composer starts the app.
 
 ### CONFIG.ADAPTER_FAILED
 
@@ -315,11 +315,11 @@ A configured extension has no descriptor for a node type the app uses. `why` lis
 
 ### CONFIG.EDIT_INVALID
 
-`prisma postgres create --service` worked out the new text of `prisma.config.ts`, but the file would not load, or Composer refused its `deploy` section. The new text was not written, and `package.json` and the lockfile are as they were. Packages that were installed stay in `node_modules`. The `why` carries the reason, such as a variable that starts with `COMPOSER_`. The fix is to change what the `why` names and run the command again. Exits 2. Meta: none.
+`prisma postgres add` worked out the new text of `prisma.config.ts`, but the file would not load, or Composer refused its `deploy` section. The new text was not written, and `package.json` and the lockfile are as they were. Packages that were installed stay in `node_modules`. The `why` carries the reason, such as a variable that starts with `COMPOSER_`. The fix is to change what the `why` names and run the command again. Exits 2. Meta: none.
 
 ### CONFIG.EDIT_UNSUPPORTED
 
-`prisma postgres create --service` can't make its change in this `prisma.config.ts`. It adds an entry only to a list that is written in place, as `config(name, { ... })`. It refuses an app written in code, a list built elsewhere, a `composer` section, a `service` section with comments or code that would be lost, and a `service` section in another config file. No file is changed. The `why` has the lines to add, and the next action says which file to add them to. `where.path` is the file. Exits 2. Meta: none.
+`prisma postgres add` can't make its change in this `prisma.config.ts`. It adds an entry only to a list that is written in place, as `config(name, { ... })`. It refuses an app written in code, a list built elsewhere, a `composer` section, a `service` section with comments or code that would be lost, and a `service` section in another config file. No file is changed. The `why` has the lines to add, and the next action says which file to add them to. `where.path` is the file. Exits 2. Meta: none.
 
 ### CONFIG.ENTRY_MISSING
 
@@ -351,7 +351,7 @@ The config file Composer was given does not exist. The fix is to pass the path o
 
 ### CONFIG.FILE_CHANGED
 
-`prisma postgres create --service` installs packages before it writes `prisma.config.ts`, and the file changed during that time. It is not written, so the change stays. `package.json` and the lockfile are as they were. Packages that were installed stay in `node_modules`. The fix is to run the command again. Exits 2. Meta: none.
+`prisma postgres add` installs packages before it writes `prisma.config.ts`, and the file changed during that time. It is not written, so the change stays. `package.json` and the lockfile are as they were. Packages that were installed stay in `node_modules`. The fix is to run the command again. Exits 2. Meta: none.
 
 ### CONFIG.FILE_RETIRED
 
@@ -359,19 +359,19 @@ A `prisma-composer.config.*` file sits beside `prisma.config.ts`. Composer no lo
 
 ### CONFIG.FILE_UNWRITABLE
 
-`prisma postgres create --service` could not write `prisma.config.ts` or `package.json`, for example because the folder is read-only. `package.json` and the lockfile are as they were. Packages that were installed stay in `node_modules`. The fix is to make the folder and the file writable and run the command again. Exits 2. Meta: none.
+`prisma postgres add` could not write `prisma.config.ts` or `package.json`, for example because the folder is read-only. `package.json` and the lockfile are as they were. Packages that were installed stay in `node_modules`. The fix is to make the folder and the file writable and run the command again. Exits 2. Meta: none.
 
 ### CONFIG.PACKAGE_JSON_MISSING
 
-`prisma postgres create --service` has to add the `prisma` package, which `prisma.config.ts` imports, and the folder has no `package.json` to add it to. No file is changed. The fix is to create `package.json`, for example with `npm init -y`, and run the command again. Exits 2. Meta: none.
+`prisma postgres add` has to add the `prisma` package, which `prisma.config.ts` imports, and the folder has no `package.json` to add it to. No file is changed. The fix is to create `package.json`, for example with `npm init -y`, and run the command again. Exits 2. Meta: none.
 
 ### CONFIG.PACKAGE_JSON_UNREADABLE
 
-`prisma postgres create --service` has to add a package to `package.json`, and the file is not a JSON object, or its `devDependencies` field is not one. No file is changed. The fix is to correct `package.json` and run the command again. Exits 2. Meta: none.
+`prisma postgres add` has to add a package to `package.json`, and the file is not a JSON object, or its `devDependencies` field is not one. No file is changed. The fix is to correct `package.json` and run the command again. Exits 2. Meta: none.
 
 ### CONFIG.PRISMA_VERSION_UNSUPPORTED
 
-`prisma postgres create --service` found Prisma 7 or earlier in the folder, and `prisma.config.ts` needs the `prisma` package of Prisma 8. No file is changed. The `why` says which version was found. The next action links to the guide for adding Prisma 8 next to Prisma 7. Exits 2. Meta: none.
+`prisma postgres add` found Prisma 7 or earlier in the folder, and `prisma.config.ts` needs the `prisma` package of Prisma 8. No file is changed. The `why` says which version was found. The next action links to the guide for adding Prisma 8 next to Prisma 7. Exits 2. Meta: none.
 
 ### CONFIG.SECRET_AS_PLAIN_VALUE
 
@@ -445,7 +445,7 @@ An extension's preflight step failed before the engine ran, or the preflight res
 
 `prisma deploy` in a repository with no `composer` section found no way to start the Service, so nothing was deployed. No rule matched: the `start` script is missing or runs a development server, the build wrote no folder with a server file or a static site, and the folder holds no entry file such as `index.ts`. A folder counts when the build created it or wrote a file in it. The fix is to add a `start` script to `package.json`, or to set `start` (a command) or `static` (a folder of static files) in the `service` section of `prisma.config.ts`.
 
-`prisma postgres create --service` raises it too, because the `prisma.config.ts` it creates states the start. It runs no build, so it also refuses an app whose start only its build output shows, and a Next.js app with no `start` script. No file is changed. Meta: none.
+`prisma postgres add` raises it too, because the `prisma.config.ts` it creates states the start. It runs no build, so it also refuses an app whose start only its build output shows, and a Next.js app with no `start` script. No file is changed. Meta: none.
 
 ### DEPLOY.STACK_WRITE_FAILED
 
@@ -621,7 +621,7 @@ A `prisma postgres` command that acts on one database was given an empty databas
 
 ### POSTGRES.NAME_INVALID
 
-`prisma postgres create --service` was given a name with no letter or digit. The name becomes the database's id in `prisma.config.ts`, which takes only letters and digits: `app-db` becomes `appDb`. No file is changed. The fix is to use another name. Exits 2. Meta: none.
+`prisma postgres add` was given a name with no letter or digit. The name becomes the database's id in `prisma.config.ts`, which takes only letters and digits: `app-db` becomes `appDb`. No file is changed. The fix is to use another name. Exits 2. Meta: none.
 
 ### POSTGRES.NAME_REQUIRED
 
@@ -629,7 +629,7 @@ A `prisma postgres` command that acts on one database was given an empty databas
 
 ### POSTGRES.NAME_TAKEN
 
-`prisma postgres create --service` was given a name whose id already belongs to something else in the app, such as the Service `web`, or a database that has another variable than the one `--variable` names. No file is changed. The fix is to use another name. Exits 2. Meta: none.
+`prisma postgres add` was given a name whose id already belongs to something else in the app, such as the Service `web`, or a database that has another variable than the one `--variable` names. No file is changed. The fix is to use another name. Exits 2. Meta: none.
 
 ### POSTGRES.NOT_FOUND
 
@@ -907,9 +907,7 @@ The resolved service has no usable version for the command — raised by `servic
 
 ### SERVICE.SELECTION_INVALID
 
-The named service could not be found among the resolved project branch's services — the match tries the stable platform id first, then the name. The fix is to pass the id or name of an existing service; the suggested command is `service list`, deliberately not `service version list`, which itself has to resolve a service and would fail the same way.
-
-`prisma postgres create --service` raises it when `prisma deploy` would deploy no Service of that name from this folder. Without a `deploy` section in `prisma.config.ts`, the only one is `web`. With one, the names are the keys of its Services, and the `why` lists them. No file is changed. Meta: none.
+The named service could not be found among the resolved project branch's services — the match tries the stable platform id first, then the name. The fix is to pass the id or name of an existing service; the suggested command is `service list`, deliberately not `service version list`, which itself has to resolve a service and would fail the same way. Meta: none.
 
 ### SERVICE.TARGET_REQUIRED
 
@@ -995,7 +993,7 @@ The connection string is not one Studio opens: PostgreSQL (`postgres://` or `pos
 
 `prisma project variable add` named a key that already exists in the target group. With `--file`, every key in the file is checked before anything is written, and the error lists all keys that already exist. Nothing is written. The fix is `prisma project variable update` for those keys.
 
-`prisma postgres create --service` raises it when the variable already belongs to something else in the app: another database, or a Service, whose URL is in `WEB_URL` for `web`. No file is changed. The fix is to name another one with `--variable`. `where` is the line of the entry in `prisma.config.ts`, when it has one. Meta: `keys`.
+`prisma postgres add` raises it when the variable already belongs to something else in the app: another database, or a Service, whose URL is in `WEB_URL` for `web`. No file is changed. The fix is to name another one with `--variable`. `where` is the line of the entry in `prisma.config.ts`, when it has one. Meta: `keys`.
 
 ### VARIABLE.API_ERROR
 
@@ -1093,7 +1091,7 @@ A `prisma project variable` or `group` command reached an API endpoint that requ
 
 A variable key given to `prisma project variable add`, `update` or `delete`, as an argument or in a dotenv file, is not valid. Keys contain only uppercase letters, digits, and underscores, do not start with a digit, and are at most 256 characters long. The `why` says which rule the key breaks, and for a file, which line. Nothing is written.
 
-`prisma postgres create --service` raises it for a `--variable` that is not uppercase letters and digits followed by `_URL`, such as `ORDERS_URL`, because the name of the database's entry in `prisma.config.ts` comes from it. No file is changed. The next action names a variable that works. Meta: none.
+`prisma postgres add` raises it for a `--variable` that is not uppercase letters and digits followed by `_URL`, such as `ORDERS_URL`, because the name of the database's entry in `prisma.config.ts` comes from it. No file is changed. The next action names a variable that works. Meta: none.
 
 ### VARIABLE.MISSING_GROUP
 

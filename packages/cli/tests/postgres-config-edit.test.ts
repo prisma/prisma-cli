@@ -1,4 +1,4 @@
-/** The text of an existing prisma.config.ts after `postgres create --service` adds a database to it. */
+/** The text of an existing prisma.config.ts after `postgres add` adds a database to it. */
 import { describe, expect, it } from "vitest";
 import {
   addDatabase,

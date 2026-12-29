@@ -1,4 +1,4 @@
-/** The failures of `postgres create --service`. Each one leaves the files as they were. */
+/** The failures of `postgres add`. Each one leaves the files as they were. */
 import type { PackageManagerId } from "@prisma/cli-engine";
 import {
   CliStructuredError,
@@ -15,25 +15,19 @@ const NOT_VARIABLE_CHARACTERS = /[^A-Z0-9]/g;
 const LEADING_DIGITS = /^\d+/;
 const URL_ENDING = /_?URL$/;
 
-export interface InConfigRequest {
+export interface AddRequest {
   readonly name: string;
-  readonly service: string;
   readonly variable: string | undefined;
 }
 
 /** The command the user typed, with some of its values replaced. */
-function rerun(
-  request: InConfigRequest,
-  changed: Partial<InConfigRequest> = {},
-): string {
-  const { name, service, variable } = { ...request, ...changed };
+function rerun(request: AddRequest, changed: Partial<AddRequest> = {}): string {
+  const { name, variable } = { ...request, ...changed };
   return formatShellCommand([
     CLI_NAME,
     "postgres",
-    "create",
+    "add",
     name,
-    "--service",
-    service,
     ...(variable === undefined ? [] : ["--variable", variable]),
   ]);
 }
@@ -46,40 +40,7 @@ function adviceAction(label: string): NextAction {
   return { kind: "user-choice", label };
 }
 
-export function flagWithServiceError(
-  flag: string,
-  request: InConfigRequest,
-): CliStructuredError {
-  return new CliStructuredError(
-    "CLI.INVALID_ARGUMENTS",
-    `--${flag} can't be used with --service.`,
-    {
-      why: "The next deploy creates the database, in the project's region. No file was changed.",
-      nextActions: [runAction(`Run it without --${flag}`, rerun(request))],
-    },
-  );
-}
-
-export function variableWithoutServiceError(
-  name: string,
-  variable: string,
-): CliStructuredError {
-  return new CliStructuredError(
-    "CLI.INVALID_ARGUMENTS",
-    "--variable needs --service.",
-    {
-      why: "--variable names the variable that a Service reads the database URL from. No database was created.",
-      nextActions: [
-        runAction(
-          "Name the Service",
-          rerun({ name, service: "<service>", variable }),
-        ),
-      ],
-    },
-  );
-}
-
-export function nameInvalidError(request: InConfigRequest): CliStructuredError {
+export function nameInvalidError(request: AddRequest): CliStructuredError {
   return new CliStructuredError(
     "POSTGRES.NAME_INVALID",
     `"${request.name}" can't be used as a database name in prisma.config.ts.`,
@@ -93,7 +54,7 @@ export function nameInvalidError(request: InConfigRequest): CliStructuredError {
 }
 
 export function nameTakenError(
-  request: InConfigRequest,
+  request: AddRequest,
   why: string,
 ): CliStructuredError {
   return new CliStructuredError(
@@ -112,7 +73,7 @@ export function nameTakenError(
 }
 
 export function variableInvalidError(
-  request: InConfigRequest,
+  request: AddRequest,
   variable: string,
 ): CliStructuredError {
   const stem = variable
@@ -155,7 +116,7 @@ export function serviceUrlOwner(
 }
 
 export function variableTakenError(
-  request: InConfigRequest,
+  request: AddRequest,
   variable: string,
   owner: VariableOwner,
   /** The keys of the app's entries: `orders` for `ORDERS_URL`. */
@@ -186,25 +147,6 @@ function variableFor(name: string): string {
     .replace(NOT_VARIABLE_CHARACTERS, "")
     .replace(LEADING_DIGITS, "");
   return `${stem || "DATABASE"}_URL`;
-}
-
-export function serviceNotFoundError(
-  request: InConfigRequest,
-  services: readonly string[],
-  /** Such as `in prisma.config.ts`. */
-  place: string,
-  why: string,
-): CliStructuredError {
-  return new CliStructuredError(
-    "SERVICE.SELECTION_INVALID",
-    `There is no Service "${request.service}" ${place}.`,
-    {
-      why: `${why} No file was changed.`,
-      nextActions: services.map((service) =>
-        runAction(`Use ${service}`, rerun(request, { service })),
-      ),
-    },
-  );
 }
 
 export function editUnsupportedError(
@@ -318,7 +260,7 @@ export function manifestUnusableError(
 export function installFailedError(
   { cause, added }: InstallFailed,
   manager: PackageManagerId,
-  request: InConfigRequest,
+  request: AddRequest,
   /** What did not happen to prisma.config.ts: `created` or `changed`. */
   verb: string,
 ): CliStructuredError {

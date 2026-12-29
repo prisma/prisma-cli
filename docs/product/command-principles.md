@@ -136,16 +136,18 @@ Its start is the server file of the standalone output that only the SDK's own bu
 - **Where the files go.** `.prisma/deploy/` in the Service folder holds the two files and the clean copy. The folder has its own `.gitignore` with `*`, so git ignores it and no tracked file changes. The paths are the same on every deploy of one checkout: Composer uploads the path of `service.ts` and of the copy, so a path that changed would make a new version on every deploy. The folder lies inside the checkout so that Composer finds the commit and the branch to record the deploy under. Composer's `deploy` command runs on that folder.
 - **Port.** A `port` in the Service config becomes the port of the Composer service. Without one, Composer's default applies, and the Service gets it as `PORT`.
 
-### `create`
+### `create` and `add`
 
-Create one resource.
+`create` makes one resource on the platform now. `postgres create <name>` creates a database and prints its connection URL once.
 
-`postgres create <name>` has two forms, and `--service` decides which one runs:
+`add` puts one thing into another that exists. What it changes, and when, depends on where it adds:
 
-- **Without `--service`** it creates the database on the platform now and prints its connection URL once.
-- **With `--service <service>`** it changes only files. It adds the database to `prisma.config.ts`, and the next `prisma deploy` creates the database, runs its migrations when the command found out how, sets its variables on every Service, and gives each preview its own database. It calls no platform API and needs no sign-in, so `--project`, `--branch` and `--region` are refused.
+- **To something on the platform**, it takes effect now: `project variable add`, `service domain add`.
+- **To the app's files**, it changes only files, and the next `prisma deploy` applies it: `postgres add`, `migration ref invariant add`. It calls no platform API and needs no sign-in, so it has no `--project`, `--branch` or `--region`. Its output says that nothing exists on the platform yet, and names the deploy as the next step.
 
-The form with `--service` works like this:
+`postgres create` and `postgres add` are two commands because they make two different things. The first makes one database. The second states that the app needs a database, and each environment the app is deployed to gets its own. The help of each names the other. A flag narrows what a command does; it never turns it into another command.
+
+`postgres add <name>` adds the database to `prisma.config.ts`. The next `prisma deploy` creates the database, runs its migrations when the command found out how, and sets its variables on every Service of the file. That is why it takes no Service. It works like this:
 
 - **The file.** The command creates `prisma.config.ts` with a `deploy` section, `config(name, { web: service({ ... }), database: prismaPostgres({ ... }) })`. The app's name, the key `web`, and the install, build, start or static, and port settings are the ones `prisma deploy` works out for the same folder, so the next deploy updates the same app.
 - **A file that exists.** The command edits the nearest `prisma.config.ts` with a `deploy` section, or else the nearest one. It adds the database as the last entry of `config(name, { ... })`. When there is no `deploy` section, it adds one, and moves the settings of a `service` section into `service({ ... })`, so that no setting is in two places. It inserts text at positions that a parser gives, so the user's formatting and comments stay. It edits only a list that is written in place. For an app written in code, a list built elsewhere, or a `composer` section, it changes nothing and prints the lines to add (`CONFIG.EDIT_UNSUPPORTED`).

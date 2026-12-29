@@ -1,5 +1,5 @@
 /**
- * `postgres create --service` with a real npm and a real pnpm: the
+ * `postgres add` with a real npm and a real pnpm: the
  * packages install, prisma.config.ts is created and then edited, and the
  * project's own `prisma deploy` accepts it. No credentials and no management API: the
  * command changes only files, and the deploy stops at the sign-in, which
@@ -33,7 +33,7 @@ async function makeApp(files: Readonly<Record<string, string>>): Promise<{
   run: (file: string, args: readonly string[]) => Promise<ResultEnvelope>;
 }> {
   const root = await realpath(
-    await mkdtemp(path.join(os.tmpdir(), "prisma-e2e-create-service-")),
+    await mkdtemp(path.join(os.tmpdir(), "prisma-e2e-postgres-add-")),
   );
   roots.push(root);
   const dir = path.join(root, "shop");
@@ -80,7 +80,7 @@ afterEach(async () => {
   );
 });
 
-describe("postgres create --service with a real package manager", () => {
+describe("postgres add with a real package manager", () => {
   it.each<{
     manager: string;
     files: Readonly<Record<string, string>>;
@@ -101,14 +101,11 @@ describe("postgres create --service with a real package manager", () => {
     const created = await run(process.execPath, [
       CLI_BINARY,
       "postgres",
-      "create",
+      "add",
       "app-db",
-      "--service",
-      "web",
     ]);
     expect(created.error).toBeUndefined();
     expect(created.result).toMatchObject({
-      target: "config",
       database: { address: "shop.appDb" },
     });
 
@@ -122,10 +119,8 @@ describe("postgres create --service with a real package manager", () => {
     const second = await run(process.execPath, [
       CLI_BINARY,
       "postgres",
-      "create",
+      "add",
       "orders",
-      "--service",
-      "web",
       "--variable",
       "ORDERS_URL",
     ]);

@@ -1,5 +1,5 @@
 /**
- * `postgres create --service`: the database goes into prisma.config.ts.
+ * `postgres add`: the database goes into prisma.config.ts.
  * The apps are real folders whose node_modules links this repository's
  * Composer packages, so the written file is loaded as a user's is. Only the
  * package manager is a stand-in.
@@ -33,8 +33,8 @@ import { describe, expect, it } from "vitest";
 import { cliGroups, platformCommandFamily } from "../src/cli";
 import { createDeployCommand } from "../src/commands/deploy/command";
 import { deployConfigSection } from "../src/commands/deploy/config";
+import { postgresAddCommand } from "../src/commands/postgres/add";
 import { skipEsbuildScript } from "../src/commands/postgres/config-packages";
-import { postgresCreateCommand } from "../src/commands/postgres/create";
 import { getCliVersion } from "../src/lib/version";
 import { printedResult } from "./helpers/printed-result";
 import { makeTempCwd } from "./service-testkit";
@@ -130,7 +130,7 @@ async function app(
   } = {},
 ): Promise<string> {
   const { manifest = WITH_PRISMA, files = {}, installed = true } = options;
-  const dir = await makeTempCwd("postgres-create-service-");
+  const dir = await makeTempCwd("postgres-add-");
   await mkdir(path.join(dir, ".git"));
   await write(dir, {
     ...(manifest === null
@@ -183,11 +183,11 @@ function run(
   runner?: PackageManagerRunner,
 ) {
   return createTestCli({
-    commands: { "postgres create": postgresCreateCommand },
+    commands: { "postgres add": postgresAddCommand },
     groups: { postgres: { brief: "Databases" } },
     ...(runner === undefined ? {} : { packageManagerRunner: runner }),
     now: () => new Date(0),
-  }).run(["postgres", "create", ...argv], { cwd });
+  }).run(["postgres", "add", ...argv], { cwd });
 }
 
 /** Every file outside node_modules and .git, with its text. */
@@ -270,10 +270,10 @@ const PRISMA_7_BESIDE_8 = {
   "prisma7.config.ts": "",
 };
 
-describe("postgres create --service, in an app with no prisma.config.ts", () => {
+describe("postgres add, in an app with no prisma.config.ts", () => {
   it("creates the file and shows it, without signing in or installing", async () => {
     const dir = await app({ files: PRISMA_7_BESIDE_8 });
-    const result = await run(dir, ["app-db", "--service", "web"]);
+    const result = await run(dir, ["app-db"]);
 
     expect(result.stderr).toBe(`✔ Added database "app-db" to prisma.config.ts.
 ℹ The database does not exist yet. The next deploy creates it.
@@ -305,12 +305,11 @@ migrate:    npx prisma7 migrate deploy (found prisma/migrations; runs on every d
 
   it("prints what it did under --json", async () => {
     const dir = await app({ files: PRISMA_7_BESIDE_8 });
-    const result = await run(dir, ["app-db", "--service", "web", "--json"]);
+    const result = await run(dir, ["app-db", "--json"]);
 
     expect(printedResult(result.stdout)).toEqual({
-      target: "config",
       changed: true,
-      service: { name: "web" },
+      services: [{ name: "web" }],
       database: { name: "appDb", address: "shop.appDb" },
       variables: [{ key: "DATABASE_URL" }, { key: "DATABASE_URL_POOLED" }],
       migrate: "npx prisma7 migrate deploy",
@@ -329,8 +328,6 @@ migrate:    npx prisma7 migrate deploy (found prisma/migrations; runs on every d
     const dir = await app();
     const result = await run(dir, [
       "orders",
-      "--service",
-      "web",
       "--variable",
       "ORDERS_URL",
       "--json",
@@ -348,7 +345,7 @@ migrate:    npx prisma7 migrate deploy (found prisma/migrations; runs on every d
   it("names the app after the folder when package.json has no name", async () => {
     const { name: _, ...unnamed } = WITH_PRISMA;
     const dir = await app({ manifest: unnamed });
-    const result = await run(dir, ["app-db", "--service", "web"]);
+    const result = await run(dir, ["app-db"]);
 
     expect(result.stderr).toContain(
       `project:    ${path.basename(dir)} (name from the folder)`,
@@ -373,7 +370,7 @@ migrate:    npx prisma7 migrate deploy (found prisma/migrations; runs on every d
     const dir = await app({ manifest });
     const before = await deployedService(dir);
 
-    const result = await run(dir, ["app-db", "--service", "web"]);
+    const result = await run(dir, ["app-db"]);
 
     expect(result.exitCode).toBe(0);
     expect(await filesIn(dir)).toHaveProperty(["prisma.config.ts"]);
@@ -390,8 +387,8 @@ migrate:    npx prisma7 migrate deploy (found prisma/migrations; runs on every d
       manifest: { ...WITH_PRISMA, scripts: {} },
       files: { "index.html": "" },
     });
-    await run(server, ["app-db", "--service", "web"]);
-    await run(site, ["app-db", "--service", "web"]);
+    await run(server, ["app-db"]);
+    await run(site, ["app-db"]);
 
     expect(await deployedService(server)).toMatchObject({
       build: { install: "npm ci", build: null, start: "bun src/server.ts" },
@@ -448,11 +445,11 @@ async function deployedService(cwd: string) {
   return { address: service?.id, build };
 }
 
-describe("postgres create --service: the packages prisma.config.ts imports", () => {
+describe("postgres add: the packages prisma.config.ts imports", () => {
   it("adds prisma at this CLI's version when it does not resolve, and shows every changed file", async () => {
     const dir = await app({ manifest: SERVER_APP, installed: false });
     const { runner, requests } = packageManager();
-    const result = await run(dir, ["app-db", "--service", "web"], runner);
+    const result = await run(dir, ["app-db"], runner);
 
     expect(requests.map(({ file, args }) => [file, ...args])).toEqual([
       ["npm", "install"],
@@ -498,7 +495,7 @@ migrate:    none
     const dir = await app({ manifest: SERVER_APP, installed: false });
     const result = await run(
       dir,
-      ["app-db", "--service", "web", "--json"],
+      ["app-db", "--json"],
       packageManager().runner,
     );
 
@@ -516,7 +513,7 @@ migrate:    none
       manifest: { name: "shop", scripts: { start: "node server.js" } },
       installed: false,
     });
-    await run(dir, ["app-db", "--service", "web"], packageManager().runner);
+    await run(dir, ["app-db"], packageManager().runner);
 
     expect((await filesIn(dir))["prisma.config.ts"]).toContain(
       'web: service({ install: "npm ci", build: null, start: "npm run start" }),',
@@ -530,7 +527,7 @@ migrate:    none
       installed: false,
     });
     const { runner, requests } = packageManager("pnpm");
-    const result = await run(dir, ["app-db", "--service", "web"], runner);
+    const result = await run(dir, ["app-db"], runner);
 
     expect(requests).toHaveLength(1);
     expect(result.stderr).toContain(`Edited package.json
@@ -561,7 +558,7 @@ Edited pnpm-lock.yaml (by pnpm install)
       await rm(path.join(cwd, "node_modules"), { recursive: true });
       return { exitCode: 0, stderr: "" };
     });
-    await run(dir, ["app-db", "--service", "web"], runner);
+    await run(dir, ["app-db"], runner);
 
     expect(
       JSON.parse((await filesIn(dir))["package.json"] ?? "").devDependencies,
@@ -576,7 +573,7 @@ Edited pnpm-lock.yaml (by pnpm install)
   it("installs without changing package.json when it lists prisma already", async () => {
     const dir = await app({ installed: false });
     const { runner, requests } = packageManager();
-    const result = await run(dir, ["app-db", "--service", "web"], runner);
+    const result = await run(dir, ["app-db"], runner);
 
     expect(requests).toHaveLength(1);
     expect(result.stdout).toBe(
@@ -591,21 +588,21 @@ Edited pnpm-lock.yaml (by pnpm install)
       return { exitCode: 1, stderr: "npm error code ERESOLVE" };
     });
 
-    expect(await refusal(dir, ["app-db", "--service", "web"], runner)).toBe(
+    expect(await refusal(dir, ["app-db"], runner)).toBe(
       `▸ npm install
 ✘ npm install
 ✘ [CLI.PACKAGE_MANAGER_FAILED] Installing packages with npm failed.
   why: npm exited with code 1.
        package.json was put back as it was, and prisma.config.ts was not created.
 → See the full error: npm install --save-dev prisma@${VERSION}
-→ When the install works, run this again: prisma postgres create app-db --service web
+→ When the install works, run this again: prisma postgres add app-db
 `,
     );
   });
 
   it("adds prisma again after a failed install left it in node_modules", async () => {
     const dir = await app({ manifest: SERVER_APP });
-    await run(dir, ["app-db", "--service", "web"], packageManager().runner);
+    await run(dir, ["app-db"], packageManager().runner);
 
     expect((await filesIn(dir))["package.json"]).toContain(
       `"prisma": "${VERSION}"`,
@@ -627,7 +624,7 @@ Edited pnpm-lock.yaml (by pnpm install)
               "Error: ERR_PNPM_IGNORED_BUILDS\n  Ignored build scripts: esbuild@0.28.2",
           },
     );
-    const result = await run(dir, ["app-db", "--service", "web"], runner);
+    const result = await run(dir, ["app-db"], runner);
 
     expect(requests).toHaveLength(2);
     expect(result.exitCode).toBe(0);
@@ -657,7 +654,7 @@ Edited pnpm-lock.yaml (by pnpm install)
   });
 });
 
-describe("postgres create --service: prisma.config.ts changes during the install", () => {
+describe("postgres add: prisma.config.ts changes during the install", () => {
   it.each([
     ["is created", {}],
     ["is edited", { "prisma.config.ts": SHOP_CONFIG }],
@@ -669,7 +666,7 @@ describe("postgres create --service: prisma.config.ts changes during the install
       await write(dir, { "prisma.config.ts": own });
       return { exitCode: 0, stderr: "" };
     });
-    const result = await run(dir, ["app-db", "--service", "web"], runner);
+    const result = await run(dir, ["app-db"], runner);
     expect(result.exitCode).toBe(2);
     expect(result.stderr).toContain(
       "[CONFIG.FILE_CHANGED] prisma.config.ts changed while this command was running, so it was not written.",
@@ -682,7 +679,7 @@ describe("postgres create --service: prisma.config.ts changes during the install
   });
 });
 
-describe("postgres create --service: the packages Yarn leaves out", () => {
+describe("postgres add: the packages Yarn leaves out", () => {
   it("adds what the ORM package needs from the app, except what is optional or there", async () => {
     const dir = await app({
       files: {
@@ -696,18 +693,13 @@ describe("postgres create --service: the packages Yarn leaves out", () => {
       },
     });
     const installs: string[] = [];
-    const result = await run(
-      dir,
-      ["app-db", "--service", "web"],
-      async ({ file }) => {
-        installs.push(file);
-        await write(dir, {
-          "node_modules/pg/package.json":
-            '{ "name": "pg", "version": "8.23.1" }',
-        });
-        return { exitCode: 0, stderr: "" };
-      },
-    );
+    const result = await run(dir, ["app-db"], async ({ file }) => {
+      installs.push(file);
+      await write(dir, {
+        "node_modules/pg/package.json": '{ "name": "pg", "version": "8.23.1" }',
+      });
+      return { exitCode: 0, stderr: "" };
+    });
     expect(result.exitCode).toBe(0);
     expect(installs).toEqual(["yarn"]);
     expect(
@@ -716,7 +708,7 @@ describe("postgres create --service: the packages Yarn leaves out", () => {
   });
 });
 
-describe("postgres create --service, in an app that tsc compiles", () => {
+describe("postgres add, in an app that tsc compiles", () => {
   const BUILD = '{ "extends": "./tsconfig.json", "exclude": ["dist"] }';
 
   it.each([
@@ -727,7 +719,7 @@ describe("postgres create --service, in an app that tsc compiles", () => {
     ],
   ])("says that %s also takes in prisma.config.ts", async (name, files) => {
     const dir = await app({ files });
-    const { stderr } = await run(dir, ["app-db", "--service", "web"]);
+    const { stderr } = await run(dir, ["app-db"]);
     expect(stderr).toContain(
       `⚠ With ${name}, tsc now also compiles prisma.config.ts. This can break the build or change its output folder.\n`,
     );
@@ -745,7 +737,7 @@ describe("postgres create --service, in an app that tsc compiles", () => {
       manifest: { ...WITH_PRISMA, scripts: { build, start: "node server.js" } },
       files: { "tsconfig.json": tsconfig },
     });
-    const { stderr } = await run(dir, ["app-db", "--service", "web"]);
+    const { stderr } = await run(dir, ["app-db"]);
     expect(stderr).toContain("⚠ With tsconfig.json, tsc now also compiles");
   });
 
@@ -759,26 +751,17 @@ describe("postgres create --service, in an app that tsc compiles", () => {
       manifest: { ...WITH_PRISMA, scripts: { build, start: "node server.js" } },
       files: { "tsconfig.json": tsconfig },
     });
-    const { stderr } = await run(dir, ["app-db", "--service", "web"]);
+    const { stderr } = await run(dir, ["app-db"]);
     expect(stderr).toContain("Created prisma.config.ts");
     expect(stderr).not.toContain("tsc");
   });
 });
 
-describe("postgres create --service: refusals leave every file as it was", () => {
-  it("knows only the Service web when there is no prisma.config.ts", async () => {
-    expect(
-      await refusal(await app(), ["app-db", "--service", "api"]),
-    ).toBe(`✘ [SERVICE.SELECTION_INVALID] There is no Service "api" here.
-  why: Without a prisma.config.ts, this folder deploys as one Service named "web". No file was changed.
-→ Use web: prisma postgres create app-db --service web
-`);
-  });
-
+describe("postgres add: refusals leave every file as it was", () => {
   it("refuses a folder with no app", async () => {
     const dir = await app({ manifest: null, installed: false });
     expect(
-      await refusal(dir, ["app-db", "--service", "web"]),
+      await refusal(dir, ["app-db"]),
     ).toBe(`✘ [DEPLOY.SERVICE_NO_START] This folder has no app to deploy.
   why: ${dir} has no prisma.config.ts, no package.json and no file to start. No file was changed.
 → Run the command again in your app's folder.
@@ -794,7 +777,7 @@ describe("postgres create --service: refusals leave every file as it was", () =>
   ])("runs no build to find the start: %s", async (_, scripts) => {
     const dir = await app({ manifest: { ...WITH_PRISMA, scripts } });
     expect(
-      await refusal(dir, ["app-db", "--service", "web"]),
+      await refusal(dir, ["app-db"]),
     ).toBe(`✘ [DEPLOY.SERVICE_NO_START] No start command was found for this folder.
   why: package.json has no start script that runs the Service in production. No file was changed.
 → Add a start script to package.json, such as "start": "node dist/server.js", then run the command again.
@@ -810,7 +793,7 @@ describe("postgres create --service: refusals leave every file as it was", () =>
       },
     });
     expect(
-      await refusal(dir, ["app-db", "--service", "web"]),
+      await refusal(dir, ["app-db"]),
     ).toBe(`✘ [DEPLOY.SERVICE_NO_START] This Next.js app has no start script.
   why: prisma deploy can deploy it without one, but prisma.config.ts needs a start command. No file was changed.
 → Add "start": "next start" to the scripts in package.json, then run the command again.
@@ -829,7 +812,7 @@ describe("postgres create --service: refusals leave every file as it was", () =>
       installed: false,
     });
     expect(
-      await refusal(dir, ["app-db", "--service", "web"]),
+      await refusal(dir, ["app-db"]),
     ).toBe(`✘ [CONFIG.PRISMA_VERSION_UNSUPPORTED] This app uses Prisma ${major}, and prisma.config.ts needs Prisma 8.
   why: package.json lists "prisma": "${range}". No file was changed.
 → Set up Prisma 8 in this app, then run the command again: https://www.prisma.io/docs/guides/upgrade-prisma-orm/postgresql
@@ -843,51 +826,37 @@ describe("postgres create --service: refusals leave every file as it was", () =>
     ["1_URL", "DATABASE_URL"],
   ])("refuses the variable %s and names one that works", async (variable, suggestion) => {
     expect(
-      await refusal(await app(), [
-        "orders",
-        "--service",
-        "web",
-        "--variable",
-        variable,
-      ]),
+      await refusal(await app(), ["orders", "--variable", variable]),
     ).toBe(`✘ [VARIABLE.KEY_INVALID] ${variable} can't be used for a database in prisma.config.ts.
   why: The name must be letters and digits followed by _URL, such as ORDERS_URL. No file was changed.
-→ Use ${suggestion}: prisma postgres create orders --service web --variable ${suggestion}
+→ Use ${suggestion}: prisma postgres add orders --variable ${suggestion}
 `);
   });
 
   it("refuses the variable that holds the Service's own URL", async () => {
     expect(
-      await refusal(await app(), [
-        "orders",
-        "--service",
-        "web",
-        "--variable",
-        "WEB_URL",
-      ]),
+      await refusal(await app(), ["orders", "--variable", "WEB_URL"]),
     ).toBe(`✘ [VARIABLE.ALREADY_EXISTS] WEB_URL already belongs to Service "web".
   why: The deploy gives every Service the URL of web in WEB_URL. No file was changed.
-→ Use another variable: prisma postgres create orders --service web --variable ORDERS_URL
+→ Use another variable: prisma postgres add orders --variable ORDERS_URL
 `);
   });
 
   it("refuses the Service's name as the database's name", async () => {
-    expect(await refusal(await app(), ["web", "--service", "web"])).toContain(
+    expect(await refusal(await app(), ["web"])).toContain(
       "[POSTGRES.NAME_TAKEN]",
     );
   });
 
   it("refuses a name with no letter or digit", async () => {
-    expect(
-      await refusal(await app(), ["--service", "web", "--", "--"]),
-    ).toContain("[POSTGRES.NAME_INVALID]");
+    expect(await refusal(await app(), ["--", "--"])).toContain(
+      "[POSTGRES.NAME_INVALID]",
+    );
   });
 
   it("does not write a file that Composer refuses, and says why", async () => {
     const error = await refusal(await app(), [
       "orders",
-      "--service",
-      "web",
       "--variable",
       "COMPOSER_URL",
     ]);
@@ -901,7 +870,7 @@ describe("postgres create --service: refusals leave every file as it was", () =>
       files: { "server.js": "" },
       installed: false,
     });
-    expect(await refusal(dir, ["app-db", "--service", "web"])).toContain(
+    expect(await refusal(dir, ["app-db"])).toContain(
       "[CONFIG.PACKAGE_JSON_MISSING]",
     );
   });
@@ -910,27 +879,10 @@ describe("postgres create --service: refusals leave every file as it was", () =>
     ["--region", "eu-central-1"],
     ["--project", "proj_1"],
     ["--branch", "main"],
-  ])("refuses %s", async (flag, value) => {
-    expect(
-      await refusal(await app(), ["app-db", "--service", "web", flag, value]),
-    ).toBe(`✘ [CLI.INVALID_ARGUMENTS] ${flag} can't be used with --service.
-  why: The next deploy creates the database, in the project's region. No file was changed.
-→ Run it without ${flag}: prisma postgres create app-db --service web
-`);
-  });
-
-  it("refuses --variable without --service", async () => {
-    expect(
-      await refusal(await app(), ["orders", "--variable", "ORDERS_URL"]),
-    ).toBe(`✘ [CLI.INVALID_ARGUMENTS] --variable needs --service.
-  why: --variable names the variable that a Service reads the database URL from. No database was created.
-→ Name the Service: prisma postgres create orders --service '<service>' --variable ORDERS_URL
-`);
-  });
-
-  it("still needs a sign-in without --service", async () => {
-    expect(await refusal(await app(), ["app-db"])).toContain(
-      "[CLI.CREDENTIALS_REQUIRED] You must be signed in to run this command.",
+    ["--service", "web"],
+  ])("has no %s, because the next deploy creates the database for every Service", async (flag, value) => {
+    expect(await refusal(await app(), ["app-db", flag, value])).toContain(
+      "[CLI.INVALID_ARGUMENTS]",
     );
   });
 
@@ -942,7 +894,7 @@ describe("postgres create --service: refusals leave every file as it was", () =>
       await chmod(path.join(dir, "package-lock.json"), 0o444);
       await chmod(dir, 0o555);
       try {
-        expect(await refusal(dir, ["app-db", "--service", "web"])).toContain(
+        expect(await refusal(dir, ["app-db"])).toContain(
           "[CONFIG.FILE_UNWRITABLE] prisma.config.ts can't be written.",
         );
       } finally {
@@ -952,7 +904,7 @@ describe("postgres create --service: refusals leave every file as it was", () =>
   );
 });
 
-describe("postgres create --service: the migrate command", () => {
+describe("postgres add: the migrate command", () => {
   const PRODUCTION_REF = { "migrations/app/refs/production.json": "{}" };
 
   it.each([
@@ -971,7 +923,7 @@ describe("postgres create --service: the migrate command", () => {
     ],
   ])("is %j when the project shows it", async (migrate, files) => {
     const dir = await app({ files });
-    const result = await run(dir, ["app-db", "--service", "web", "--json"]);
+    const result = await run(dir, ["app-db", "--json"]);
     expect(printedResult(result.stdout)).toMatchObject({ migrate });
     const { files: loaded, diagnostics } = await loadConfig(
       dir,
@@ -997,7 +949,7 @@ describe("postgres create --service: the migrate command", () => {
     ],
   ])("is left out, and the output says why: %s", async (reason, files) => {
     const dir = await app({ files });
-    const result = await run(dir, ["app-db", "--service", "web"]);
+    const result = await run(dir, ["app-db"]);
     expect(result.stderr).toContain(
       `⚠ ${reason}, so the deploy creates an empty database.`,
     );
@@ -1007,12 +959,12 @@ describe("postgres create --service: the migrate command", () => {
   });
 });
 
-describe("postgres create --service, in an app with a prisma.config.ts", () => {
+describe("postgres add, in an app with a prisma.config.ts", () => {
   it("adds the database to the list and shows the changed lines", async () => {
     const dir = await app({
       files: { ...PRISMA_7_BESIDE_8, "prisma.config.ts": SHOP_CONFIG },
     });
-    const result = await run(dir, ["app-db", "--service", "web"]);
+    const result = await run(dir, ["app-db"]);
 
     expect(result.stderr).toBe(`✔ Added database "app-db" to prisma.config.ts.
 ℹ The database does not exist yet. The next deploy creates it.
@@ -1042,7 +994,7 @@ migrate:    npx prisma7 migrate deploy (found prisma/migrations; runs on every d
         ),
       },
     });
-    const result = await run(dir, ["app-db", "--service", "web"]);
+    const result = await run(dir, ["app-db"]);
     expect(result.stderr).toContain(
       "variables:  DATABASE_URL, DATABASE_URL_POOLED on api and web (every Service in the file gets them)\n",
     );
@@ -1058,13 +1010,7 @@ migrate:    npx prisma7 migrate deploy (found prisma/migrations; runs on every d
     const dir = await app({
       files: { ...PRISMA_7_BESIDE_8, "prisma.config.ts": SHOP_WITH_DATABASE },
     });
-    const result = await run(dir, [
-      "orders",
-      "--service",
-      "web",
-      "--variable",
-      "ORDERS_URL",
-    ]);
+    const result = await run(dir, ["orders", "--variable", "ORDERS_URL"]);
     expect(result.stderr).toBe(`✔ Added database "orders" to prisma.config.ts.
 ℹ The database does not exist yet. The next deploy creates it.
 ℹ If web already has a ORDERS_URL variable, the deploy replaces it. The app then uses the new, empty database, and no data is moved.
@@ -1091,13 +1037,7 @@ migrate:    none (prisma/migrations already belongs to @shop.appDb)
         ),
       },
     });
-    const result = await run(dir, [
-      "orders",
-      "--service",
-      "web",
-      "--variable",
-      "ORDERS_URL",
-    ]);
+    const result = await run(dir, ["orders", "--variable", "ORDERS_URL"]);
     expect(result.stderr).toContain(
       "migrate:    none (prisma/migrations may belong to @shop.appDb)\n",
     );
@@ -1117,7 +1057,7 @@ export default definePrismaConfig({
       },
     });
     const before = await deployedService(dir);
-    const result = await run(dir, ["app-db", "--service", "web"]);
+    const result = await run(dir, ["app-db"]);
 
     expect(result.stderr).toBe(`✔ Added database "app-db" to prisma.config.ts.
 ℹ The database does not exist yet. The next deploy creates it.
@@ -1154,7 +1094,7 @@ migrate:    npx prisma db migrate --to production --db "$DATABASE_URL" (found mi
     const dir = await app({ files: { "prisma.config.ts": SHOP_CONFIG } });
     const src = path.join(dir, "src");
     await mkdir(src);
-    const result = await run(src, ["app-db", "--service", "web"]);
+    const result = await run(src, ["app-db"]);
     expect(result.stderr).toContain(
       '✔ Added database "app-db" to ../prisma.config.ts.\n',
     );
@@ -1173,7 +1113,7 @@ migrate:    npx prisma db migrate --to production --db "$DATABASE_URL" (found mi
     });
     await installPackages(dir, "pnpm");
     const { runner, requests } = packageManager("pnpm");
-    const result = await run(dir, ["app-db", "--service", "web"], runner);
+    const result = await run(dir, ["app-db"], runner);
     expect(requests).toHaveLength(1);
     expect(result.stdout).toBe(
       "package.json\tedited\npnpm-lock.yaml\tedited\nprisma.config.ts\tedited\n",
@@ -1193,9 +1133,7 @@ migrate:    npx prisma db migrate --to production --db "$DATABASE_URL" (found mi
       exitCode: 1,
       stderr: "ERR_PNPM_FETCH_404",
     }));
-    expect(
-      await refusal(dir, ["app-db", "--service", "web"], runner),
-    ).toContain(
+    expect(await refusal(dir, ["app-db"], runner)).toContain(
       "package.json was put back as it was, and prisma.config.ts was not changed.",
     );
   });
@@ -1206,7 +1144,7 @@ migrate:    npx prisma db migrate --to production --db "$DATABASE_URL" (found mi
       const dir = await app({ files: { "shared.config.ts": SHOP_CONFIG } });
       await chmod(path.join(dir, "shared.config.ts"), 0o600);
       await symlink("shared.config.ts", path.join(dir, "prisma.config.ts"));
-      const result = await run(dir, ["app-db", "--service", "web"]);
+      const result = await run(dir, ["app-db"]);
       expect(result.exitCode).toBe(0);
       expect(
         (await lstat(path.join(dir, "prisma.config.ts"))).isSymbolicLink(),
@@ -1218,7 +1156,7 @@ migrate:    npx prisma db migrate --to production --db "$DATABASE_URL" (found mi
   );
 });
 
-describe("postgres create --service, when the file already has the database", () => {
+describe("postgres add, when the file already has the database", () => {
   async function rerun(config: string, argv: readonly string[]) {
     const dir = await app({ files: { "prisma.config.ts": config } });
     const before = await filesIn(dir);
@@ -1228,11 +1166,7 @@ describe("postgres create --service, when the file already has the database", ()
   }
 
   it("succeeds and changes nothing", async () => {
-    const result = await rerun(SHOP_WITH_DATABASE, [
-      "app-db",
-      "--service",
-      "web",
-    ]);
+    const result = await rerun(SHOP_WITH_DATABASE, ["app-db"]);
     expect(result.exitCode).toBe(0);
     expect(result.stdout).toBe("");
     expect(
@@ -1248,16 +1182,10 @@ migrate:    npx prisma7 migrate deploy
   });
 
   it("reports changed: false under --json", async () => {
-    const result = await rerun(SHOP_WITH_DATABASE, [
-      "app-db",
-      "--service",
-      "web",
-      "--json",
-    ]);
+    const result = await rerun(SHOP_WITH_DATABASE, ["app-db", "--json"]);
     expect(printedResult(result.stdout)).toEqual({
-      target: "config",
       changed: false,
-      service: { name: "web" },
+      services: [{ name: "web" }],
       database: { name: "appDb", address: "shop.appDb" },
       variables: [{ key: "DATABASE_URL" }, { key: "DATABASE_URL_POOLED" }],
       migrate: "npx prisma7 migrate deploy",
@@ -1271,7 +1199,7 @@ migrate:    npx prisma7 migrate deploy
         '"npx prisma7 migrate deploy"',
         '({ environment }) => environment === "production" ? "a" : "b"',
       ),
-      ["app-db", "--service", "web"],
+      ["app-db"],
     );
     expect(result.stderr).toContain(
       "migrate:    set by code in prisma.config.ts\n",
@@ -1284,7 +1212,7 @@ migrate:    npx prisma7 migrate deploy
         'database: prismaPostgres({ id: "appDb"',
         'orders: prismaPostgres({ id: "orders"',
       ),
-      ["orders", "--service", "web"],
+      ["orders"],
     );
     expect(result.stderr).toContain(
       "address:    @shop.orders\nvariables:  ORDERS_URL, ORDERS_URL_POOLED on web\n",
@@ -1292,7 +1220,7 @@ migrate:    npx prisma7 migrate deploy
   });
 });
 
-describe("postgres create --service refuses, and leaves the config file as it was", () => {
+describe("postgres add refuses, and leaves the config file as it was", () => {
   async function refused(config: string, ...argv: readonly string[]) {
     const dir = await app({ files: { "prisma.config.ts": config } });
     return refusal(dir, argv);
@@ -1300,10 +1228,10 @@ describe("postgres create --service refuses, and leaves the config file as it wa
 
   it("a variable that another database fills", async () => {
     expect(
-      await refused(SHOP_WITH_DATABASE, "orders", "--service", "web"),
+      await refused(SHOP_WITH_DATABASE, "orders"),
     ).toBe(`✘ [VARIABLE.ALREADY_EXISTS] DATABASE_URL already belongs to another database.
   why: In prisma.config.ts, @shop.appDb fills DATABASE_URL. No file was changed.
-→ Use another variable: prisma postgres create orders --service web --variable ORDERS_URL
+→ Use another variable: prisma postgres add orders --variable ORDERS_URL
 `);
   });
 
@@ -1311,7 +1239,7 @@ describe("postgres create --service refuses, and leaves the config file as it wa
     const dir = await app({
       files: { "prisma.config.ts": SHOP_WITH_DATABASE },
     });
-    const result = await run(dir, ["orders", "--service", "web", "--json"]);
+    const result = await run(dir, ["orders", "--json"]);
     expect(result.envelope).toMatchObject({
       ok: false,
       error: {
@@ -1330,53 +1258,26 @@ describe("postgres create --service refuses, and leaves the config file as it wa
           "    uploads: bucket(),\n  }),\n});",
         ),
         "files",
-        "--service",
-        "web",
         "--variable",
         "UPLOADS_URL",
       ),
     ).toBe(`✘ [VARIABLE.ALREADY_EXISTS] UPLOADS_URL already belongs to another entry.
   why: The database would need the entry name uploads, which a bucket() has in prisma.config.ts. No file was changed.
-→ Use another variable: prisma postgres create files --service web --variable FILES_URL
+→ Use another variable: prisma postgres add files --variable FILES_URL
 `);
   });
 
   it("the name of a database that has another variable", async () => {
     expect(
-      await refused(
-        SHOP_WITH_DATABASE,
-        "app-db",
-        "--service",
-        "web",
-        "--variable",
-        "ORDERS_URL",
-      ),
+      await refused(SHOP_WITH_DATABASE, "app-db", "--variable", "ORDERS_URL"),
     ).toBe(`✘ [POSTGRES.NAME_TAKEN] The name "app-db" is already used in this app.
   why: In prisma.config.ts, @shop.appDb fills DATABASE_URL. No file was changed.
-→ Use another name: prisma postgres create app-db-db --service web --variable ORDERS_URL
-`);
-  });
-
-  it("a Service that the file does not have", async () => {
-    expect(
-      await refused(SHOP_CONFIG, "app-db", "--service", "api"),
-    ).toBe(`✘ [SERVICE.SELECTION_INVALID] There is no Service "api" in prisma.config.ts.
-  why: The file has: web. No file was changed.
-→ Use web: prisma postgres create app-db --service web
-`);
-  });
-
-  it("a Service other than web in a file with no deploy section", async () => {
-    expect(
-      await refused(ORM_CONFIG, "app-db", "--service", "api"),
-    ).toBe(`✘ [SERVICE.SELECTION_INVALID] There is no Service "api" in prisma.config.ts.
-  why: The file has no deploy section, so its folder deploys as one Service named "web". No file was changed.
-→ Use web: prisma postgres create app-db --service web
+→ Use another name: prisma postgres add app-db-db --variable ORDERS_URL
 `);
   });
 
   it("an id that Composer gives to something else", async () => {
-    const error = await refused(SHOP_CONFIG, "web-url", "--service", "web");
+    const error = await refused(SHOP_CONFIG, "web-url");
     expect(error).toContain(
       "[CONFIG.EDIT_INVALID] With the database in it, prisma.config.ts does not load, so it was not written.",
     );
@@ -1396,12 +1297,10 @@ export default definePrismaConfig({
 });
 `,
         "app-db",
-        "--service",
-        "web",
       ),
     ).toBe(`✘ [CONFIG.EDIT_UNSUPPORTED] prisma.config.ts can't be edited by this command.
   why: The app is written in code: config("shop", ({ provision }) => ...). No file was changed.
-       To add the database, import rawPostgres from "@prisma/composer-prisma-cloud", provision the database in that function and pass it to web:
+       To add the database, import rawPostgres from "@prisma/composer-prisma-cloud", provision the database in that function and pass it to the Service that uses it, here web:
 
          const db = provision(rawPostgres({ name: "appDb" }));
          provision(web, { id: "web", deps: { db } });
@@ -1419,7 +1318,7 @@ export default definePrismaConfig({
 
   it("a list that is built elsewhere in the file", async () => {
     expect(
-      await refused(LIST_ELSEWHERE, "app-db", "--service", "web"),
+      await refused(LIST_ELSEWHERE, "app-db"),
     ).toBe(`✘ [CONFIG.EDIT_UNSUPPORTED] prisma.config.ts can't be edited by this command.
   why: The entries of config("shop", entries) are not written in place. No file was changed.
        To add the database, import prismaPostgres from "@prisma/composer-prisma-cloud/control" and add this entry:
@@ -1453,7 +1352,7 @@ export default definePrismaConfig({
       ).concat("export default all;\n"),
     ],
   ])("a file whose app is not a plain list: %s", async (problem, config) => {
-    const error = await refused(config, "app-db", "--service", "web");
+    const error = await refused(config, "app-db");
     expect(error).toContain("[CONFIG.EDIT_UNSUPPORTED]");
     expect(error).toContain(`why: ${problem} No file was changed.`);
   });
@@ -1468,8 +1367,6 @@ export default definePrismaConfig({
 });
 `,
         "app-db",
-        "--service",
-        "web",
       ),
     ).toBe(`✘ [CONFIG.EDIT_UNSUPPORTED] prisma.config.ts can't be edited by this command.
   why: The service section has comments or code that moving its settings would lose. No file was changed.
@@ -1502,7 +1399,7 @@ export default definePrismaConfig({
     });
     const error = await refusal(
       dir,
-      ["app-db", "--service", "web"],
+      ["app-db"],
       undefined,
       path.join(dir, "apps/web"),
     );
@@ -1515,8 +1412,8 @@ export default definePrismaConfig({
   });
 
   it("a file that does not load", async () => {
-    expect(
-      await refused("export default {", "app-db", "--service", "web"),
-    ).toContain("✘ [CLI.CONFIG_");
+    expect(await refused("export default {", "app-db")).toContain(
+      "✘ [CLI.CONFIG_",
+    );
   });
 });
