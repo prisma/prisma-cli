@@ -255,7 +255,7 @@ A command declared an optional peer dependency in `needs.dependencies` that does
 
 ### CLI.PACKAGE_MANAGER_FAILED
 
-A `ctx.packages` operation (adding packages, installing what `package.json` already lists, or running a package through the manager) exited non-zero — or nothing ran at all because the host wires no package-manager runner, recorded in `meta.reason`. The redacted command line is offered as a run-command next action so the user can run it themselves. When the install of `prisma postgres add` fails, `package.json` and the lockfile are put back as they were and `prisma.config.ts` is not created. Meta: `form` (`install` for both kinds of install, or `run`), `manager`, `command`, `exitCode`, `stderrTail`, `reason` (only when the runner is unavailable).
+A `ctx.packages` operation (adding packages, installing what `package.json` already lists, or running a package through the manager) exited non-zero — or nothing ran at all because the host wires no package-manager runner, recorded in `meta.reason`. The redacted command line is offered as a run-command next action so the user can run it themselves. When the install of `prisma postgres add` fails, `package.json` and the lockfile are put back as they were and `prisma.config.ts` is not created or changed. Meta: `form` (`install` for both kinds of install, or `run`), `manager`, `command`, `exitCode`, `stderrTail`, `reason` (only when the runner is unavailable).
 
 ### CLI.PROMPT_CANCELLED
 
@@ -295,7 +295,7 @@ The user passed a Prisma 7 flag that the same-named Prisma 8 command does not ac
 
 ## CONFIG
 
-`prisma postgres add` raises the codes about writing `prisma.config.ts`: `CONFIG.EDIT_INVALID`, `CONFIG.EDIT_UNSUPPORTED`, `CONFIG.FILE_UNWRITABLE`, `CONFIG.PACKAGE_JSON_MISSING`, `CONFIG.PACKAGE_JSON_UNREADABLE` and `CONFIG.PRISMA_VERSION_UNSUPPORTED`. The other codes come from Composer, the command family behind `prisma dev` and `prisma deploy`. They report a problem with the `composer` section of `prisma.config.ts` (named `deploy` in the Composer releases that rename it), or with what its `config` and `secrets` adapters return, and are raised before Composer starts the app.
+`prisma postgres add` raises the codes about writing `prisma.config.ts`: `CONFIG.EDIT_INVALID`, `CONFIG.EDIT_UNSUPPORTED`, `CONFIG.FILE_CHANGED`, `CONFIG.FILE_UNWRITABLE`, `CONFIG.PACKAGE_JSON_MISSING`, `CONFIG.PACKAGE_JSON_UNREADABLE` and `CONFIG.PRISMA_VERSION_UNSUPPORTED`. The other codes come from Composer, the command family behind `prisma dev` and `prisma deploy`. They report a problem with the `composer` section of `prisma.config.ts` (named `deploy` in the Composer releases that rename it), or with what its `config` and `secrets` adapters return, and are raised before Composer starts the app.
 
 ### CONFIG.ADAPTER_FAILED
 
@@ -319,7 +319,7 @@ A configured extension has no descriptor for a node type the app uses. `why` lis
 
 ### CONFIG.EDIT_UNSUPPORTED
 
-`prisma postgres add` can't make its change in this `prisma.config.ts`: the file exists already, or a `service` section in a config file above this folder says how the app is built. No file is changed. The `why` has the lines to add, and the next action says which file to add them to. `where.path` is the file. Exits 2. Meta: none.
+`prisma postgres add` can't make its change in this `prisma.config.ts`. It adds an entry only to a list that is written in place, as `config(name, { ... })`. It refuses an app written in code, a list built elsewhere, a `composer` section, a `service` section with comments or code that would be lost, and a `service` section in another config file. No file is changed. The `why` has the lines to add, and the next action says which file to add them to. `where.path` is the file. Exits 2. Meta: none.
 
 ### CONFIG.ENTRY_MISSING
 
@@ -348,6 +348,10 @@ The `composer` section has a field Composer does not know. The section takes onl
 ### CONFIG.FILE_MISSING
 
 The config file Composer was given does not exist. The fix is to pass the path of the `prisma.config.ts` that declares the `composer` section. Meta: `field` (the field at fault, when there is one), `findings` (every problem the check found; the envelope reports the first).
+
+### CONFIG.FILE_CHANGED
+
+`prisma postgres add` installs packages before it writes `prisma.config.ts`, and the file changed during that time. It is not written, so the change stays. `package.json` and the lockfile are as they were. Packages that were installed stay in `node_modules`. The fix is to run the command again. Exits 2. Meta: none.
 
 ### CONFIG.FILE_RETIRED
 
@@ -625,7 +629,7 @@ A `prisma postgres` command that acts on one database was given an empty databas
 
 ### POSTGRES.NAME_TAKEN
 
-`prisma postgres add` was given a name whose id already belongs to something else in the app, such as the Service `web`. No file is changed. The fix is to use another name. Exits 2. Meta: none.
+`prisma postgres add` was given a name whose id already belongs to something else in the app, such as the Service `web`, or a database that has another variable than the one `--variable` names. No file is changed. The fix is to use another name. Exits 2. Meta: none.
 
 ### POSTGRES.NOT_FOUND
 
@@ -989,7 +993,7 @@ The connection string is not one Studio opens: PostgreSQL (`postgres://` or `pos
 
 `prisma project variable add` named a key that already exists in the target group. With `--file`, every key in the file is checked before anything is written, and the error lists all keys that already exist. Nothing is written. The fix is `prisma project variable update` for those keys.
 
-`prisma postgres add` raises it when the variable already belongs to something else in the app, such as `WEB_URL`, which holds the URL of the Service `web`. No file is changed. The fix is to name another one with `--variable`. Meta: `keys`.
+`prisma postgres add` raises it when the variable already belongs to something else in the app: another database, or a Service, whose URL is in `WEB_URL` for `web`. No file is changed. The fix is to name another one with `--variable`. `where` is the line of the entry in `prisma.config.ts`, when it has one. Meta: `keys`.
 
 ### VARIABLE.API_ERROR
 

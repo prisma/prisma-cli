@@ -26,6 +26,9 @@ importers:
 
   packages/cli:
     dependencies:
+      '@babel/parser':
+        specifier: ^7.29.7
+        version: 7.29.7
       '@manypkg/tools':
         specifier: ^2.1.2
         version: 2.1.2
@@ -254,6 +257,9 @@ importers:
 
   packages/prisma:
     dependencies:
+      '@babel/parser':
+        specifier: ^7.29.7
+        version: 7.29.7
       '@manypkg/tools':
         specifier: ^2.1.2
         version: 2.1.2

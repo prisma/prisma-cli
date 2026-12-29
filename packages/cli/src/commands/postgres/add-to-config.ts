@@ -10,6 +10,7 @@ import {
   type Block,
   type LoadedConfigFile,
   loadConfig,
+  noDataLines,
   type PackageManagerId,
   type PackageOperations,
   type PresentedResult,
@@ -44,6 +45,7 @@ import {
 import { readManifest } from "../init";
 import {
   type AddRequest,
+  configChangedError,
   configWriteError,
   editUnsupportedError,
   installFailedError,
@@ -54,9 +56,18 @@ import {
   noAppError,
   noStartError,
   prismaVersionError,
-  serviceVariableError,
+  serviceUrlOwner,
   variableInvalidError,
+  variableTakenError,
 } from "./add-to-config-errors";
+import {
+  type AppDeclaration,
+  type AppEntry,
+  addDatabase,
+  addDeploySection,
+  appDeclaration,
+  parseConfig,
+} from "./config-edit";
 import {
   COMPOSER_CONTROL_MODULE,
   databaseEntryText,
@@ -91,6 +102,34 @@ type AddContext = PostgresCommandContext & {
 interface NewDatabase {
   readonly key: string;
   readonly id: string;
+  readonly variable: string;
+}
+
+interface ConfigFile {
+  readonly path: string;
+  readonly dir: string;
+  /** The path from the working directory. */
+  readonly shown: string;
+  /** Undefined when the file does not exist yet. */
+  readonly text: string | undefined;
+}
+
+/** What this command reads of the `deploy` section that `config()` returns. */
+interface ComposerApp {
+  readonly app: { readonly name: string };
+}
+
+/** The app with the database in it: the new text of the file and what the output says about it. */
+interface ChangedApp {
+  readonly text: string;
+  readonly manager: PackageManagerId;
+  readonly app: string;
+  /** Where the app's name came from, when this command wrote it into the file. */
+  readonly nameFrom?: string;
+  readonly services: readonly string[];
+  readonly migrations: FoundMigrations;
+  /** The tsconfig with which `tsc` also compiles a new file. */
+  readonly tsconfig?: string | undefined;
 }
 
 /** What the app has for `migrate`: a command and the file that shows it, or migrations that no command runs. */
@@ -98,6 +137,8 @@ interface FoundMigrations {
   readonly command?: string;
   readonly found?: string;
   readonly unusable?: { readonly folder: string; readonly missing: string };
+  /** Why `found` is not used: the database of the app that it belongs to. */
+  readonly owner?: string;
 }
 
 export async function addToConfig(
@@ -110,54 +151,85 @@ export async function addToConfig(
     throw variableInvalidError(request, variable);
   }
   const key = variable.replace(URL_SUFFIX, "").toLowerCase();
+  const database: NewDatabase = { key, id, variable };
   const cwd = realpathOr(ctx.cwd);
   await refusePrisma7(cwd);
   const files = await loadedConfigFiles(ctx);
   const existing = configInUse(files, cwd);
-  if (existing !== undefined) {
-    throw await existingConfigError(existing, { key, id }, ctx);
+  if (existing !== undefined && declaresDeploy(existing)) {
+    const file = await configFile(existing.path, cwd);
+    return ok(await addToApp(file, existing, database, request, ctx));
   }
+
+  const file = await configFile(
+    existing?.path ?? path.join(cwd, CONFIG_FILE),
+    cwd,
+  );
   if (key === SERVICE_ENTRY) {
-    throw serviceVariableError(request, variable, SERVICE_ENTRY);
+    throw variableTakenError(
+      request,
+      variable,
+      serviceUrlOwner(SERVICE_ENTRY, variable),
+      [SERVICE_ENTRY],
+    );
   }
   if (id === SERVICE_ENTRY) {
-    throw nameTakenError(request, id);
+    throw nameTakenError(request, `The Service is named "${SERVICE_ENTRY}".`);
   }
-  refuseServiceSectionAbove(files, cwd);
-  const { settings } = await knownStart(cwd, {}, ctx);
-  const manager = settings.packageManager;
+  refuseOtherServiceSection(files, file, cwd);
+  return ok(
+    await changeFile(file, database, request, ctx, () =>
+      newApp(file, existing, database, ctx),
+    ),
+  );
+}
 
+async function configFile(at: string, cwd: string): Promise<ConfigFile> {
+  const file = realpathOr(at);
+  return {
+    path: file,
+    dir: path.dirname(file),
+    shown: shownPath(cwd, file),
+    text: existsSync(file) ? await readFile(file, "utf8") : undefined,
+  };
+}
+
+/** Installs what the file imports and writes it. When a step fails, every file is put back. */
+async function changeFile(
+  file: ConfigFile,
+  database: NewDatabase,
+  request: AddRequest,
+  ctx: AddContext,
+  plan: () => Promise<ChangedApp>,
+): Promise<PresentedResult<unknown>> {
+  const planned = await plan();
+  const { manager } = planned;
+  const cwd = realpathOr(ctx.cwd);
   const before = await readFiles(
-    repositoryDirs(cwd).flatMap((dir) =>
+    repositoryDirs(file.dir).flatMap((dir) =>
       INSTALL_FILES.map((name) => path.join(dir, name)),
     ),
   );
   try {
-    const added = await installPackages(cwd, manager, request, ctx);
-    const { text, ...described } = await newConfig(
-      cwd,
-      { key, id },
-      manager,
-      ctx,
-    );
-    const written = await writeConfigFile(path.join(cwd, CONFIG_FILE), text);
-    if (written.isErr()) {
-      throw configWriteError(written.error);
+    const added = await installPackages(file, manager, request, ctx);
+    const installed = await changedFiles(before, cwd, manager);
+    // An install can create the lockfile that decides the install command.
+    const changed = installed.length === 0 ? planned : await plan();
+    if ((await configFile(file.path, cwd)).text !== file.text) {
+      throw configChangedError(file.shown);
     }
-    const changes = [
-      ...(await changedFiles(before, cwd, manager)),
-      { path: CONFIG_FILE, before: undefined, after: text },
-    ];
-    return ok(
-      present(ctx, request, {
-        ...described,
-        id,
-        key,
-        variable,
-        changes,
-        added,
-      }),
-    );
+    const written = await writeConfigFile(file.path, changed.text);
+    if (written.isErr()) {
+      throw configWriteError(written.error, file.shown);
+    }
+    const edited = { path: file.shown, before: file.text, after: changed.text };
+    return present(ctx, request, {
+      ...changed,
+      ...database,
+      file: file.shown,
+      changes: [...installed, edited],
+      added,
+    });
   } catch (cause) {
     await putBack(before);
     throw cause;
@@ -224,18 +296,22 @@ function shownPath(cwd: string, file: string): string {
   return path.relative(cwd, file).split(path.sep).join("/");
 }
 
-/** A setting must not be in two files, and the new file states every setting. */
-function refuseServiceSectionAbove(
+/** A setting must not be in two files, and the new deploy section states every setting. */
+function refuseOtherServiceSection(
   files: readonly LoadedConfigFile[],
+  file: ConfigFile,
   cwd: string,
 ): void {
-  const file = files.find(({ sections }) => "service" in sections);
-  if (file !== undefined) {
-    const shown = shownPath(cwd, file.path);
+  const other = files.find(
+    ({ path: at, sections }) =>
+      "service" in sections && realpathOr(at) !== file.path,
+  );
+  if (other !== undefined) {
+    const shown = shownPath(cwd, other.path);
     throw editUnsupportedError(
       shown,
-      `Its service section says how this app is built and started, and a new ${CONFIG_FILE} here would say it too. No file was changed.`,
-      `Move the service section from ${shown} into a ${CONFIG_FILE} in this folder, then run the command again.`,
+      `Its service section says how this app is built and started, and the new deploy section in ${file.shown} would say it too. No file was changed.`,
+      `Move the service section from ${shown} to ${file.shown}, then run the command again.`,
     );
   }
 }
@@ -299,34 +375,174 @@ async function knownStart(
   throw read.kind === "missing" ? noAppError(dir) : noStartError();
 }
 
-async function newConfig(
-  dir: string,
-  database: NewDatabase,
-  manager: PackageManagerId,
+/** The app of a file with no `deploy` section: one Service, as `prisma deploy` finds it, and the database. */
+async function newApp(
+  file: ConfigFile,
+  loaded: LoadedConfigFile | undefined,
+  { key, id }: NewDatabase,
   ctx: AddContext,
-): Promise<{
-  app: string;
-  nameFrom: string;
-  text: string;
-  migrations: FoundMigrations;
-  tsconfig: string | undefined;
-}> {
-  const { settings, start } = await knownStart(dir, {}, ctx);
+): Promise<ChangedApp> {
+  const { dir } = file;
+  const { settings, start } = await knownStart(
+    dir,
+    loaded === undefined ? {} : readServiceConfig([loaded]),
+    ctx,
+  );
+  const manager = settings.packageManager;
   const migrations = await findMigrations(dir, manager);
   const app = inferServiceName(dir);
-  const text = newConfigText(app, serviceTemplateOptions(settings, start), {
-    ...database,
-    migrate: migrations.command,
-  });
+  const service = serviceTemplateOptions(settings, start);
+  const database = { key, id, migrate: migrations.command };
   const read = await readManifest(dir);
   const named = read.kind === "parsed" && Boolean(read.file.object.name);
-  return {
+  const described = {
+    manager,
     app,
     nameFrom: named ? "package.json" : "the folder",
-    text,
+    services: [SERVICE_ENTRY],
     migrations,
-    tsconfig: await tsconfigThatCompiles(dir),
+    tsconfig:
+      file.text === undefined ? await tsconfigThatCompiles(dir) : undefined,
   };
+  if (file.text === undefined) {
+    return { ...described, text: newConfigText(app, service, database) };
+  }
+  const source = parseConfig(file.text);
+  const edited =
+    source === undefined
+      ? { problem: "The file can't be read as TypeScript." }
+      : addDeploySection(source, app, service, database);
+  if ("problem" in edited) {
+    throw editUnsupportedError(
+      file.shown,
+      [
+        `${edited.problem} No file was changed.`,
+        `To add the database, import config, prismaPostgres and service from "${COMPOSER_CONTROL_MODULE}" and add this section:`,
+        "",
+        deploySectionText(app, service, database, "  "),
+        ...(loaded !== undefined && "service" in loaded.sections
+          ? [
+              "",
+              "Remove the service section. The lines above have its settings.",
+            ]
+          : []),
+      ].join("\n"),
+      `Add the section to ${file.shown}, then run ${CLI_NAME} deploy.`,
+    );
+  }
+  return { ...described, text: edited.text };
+}
+
+/** Adds the database to the list of the app that the file declares. */
+async function addToApp(
+  file: ConfigFile,
+  loaded: LoadedConfigFile,
+  database: NewDatabase,
+  request: AddRequest,
+  ctx: AddContext,
+): Promise<PresentedResult<unknown>> {
+  const { dir, shown, text } = file;
+  const { packageManager: manager } = await resolveBuildSettings(
+    dir,
+    {},
+    ctx.signal,
+  );
+  const migrations = await findMigrations(dir, manager);
+  const declaration = appDeclaration(parseConfig(text ?? ""));
+  if (declaration.kind !== "list") {
+    throw notAListError(shown, declaration, {
+      ...database,
+      migrate: migrations.command,
+    });
+  }
+
+  const { source, entries, list } = declaration;
+  const services = entries
+    .filter(({ template }) => template === "service")
+    .map(({ key }) => key);
+  const app = (loaded.sections[composerSection.name] as ComposerApp).app.name;
+  const databases = entries.filter(
+    ({ template }) => template === "prismaPostgres",
+  );
+  const same = databases.find(({ id }) => id === database.id);
+  if (
+    same !== undefined &&
+    (request.variable === undefined || variableOf(same) === request.variable)
+  ) {
+    return presentUnchanged(ctx, request, { app, services, file: shown }, same);
+  }
+  refuseTakenNames({ app, entries, file: shown }, database, request);
+  await refusePrisma7(dir);
+
+  // Migrations that the project shows can belong to a database the app has already.
+  const owner =
+    databases.find(({ migrate }) => migrate !== undefined) ?? databases[0];
+  const usable =
+    owner === undefined
+      ? migrations
+      : {
+          ...migrations,
+          command: undefined,
+          owner: `${owner.migrate === undefined ? "may belong" : "already belongs"} to @${app}.${owner.id}`,
+        };
+  return changeFile(file, database, request, ctx, async () => ({
+    text: addDatabase(source, list, { ...database, migrate: usable.command }),
+    manager,
+    app,
+    services,
+    migrations: usable,
+  }));
+}
+
+/** The variable that holds the URL of an entry's database or Service. */
+function variableOf({ key }: AppEntry): string {
+  return `${key.toUpperCase()}_URL`;
+}
+
+function refuseTakenNames(
+  {
+    app,
+    entries,
+    file,
+  }: {
+    readonly app: string;
+    readonly entries: readonly AppEntry[];
+    readonly file: string;
+  },
+  { id, variable }: NewDatabase,
+  request: AddRequest,
+): void {
+  const named = entries.find((entry) => entry.id === id);
+  if (named !== undefined) {
+    throw nameTakenError(
+      request,
+      named.template === "prismaPostgres"
+        ? `In ${file}, @${app}.${id} fills ${variableOf(named)}.`
+        : `In ${file}, the entry ${named.key} is a ${named.template}() with this name.`,
+    );
+  }
+  const owner = entries.find((entry) => variableOf(entry) === variable);
+  if (owner === undefined) {
+    return;
+  }
+  const owners: Readonly<Record<string, ReturnType<typeof serviceUrlOwner>>> = {
+    service: serviceUrlOwner(owner.key, variable),
+    prismaPostgres: {
+      summary: "another database",
+      why: `In ${file}, @${app}.${owner.id} fills ${variable}.`,
+      where: { path: file, line: owner.line },
+    },
+  };
+  throw variableTakenError(
+    request,
+    variable,
+    owners[owner.template] ?? {
+      summary: "another entry",
+      why: `The database would need the entry name ${owner.key}, which a ${owner.template}() has in ${file}.`,
+      where: { path: file, line: owner.line },
+    },
+    entries.map(({ key }) => key),
+  );
 }
 
 const COMPILES_TYPESCRIPT = /\btsc\b(?![^&|;]*--noEmit)|\bnest build\b/;
@@ -365,7 +581,7 @@ async function tsconfigThatCompiles(dir: string): Promise<string | undefined> {
 }
 
 async function installPackages(
-  dir: string,
+  { dir, text }: ConfigFile,
   manager: PackageManagerId,
   request: AddRequest,
   ctx: AddContext,
@@ -373,7 +589,12 @@ async function installPackages(
   const installed = await installConfigPackages(dir, manager, ctx);
   if (installed.isErr()) {
     throw InstallFailed.is(installed.error)
-      ? installFailedError(installed.error, manager, request)
+      ? installFailedError(
+          installed.error,
+          manager,
+          request,
+          text === undefined ? "created" : "changed",
+        )
       : manifestUnusableError(installed.error.problem);
   }
   return installed.value;
@@ -483,70 +704,122 @@ async function changedFiles(
   });
 }
 
-/** Why the deploy section must be written by hand, with the lines to add. */
-async function existingConfigError(
-  file: LoadedConfigFile,
-  database: NewDatabase,
+/** Why the database must be added by hand, with the lines to add. */
+function notAListError(
+  file: string,
+  declaration: Exclude<AppDeclaration, { kind: "list" }>,
+  database: NewDatabase & { readonly migrate: string | undefined },
+): CliStructuredError {
+  const problem = `${declaration.problem} No file was changed.`;
+  return declaration.kind === "code"
+    ? editUnsupportedError(
+        file,
+        [
+          problem,
+          `To add the database, import rawPostgres from "@prisma/composer-prisma-cloud", provision the database in ${declaration.isFunction ? "that function" : "the app's code"} and pass it to the Service that uses it, here ${SERVICE_ENTRY}:`,
+          "",
+          `  const db = provision(rawPostgres({ name: "${database.id}" }));`,
+          `  provision(${SERVICE_ENTRY}, { id: "${SERVICE_ENTRY}", deps: { db } });`,
+          "",
+          `In the Service, declare deps: { db: rawPostgres() }. The Service then reads the URL from load(), not from ${database.variable}.`,
+        ].join("\n"),
+        `Add these lines to ${declaration.isFunction ? file : "the app's code"}, then run ${CLI_NAME} deploy.`,
+      )
+    : editUnsupportedError(
+        file,
+        [
+          problem,
+          `To add the database, import prismaPostgres from "${COMPOSER_CONTROL_MODULE}" and add this entry:`,
+          "",
+          databaseEntryText(database, "  "),
+        ].join("\n"),
+        `Add the entry to ${file}, then run ${CLI_NAME} deploy.`,
+      );
+}
+
+const LIST_FORMAT = new Intl.ListFormat("en-GB");
+const EITHER_FORMAT = new Intl.ListFormat("en-GB", { type: "disjunction" });
+
+function variablesText(variable: string, services: readonly string[]): string {
+  return `${variable}, ${variable}_POOLED on ${LIST_FORMAT.format(services)}${
+    services.length > 1 ? " (every Service in the file gets them)" : ""
+  }`;
+}
+
+function resultJson(
+  services: readonly string[],
+  database: { readonly app: string; readonly id: string },
+  variable: string,
+  migrate: string | null | undefined,
+): Omit<PostgresAddJson, "changed" | "filesWritten"> {
+  return {
+    services: services.map((name) => ({ name })),
+    database: { name: database.id, address: `${database.app}.${database.id}` },
+    variables: [{ key: variable }, { key: `${variable}_POOLED` }],
+    ...(typeof migrate === "string" ? { migrate } : {}),
+  };
+}
+
+/** The file already has the database: a rerun, or an entry the user wrote. */
+function presentUnchanged(
   ctx: AddContext,
-): Promise<CliStructuredError> {
-  const dir = path.dirname(file.path);
-  const shown = shownPath(realpathOr(ctx.cwd), file.path);
-  const unchanged = `This command can create a ${CONFIG_FILE}, but can't change one that exists. No file was changed.`;
-  if (declaresDeploy(file)) {
-    const { packageManager } = await resolveBuildSettings(dir, {}, ctx.signal);
-    const { command } = await findMigrations(dir, packageManager);
-    return editUnsupportedError(
-      shown,
-      [
-        unchanged,
-        `To add the database, import prismaPostgres from "${COMPOSER_CONTROL_MODULE}" and add this entry next to ${SERVICE_ENTRY}:`,
-        "",
-        databaseEntryText({ ...database, migrate: command }, "  "),
-        "",
-        'If the app is written in code, as config(name, ({ provision }) => ...), import rawPostgres from "@prisma/composer-prisma-cloud" and add these lines to that function instead:',
-        "",
-        `  const db = provision(rawPostgres({ name: "${database.id}" }));`,
-        `  provision(${SERVICE_ENTRY}, { id: "${SERVICE_ENTRY}", deps: { db } });`,
-        "",
-        "In the Service, declare deps: { db: rawPostgres() }. The Service then reads the URL from load(), not from a variable.",
-      ].join("\n"),
-      `Add the lines to ${shown}, then run ${CLI_NAME} deploy.`,
-    );
-  }
-  const { settings, start } = await knownStart(
-    dir,
-    readServiceConfig([file]),
-    ctx,
-  );
-  const { command } = await findMigrations(dir, settings.packageManager);
-  return editUnsupportedError(
-    shown,
-    [
-      unchanged,
-      `To add the database, import config, prismaPostgres and service from "${COMPOSER_CONTROL_MODULE}" and add this section:`,
-      "",
-      deploySectionText(
-        inferServiceName(dir),
-        serviceTemplateOptions(settings, start),
-        { ...database, migrate: command },
-        "  ",
+  request: AddRequest,
+  place: {
+    readonly app: string;
+    readonly services: readonly string[];
+    readonly file: string;
+  },
+  entry: AppEntry,
+): PresentedResult<unknown> {
+  const { app, services, file } = place;
+  const { id, migrate } = entry;
+  const variable = variableOf(entry);
+  const json: PostgresAddJson = {
+    ...resultJson(services, { app, id }, variable, migrate),
+    changed: false,
+    filesWritten: [],
+  };
+  return ctx.present(
+    { data: json },
+    {
+      human: () => [
+        {
+          kind: "summary",
+          status: "info",
+          text: `Database "${request.name}" is already in ${file}. No file was changed.`,
+        },
+        {
+          kind: "fields",
+          rows: [
+            { label: "address", value: `@${app}.${id}` },
+            { label: "variables", value: variablesText(variable, services) },
+            {
+              label: "migrate",
+              value:
+                migrate === null
+                  ? `set by code in ${file}`
+                  : (migrate ?? "none"),
+            },
+          ],
+        },
+      ],
+      stdout: noDataLines(
+        "The command changed no file, so it has none to list.",
       ),
-      ...("service" in file.sections
-        ? ["", "Remove the service section. The lines above have its settings."]
-        : []),
-    ].join("\n"),
-    `Add the section to ${shown}, then run ${CLI_NAME} deploy.`,
+      json: () => json,
+      next: () => [
+        {
+          kind: "run-command",
+          label: "Deploy",
+          command: `${CLI_NAME} deploy`,
+        },
+      ],
+    },
   );
 }
 
-interface Created extends NewDatabase {
-  readonly app: string;
-  /** Where the app's name came from. */
-  readonly nameFrom: string;
-  readonly variable: string;
-  readonly migrations: FoundMigrations;
-  /** The tsconfig with which `tsc` also compiles the new file. */
-  readonly tsconfig: string | undefined;
+interface Created extends NewDatabase, Omit<ChangedApp, "text" | "manager"> {
+  readonly file: string;
   readonly changes: readonly FileChange[];
   readonly added: readonly string[];
 }
@@ -556,15 +829,12 @@ function present(
   request: AddRequest,
   created: Created,
 ): PresentedResult<unknown> {
-  const { app, id, key, migrations, changes, added } = created;
-  const variables = [created.variable, `${created.variable}_POOLED`];
+  const { app, id, file, nameFrom, services, migrations, changes, added } =
+    created;
   const { command } = migrations;
   const json: PostgresAddJson = {
+    ...resultJson(services, created, created.variable, command),
     changed: true,
-    services: [{ name: SERVICE_ENTRY }],
-    database: { name: id, address: `${app}.${id}` },
-    variables: variables.map((variable) => ({ key: variable })),
-    ...(command === undefined ? {} : { migrate: command }),
     filesWritten: changes.map((change) => change.path),
     ...(added.length === 0
       ? {}
@@ -577,7 +847,7 @@ function present(
         {
           kind: "summary",
           status: "ok",
-          text: `Added database "${request.name}" to ${CONFIG_FILE}.`,
+          text: `Added database "${request.name}" to ${file}.`,
         },
         {
           kind: "summary",
@@ -587,7 +857,7 @@ function present(
         {
           kind: "summary",
           status: "info",
-          text: `If ${SERVICE_ENTRY} already has a ${created.variable} variable, the deploy replaces it. The app then uses the new, empty database, and no data is moved.`,
+          text: `If ${EITHER_FORMAT.format(services)} already has a ${created.variable} variable, the deploy replaces it. The app then uses the new, empty database, and no data is moved.`,
         },
         ...noMigrationsBlocks(migrations),
         ...compiledConfigBlocks(created.tsconfig),
@@ -595,29 +865,28 @@ function present(
         {
           kind: "fields",
           rows: [
-            {
-              label: "project",
-              value: `${app} (name from ${created.nameFrom})`,
-            },
+            ...(nameFrom === undefined
+              ? []
+              : [
+                  { label: "project", value: `${app} (name from ${nameFrom})` },
+                ]),
             { label: "address", value: `@${app}.${id}` },
             {
               label: "variables",
-              value: `${variables.join(", ")} on ${SERVICE_ENTRY}`,
+              value: variablesText(created.variable, services),
             },
-            {
-              label: "migrate",
-              value:
-                command === undefined
-                  ? "none"
-                  : `${command} (found ${migrations.found}; runs on every deploy)`,
-            },
+            { label: "migrate", value: migrateText(migrations) },
           ],
         },
-        {
-          kind: "summary",
-          status: "info",
-          text: `${CLI_NAME} deploy now takes the install, build and start commands from ${CONFIG_FILE}. Change them there.`,
-        },
+        ...(nameFrom === undefined
+          ? []
+          : [
+              {
+                kind: "summary" as const,
+                status: "info" as const,
+                text: `${CLI_NAME} deploy now takes the install, build and start commands from ${file}. Change them there.`,
+              },
+            ]),
       ],
       stdout: () =>
         changes.map((change) => [
@@ -629,10 +898,10 @@ function present(
         ...(created.tsconfig === undefined
           ? []
           : [excludeConfigAction(created.tsconfig)]),
-        ...(command === undefined ? [setMigrateAction(key)] : []),
+        ...(command === undefined ? [setMigrateAction(created)] : []),
         {
           kind: "run-command",
-          label: `Create the database and deploy ${SERVICE_ENTRY}`,
+          label: `Create the database and deploy ${LIST_FORMAT.format(services)}`,
           command: `${CLI_NAME} deploy`,
         },
       ],
@@ -640,10 +909,22 @@ function present(
   );
 }
 
-function setMigrateAction(key: string): NextAction {
+function migrateText({ command, found, owner }: FoundMigrations): string {
+  if (command !== undefined) {
+    return `${command} (found ${found}; runs on every deploy)`;
+  }
+  return found === undefined || owner === undefined
+    ? "none"
+    : `none (${found} ${owner})`;
+}
+
+function setMigrateAction({ key, id, file }: Created): NextAction {
   return {
     kind: "edit-file",
-    label: `To run migrations on every deploy, set migrate: "<command>" on ${key} in ${CONFIG_FILE}.`,
+    label:
+      id === key
+        ? `To run migrations on every deploy, set ${key}: prismaPostgres({ migrate: "<command>" }) in ${file}.`
+        : `To run migrations on every deploy, set migrate: "<command>" on ${key} in ${file}.`,
   };
 }
 
@@ -666,8 +947,8 @@ function compiledConfigBlocks(tsconfig: string | undefined): Block[] {
       ];
 }
 
-function noMigrationsBlocks({ command, unusable }: FoundMigrations): Block[] {
-  if (command !== undefined) {
+function noMigrationsBlocks({ found, unusable }: FoundMigrations): Block[] {
+  if (found !== undefined) {
     return [];
   }
   return [

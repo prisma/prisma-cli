@@ -13,8 +13,15 @@ import { SERVICE_ENTRY } from "../deploy/service";
 export const COMPOSER_CONTROL_MODULE = "@prisma/composer-prisma-cloud/control";
 
 const PRINT_WIDTH = 100;
-const INDENT = "  ";
-const NEEDS_DOUBLE_QUOTES = /['\\\n\r]/;
+const NEEDS_ESCAPE = /[\\\n\r]/;
+
+export interface TextStyle {
+  readonly quote: '"' | "'";
+  /** One level of indentation. */
+  readonly indent: string;
+}
+
+const NEW_FILE_STYLE: TextStyle = { quote: '"', indent: "  " };
 
 /** The `prismaPostgres()` entry a database becomes. */
 export interface DatabaseEntry {
@@ -25,12 +32,19 @@ export interface DatabaseEntry {
 
 type Options = Readonly<Record<string, string | number | null | undefined>>;
 
-function literal(value: string | number | null): string {
-  return typeof value === "string" &&
-    value.includes('"') &&
-    !NEEDS_DOUBLE_QUOTES.test(value)
-    ? `'${value}'`
-    : JSON.stringify(value);
+/** In the style's quotes, or in the other ones when the value holds those. */
+function literal(
+  value: string | number | null,
+  quote: TextStyle["quote"],
+): string {
+  const other = quote === '"' ? "'" : '"';
+  const usable =
+    typeof value === "string" && !NEEDS_ESCAPE.test(value)
+      ? [quote, other].find((candidate) => !value.includes(candidate))
+      : undefined;
+  return usable === undefined
+    ? JSON.stringify(value)
+    : `${usable}${value}${usable}`;
 }
 
 /** `<start><callee>({ ... })`, on one line when it fits. */
@@ -39,9 +53,10 @@ function callText(
   callee: string,
   options: Options,
   indent: string,
+  style: TextStyle,
 ): string {
   const fields = Object.entries(options).flatMap(([name, value]) =>
-    value === undefined ? [] : [`${name}: ${literal(value)}`],
+    value === undefined ? [] : [`${name}: ${literal(value, style.quote)}`],
   );
   if (fields.length === 0) {
     return `${indent}${start}${callee}(),`;
@@ -51,7 +66,7 @@ function callText(
     ? line
     : [
         `${indent}${start}${callee}({`,
-        ...fields.map((field) => `${indent}${INDENT}${field},`),
+        ...fields.map((field) => `${indent}${style.indent}${field},`),
         `${indent}}),`,
       ].join("\n");
 }
@@ -59,12 +74,15 @@ function callText(
 export function databaseEntryText(
   { key, id, migrate }: DatabaseEntry,
   indent = "",
+  style = NEW_FILE_STYLE,
+  callee = "prismaPostgres",
 ): string {
   return callText(
     `${key}: `,
-    "prismaPostgres",
+    callee,
     { id: id === key ? undefined : id, migrate },
     indent,
+    style,
   );
 }
 
@@ -74,17 +92,25 @@ export function deploySectionText(
   service: ServiceOptions,
   database: DatabaseEntry,
   indent = "",
+  style = NEW_FILE_STYLE,
+  localName = (imported: string) => imported,
 ): string {
   const { install, build, start, static: staticDir, port } = service;
   return [
-    `${indent}deploy: config(${literal(name)}, {`,
+    `${indent}deploy: ${localName("config")}(${literal(name, style.quote)}, {`,
     callText(
       `${SERVICE_ENTRY}: `,
-      "service",
+      localName("service"),
       { install, build, start, static: staticDir, port },
-      `${indent}${INDENT}`,
+      `${indent}${style.indent}`,
+      style,
     ),
-    databaseEntryText(database, `${indent}${INDENT}`),
+    databaseEntryText(
+      database,
+      `${indent}${style.indent}`,
+      style,
+      localName("prismaPostgres"),
+    ),
     `${indent}}),`,
   ].join("\n");
 }
@@ -98,7 +124,7 @@ export function newConfigText(
 import { definePrismaConfig } from "prisma/config";
 
 export default definePrismaConfig({
-${deploySectionText(name, service, database, INDENT)}
+${deploySectionText(name, service, database, NEW_FILE_STYLE.indent)}
 });
 `;
 }

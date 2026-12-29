@@ -25,7 +25,7 @@ export const postgresAddCommand = defineCommand({
     summary:
       "Add a database to your app's prisma.config.ts; the next deploy creates it",
     description:
-      "Changes only files in this folder: it needs no sign-in and creates nothing on the platform. It creates prisma.config.ts with your app and the database in it, and installs the packages the file needs. If the app already has a prisma.config.ts, it changes nothing and prints the lines to add. The next 'prisma deploy' creates the database, runs the migrate command, and gives the URL to every Service in the file. Each preview environment gets its own empty database. If you remove the database from the file, the next deploy deletes it with its data. To create a database on the platform now, outside your app's config, use 'prisma postgres create'.",
+      "Changes only files in this folder: it needs no sign-in and creates nothing on the platform. It adds the database to prisma.config.ts, creates that file if there is none, and installs the packages the file needs. The next 'prisma deploy' creates the database, runs the migrate command, and gives the URL to every Service in the file. Each preview environment gets its own empty database. If you remove the database from the file, the next deploy deletes it with its data. To create a database on the platform now, outside your app's config, use 'prisma postgres create'.",
     examples: [
       "postgres add my-db",
       "postgres add orders --variable ORDERS_URL",

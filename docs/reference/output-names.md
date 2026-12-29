@@ -210,8 +210,8 @@ The `result` a command prints. A concept with a name here keeps that name in eve
 | `database` | A Postgres database: `id`, `name`, `branch`, `region`, `status`, `isDefault`, `createdAt`. In `postgres add`, where the database does not exist yet: `name` and `address` | `postgres` commands |
 | `services` | The Services of the app that get the database's variables: `name`, its key in `prisma.config.ts` | `postgres add` |
 | `address` | The address of the database in the app, `<app>.<id>`, as `prisma deploy` prints it | `postgres add` |
-| `migrate` | The migration command that runs on every deploy. Left out when there is none | `postgres add` |
-| `filesWritten` | The files the command created or changed, the package manager's included, each as a path from the current folder | `postgres add` |
+| `migrate` | The migration command that runs on every deploy. Left out when there is none, or when code in `prisma.config.ts` works it out | `postgres add` |
+| `filesWritten` | The files the command created or changed, the package manager's included, each as a path from the current folder. Empty when it changed nothing | `postgres add` |
 | `packagesInstalled{status, devDeps}` | The packages the command added to `package.json`: `status` (`installed`) and `devDeps`, each as `name@version`. Left out when it added none | `postgres add` |
 | `isDefault` | Whether a database is its project's default | Databases |
 | `connection`, `connections` | A database connection: `id`, `name`, `createdAt` | `postgres` commands |
@@ -232,7 +232,7 @@ The `result` a command prints. A concept with a name here keeps that name in eve
 | `errorMessage` | The platform's explanation of a build's failure, for people. Not promised | Builds |
 | `job{name, url, conclusion}` | The CI job a build log came from: `name`, `url`, `conclusion` | `build logs` |
 | `lines`, `errorLines`, `truncated` | A build log's lines, the lines the job marked as errors, and whether earlier lines are left out | `build logs` |
-| `changed` | `false` when the command found the state it was asked for already in place, and changed nothing: a service or hostname that existed, a version already running, stopped or live; on `link`, whether the command wrote or removed it. `postgres add` always reports `true`: it fails when it can't add the entry | `postgres add`; `service create`, `domain add`, `version start`, `stop`, `promote`, `rollback`; `link` |
+| `changed` | `false` when the command found the state it was asked for already in place, and changed nothing: a service or hostname that existed, a version already running, stopped or live; on `link`, whether the command wrote or removed it. In `postgres add`, `false` when `prisma.config.ts` already had the database | `postgres add`; `service create`, `domain add`, `version start`, `stop`, `promote`, `rollback`; `link` |
 | `outcome` | How something ended, or what a check found, as a named value. Each command's schema lists its values: `init`'s steps (such as `added`, `exists`, `skipped`), the run report (`succeeded` or `failed`), and a check's finding (ADR 0008) | `init`; Composer's deploy report |
 | `reason` | Why a step was skipped: `governing-config` or `workspace-member` | `init` steps |
 | `source` | Where something came from. Its values depend on where it appears, and each schema lists them: a credential's (`stored` or `environment`, in `auth whoami`), a variable's class (the Management API's), a variable's in `project variable list` (`group`, `override` or `service`), a transfer recipient's (`workspace-session` or `recipient-token`). The compounds `projectSource`, `targetNameSource` and `suggestedProjectNameSource` say where `project show` found a project or a name | `auth whoami`, variables, `project transfer`, `project show` |

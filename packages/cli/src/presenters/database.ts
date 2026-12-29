@@ -109,7 +109,7 @@ export interface PostgresAddJson {
   /** The variables that hold the database's URLs. */
   variables: { key: string }[];
   /** The command that runs migrations on every deploy. Left out when the
-   *  entry has none. */
+   *  entry has none, or when code works it out. */
   migrate?: string;
   /** The files written, relative to the working directory. */
   filesWritten: string[];

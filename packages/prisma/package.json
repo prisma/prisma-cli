@@ -51,6 +51,7 @@
     "check:config-surface": "tsx scripts/check-config-surface.ts"
   },
   "dependencies": {
+    "@babel/parser": "^7.29.7",
     "@manypkg/tools": "^2.1.2",
     "@prisma/cli-engine": "workspace:0.12.5",
     "@prisma/composer": "0.47.0",
