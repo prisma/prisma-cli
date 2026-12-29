@@ -169,7 +169,7 @@ const PROMPT_WHY =
 
 const INIT_FLAG_WHY: Readonly<Record<string, string>> = {
   db:
-    "`init` creates no database. `postgres create` creates a Prisma Postgres database in the Project this directory is linked to." +
+    "`init` creates no database. `npx create-db@latest` creates a temporary Prisma Postgres database with no account; claim it with a free Prisma account to keep it. `postgres create` creates a Prisma Postgres database in the Project this directory is linked to." +
     install("init --db"),
   "datasource-provider":
     INIT_SCHEMA_WHY + install("init --datasource-provider <provider>"),
@@ -324,7 +324,10 @@ describe("every suggestion names a mounted command", () => {
       const stripped = redirect.reason?.replace(INSTALL_SENTENCE, "");
       expect(stripped).not.toMatch(PRISMA_7);
       expect(stripped).not.toMatch(PRISMA_7_PACKAGE);
-      expect(redirect.reason).not.toMatch(NPX);
+      // create-db is not a command of this CLI, so npx is how to run it.
+      expect(redirect.reason?.replace("npx create-db@latest", "")).not.toMatch(
+        NPX,
+      );
       for (const suggestion of redirect.replacement) {
         expect(suggestion).not.toMatch(PRISMA_7_PACKAGE);
       }

@@ -349,7 +349,8 @@ describe("every Prisma 7 command path and flag settles as the v7 error", () => {
     expect(error.code).toBe(code);
     const sentence = ` ${installSentence(prisma7, form)}`;
     expect(error.why?.slice(-sentence.length)).toBe(sentence);
-    expect(error.why).not.toMatch(NPX);
+    // create-db is not a command of this CLI, so npx is how to run it.
+    expect(error.why?.replace("npx create-db@latest", "")).not.toMatch(NPX);
     expect(error.nextActions.length).toBeGreaterThan(0);
 
     const paths = error.nextActions
