@@ -1,4 +1,4 @@
-/** The text of prisma.config.ts for `postgres create --service`, and how it is written. */
+/** The text of prisma.config.ts for `postgres add`, and how it is written. */
 import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import { access, chmod, rename, rm, stat, writeFile } from "node:fs/promises";

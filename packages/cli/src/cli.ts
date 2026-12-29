@@ -40,6 +40,7 @@ import { feedbackCommand } from "./commands/feedback";
 import { gitConnectCommand } from "./commands/git/connect";
 import { gitDisconnectCommand } from "./commands/git/disconnect";
 import { initCommand } from "./commands/init";
+import { postgresAddCommand } from "./commands/postgres/add";
 import { postgresBackupListCommand } from "./commands/postgres/backup-list";
 import { postgresBackupRestoreCommand } from "./commands/postgres/backup-restore";
 import { postgresConnectionCreateCommand } from "./commands/postgres/connection-create";
@@ -129,6 +130,7 @@ export const platformCommandFamily: CommandFamily = defineCommandFamily({
     postgresList: postgresListCommand,
     postgresShow: postgresShowCommand,
     postgresCreate: postgresCreateCommand,
+    postgresAdd: postgresAddCommand,
     postgresUsage: postgresUsageCommand,
     postgresBackupRestore: postgresBackupRestoreCommand,
     postgresPitrShow: postgresPitrShowCommand,
@@ -316,6 +318,10 @@ export const cliGroups: Readonly<
       {
         run: "postgres create app-db",
         brief: "Create a database; its URL prints once",
+      },
+      {
+        run: "postgres add app-db",
+        brief: "Add a database to your app; the next deploy creates it",
       },
       {
         run: "postgres connection create app-db --name ci",
@@ -558,6 +564,7 @@ export const mountedCommands: Readonly<Record<string, AnyCommand>> = {
   "postgres list": postgresListCommand,
   "postgres show": postgresShowCommand,
   "postgres create": postgresCreateCommand,
+  "postgres add": postgresAddCommand,
   "postgres usage": postgresUsageCommand,
   "postgres delete": postgresDeleteCommand,
   "postgres backup list": postgresBackupListCommand,

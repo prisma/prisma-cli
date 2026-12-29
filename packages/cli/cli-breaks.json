@@ -1,29 +1,4 @@
 {
-  "lastRelease": "8.0.1",
-  "breaks": [
-    {
-      "subject": "postgres create",
-      "kind": "schema-property-made-optional",
-      "at": "$.project",
-      "reason": "`postgres create --service` adds the database to prisma.config.ts and the next deploy creates it, so no project is looked up; without `--service` the field is always there, as before, and `target` says which form ran"
-    },
-    {
-      "subject": "postgres create",
-      "kind": "schema-property-made-optional",
-      "at": "$.database.id",
-      "reason": "`postgres create --service` adds the database to prisma.config.ts and the next deploy creates it, so the database has no id yet; without `--service` the field is always there, as before, and `target` says which form ran"
-    },
-    {
-      "subject": "postgres create",
-      "kind": "schema-property-made-optional",
-      "at": "$.connection",
-      "reason": "`postgres create --service` adds the database to prisma.config.ts and the next deploy creates it, so there is no connection yet; without `--service` the field is always there, as before, and `target` says which form ran"
-    },
-    {
-      "subject": "postgres create",
-      "kind": "schema-property-made-optional",
-      "at": "$.connectionString",
-      "reason": "`postgres create --service` adds the database to prisma.config.ts and the next deploy creates it, so there is no connection string yet; without `--service` the field is always there, as before, and `target` says which form ran"
-    }
-  ]
+  "lastRelease": "8.0.0-rc.46",
+  "breaks": []
 }

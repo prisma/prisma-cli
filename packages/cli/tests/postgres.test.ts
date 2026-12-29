@@ -890,7 +890,6 @@ describe("prisma postgres create", () => {
       ok: true,
       commandId: "postgres.create",
       result: {
-        target: "platform",
         project: { id: "proj_1", name: "Billing" },
         database: { id: "db_new", name: "my-db" },
         connection: { id: "conn_new", name: "primary" },

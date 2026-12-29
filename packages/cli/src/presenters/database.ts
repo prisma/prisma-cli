@@ -94,40 +94,26 @@ export interface DatabaseCreateJson {
   directConnectionString?: string;
 }
 
-/** `postgres create`. */
-export interface PostgresCreateJson {
-  /** What the command changed: `platform` when it created the database,
-   *  `config` when `--service` added it to prisma.config.ts. */
-  target: "platform" | "config";
-  /** With `target: "platform"`. */
-  project?: ProjectRef;
-  database: Omit<DatabaseOutput, "id"> & {
-    /** With `target: "platform"`. */
-    id?: string;
-    /** With `target: "config"`: the database's address after a deploy, such as `shop.appDb`. */
-    address?: string;
+/** `postgres add`. The database does not exist until the next deploy. */
+export interface PostgresAddJson {
+  /** Whether the command changed a file. */
+  changed: boolean;
+  database: {
+    /** The database's id in prisma.config.ts, and its name after a deploy. */
+    name: string;
+    /** The database's address after a deploy, such as `shop.appDb`. */
+    address: string;
   };
-  /** With `target: "platform"`. */
-  connection?: ConnectionOutput;
-  /** With `target: "platform"`: the database's credentials, as the URL a
-   *  client connects with. Shown once. */
-  connectionString?: string;
-  /** With `target: "platform"`: the same credentials as a URL that skips
-   *  the connection pooler. Left out when the API gives none. Shown once. */
-  directConnectionString?: string;
-  /** With `target: "config"`: whether the command changed a file. */
-  changed?: boolean;
-  /** With `target: "config"`: the Service named with `--service`. */
-  service?: { name: string };
-  /** With `target: "config"`: the variables that hold the database's URLs. */
-  variables?: { key: string }[];
-  /** With `target: "config"`: the command that runs migrations on every
-   *  deploy. Left out when the entry has none. */
+  /** The Services that get the variables, by their keys in prisma.config.ts. */
+  services: { name: string }[];
+  /** The variables that hold the database's URLs. */
+  variables: { key: string }[];
+  /** The command that runs migrations on every deploy. Left out when the
+   *  entry has none. */
   migrate?: string;
-  /** With `target: "config"`: the files written, relative to the working directory. */
-  filesWritten?: string[];
-  /** With `target: "config"`: the packages added to devDependencies. Left
-   *  out when none was needed. */
+  /** The files written, relative to the working directory. */
+  filesWritten: string[];
+  /** The packages added to devDependencies. Left out when none was needed. */
   packagesInstalled?: { status: "installed"; devDeps: string[] };
 }
 

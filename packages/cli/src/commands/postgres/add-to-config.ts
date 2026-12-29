@@ -1,5 +1,5 @@
 /**
- * `postgres create --service`: adds the database to prisma.config.ts, which
+ * `postgres add`: adds the database to prisma.config.ts, which
  * the next `prisma deploy` reads. It changes only files and calls no
  * platform API.
  */
@@ -27,7 +27,7 @@ import { CLI_NAME } from "../../cli-name";
 import { installedBinRunner } from "../../lib/agent/package-manager";
 import { getCliVersion } from "../../lib/version";
 import { repositoryDirs } from "../../lib/workspace";
-import type { PostgresCreateJson } from "../../presenters/database";
+import type { PostgresAddJson } from "../../presenters/database";
 import { presentComposerSection } from "../../runtime";
 import {
   composerSectionMissingError,
@@ -43,6 +43,21 @@ import {
 } from "../deploy/service";
 import { readManifest } from "../init";
 import {
+  type AddRequest,
+  configWriteError,
+  editUnsupportedError,
+  installFailedError,
+  manifestUnusableError,
+  nameInvalidError,
+  nameTakenError,
+  nextjsWithoutStartError,
+  noAppError,
+  noStartError,
+  prismaVersionError,
+  serviceVariableError,
+  variableInvalidError,
+} from "./add-to-config-errors";
+import {
   COMPOSER_CONTROL_MODULE,
   databaseEntryText,
   deploySectionText,
@@ -57,22 +72,6 @@ import {
   installedPackage,
 } from "./config-packages";
 import type { PostgresCommandContext } from "./context";
-import {
-  configWriteError,
-  editUnsupportedError,
-  type InConfigRequest,
-  installFailedError,
-  manifestUnusableError,
-  nameInvalidError,
-  nameTakenError,
-  nextjsWithoutStartError,
-  noAppError,
-  noStartError,
-  prismaVersionError,
-  serviceNotFoundError,
-  serviceVariableError,
-  variableInvalidError,
-} from "./create-in-config-errors";
 import { type FileChange, fileChangeBlock } from "./file-changes";
 
 const CONFIG_FILE = "prisma.config.ts";
@@ -84,7 +83,7 @@ const FIRST_NUMBER = /\d+/;
 /** The files this command changes itself; the package manager writes the others. */
 const OWN_EDITS = new Set(["package.json", "pnpm-workspace.yaml"]);
 
-type InConfigContext = PostgresCommandContext & {
+type AddContext = PostgresCommandContext & {
   readonly packages: PackageOperations;
 };
 
@@ -101,9 +100,9 @@ interface FoundMigrations {
   readonly unusable?: { readonly folder: string; readonly missing: string };
 }
 
-export async function createInConfig(
-  request: InConfigRequest,
-  ctx: InConfigContext,
+export async function addToConfig(
+  request: AddRequest,
+  ctx: AddContext,
 ): Promise<Result<PresentedResult<unknown>, CliStructuredError>> {
   const id = databaseId(request);
   const variable = request.variable ?? "DATABASE_URL";
@@ -116,10 +115,7 @@ export async function createInConfig(
   const files = await loadedConfigFiles(ctx);
   const existing = configInUse(files, cwd);
   if (existing !== undefined) {
-    throw await existingConfigError(existing, { key, id }, request, ctx);
-  }
-  if (request.service !== SERVICE_ENTRY) {
-    throw serviceNotFoundError(request);
+    throw await existingConfigError(existing, { key, id }, ctx);
   }
   if (key === SERVICE_ENTRY) {
     throw serviceVariableError(request, variable, SERVICE_ENTRY);
@@ -169,7 +165,7 @@ export async function createInConfig(
 }
 
 /** `app-db` becomes `appDb`, because an id in prisma.config.ts takes only letters and digits. */
-function databaseId(request: InConfigRequest): string {
+function databaseId(request: AddRequest): string {
   const [first, ...rest] = request.name
     .split(NOT_ID_CHARACTERS)
     .filter((word) => word !== "");
@@ -183,7 +179,7 @@ function databaseId(request: InConfigRequest): string {
 }
 
 async function loadedConfigFiles(
-  ctx: InConfigContext,
+  ctx: AddContext,
 ): Promise<readonly LoadedConfigFile[]> {
   const { files, diagnostics } = presentComposerSection(
     await loadConfig(ctx.cwd, ctx.configPath, getCliVersion()),
@@ -273,7 +269,7 @@ async function refusePrisma7(dir: string): Promise<void> {
 async function knownStart(
   dir: string,
   config: Parameters<typeof resolveBuildSettings>[1],
-  ctx: InConfigContext,
+  ctx: AddContext,
 ): Promise<{ settings: ServiceBuildSettings; start: Start }> {
   const settings = await resolveBuildSettings(dir, config, ctx.signal);
   if (settings.start !== "after build") {
@@ -307,7 +303,7 @@ async function newConfig(
   dir: string,
   database: NewDatabase,
   manager: PackageManagerId,
-  ctx: InConfigContext,
+  ctx: AddContext,
 ): Promise<{
   app: string;
   nameFrom: string;
@@ -371,8 +367,8 @@ async function tsconfigThatCompiles(dir: string): Promise<string | undefined> {
 async function installPackages(
   dir: string,
   manager: PackageManagerId,
-  request: InConfigRequest,
-  ctx: InConfigContext,
+  request: AddRequest,
+  ctx: AddContext,
 ): Promise<readonly string[]> {
   const installed = await installConfigPackages(dir, manager, ctx);
   if (installed.isErr()) {
@@ -491,8 +487,7 @@ async function changedFiles(
 async function existingConfigError(
   file: LoadedConfigFile,
   database: NewDatabase,
-  request: InConfigRequest,
-  ctx: InConfigContext,
+  ctx: AddContext,
 ): Promise<CliStructuredError> {
   const dir = path.dirname(file.path);
   const shown = shownPath(realpathOr(ctx.cwd), file.path);
@@ -504,22 +499,19 @@ async function existingConfigError(
       shown,
       [
         unchanged,
-        `To add the database, import prismaPostgres from "${COMPOSER_CONTROL_MODULE}" and add this entry next to ${request.service}:`,
+        `To add the database, import prismaPostgres from "${COMPOSER_CONTROL_MODULE}" and add this entry next to ${SERVICE_ENTRY}:`,
         "",
         databaseEntryText({ ...database, migrate: command }, "  "),
         "",
         'If the app is written in code, as config(name, ({ provision }) => ...), import rawPostgres from "@prisma/composer-prisma-cloud" and add these lines to that function instead:',
         "",
         `  const db = provision(rawPostgres({ name: "${database.id}" }));`,
-        `  provision(${request.service}, { id: "${request.service}", deps: { db } });`,
+        `  provision(${SERVICE_ENTRY}, { id: "${SERVICE_ENTRY}", deps: { db } });`,
         "",
         "In the Service, declare deps: { db: rawPostgres() }. The Service then reads the URL from load(), not from a variable.",
       ].join("\n"),
       `Add the lines to ${shown}, then run ${CLI_NAME} deploy.`,
     );
-  }
-  if (request.service !== SERVICE_ENTRY) {
-    return serviceNotFoundError(request);
   }
   const { settings, start } = await knownStart(
     dir,
@@ -560,17 +552,16 @@ interface Created extends NewDatabase {
 }
 
 function present(
-  ctx: InConfigContext,
-  request: InConfigRequest,
+  ctx: AddContext,
+  request: AddRequest,
   created: Created,
 ): PresentedResult<unknown> {
   const { app, id, key, migrations, changes, added } = created;
   const variables = [created.variable, `${created.variable}_POOLED`];
   const { command } = migrations;
-  const json: PostgresCreateJson = {
-    target: "config",
+  const json: PostgresAddJson = {
     changed: true,
-    service: { name: request.service },
+    services: [{ name: SERVICE_ENTRY }],
     database: { name: id, address: `${app}.${id}` },
     variables: variables.map((variable) => ({ key: variable })),
     ...(command === undefined ? {} : { migrate: command }),
@@ -596,7 +587,7 @@ function present(
         {
           kind: "summary",
           status: "info",
-          text: `If ${request.service} already has a ${created.variable} variable, the deploy replaces it. The app then uses the new, empty database, and no data is moved.`,
+          text: `If ${SERVICE_ENTRY} already has a ${created.variable} variable, the deploy replaces it. The app then uses the new, empty database, and no data is moved.`,
         },
         ...noMigrationsBlocks(migrations),
         ...compiledConfigBlocks(created.tsconfig),
@@ -611,7 +602,7 @@ function present(
             { label: "address", value: `@${app}.${id}` },
             {
               label: "variables",
-              value: `${variables.join(", ")} on ${request.service}`,
+              value: `${variables.join(", ")} on ${SERVICE_ENTRY}`,
             },
             {
               label: "migrate",
@@ -641,7 +632,7 @@ function present(
         ...(command === undefined ? [setMigrateAction(key)] : []),
         {
           kind: "run-command",
-          label: `Create the database and deploy ${request.service}`,
+          label: `Create the database and deploy ${SERVICE_ENTRY}`,
           command: `${CLI_NAME} deploy`,
         },
       ],

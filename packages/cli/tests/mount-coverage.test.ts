@@ -130,6 +130,7 @@ const EXPECTED_MOUNT_PATHS: readonly string[] = [
   "migration show",
   "migration status",
   "orm init",
+  "postgres add",
   "postgres backup list",
   "postgres backup restore",
   "postgres connection create",

@@ -76,6 +76,7 @@ const RESULT_OPERATIONS: Readonly<Record<string, readonly string[]>> = {
     "GET /v1/databases/{databaseId}/connections",
   ],
   "postgres create": ["POST /v1/databases"],
+  "postgres add": [],
   "postgres usage": ["GET /v1/databases/{databaseId}/usage"],
   "postgres delete": ["DELETE /v1/databases/{databaseId}"],
   "postgres backup list": [
