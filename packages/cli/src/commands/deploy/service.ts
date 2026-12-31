@@ -170,6 +170,18 @@ export async function copyBuildOutput(
   );
 }
 
+/**
+ * Keeps the deploy folder out of git and makes Node read the generated files
+ * as ES modules. Without its own package.json, Node would read them by the
+ * `type` in the user's.
+ */
+async function writeFolderFiles(deployDir: string): Promise<void> {
+  await Promise.all([
+    writeFile(path.join(deployDir, ".gitignore"), "*\n"),
+    writeFile(path.join(deployDir, "package.json"), '{ "type": "module" }\n'),
+  ]);
+}
+
 /** Makes this CLI's Composer packages resolvable from the generated files. */
 async function linkComposerPackages(deployDir: string): Promise<void> {
   const scopeDir = path.join(deployDir, "node_modules", "@prisma");
@@ -273,7 +285,7 @@ async function deployTemplate(
   };
   const configFile = path.join(deployDir, "prisma.config.ts");
   await Promise.all([
-    writeFile(path.join(deployDir, ".gitignore"), "*\n"),
+    writeFolderFiles(deployDir),
     writeFile(configFile, configFileText(service.name, serviceOptions)),
   ]);
   const { config, service: serviceTemplate } = await import(
@@ -346,9 +358,7 @@ async function deployGeneratedFiles(
   await linkComposerPackages(deployDir);
   const moduleFile = path.join(deployDir, "module.ts");
   await Promise.all([
-    writeFile(path.join(deployDir, ".gitignore"), "*\n"),
-    // Without it, Node reads the two files by the `type` of the repository's own package.json.
-    writeFile(path.join(deployDir, "package.json"), '{ "type": "module" }\n'),
+    writeFolderFiles(deployDir),
     writeFile(
       path.join(deployDir, "service.ts"),
       serviceFileText(output.entrypoint),
