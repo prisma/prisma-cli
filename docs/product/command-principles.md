@@ -136,6 +136,28 @@ Its start is the server file of the standalone output that only the SDK's own bu
 - **Where the files go.** `.prisma/deploy/` in the Service folder holds the two files and the clean copy. The folder has its own `.gitignore` with `*`, so git ignores it and no tracked file changes. The paths are the same on every deploy of one checkout: Composer uploads the path of `service.ts` and of the copy, so a path that changed would make a new version on every deploy. The folder lies inside the checkout so that Composer finds the commit and the branch to record the deploy under. Composer's `deploy` command runs on that folder.
 - **Port.** A `port` in the Service config becomes the port of the Composer service. Without one, Composer's default applies, and the Service gets it as `PORT`.
 
+### `create` and `add`
+
+`create` makes one resource on the platform now. `postgres create <name>` creates a database and prints its connection URL once.
+
+`add` puts one thing into another that exists. What it changes, and when, depends on where it adds:
+
+- **To something on the platform**, it takes effect now: `project variable add`, `service domain add`.
+- **To the app's files**, it changes only files, and the next `prisma deploy` applies it: `postgres add`, `migration ref invariant add`. It calls no platform API and needs no sign-in, so it has no `--project`, `--branch` or `--region`. Its output says that nothing exists on the platform yet, and names the deploy as the next step.
+
+`postgres create` and `postgres add` are two commands because they make two different things. The first makes one database. The second states that the app needs a database, and each environment the app is deployed to gets its own. The help of each names the other. A flag narrows what a command does; it never turns it into another command.
+
+`postgres add <name>` adds the database to `prisma.config.ts`. The next `prisma deploy` creates the database, runs its migrations when the command found out how, and sets its variables on every Service of the file. That is why it takes no Service. It works like this:
+
+- **The file.** The command creates `prisma.config.ts` with a `deploy` section, `config(name, { web: service({ ... }), database: prismaPostgres({ ... }) })`. The app's name, the key `web`, and the install, build, start or static, and port settings are the ones `prisma deploy` works out for the same folder, so the next deploy updates the same app. It can't change a `prisma.config.ts` that exists. It then changes nothing and prints the lines to add (`CONFIG.EDIT_UNSUPPORTED`).
+- **No build.** The file has to state the start. When only a build shows the start, the command stops and asks for a `start` script (`DEPLOY.SERVICE_NO_START`). A build can run for minutes and can need variables this machine does not have, and what it writes would change the user's folder.
+- **The names.** `--variable` names the variable that holds the database URL, `DATABASE_URL` by default. The entry's key comes from it: `ORDERS_URL` gives the key `orders`. The database's id comes from the name: `app-db` gives `appDb`. The file states the id only when it differs from the key.
+- **Migrations.** The command sets `migrate` only when the project shows which command it is: Prisma 7 migrations with the `@prisma/prisma7` package installed and a `prisma7.config.ts`, or `migrations/app/refs/production.json`. Otherwise it leaves `migrate` out and says so.
+- **Packages.** `prisma.config.ts` imports `prisma` and `@prisma/composer-prisma-cloud`. The command adds a package to `package.json` only when it does not resolve from the folder of the file: `prisma` at the version of the running CLI, and Composer's packages at the versions that this `prisma` depends on, so that no second copy is installed. pnpm needs Composer's packages in `package.json`; npm does not. Yarn does not install what the ORM package needs from the app, such as `pg`, so under Yarn the command adds those packages too. pnpm 11 and later fails an install until the project decides about each install script. So the command also writes `esbuild: false` under `allowBuilds` in `pnpm-workspace.yaml` when pnpm stops on esbuild.
+- **TypeScript builds.** A `tsconfig.json` with no `include` also takes in the new `prisma.config.ts`, which can break a `tsc` build. The command then warns and says to add the file to `exclude`. It does not edit `tsconfig.json`.
+- **No question.** The command asks nothing, because every change is in files the user can see and undo. It prints every changed line.
+- **All or nothing.** The new file is loaded and checked by Composer's own section validator before it is put in place. When a step fails, `package.json` and the lockfile are put back as they were. Packages that were installed stay in `node_modules`.
+
 ### `init`
 
 Prepare the current repository for Prisma development, entirely locally: add the `postinstall` script that keeps the Prisma agent skills in sync (`prisma skills sync || exit 0`), add `prisma` to `devDependencies` at the CLI's exact version when no dependency field declares it, scaffold a `prisma.config.ts` recording which agents get skills, then sync the skills once now.

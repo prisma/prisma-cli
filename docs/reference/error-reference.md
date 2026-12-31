@@ -255,7 +255,7 @@ A command declared an optional peer dependency in `needs.dependencies` that does
 
 ### CLI.PACKAGE_MANAGER_FAILED
 
-A `ctx.packages` operation (adding packages, installing what `package.json` already lists, or running a package through the manager) exited non-zero — or nothing ran at all because the host wires no package-manager runner, recorded in `meta.reason`. The redacted command line is offered as a run-command next action so the user can run it themselves. Meta: `form` (`install` for both kinds of install, or `run`), `manager`, `command`, `exitCode`, `stderrTail`, `reason` (only when the runner is unavailable).
+A `ctx.packages` operation (adding packages, installing what `package.json` already lists, or running a package through the manager) exited non-zero — or nothing ran at all because the host wires no package-manager runner, recorded in `meta.reason`. The redacted command line is offered as a run-command next action so the user can run it themselves. When the install of `prisma postgres add` fails, `package.json` and the lockfile are put back as they were and `prisma.config.ts` is not created. Meta: `form` (`install` for both kinds of install, or `run`), `manager`, `command`, `exitCode`, `stderrTail`, `reason` (only when the runner is unavailable).
 
 ### CLI.PROMPT_CANCELLED
 
@@ -295,7 +295,7 @@ The user passed a Prisma 7 flag that the same-named Prisma 8 command does not ac
 
 ## CONFIG
 
-These codes come from Composer, the command family behind `prisma dev` and `prisma deploy`. They report a problem with the `composer` section of `prisma.config.ts` (named `deploy` in the Composer releases that rename it), or with what its `config` and `secrets` adapters return, and are raised before Composer starts the app.
+`prisma postgres add` raises the codes about writing `prisma.config.ts`: `CONFIG.EDIT_INVALID`, `CONFIG.EDIT_UNSUPPORTED`, `CONFIG.FILE_UNWRITABLE`, `CONFIG.PACKAGE_JSON_MISSING`, `CONFIG.PACKAGE_JSON_UNREADABLE` and `CONFIG.PRISMA_VERSION_UNSUPPORTED`. The other codes come from Composer, the command family behind `prisma dev` and `prisma deploy`. They report a problem with the `composer` section of `prisma.config.ts` (named `deploy` in the Composer releases that rename it), or with what its `config` and `secrets` adapters return, and are raised before Composer starts the app.
 
 ### CONFIG.ADAPTER_FAILED
 
@@ -312,6 +312,14 @@ A configured extension has a descriptor for a node type the app uses, but it is 
 ### CONFIG.DESCRIPTOR_MISSING
 
 A configured extension has no descriptor for a node type the app uses. `why` lists the node types the extension does know. Meta: `extension`, `type`.
+
+### CONFIG.EDIT_INVALID
+
+`prisma postgres add` worked out the new text of `prisma.config.ts`, but the file would not load, or Composer refused its `deploy` section. The new text was not written, and `package.json` and the lockfile are as they were. Packages that were installed stay in `node_modules`. The `why` carries the reason, such as a variable that starts with `COMPOSER_`. The fix is to change what the `why` names and run the command again. Exits 2. Meta: none.
+
+### CONFIG.EDIT_UNSUPPORTED
+
+`prisma postgres add` can't make its change in this `prisma.config.ts`: the file exists already, or a `service` section in a config file above this folder says how the app is built. No file is changed. The `why` has the lines to add, and the next action says which file to add them to. `where.path` is the file. Exits 2. Meta: none.
 
 ### CONFIG.ENTRY_MISSING
 
@@ -345,9 +353,29 @@ The config file Composer was given does not exist. The fix is to pass the path o
 
 A `prisma-composer.config.*` file sits beside `prisma.config.ts`. Composer no longer reads that file, so its settings would be ignored without notice. The fix is to move its settings into the `composer` section of `prisma.config.ts` and delete the file. Meta: `field` (the field at fault, when there is one), `findings` (every problem the check found; the envelope reports the first).
 
+### CONFIG.FILE_UNWRITABLE
+
+`prisma postgres add` could not write `prisma.config.ts` or `package.json`, for example because the folder is read-only. `package.json` and the lockfile are as they were. Packages that were installed stay in `node_modules`. The fix is to make the folder and the file writable and run the command again. Exits 2. Meta: none.
+
+### CONFIG.PACKAGE_JSON_MISSING
+
+`prisma postgres add` has to add the `prisma` package, which `prisma.config.ts` imports, and the folder has no `package.json` to add it to. No file is changed. The fix is to create `package.json`, for example with `npm init -y`, and run the command again. Exits 2. Meta: none.
+
+### CONFIG.PACKAGE_JSON_UNREADABLE
+
+`prisma postgres add` has to add a package to `package.json`, and the file is not a JSON object, or its `devDependencies` field is not one. No file is changed. The fix is to correct `package.json` and run the command again. Exits 2. Meta: none.
+
+### CONFIG.PRISMA_VERSION_UNSUPPORTED
+
+`prisma postgres add` found Prisma 7 or earlier in the folder, and `prisma.config.ts` needs the `prisma` package of Prisma 8. No file is changed. The `why` says which version was found. The next action links to the guide for adding Prisma 8 next to Prisma 7. Exits 2. Meta: none.
+
 ### CONFIG.SECRET_AS_PLAIN_VALUE
 
 A plain value would hold the value of a secret that an `envSecret()` in the app reads: either a field of the root input or a configuration key. Composer writes every plain value it read to a file for the app's process and never writes a secret to a file, so it refuses. The message names where the value is and which secret, never the value. The fix is to read the secret with `envSecret('<NAME>')` where it is used, or to give the plain value text that does not contain the secret. Meta: none.
+
+### CONFIG.SECTION_MISSING
+
+No loaded `prisma.config.ts` declares a `composer` section (named `deploy` in the Composer releases that rename it), so `prisma dev` has no app to run. `prisma deploy` does not raise it for a folder with an app: it deploys the folder as one Service. The fix is to add the section to `prisma.config.ts`. Exits 2. Meta: none.
 
 ### CONFIG.SECTION_TWICE
 
@@ -411,7 +439,9 @@ An extension's preflight step failed before the engine ran, or the preflight res
 
 ### DEPLOY.SERVICE_NO_START
 
-`prisma deploy` in a repository with no `composer` section found no way to start the Service, so nothing was deployed. No rule matched: the `start` script is missing or runs a development server, the build wrote no folder with a server file or a static site, and the folder holds no entry file such as `index.ts`. A folder counts when the build created it or wrote a file in it. The fix is to add a `start` script to `package.json`, or to set `start` (a command) or `static` (a folder of static files) in the `service` section of `prisma.config.ts`. Meta: none.
+`prisma deploy` in a repository with no `composer` section found no way to start the Service, so nothing was deployed. No rule matched: the `start` script is missing or runs a development server, the build wrote no folder with a server file or a static site, and the folder holds no entry file such as `index.ts`. A folder counts when the build created it or wrote a file in it. The fix is to add a `start` script to `package.json`, or to set `start` (a command) or `static` (a folder of static files) in the `service` section of `prisma.config.ts`.
+
+`prisma postgres add` raises it too, because the `prisma.config.ts` it creates states the start. It runs no build, so it also refuses an app whose start only its build output shows, and a Next.js app with no `start` script. No file is changed. Meta: none.
 
 ### DEPLOY.STACK_WRITE_FAILED
 
@@ -585,9 +615,17 @@ A connection create or rotate succeeded, but the API response did not include th
 
 A `prisma postgres` command that acts on one database was given an empty database id or name. Leaving it out fails earlier, with `CLI.INVALID_ARGUMENTS`. The nextActions point at `prisma postgres list`. Meta: none.
 
+### POSTGRES.NAME_INVALID
+
+`prisma postgres add` was given a name with no letter or digit. The name becomes the database's id in `prisma.config.ts`, which takes only letters and digits: `app-db` becomes `appDb`. No file is changed. The fix is to use another name. Exits 2. Meta: none.
+
 ### POSTGRES.NAME_REQUIRED
 
 `postgres create` was given an empty name, or `postgres pitr restore` was run without `--name` for the new database. Leaving the name out of `postgres create` fails earlier, with `CLI.INVALID_ARGUMENTS`. The nextActions show the corrected command. Meta: none.
+
+### POSTGRES.NAME_TAKEN
+
+`prisma postgres add` was given a name whose id already belongs to something else in the app, such as the Service `web`. No file is changed. The fix is to use another name. Exits 2. Meta: none.
 
 ### POSTGRES.NOT_FOUND
 
@@ -949,7 +987,9 @@ The connection string is not one Studio opens: PostgreSQL (`postgres://` or `pos
 
 ### VARIABLE.ALREADY_EXISTS
 
-`prisma project variable add` named a key that already exists in the target group. With `--file`, every key in the file is checked before anything is written, and the error lists all keys that already exist. Nothing is written. The fix is `prisma project variable update` for those keys. Meta: `keys`.
+`prisma project variable add` named a key that already exists in the target group. With `--file`, every key in the file is checked before anything is written, and the error lists all keys that already exist. Nothing is written. The fix is `prisma project variable update` for those keys.
+
+`prisma postgres add` raises it when the variable already belongs to something else in the app, such as `WEB_URL`, which holds the URL of the Service `web`. No file is changed. The fix is to name another one with `--variable`. Meta: `keys`.
 
 ### VARIABLE.API_ERROR
 
@@ -1045,7 +1085,9 @@ A `prisma project variable` or `group` command reached an API endpoint that requ
 
 ### VARIABLE.KEY_INVALID
 
-A variable key given to `prisma project variable add`, `update` or `delete`, as an argument or in a dotenv file, is not valid. Keys contain only uppercase letters, digits, and underscores, do not start with a digit, and are at most 256 characters long. The `why` says which rule the key breaks, and for a file, which line. Nothing is written. Meta: none.
+A variable key given to `prisma project variable add`, `update` or `delete`, as an argument or in a dotenv file, is not valid. Keys contain only uppercase letters, digits, and underscores, do not start with a digit, and are at most 256 characters long. The `why` says which rule the key breaks, and for a file, which line. Nothing is written.
+
+`prisma postgres add` raises it for a `--variable` that is not uppercase letters and digits followed by `_URL`, such as `ORDERS_URL`, because the name of the database's entry in `prisma.config.ts` comes from it. No file is changed. The next action names a variable that works. Meta: none.
 
 ### VARIABLE.MISSING_GROUP
 

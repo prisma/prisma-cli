@@ -1,0 +1,990 @@
+/**
+ * `postgres add`: the database goes into prisma.config.ts.
+ * The apps are real folders whose node_modules links this repository's
+ * Composer packages, so the written file is loaded as a user's is. Only the
+ * package manager is a stand-in.
+ */
+import { existsSync } from "node:fs";
+import {
+  chmod,
+  mkdir,
+  readdir,
+  readFile,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
+import { createRequire } from "node:module";
+import path from "node:path";
+import {
+  defineCommandFamily,
+  loadConfig,
+  type PackageManagerRunner,
+  type PackageManagerRunRequest,
+} from "@prisma/cli-engine";
+import { ok } from "@prisma/cli-engine/protocol";
+import { createTestCli, mintTestJwt } from "@prisma/cli-engine/testing";
+import { type AppRootNode, Load } from "@prisma/composer";
+import { createComposerFamily } from "@prisma/composer-cli/family";
+import { createOperationsDouble } from "@prisma/composer-cli/testing";
+import { describe, expect, it } from "vitest";
+import { cliGroups, platformCommandFamily } from "../src/cli";
+import { createDeployCommand } from "../src/commands/deploy/command";
+import { deployConfigSection } from "../src/commands/deploy/config";
+import { postgresAddCommand } from "../src/commands/postgres/add";
+import { skipEsbuildScript } from "../src/commands/postgres/config-packages";
+import { getCliVersion } from "../src/lib/version";
+import { printedResult } from "./helpers/printed-result";
+import { makeTempCwd } from "./service-testkit";
+
+const requireFromHere = createRequire(import.meta.url);
+const COMPOSER_PACKAGES = [
+  "@prisma/composer",
+  "@prisma/composer-prisma-cloud",
+] as const;
+const VERSION = getCliVersion();
+const COMPOSER_VERSION: string = requireFromHere(
+  "@prisma/composer/package.json",
+).version;
+
+const SERVER_APP = {
+  name: "@acme/shop",
+  scripts: { build: "tsc", start: "node dist/server.js" },
+  dependencies: { hono: "4.0.0" },
+  devDependencies: { typescript: "5.9.3" },
+};
+const WITH_PRISMA = {
+  ...SERVER_APP,
+  devDependencies: { prisma: VERSION, typescript: "5.9.3" },
+};
+
+type Files = Readonly<Record<string, string>>;
+
+async function write(dir: string, files: Files): Promise<void> {
+  await Promise.all(
+    Object.entries(files).map(async ([name, text]) => {
+      const file = path.join(dir, name);
+      await mkdir(path.dirname(file), { recursive: true });
+      await writeFile(file, text);
+    }),
+  );
+}
+
+async function link(target: string, at: string): Promise<void> {
+  await mkdir(path.dirname(at), { recursive: true });
+  await rm(at, { force: true });
+  await symlink(target, at, "junction");
+}
+
+/** Puts `prisma` and Composer into node_modules: side by side as npm does, or each one only where it is listed as pnpm does. */
+async function installPackages(
+  dir: string,
+  layout: "npm" | "pnpm" = "npm",
+): Promise<void> {
+  const store = path.join(dir, "node_modules/.pnpm/prisma/node_modules");
+  const prisma =
+    layout === "npm"
+      ? path.join(dir, "node_modules/prisma")
+      : path.join(store, "prisma");
+  await write(prisma, {
+    "package.json": JSON.stringify({
+      name: "prisma",
+      version: VERSION,
+      type: "module",
+      exports: {
+        "./config": "./config.js",
+        "./package.json": "./package.json",
+      },
+    }),
+    "config.js":
+      "export const definePrismaConfig = (config) => ({ ...config, $prismaConfig: 1 });\n",
+  });
+  const manifest = JSON.parse(
+    await readFile(path.join(dir, "package.json"), "utf8"),
+  );
+  await Promise.all(
+    COMPOSER_PACKAGES.map(async (name) => {
+      const real = path.dirname(
+        requireFromHere.resolve(`${name}/package.json`),
+      );
+      if (layout === "pnpm") {
+        await link(real, path.join(store, name));
+      }
+      if (layout === "npm" || manifest.devDependencies?.[name] !== undefined) {
+        await link(real, path.join(dir, "node_modules", name));
+      }
+    }),
+  );
+  if (layout === "pnpm") {
+    await link(prisma, path.join(dir, "node_modules/prisma"));
+  }
+}
+
+async function app(
+  options: {
+    manifest?: Record<string, unknown> | null;
+    files?: Files;
+    installed?: boolean;
+  } = {},
+): Promise<string> {
+  const { manifest = WITH_PRISMA, files = {}, installed = true } = options;
+  const dir = await makeTempCwd("postgres-add-");
+  await mkdir(path.join(dir, ".git"));
+  await write(dir, {
+    ...(manifest === null
+      ? {}
+      : { "package.json": `${JSON.stringify(manifest, null, 2)}\n` }),
+    ...(files["pnpm-lock.yaml"] === undefined &&
+    files["yarn.lock"] === undefined &&
+    manifest !== null
+      ? { "package-lock.json": "{}\n" }
+      : {}),
+    ...files,
+  });
+  if (installed) {
+    await installPackages(dir);
+  }
+  return dir;
+}
+
+/** A package manager that installs what package.json lists and rewrites the lockfile. */
+function packageManager(
+  layout: "npm" | "pnpm" = "npm",
+  before?: PackageManagerRunner,
+): { runner: PackageManagerRunner; requests: PackageManagerRunRequest[] } {
+  const requests: PackageManagerRunRequest[] = [];
+  return {
+    requests,
+    runner: async (request) => {
+      requests.push(request);
+      const early = await before?.(request);
+      if (early !== undefined && early.exitCode !== 0) {
+        return early;
+      }
+      await installPackages(request.cwd, layout);
+      await writeFile(
+        path.join(
+          request.cwd,
+          layout === "npm" ? "package-lock.json" : "pnpm-lock.yaml",
+        ),
+        "written by the install\n",
+      );
+      return { exitCode: 0, stderr: "" };
+    },
+  };
+}
+
+/** Signed out, with a management API that fails every request. */
+function run(
+  cwd: string,
+  argv: readonly string[],
+  runner?: PackageManagerRunner,
+) {
+  return createTestCli({
+    commands: { "postgres add": postgresAddCommand },
+    groups: { postgres: { brief: "Databases" } },
+    ...(runner === undefined ? {} : { packageManagerRunner: runner }),
+    now: () => new Date(0),
+  }).run(["postgres", "add", ...argv], { cwd });
+}
+
+/** Every file outside node_modules and .git, with its text. */
+async function filesIn(dir: string): Promise<Record<string, string>> {
+  const names = await readdir(dir, { recursive: true, withFileTypes: true });
+  const files = names
+    .filter((entry) => entry.isFile())
+    .map((entry) => path.relative(dir, path.join(entry.parentPath, entry.name)))
+    .filter((name) => !name.startsWith("node_modules"))
+    .sort();
+  return Object.fromEntries(
+    await Promise.all(
+      files.map(
+        async (name) =>
+          [name, await readFile(path.join(dir, name), "utf8")] as const,
+      ),
+    ),
+  );
+}
+
+/** Runs the command, expects it to fail, and expects every file to be as it was. */
+async function refusal(
+  dir: string,
+  argv: readonly string[],
+  runner?: PackageManagerRunner,
+  cwd = dir,
+): Promise<string> {
+  const before = await filesIn(dir);
+  const result = await run(cwd, argv, runner);
+  expect(result.exitCode).toBe(2);
+  expect(result.stdout).toBe("");
+  expect(await filesIn(dir)).toEqual(before);
+  // The engine indents the blank lines of a multi-line reason too.
+  return result.stderr.replace(/ +$/gm, "");
+}
+
+const WRITTEN_CONFIG = `import { config, prismaPostgres, service } from "@prisma/composer-prisma-cloud/control";
+import { definePrismaConfig } from "prisma/config";
+
+export default definePrismaConfig({
+  deploy: config("shop", {
+    web: service({ install: "npm ci", build: "npm run build", start: "npm run start" }),
+    database: prismaPostgres({ id: "appDb", migrate: "npx prisma7 migrate deploy" }),
+  }),
+});
+`;
+
+const SHOP_CONFIG = `import { config, service } from "@prisma/composer-prisma-cloud/control";
+import { definePrismaConfig } from "prisma/config";
+
+export default definePrismaConfig({
+  deploy: config("shop", {
+    web: service({ install: "npm ci", build: "npm run build", start: "npm run start" }),
+  }),
+});
+`;
+
+const PRISMA_7_WITHOUT_CONFIG = {
+  "prisma/migrations/0_init/migration.sql": "",
+  "node_modules/@prisma/prisma7/package.json":
+    '{ "name": "@prisma/prisma7", "version": "7.9.0" }',
+};
+const PRISMA_7_BESIDE_8 = {
+  ...PRISMA_7_WITHOUT_CONFIG,
+  "prisma7.config.ts": "",
+};
+
+describe("postgres add, in an app with no prisma.config.ts", () => {
+  it("creates the file and shows it, without signing in or installing", async () => {
+    const dir = await app({ files: PRISMA_7_BESIDE_8 });
+    const result = await run(dir, ["app-db"]);
+
+    expect(result.stderr).toBe(`✔ Added database "app-db" to prisma.config.ts.
+ℹ The database does not exist yet. The next deploy creates it.
+ℹ If web already has a DATABASE_URL variable, the deploy replaces it. The app then uses the new, empty database, and no data is moved.
+
+Created prisma.config.ts
+   1 + import { config, prismaPostgres, service } from "@prisma/composer-prisma-cloud/control";
+   2 + import { definePrismaConfig } from "prisma/config";
+   3 +
+   4 + export default definePrismaConfig({
+   5 +   deploy: config("shop", {
+   6 +     web: service({ install: "npm ci", build: "npm run build", start: "npm run start" }),
+   7 +     database: prismaPostgres({ id: "appDb", migrate: "npx prisma7 migrate deploy" }),
+   8 +   }),
+   9 + });
+
+project:    shop (name from package.json)
+address:    @shop.appDb
+variables:  DATABASE_URL, DATABASE_URL_POOLED on web
+migrate:    npx prisma7 migrate deploy (found prisma/migrations; runs on every deploy)
+
+ℹ prisma deploy now takes the install, build and start commands from prisma.config.ts. Change them there.
+→ Create the database and deploy web: prisma deploy
+`);
+    expect(result.stdout).toBe("prisma.config.ts\tcreated\n");
+    expect(result.exitCode).toBe(0);
+    expect((await filesIn(dir))["prisma.config.ts"]).toBe(WRITTEN_CONFIG);
+  });
+
+  it("prints what it did under --json", async () => {
+    const dir = await app({ files: PRISMA_7_BESIDE_8 });
+    const result = await run(dir, ["app-db", "--json"]);
+
+    expect(printedResult(result.stdout)).toEqual({
+      changed: true,
+      services: [{ name: "web" }],
+      database: { name: "appDb", address: "shop.appDb" },
+      variables: [{ key: "DATABASE_URL" }, { key: "DATABASE_URL_POOLED" }],
+      migrate: "npx prisma7 migrate deploy",
+      filesWritten: ["prisma.config.ts"],
+    });
+    expect(result.envelope?.nextActions).toEqual([
+      {
+        kind: "run-command",
+        label: "Create the database and deploy web",
+        command: "prisma deploy",
+      },
+    ]);
+  });
+
+  it("takes the key from the variable, and leaves out an id that equals the key", async () => {
+    const dir = await app();
+    const result = await run(dir, [
+      "orders",
+      "--variable",
+      "ORDERS_URL",
+      "--json",
+    ]);
+
+    expect(printedResult(result.stdout).variables).toEqual([
+      { key: "ORDERS_URL" },
+      { key: "ORDERS_URL_POOLED" },
+    ]);
+    expect((await filesIn(dir))["prisma.config.ts"]).toContain(
+      "\n    orders: prismaPostgres(),\n",
+    );
+  });
+
+  it("names the app after the folder when package.json has no name", async () => {
+    const { name: _, ...unnamed } = WITH_PRISMA;
+    const dir = await app({ manifest: unnamed });
+    const result = await run(dir, ["app-db"]);
+
+    expect(result.stderr).toContain(
+      `project:    ${path.basename(dir)} (name from the folder)`,
+    );
+  });
+
+  it.each<[string, Record<string, unknown>]>([
+    ["a server with a build", WITH_PRISMA],
+    [
+      "a server with no build script",
+      { ...WITH_PRISMA, scripts: { start: "node server.js" } },
+    ],
+    [
+      "a Next.js app with a start script",
+      {
+        ...WITH_PRISMA,
+        dependencies: { next: "16.0.0" },
+        scripts: { build: "next build", start: "next start" },
+      },
+    ],
+  ])("deploys the same Service as before the file existed: %s", async (_, manifest) => {
+    const dir = await app({ manifest });
+    const before = await deployedService(dir);
+
+    const result = await run(dir, ["app-db"]);
+
+    expect(result.exitCode).toBe(0);
+    expect(await filesIn(dir)).toHaveProperty(["prisma.config.ts"]);
+    expect(await deployedService(dir)).toEqual(before);
+    expect(before.address).toBe("shop.web");
+  });
+
+  it("finds the start of an app with no start script and no build in its source, as a deploy does", async () => {
+    const server = await app({
+      manifest: { ...WITH_PRISMA, scripts: {} },
+      files: { "src/server.ts": "" },
+    });
+    const site = await app({
+      manifest: { ...WITH_PRISMA, scripts: {} },
+      files: { "index.html": "" },
+    });
+    await run(server, ["app-db"]);
+    await run(site, ["app-db"]);
+
+    expect(await deployedService(server)).toMatchObject({
+      build: { install: "npm ci", build: null, start: "bun src/server.ts" },
+    });
+    expect(await deployedService(site)).toMatchObject({
+      build: { install: "npm ci", build: null, static: "." },
+    });
+  });
+});
+
+/** The Service that `prisma deploy` hands to Composer in this folder. */
+async function deployedService(cwd: string) {
+  const double = createOperationsDouble({
+    deploy: ok({
+      summary: { app: "shop", findings: { unset: [] }, nodes: [] },
+      durationMs: 1,
+    }),
+  });
+  const deploy = createDeployCommand(
+    createComposerFamily({ operations: double.operations }).commands.deploy,
+  );
+  const loaded = await loadConfig(cwd, undefined, VERSION);
+  expect(loaded.diagnostics).toEqual([]);
+  const result = await createTestCli({
+    commandFamilies: [
+      platformCommandFamily,
+      defineCommandFamily({
+        configSection: deployConfigSection,
+        commands: { deploy },
+      }),
+    ],
+    commands: { deploy },
+    groups: { deploy: cliGroups.deploy },
+    config: loaded.files[0]?.sections ?? {},
+    environmentCredential: {
+      token: mintTestJwt({ sub: "usr_1", workspace_id: "1" }),
+      refreshToken: undefined,
+      expiresAt: undefined,
+    },
+  }).run(["deploy"], { cwd });
+  expect(result.stderr).not.toContain("✘");
+  const { app: root } = double.calls.deploy[0]?.config.value as {
+    app?: AppRootNode;
+  };
+  if (root === undefined) {
+    throw new Error("the deploy got no app");
+  }
+  const [service] = Load(root).nodes.filter(
+    ({ node }) => node.kind === "service",
+  );
+  const { dir: _, ...build } = (
+    service?.node as unknown as { build: { dir: string } }
+  ).build;
+  return { address: service?.id, build };
+}
+
+describe("postgres add: the packages prisma.config.ts imports", () => {
+  it("adds prisma at this CLI's version when it does not resolve, and shows every changed file", async () => {
+    const dir = await app({ manifest: SERVER_APP, installed: false });
+    const { runner, requests } = packageManager();
+    const result = await run(dir, ["app-db"], runner);
+
+    expect(requests.map(({ file, args }) => [file, ...args])).toEqual([
+      ["npm", "install"],
+    ]);
+    expect(result.stderr).toBe(`▸ npm install
+✔ npm install
+✔ Added database "app-db" to prisma.config.ts.
+ℹ The database does not exist yet. The next deploy creates it.
+ℹ If web already has a DATABASE_URL variable, the deploy replaces it. The app then uses the new, empty database, and no data is moved.
+⚠ No Prisma migrations were found, so the deploy creates an empty database.
+
+Edited package.json
+  11 +     "prisma": "${VERSION}",
+
+Edited package-lock.json (by npm install)
+
+Created prisma.config.ts
+   1 + import { config, prismaPostgres, service } from "@prisma/composer-prisma-cloud/control";
+   2 + import { definePrismaConfig } from "prisma/config";
+   3 +
+   4 + export default definePrismaConfig({
+   5 +   deploy: config("shop", {
+   6 +     web: service({ install: "npm ci", build: "npm run build", start: "npm run start" }),
+   7 +     database: prismaPostgres({ id: "appDb" }),
+   8 +   }),
+   9 + });
+
+project:    shop (name from package.json)
+address:    @shop.appDb
+variables:  DATABASE_URL, DATABASE_URL_POOLED on web
+migrate:    none
+
+ℹ prisma deploy now takes the install, build and start commands from prisma.config.ts. Change them there.
+→ To run migrations on every deploy, set migrate: "<command>" on database in prisma.config.ts.
+→ Create the database and deploy web: prisma deploy
+`);
+    expect(result.stdout).toBe(
+      "package.json\tedited\npackage-lock.json\tedited\nprisma.config.ts\tcreated\n",
+    );
+  });
+
+  it("lists the installed packages under --json", async () => {
+    const dir = await app({ manifest: SERVER_APP, installed: false });
+    const result = await run(
+      dir,
+      ["app-db", "--json"],
+      packageManager().runner,
+    );
+
+    expect(printedResult(result.stdout)).toMatchObject({
+      filesWritten: ["package.json", "package-lock.json", "prisma.config.ts"],
+      packagesInstalled: {
+        status: "installed",
+        devDeps: [`prisma@${VERSION}`],
+      },
+    });
+  });
+
+  it("states the install command that the new lockfile gives", async () => {
+    const dir = await app({
+      manifest: { name: "shop", scripts: { start: "node server.js" } },
+      installed: false,
+    });
+    await run(dir, ["app-db"], packageManager().runner);
+
+    expect((await filesIn(dir))["prisma.config.ts"]).toContain(
+      'web: service({ install: "npm ci", build: null, start: "npm run start" }),',
+    );
+  });
+
+  it("adds the Composer packages in the same install with pnpm, which hides what prisma depends on", async () => {
+    const dir = await app({
+      manifest: SERVER_APP,
+      files: { "pnpm-lock.yaml": "" },
+      installed: false,
+    });
+    const { runner, requests } = packageManager("pnpm");
+    const result = await run(dir, ["app-db"], runner);
+
+    expect(requests).toHaveLength(1);
+    expect(result.stderr).toContain(`Edited package.json
+  11 +     "@prisma/composer": "${COMPOSER_VERSION}",
+  12 +     "@prisma/composer-prisma-cloud": "${COMPOSER_VERSION}",
+  13 +     "prisma": "${VERSION}",
+
+Edited pnpm-lock.yaml (by pnpm install)
+`);
+    expect(result.exitCode).toBe(0);
+  });
+
+  it("adds the Composer packages at the versions of the installed prisma", async () => {
+    const dir = await app({
+      files: { "pnpm-lock.yaml": "" },
+      installed: false,
+    });
+    await installPackages(dir, "pnpm");
+    const composer = path.join(
+      dir,
+      "node_modules/.pnpm/prisma/node_modules/@prisma/composer",
+    );
+    await rm(composer);
+    await write(composer, {
+      "package.json": '{ "name": "@prisma/composer", "version": "0.99.0" }',
+    });
+    const { runner } = packageManager("pnpm", async ({ cwd }) => {
+      await rm(path.join(cwd, "node_modules"), { recursive: true });
+      return { exitCode: 0, stderr: "" };
+    });
+    await run(dir, ["app-db"], runner);
+
+    expect(
+      JSON.parse((await filesIn(dir))["package.json"] ?? "").devDependencies,
+    ).toEqual({
+      "@prisma/composer": "0.99.0",
+      "@prisma/composer-prisma-cloud": COMPOSER_VERSION,
+      prisma: VERSION,
+      typescript: "5.9.3",
+    });
+  });
+
+  it("installs without changing package.json when it lists prisma already", async () => {
+    const dir = await app({ installed: false });
+    const { runner, requests } = packageManager();
+    const result = await run(dir, ["app-db"], runner);
+
+    expect(requests).toHaveLength(1);
+    expect(result.stdout).toBe(
+      "package-lock.json\tedited\nprisma.config.ts\tcreated\n",
+    );
+  });
+
+  it("puts the files back when the install fails", async () => {
+    const dir = await app({ manifest: SERVER_APP, installed: false });
+    const { runner } = packageManager("npm", async ({ cwd }) => {
+      await writeFile(path.join(cwd, "package-lock.json"), "half written");
+      return { exitCode: 1, stderr: "npm error code ERESOLVE" };
+    });
+
+    expect(await refusal(dir, ["app-db"], runner)).toBe(
+      `▸ npm install
+✘ npm install
+✘ [CLI.PACKAGE_MANAGER_FAILED] Installing packages with npm failed.
+  why: npm exited with code 1.
+       package.json was put back as it was, and prisma.config.ts was not created.
+→ See the full error: npm install --save-dev prisma@${VERSION}
+→ When the install works, run this again: prisma postgres add app-db
+`,
+    );
+  });
+
+  it("adds prisma again after a failed install left it in node_modules", async () => {
+    const dir = await app({ manifest: SERVER_APP });
+    await run(dir, ["app-db"], packageManager().runner);
+
+    expect((await filesIn(dir))["package.json"]).toContain(
+      `"prisma": "${VERSION}"`,
+    );
+  });
+
+  it("skips esbuild's install script when pnpm stops on it, and installs again", async () => {
+    const dir = await app({
+      manifest: SERVER_APP,
+      files: { "pnpm-lock.yaml": "" },
+      installed: false,
+    });
+    const { runner, requests } = packageManager("pnpm", async ({ cwd }) =>
+      existsSync(path.join(cwd, "pnpm-workspace.yaml"))
+        ? { exitCode: 0, stderr: "" }
+        : {
+            exitCode: 1,
+            stderr:
+              "Error: ERR_PNPM_IGNORED_BUILDS\n  Ignored build scripts: esbuild@0.28.2",
+          },
+    );
+    const result = await run(dir, ["app-db"], runner);
+
+    expect(requests).toHaveLength(2);
+    expect(result.exitCode).toBe(0);
+    expect(result.stderr).toContain(`Created pnpm-workspace.yaml
+   1 + allowBuilds:
+   2 +   esbuild: false
+`);
+  });
+
+  it.each([
+    ["", "allowBuilds:\n  esbuild: false\n"],
+    [
+      "packages:\n  - a # b",
+      "packages:\n  - a # b\nallowBuilds:\n  esbuild: false\n",
+    ],
+    [
+      "allowBuilds:\n    sharp: true\ncatalog:\n  esbuild: 0.28.0\n",
+      "allowBuilds:\n    esbuild: false\n    sharp: true\ncatalog:\n  esbuild: 0.28.0\n",
+    ],
+    [
+      "allowBuilds:\n  esbuild: set this to true or false\n",
+      "allowBuilds:\n  esbuild: false\n",
+    ],
+    ["allowBuilds: { sharp: true }\n", undefined],
+  ])("changes only esbuild's line in pnpm-workspace.yaml: %j", (text, expected) => {
+    expect(skipEsbuildScript(text)).toBe(expected);
+  });
+});
+
+describe("postgres add: the packages Yarn leaves out", () => {
+  it("adds what the ORM package needs from the app, except what is optional or there", async () => {
+    const dir = await app({
+      files: {
+        "yarn.lock": "",
+        "node_modules/@prisma/orm-postgres/package.json": JSON.stringify({
+          name: "@prisma/orm-postgres",
+          version: "8.0.1",
+          peerDependencies: { pg: "^8.22.0", prisma: "*", typescript: ">=5.9" },
+          peerDependenciesMeta: { typescript: { optional: true } },
+        }),
+      },
+    });
+    const installs: string[] = [];
+    const result = await run(dir, ["app-db"], async ({ file }) => {
+      installs.push(file);
+      await write(dir, {
+        "node_modules/pg/package.json": '{ "name": "pg", "version": "8.23.1" }',
+      });
+      return { exitCode: 0, stderr: "" };
+    });
+    expect(result.exitCode).toBe(0);
+    expect(installs).toEqual(["yarn"]);
+    expect(
+      JSON.parse((await filesIn(dir))["package.json"] ?? "").devDependencies,
+    ).toEqual({ pg: "^8.22.0", ...WITH_PRISMA.devDependencies });
+  });
+});
+
+describe("postgres add, in an app that tsc compiles", () => {
+  const BUILD = '{ "extends": "./tsconfig.json", "exclude": ["dist"] }';
+
+  it.each([
+    ["tsconfig.json", { "tsconfig.json": "{}" }],
+    [
+      "tsconfig.build.json",
+      { "tsconfig.json": "{}", "tsconfig.build.json": BUILD },
+    ],
+  ])("says that %s also takes in prisma.config.ts", async (name, files) => {
+    const dir = await app({ files });
+    const { stderr } = await run(dir, ["app-db"]);
+    expect(stderr).toContain(
+      `⚠ With ${name}, tsc now also compiles prisma.config.ts. This can break the build or change its output folder.\n`,
+    );
+    expect(stderr).toContain(
+      `→ Add "prisma.config.ts" to "exclude" in ${name}, and keep node_modules and the output folder in that list.\n`,
+    );
+  });
+
+  it.each([
+    ['{ "include": ["**/*.ts"] }', "tsc"],
+    ['{ "include": ["src", "./*.ts"] }', "tsc"],
+    ["{}", "tsc && tsc --noEmit"],
+  ])("warns with tsconfig %s and build %s", async (tsconfig, build) => {
+    const dir = await app({
+      manifest: { ...WITH_PRISMA, scripts: { build, start: "node server.js" } },
+      files: { "tsconfig.json": tsconfig },
+    });
+    const { stderr } = await run(dir, ["app-db"]);
+    expect(stderr).toContain("⚠ With tsconfig.json, tsc now also compiles");
+  });
+
+  it.each([
+    ["include", '{ "include": ["src"] }', "tsc"],
+    ["exclude with the file", '{ "exclude": ["prisma.config.ts"] }', "tsc"],
+    ["only a type check", "{}", "tsc --noEmit && vite build"],
+    ["noEmit", '{ "compilerOptions": { "noEmit": true } }', "tsc"],
+  ])("says nothing with %s", async (_, tsconfig, build) => {
+    const dir = await app({
+      manifest: { ...WITH_PRISMA, scripts: { build, start: "node server.js" } },
+      files: { "tsconfig.json": tsconfig },
+    });
+    const { stderr } = await run(dir, ["app-db"]);
+    expect(stderr).toContain("Created prisma.config.ts");
+    expect(stderr).not.toContain("tsc");
+  });
+});
+
+describe("postgres add: refusals leave every file as it was", () => {
+  it("refuses a folder with no app", async () => {
+    const dir = await app({ manifest: null, installed: false });
+    expect(
+      await refusal(dir, ["app-db"]),
+    ).toBe(`✘ [DEPLOY.SERVICE_NO_START] This folder has no app to deploy.
+  why: ${dir} has no prisma.config.ts, no package.json and no file to start. No file was changed.
+→ Run the command again in your app's folder.
+`);
+  });
+
+  it.each([
+    ["no start script", { build: "nuxt build" }],
+    [
+      "a start script that runs a development server",
+      { build: "tsc", start: "vite" },
+    ],
+  ])("runs no build to find the start: %s", async (_, scripts) => {
+    const dir = await app({ manifest: { ...WITH_PRISMA, scripts } });
+    expect(
+      await refusal(dir, ["app-db"]),
+    ).toBe(`✘ [DEPLOY.SERVICE_NO_START] No start command was found for this folder.
+  why: package.json has no start script that runs the Service in production. No file was changed.
+→ Add a start script to package.json, such as "start": "node dist/server.js", then run the command again.
+`);
+  });
+
+  it("refuses a Next.js app with no start script", async () => {
+    const dir = await app({
+      manifest: {
+        ...WITH_PRISMA,
+        dependencies: { next: "16.0.0" },
+        scripts: { build: "next build" },
+      },
+    });
+    expect(
+      await refusal(dir, ["app-db"]),
+    ).toBe(`✘ [DEPLOY.SERVICE_NO_START] This Next.js app has no start script.
+  why: prisma deploy can deploy it without one, but prisma.config.ts needs a start command. No file was changed.
+→ Add "start": "next start" to the scripts in package.json, then run the command again.
+`);
+  });
+
+  it.each([
+    [7, "^7.4.0", {}],
+    [6, "^6.19.0", {}],
+    // The config of Prisma 7 fails to load here.
+    [7, "^7.5.0", { "prisma.config.ts": 'throw new Error("not Prisma 8");' }],
+  ])("refuses an app that uses Prisma %i (%s)", async (major, range, files: Files) => {
+    const dir = await app({
+      manifest: { ...SERVER_APP, devDependencies: { prisma: range } },
+      files,
+      installed: false,
+    });
+    expect(
+      await refusal(dir, ["app-db"]),
+    ).toBe(`✘ [CONFIG.PRISMA_VERSION_UNSUPPORTED] This app uses Prisma ${major}, and prisma.config.ts needs Prisma 8.
+  why: package.json lists "prisma": "${range}". No file was changed.
+→ Set up Prisma 8 in this app, then run the command again: https://www.prisma.io/docs/guides/upgrade-prisma-orm/postgresql
+`);
+  });
+
+  it.each([
+    ["ORDERS_DB_URL", "ORDERSDB_URL"],
+    ["orders_url", "ORDERS_URL"],
+    ["ORDERS", "ORDERS_URL"],
+    ["1_URL", "DATABASE_URL"],
+  ])("refuses the variable %s and names one that works", async (variable, suggestion) => {
+    expect(
+      await refusal(await app(), ["orders", "--variable", variable]),
+    ).toBe(`✘ [VARIABLE.KEY_INVALID] ${variable} can't be used for a database in prisma.config.ts.
+  why: The name must be letters and digits followed by _URL, such as ORDERS_URL. No file was changed.
+→ Use ${suggestion}: prisma postgres add orders --variable ${suggestion}
+`);
+  });
+
+  it("refuses the variable that holds the Service's own URL", async () => {
+    expect(
+      await refusal(await app(), ["orders", "--variable", "WEB_URL"]),
+    ).toBe(`✘ [VARIABLE.ALREADY_EXISTS] WEB_URL already belongs to Service "web".
+  why: The deploy gives every Service the URL of web in WEB_URL. No file was changed.
+→ Use another variable: prisma postgres add orders --variable ORDERS_URL
+`);
+  });
+
+  it("refuses the Service's name as the database's name", async () => {
+    expect(await refusal(await app(), ["web"])).toContain(
+      "[POSTGRES.NAME_TAKEN]",
+    );
+  });
+
+  it("refuses a name with no letter or digit", async () => {
+    expect(await refusal(await app(), ["--", "--"])).toContain(
+      "[POSTGRES.NAME_INVALID]",
+    );
+  });
+
+  it("does not write a file that Composer refuses, and says why", async () => {
+    const error = await refusal(await app(), [
+      "orders",
+      "--variable",
+      "COMPOSER_URL",
+    ]);
+    expect(error).toContain("[CONFIG.EDIT_INVALID]");
+    expect(error).toContain("COMPOSER_");
+  });
+
+  it("asks for a package.json when only a server file is there", async () => {
+    const dir = await app({
+      manifest: null,
+      files: { "server.js": "" },
+      installed: false,
+    });
+    expect(await refusal(dir, ["app-db"])).toContain(
+      "[CONFIG.PACKAGE_JSON_MISSING]",
+    );
+  });
+
+  it.each([
+    ["--region", "eu-central-1"],
+    ["--project", "proj_1"],
+    ["--branch", "main"],
+    ["--service", "web"],
+  ])("has no %s, because the next deploy creates the database for every Service", async (flag, value) => {
+    expect(await refusal(await app(), ["app-db", flag, value])).toContain(
+      "[CLI.INVALID_ARGUMENTS]",
+    );
+  });
+
+  // Windows and root ignore a read-only mode on a folder.
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "says so when the folder can't be written",
+    async () => {
+      const dir = await app({ files: { "package-lock.json": "{}" } });
+      await chmod(path.join(dir, "package-lock.json"), 0o444);
+      await chmod(dir, 0o555);
+      try {
+        expect(await refusal(dir, ["app-db"])).toContain(
+          "[CONFIG.FILE_UNWRITABLE] prisma.config.ts can't be written.",
+        );
+      } finally {
+        await chmod(dir, 0o755);
+      }
+    },
+  );
+});
+
+describe("postgres add: the migrate command", () => {
+  const PRODUCTION_REF = { "migrations/app/refs/production.json": "{}" };
+
+  it.each([
+    ["npx prisma7 migrate deploy", PRISMA_7_BESIDE_8],
+    [
+      "npx prisma7 migrate deploy",
+      { ...PRISMA_7_WITHOUT_CONFIG, ".config/prisma7.mts": "" },
+    ],
+    [
+      'npx prisma db migrate --to production --db "$DATABASE_URL"',
+      PRODUCTION_REF,
+    ],
+    [
+      'yarn run prisma db migrate --to production --db "$DATABASE_URL"',
+      { ...PRODUCTION_REF, "yarn.lock": "" },
+    ],
+  ])("is %j when the project shows it", async (migrate, files) => {
+    const dir = await app({ files });
+    const result = await run(dir, ["app-db", "--json"]);
+    expect(printedResult(result.stdout)).toMatchObject({ migrate });
+    const { files: loaded, diagnostics } = await loadConfig(
+      dir,
+      undefined,
+      VERSION,
+    );
+    expect(diagnostics).toEqual([]);
+    expect(loaded).toHaveLength(1);
+  });
+
+  it.each([
+    [
+      "prisma/migrations was found, but not the package @prisma/prisma7",
+      { "prisma/migrations/0_init/migration.sql": "" },
+    ],
+    [
+      "prisma/migrations was found, but not prisma7.config.ts",
+      PRISMA_7_WITHOUT_CONFIG,
+    ],
+    [
+      "migrations/app was found, but not migrations/app/refs/production.json",
+      { "migrations/app/0_init/migration.ts": "" },
+    ],
+  ])("is left out, and the output says why: %s", async (reason, files) => {
+    const dir = await app({ files });
+    const result = await run(dir, ["app-db"]);
+    expect(result.stderr).toContain(
+      `⚠ ${reason}, so the deploy creates an empty database.`,
+    );
+    expect((await filesIn(dir))["prisma.config.ts"]).toContain(
+      'database: prismaPostgres({ id: "appDb" }),',
+    );
+  });
+});
+
+describe("postgres add, in an app with a prisma.config.ts", () => {
+  it("prints the entry to add when the file has a deploy section", async () => {
+    const dir = await app({
+      files: { ...PRISMA_7_BESIDE_8, "prisma.config.ts": SHOP_CONFIG },
+    });
+    expect(
+      await refusal(dir, ["orders"]),
+    ).toBe(`✘ [CONFIG.EDIT_UNSUPPORTED] prisma.config.ts can't be edited by this command.
+  why: This command can create a prisma.config.ts, but can't change one that exists. No file was changed.
+       To add the database, import prismaPostgres from "@prisma/composer-prisma-cloud/control" and add this entry next to web:
+
+         database: prismaPostgres({ id: "orders", migrate: "npx prisma7 migrate deploy" }),
+
+       If the app is written in code, as config(name, ({ provision }) => ...), import rawPostgres from "@prisma/composer-prisma-cloud" and add these lines to that function instead:
+
+         const db = provision(rawPostgres({ name: "orders" }));
+         provision(web, { id: "web", deps: { db } });
+
+       In the Service, declare deps: { db: rawPostgres() }. The Service then reads the URL from load(), not from a variable.
+→ Add the lines to prisma.config.ts, then run prisma deploy.
+`);
+  });
+
+  it("prints the whole section when the file has none, with the settings of its service section", async () => {
+    const dir = await app({
+      files: {
+        "prisma.config.ts": `import { definePrismaConfig } from "prisma/config";
+
+export default definePrismaConfig({
+  service: { start: "node dist/other.js", port: 8080 },
+});
+`,
+      },
+    });
+    expect(
+      await refusal(dir, ["app-db"]),
+    ).toBe(`✘ [CONFIG.EDIT_UNSUPPORTED] prisma.config.ts can't be edited by this command.
+  why: This command can create a prisma.config.ts, but can't change one that exists. No file was changed.
+       To add the database, import config, prismaPostgres and service from "@prisma/composer-prisma-cloud/control" and add this section:
+
+         deploy: config("shop", {
+           web: service({
+             install: "npm ci",
+             build: "npm run build",
+             start: "node dist/other.js",
+             port: 8080,
+           }),
+           database: prismaPostgres({ id: "appDb" }),
+         }),
+
+       Remove the service section. The lines above have its settings.
+→ Add the section to prisma.config.ts, then run prisma deploy.
+`);
+  });
+
+  it("names the nearest file above a subfolder by its path", async () => {
+    const dir = await app({ files: { "prisma.config.ts": SHOP_CONFIG } });
+    const src = path.join(dir, "src");
+    await mkdir(src);
+    expect(await refusal(dir, ["orders"], undefined, src)).toContain(
+      "→ Add the lines to ../prisma.config.ts, then run prisma deploy.",
+    );
+  });
+
+  it("reports a file that does not load", async () => {
+    const dir = await app({
+      files: { "prisma.config.ts": "export default {" },
+    });
+    expect(await refusal(dir, ["orders"])).toContain("✘ [CLI.CONFIG_");
+  });
+});

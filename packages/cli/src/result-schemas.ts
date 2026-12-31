@@ -38,6 +38,7 @@ export const RESULT_TYPES = {
   "postgres list": "DatabaseListJson",
   "postgres show": "DatabaseShowJson",
   "postgres create": "DatabaseCreateJson",
+  "postgres add": "PostgresAddJson",
   "postgres usage": "DatabaseUsageJson",
   "postgres delete": "DatabaseDeleteJson",
   "postgres backup list": "BackupListJson",

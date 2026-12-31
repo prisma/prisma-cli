@@ -94,6 +94,29 @@ export interface DatabaseCreateJson {
   directConnectionString?: string;
 }
 
+/** `postgres add`. The database does not exist until the next deploy. */
+export interface PostgresAddJson {
+  /** Whether the command changed a file. */
+  changed: boolean;
+  database: {
+    /** The database's id in prisma.config.ts, and its name after a deploy. */
+    name: string;
+    /** The database's address after a deploy, such as `shop.appDb`. */
+    address: string;
+  };
+  /** The Services that get the variables, by their keys in prisma.config.ts. */
+  services: { name: string }[];
+  /** The variables that hold the database's URLs. */
+  variables: { key: string }[];
+  /** The command that runs migrations on every deploy. Left out when the
+   *  entry has none. */
+  migrate?: string;
+  /** The files written, relative to the working directory. */
+  filesWritten: string[];
+  /** The packages added to devDependencies. Left out when none was needed. */
+  packagesInstalled?: { status: "installed"; devDeps: string[] };
+}
+
 export interface DatabaseDeleteJson {
   project: ProjectRef;
   database: DatabaseRef;
