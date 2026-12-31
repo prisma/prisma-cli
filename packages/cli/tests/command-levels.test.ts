@@ -86,9 +86,16 @@ const RESULT_OPERATIONS: Readonly<Record<string, readonly string[]>> = {
   "postgres pitr show": ["GET /v1/databases/{databaseId}/backups/pitr"],
   "postgres pitr restore": ["POST /v1/databases"],
   "postgres connection list": ["GET /v1/databases/{databaseId}/connections"],
-  "postgres connection create": ["POST /v1/databases/{databaseId}/connections"],
+  "postgres connection create": [
+    "POST /v1/databases/{databaseId}/connections",
+    "GET /v1/connections",
+    "POST /v1/connections",
+  ],
   "postgres connection rotate": ["POST /v1/connections/{id}/rotate"],
-  "postgres connection delete": ["DELETE /v1/connections/{id}"],
+  "postgres connection delete": [
+    "GET /v1/connections/{id}",
+    "DELETE /v1/connections/{id}",
+  ],
   "bucket list": ["GET /v1/buckets"],
   "bucket create": ["POST /v1/buckets"],
   "bucket delete": ["DELETE /v1/buckets/{bucketId}"],

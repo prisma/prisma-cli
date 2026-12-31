@@ -45,7 +45,7 @@ export const RESULT_TYPES = {
   "postgres pitr show": "PitrShowJson",
   "postgres pitr restore": "PitrRestoreJson",
   "postgres connection list": "ConnectionListJson",
-  "postgres connection create": "DatabaseCreateJson",
+  "postgres connection create": "ConnectionCreateJson",
   "postgres connection rotate": "ConnectionRotateJson",
   "postgres connection delete": "ConnectionDeleteJson",
   "bucket list": "BucketListJson",

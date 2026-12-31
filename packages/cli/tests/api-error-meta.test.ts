@@ -13,7 +13,8 @@
  * `PROJECT.DELETE_BLOCKED`, `PROJECT.TRANSFER_REJECTED`,
  * `POSTGRES.BACKUPS_UNSUPPORTED`, `POSTGRES.RESTORE_CONFLICT`,
  * `POSTGRES.BACKUP_NOT_FOUND`, the `VARIABLE.GROUP*` codes,
- * `PROJECT.ENV_FILE_APPLY_FAILED`, and the `service`
+ * `PROJECT.ENV_FILE_APPLY_FAILED`, the errors of `postgres connection
+ * create --service` (in postgres-connect-service.test.ts), and the `service`
  * commands' `SERVICE.DEPLOY_FAILED` and `SERVICE.DELETE_FAILED`, from
  * the domain API, the compute SDK and the provider's own requests. The
  * one relayed 5xx is `build logs`' 503, which the API documents as saying

@@ -247,7 +247,7 @@ A bug, not a user error: a non-structured throw from a handler, an engine invari
 
 ### CLI.INVALID_ARGUMENTS
 
-The invocation's arguments did not parse or contradict each other. Raise sites: stricli's argument-parse failure mapped at the adapter boundary (its usage text becomes summary and `why`), `--config=` given an empty value, a statement flag (such as `--delete`) given the wrong number of values for its declared arity or an empty value, `prisma init --skills` given `none` combined with agent names or an unknown agent name, `prisma skills sync` given both `--disable` and `--enable`, and `--json` or `--format` given to a server command such as `lsp`, which speaks its own protocol on stdout and takes no output format; that refusal is printed in human form on stderr, so nothing reaches the protocol client. Exits 2 as a usage error. Meta: none.
+The invocation's arguments did not parse or contradict each other. Raise sites: stricli's argument-parse failure mapped at the adapter boundary (its usage text becomes summary and `why`), `--config=` given an empty value, a statement flag (such as `--delete`) given the wrong number of values for its declared arity or an empty value, `prisma init --skills` given `none` combined with agent names or an unknown agent name, `prisma skills sync` given both `--disable` and `--enable`, and `--json` or `--format` given to a server command such as `lsp`, which speaks its own protocol on stdout and takes no output format; that refusal is printed in human form on stderr, so nothing reaches the protocol client. `prisma postgres connection create` raises it when `--variable` or `--pooled` is given without `--service`. Exits 2 as a usage error. Meta: none.
 
 ### CLI.MISSING_DEPENDENCY
 
@@ -551,7 +551,7 @@ A database name passed to a `prisma postgres` subcommand matched more than one d
 
 ### POSTGRES.API_ERROR
 
-A database Management API request failed without a more specific code — the generic fallback for every `prisma postgres` operation, raised by the provider (`lib/database/provider.ts`). A successful response that omits the database's project id raises `POSTGRES.RESPONSE_INVALID` instead. For a 4xx answer the `why` carries the API's message or HTTP status, and the fix is the API's hint when it sent one. An HTTP 401 or 403 raises this code too, with a `why` saying the API rejected the request as unauthorized and a `prisma auth login` next action. A 5xx answer shows nothing from the answer: the `why` says only that the request failed with that status, for reasons we are not sure about, and meta carries the status alone. Meta: `status`, and for an answer in the 4xx range `apiCode` (the API's own error code, when it sent one).
+A database Management API request failed without a more specific code — the generic fallback for every `prisma postgres` operation, raised by the provider (`lib/database/provider.ts`). A successful response that omits the database's project id raises `POSTGRES.RESPONSE_INVALID` instead. `postgres connection create --service` also raises this code for an HTTP 404 on the request that connects them, when the caller can see the Service and the database but can't change both; the fix is to ask a workspace admin for write access. For a 4xx answer the `why` carries the API's message or HTTP status, and the fix is the API's hint when it sent one. An HTTP 401 or 403 raises this code too, with a `why` saying the API rejected the request as unauthorized and a `prisma auth login` next action. A 5xx answer shows nothing from the answer: the `why` says only that the request failed with that status, for reasons we are not sure about, and meta carries the status alone. Meta: `status`, and for an answer in the 4xx range `apiCode` (the API's own error code, when it sent one).
 
 ### POSTGRES.BACKUP_ID_REQUIRED
 
@@ -569,9 +569,17 @@ A database Management API request failed without a more specific code — the ge
 
 Listing backups returned a 422 because the platform does not manage backups for this database — for example a remote/BYO database (raised by `prisma postgres backup list`). The fix is to use your own backup tooling for externally managed databases. Meta: `status`, and `apiCode` (the API's own error code, when it sent one).
 
+### POSTGRES.BRANCH_MISMATCH
+
+`prisma postgres connection create --service` named a database and a Service on different Branches. A Service can only use a database on its own Branch, or one on no Branch. Nothing is changed. The nextAction lists the databases on the Service's Branch. Meta: `status`, and `apiCode` (the API's own error code, when it sent one).
+
 ### POSTGRES.CONNECTION_ID_REQUIRED
 
 `postgres connection delete` or `postgres connection rotate` was given an empty connection id. Leaving the id out fails earlier, with `CLI.INVALID_ARGUMENTS`. Meta: none.
+
+### POSTGRES.CONNECTION_IN_USE
+
+`prisma postgres connection rotate` was given a connection that a Service uses. Rotating deletes the credentials that the Service runs with, so nothing is changed. The nextActions delete the connection and connect the Service again with new credentials. Meta: `connectionId`, `serviceId`.
 
 ### POSTGRES.CONNECTION_MISSING
 
@@ -803,6 +811,8 @@ A `service` command was run without `--branch` on a project that has branches bu
 
 The general "Management API call failed" wrapper for the `service` command family — despite the name there is no deploy command here: it wraps failures to create a service, list services or versions, show/promote/roll back/delete/start/stop a version, resolve a service URL, and unrecognized custom-domain API failures. The underlying error's message becomes `why` and the original error is carried in `cause`; each raise site attaches its own next actions. When the failure was a Management API answer, from the compute SDK, the provider's own requests or the custom-domain API, a 4xx answer's message is the `why` and its hint, when it sent one, the first next action, and a 5xx answer is treated as internal: `why` says only that the operation failed for reasons we are not sure about and that the user can try again or contact support, and meta carries the status alone. Meta: for a failed Management API answer, `status`, and for an answer in the 4xx range `apiCode` (the API's own error code, when it sent one); otherwise none.
 
+`prisma postgres connection create --service` raises it when the connection and the variable are saved, but the Service's new version did not go live. The connection is not undone: the next deploy uses the variable, so do not run the command again. `prisma postgres connection delete` reports it as a warning, with exit 0, when the Service is disconnected but its new version did not go live; a version that still runs then has a database URL that no longer works. Meta for both: `connectionId`, `serviceId`, `versionId` (left out when no version was created), `status`, `apiCode`, and for `connection create` `variable`.
+
 ### SERVICE.DOMAIN_HOSTNAME_INVALID
 
 The hostname given to a `service domain` command is not a usable custom domain — raised either by local validation before any API call (protocol, path, port, wildcard, single label, or bad DNS labels) or when `service domain add` is refused by the API with the code `invalid-hostname` or a plain HTTP 400. The fix is to pass a bare hostname such as `shop.acme.com`. Meta: `status`, `apiCode`, `hint` (API-rejection path only; none for local validation).
@@ -949,7 +959,9 @@ The connection string is not one Studio opens: PostgreSQL (`postgres://` or `pos
 
 ### VARIABLE.ALREADY_EXISTS
 
-`prisma project variable add` named a key that already exists in the target group. With `--file`, every key in the file is checked before anything is written, and the error lists all keys that already exist. Nothing is written. The fix is `prisma project variable update` for those keys. Meta: `keys`.
+`prisma project variable add` named a key that already exists in the target group. With `--file`, every key in the file is checked before anything is written, and the error lists all keys that already exist. Nothing is written. The fix is `prisma project variable update` for those keys.
+
+`prisma postgres connection create --service` raises it when the variable is already set on the Service. Nothing is changed. The fix is to name another variable with `--variable`, or to remove the one that is there: delete the connection that fills it, or the variable itself in Console. Meta: `keys`, and `connectionId` (the connection that fills the variable) or the API's `status` and `apiCode`.
 
 ### VARIABLE.API_ERROR
 

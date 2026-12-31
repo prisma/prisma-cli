@@ -8,7 +8,10 @@ import {
 import { ok } from "@prisma/cli-engine/protocol";
 import { serializeDatabaseConnectionList } from "../../presenters/database";
 import { outputSchemaFor } from "../../result-schemas";
-import type { DatabaseConnectionListResult } from "../../types/database";
+import type {
+  DatabaseConnectionListResult,
+  DatabaseConnectionSummary,
+} from "../../types/database";
 import {
   branchFlag,
   databasePositional,
@@ -18,15 +21,31 @@ import {
 
 const TITLE = "Listing database connection metadata.";
 
+function variableKeys(connection: DatabaseConnectionSummary): string {
+  return connection.variables.map(({ key }) => key).join(", ");
+}
+
+/** The Service that uses the connection, and the variables it fills. */
+function serviceCell(connection: DatabaseConnectionSummary): string {
+  if (connection.service === null) {
+    return "—";
+  }
+  const keys = variableKeys(connection);
+  return keys
+    ? `${connection.service.name} (${keys})`
+    : connection.service.name;
+}
+
 function connectionRows(result: DatabaseConnectionListResult): string[][] {
   return result.connections.map((connection) => [
     connection.name,
     connection.id,
     connection.createdAt ?? "unknown",
+    serviceCell(connection),
   ]);
 }
 
-/** The stdout rows: an absent creation time is an empty field. */
+/** The stdout rows: an absent creation time or Service is an empty field. */
 function connectionStdoutRows(
   result: DatabaseConnectionListResult,
 ): string[][] {
@@ -34,6 +53,8 @@ function connectionStdoutRows(
     connection.name,
     connection.id,
     connection.createdAt ?? "",
+    connection.service?.name ?? "",
+    variableKeys(connection),
   ]);
 }
 
@@ -61,7 +82,7 @@ function listPresentations(
         : [
             {
               kind: "table" as const,
-              columns: ["Name", "Id", "Created"],
+              columns: ["Name", "Id", "Created", "Service"],
               rows,
             },
           ]),
@@ -80,7 +101,7 @@ export const postgresConnectionListCommand = defineCommand({
   help: {
     summary: "List database connection metadata without secret values",
     description:
-      "Each connection is an independent credential for the same database, so one consumer's access can be rotated or revoked without breaking the others. Listing shows metadata only; connection URLs print once, at create or rotate, and never again.",
+      "Each connection is an independent credential for the same database, so one consumer's access can be rotated or revoked without breaking the others. Listing shows metadata only, and for a connection that a Service uses, the Service and the variable that holds the URL; connection URLs print once, at create or rotate, and never again.",
     examples: [
       "postgres connection list db_123",
       "postgres connection list acme-preview --branch preview --json",

@@ -15,6 +15,10 @@ export interface DatabaseConnectionSummary {
   name: string;
   databaseId: string;
   createdAt: string | null;
+  /** The Service that uses the connection; null when none does. */
+  service: { id: string; name: string } | null;
+  /** The Service's variables that hold the connection's URL. */
+  variables: { key: string; pooled: boolean }[];
 }
 
 export interface DatabaseListResult {
@@ -62,10 +66,17 @@ export interface DatabaseConnectionCreateResult {
   directConnectionString?: string;
 }
 
-export interface DatabaseConnectionDeleteResult {
-  connection: {
-    id: string;
-  };
+/** `postgres connection create --service`. */
+export interface ServiceConnectResult {
+  /** False when the Service already had this connection. */
+  changed: boolean;
+  projectId: string;
+  projectName: string;
+  database: DatabaseSummary;
+  connection: DatabaseConnectionSummary;
+  service: { id: string; name: string };
+  variable: string;
+  pooled: boolean;
 }
 
 export interface DatabaseUsagePeriod {

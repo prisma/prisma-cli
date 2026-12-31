@@ -217,6 +217,21 @@ A hostname on a service is one thing to the CLI, although the API accepts the sa
 6. Values are write-only: `list` shows keys, never values. `list --branch <git-name>` shows the group that branch receives and where each key comes from, and `--service` adds that service's service variables.
 7. `prisma project env` still manages the older scopes and branch overrides. Every successful `project env` run warns that it will soon be deprecated, and names the command that replaces it. A branch that receives a custom group does not receive the preview variables, so `project env list --branch` refuses it and names `prisma project variable list --branch`, and `project env add --branch` does not warn that a key is missing from preview.
 
+## Database connections
+
+`postgres connection create <database>` has two forms:
+
+- **Without `--service`** it creates a connection and prints its URL once.
+- **With `--service <service>`** it connects a Service that exists to a database that exists: the platform saves the URL as a variable on the Service and redeploys the Service, in one request. The URL is never printed, also not in `--json`. No file changes.
+
+The form with `--service` works like this:
+
+- **The names.** `--variable` names the variable, `DATABASE_URL` by default. `--pooled` saves the pooled URL instead of the direct one. The connection gets the Service's name unless `--name` is given.
+- **The Service.** It is looked up in the project of the database, on the Branch that `--branch` or the database's address names, or else on the default Branch. A Service address names its own project and Branch.
+- **Already there.** When the Service already has this database's URL in this variable, the command succeeds and changes nothing. When the variable holds anything else, the command fails and changes nothing (`VARIABLE.ALREADY_EXISTS`).
+- **A new version that does not go live.** The connection and the variable stay, because the credentials work. The command fails with `SERVICE.DEPLOY_FAILED`, says what is saved, and does not suggest to run it again.
+- **Disconnecting.** `postgres connection delete` disconnects the Service: its question names the Service, and it removes the variable and redeploys the Service. When the new version does not go live, the Service is still disconnected, so the command succeeds with a warning. `postgres connection rotate` refuses a connection that a Service uses (`POSTGRES.CONNECTION_IN_USE`).
+
 ## Shared Flag Conventions
 
 Shared CLI flag rules:

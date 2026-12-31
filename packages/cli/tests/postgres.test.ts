@@ -123,6 +123,18 @@ function postgresClient(spec: PostgresClientSpec = {}): ManagementApiClient {
     "GET /v1/databases/{databaseId}/connections": () => ({
       data: { data: spec.connections ?? [] },
     }),
+    "GET /v1/connections/{id}": (call) => ({
+      data: {
+        data: {
+          id: call.init.params?.path?.id,
+          name: "primary",
+          createdAt: "2026-06-01T00:00:00.000Z",
+          database: { id: "db_1", name: "acme-production" },
+          service: null,
+          variables: [],
+        },
+      },
+    }),
     ...spec.routes,
   };
 
@@ -2221,6 +2233,13 @@ describe("prisma postgres connection list", () => {
             createdAt: "2026-06-01T00:00:00.000Z",
           },
           { id: "conn_2" },
+          {
+            id: "conn_3",
+            name: "web",
+            createdAt: "2026-06-02T00:00:00.000Z",
+            service: { id: "svc_1", name: "web" },
+            variables: [{ key: "DATABASE_URL", endpoint: "direct" }],
+          },
         ],
       }),
     ).run(["postgres", "connection", "list", "db_1"], {
@@ -2233,15 +2252,17 @@ describe("prisma postgres connection list", () => {
       blocks(result.presented).find((block) => block.kind === "table"),
     ).toEqual({
       kind: "table",
-      columns: ["Name", "Id", "Created"],
+      columns: ["Name", "Id", "Created", "Service"],
       rows: [
-        ["primary", "conn_1", "2026-06-01T00:00:00.000Z"],
-        ["conn_2", "conn_2", "unknown"],
+        ["primary", "conn_1", "2026-06-01T00:00:00.000Z", "—"],
+        ["conn_2", "conn_2", "unknown", "—"],
+        ["web", "conn_3", "2026-06-02T00:00:00.000Z", "web (DATABASE_URL)"],
       ],
     });
     expect(result.presented?.presentation.stdout).toEqual([
-      "primary\tconn_1\t2026-06-01T00:00:00.000Z",
-      "conn_2\tconn_2\t",
+      "primary\tconn_1\t2026-06-01T00:00:00.000Z\t\t",
+      "conn_2\tconn_2\t\t\t",
+      "web\tconn_3\t2026-06-02T00:00:00.000Z\tweb\tDATABASE_URL",
     ]);
   });
 

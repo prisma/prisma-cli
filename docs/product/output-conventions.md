@@ -285,7 +285,7 @@ Current MVP commands map to patterns like this:
 | `database create` | compact mutate stderr + raw secret stdout + JSON envelope |
 | `database delete` | `mutate` |
 | `database connection list` | `list` |
-| `database connection create` | compact mutate stderr + raw secret stdout + JSON envelope |
+| `database connection create` | compact mutate stderr + raw secret stdout + JSON envelope; with `--service`, `mutate`, and the secret is never printed |
 | `database connection delete` | `mutate` |
 | `bucket list` | `list` |
 | `bucket create` | `mutate` |
