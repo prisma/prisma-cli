@@ -3019,6 +3019,34 @@ describe("help", () => {
     expect(result.stdout).not.toContain("API_URL=");
   });
 
+  it("says in update's help that a service can keep the old value after a deploy", async () => {
+    const result = await makeCli(variableClient()).run([
+      "project",
+      "variable",
+      "update",
+      "--help",
+    ]);
+    const text = result.stdout.replace(/\s+│?\s*/g, " ");
+
+    expect(text).toContain(
+      "Deploy to apply the new value. If your app defines its services in code, for example in a module.ts, a service that the code doesn't pass the variable to can keep the old value after that deploy.",
+    );
+  });
+
+  it("says in delete's help when running services keep the deleted value", async () => {
+    const result = await makeCli(variableClient()).run([
+      "project",
+      "variable",
+      "delete",
+      "--help",
+    ]);
+    const text = result.stdout.replace(/\s+│?\s*/g, " ");
+
+    expect(text).toContain(
+      "Deploy to remove the value from running services. If your app defines its services in code, for example in a module.ts, a service that the code doesn't pass the variable to can keep the value after that deploy, even if it never reads it. To stop a leaked key from working, revoke it at its provider. If the deletion leaves a service without a variable it requires, the deploy stops, and the running services keep the value.",
+    );
+  });
+
   it("says in group create's help that custom groups never apply to production, and which rule wins", async () => {
     const result = await makeCli(variableClient()).run([
       "project",

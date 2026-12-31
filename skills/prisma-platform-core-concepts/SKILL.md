@@ -251,28 +251,11 @@ export default definePrismaConfig({
 });
 ```
 
-The fields are `install`, `build` (`null` skips the build), `start`,
-`static` (a folder of static files to serve) and `port`. The project is the
-one with the Service's name, created on the first deploy, which needs a
-region in `PRISMA_REGION`. `--name` sets the name (default: the `name` in
-`package.json`, else the folder name), and `--environment <name>` deploys a
-preview. `.git` and dotenv files are never uploaded; set the values the
-Service needs with `prisma project env add`. A Next.js app with no `start`
-script is still built by the CLI itself, with the generated files and a
-copy of what is uploaded in `.prisma/deploy/`, which git ignores. A
-failed install, a failed build and a missing start stop the deploy before
-anything is created: `DEPLOY.SERVICE_INSTALL_FAILED`,
-`DEPLOY.SERVICE_BUILD_FAILED`, `DEPLOY.SERVICE_NO_START`. A member of a
-workspace (monorepo) cannot be deployed as a Service yet:
-`DEPLOY.SERVICE_FILES_OUTSIDE_FOLDER`.
+The fields are `install`, `build` (`null` skips the build), `start`, `static` (a folder of static files to serve) and `port`. The project is the one with the Service's name, created on the first deploy, which needs a region in `PRISMA_REGION`. `--name` sets the name (default: the `name` in `package.json`, else the folder name), and `--environment <name>` deploys a preview. `.git` and dotenv files are never uploaded; set the values the Service needs with `prisma project variable add 'NAME=value' --project <name> --group production` (for a secret, see "A secret" under "Environment variables"). The project must exist for that, so before the first deploy, create it with `prisma project create <name> --region <region>`. A Next.js app with no `start` script is still built by the CLI itself, with the generated files and a copy of what is uploaded in `.prisma/deploy/`, which git ignores. A failed install, a failed build and a missing start stop the deploy before anything is created: `DEPLOY.SERVICE_INSTALL_FAILED`, `DEPLOY.SERVICE_BUILD_FAILED`, `DEPLOY.SERVICE_NO_START`. A member of a workspace (monorepo) cannot be deployed as a Service yet: `DEPLOY.SERVICE_FILES_OUTSIDE_FOLDER`.
 
 ## Services and versions
 
-A **service** is an HTTP app inside a branch, reachable at a stable URL.
-Every deploy of a service creates a new immutable **version**; exactly one
-version is live behind the stable URL at a time. Versions can be inspected,
-started, stopped, and deleted individually, and a version's logs can be read
-or followed; the `service` group covers all of it.
+A **service** is an HTTP app inside a branch, reachable at a stable URL. A deploy creates a new immutable **version** of a service when its files or its settings changed (rule 2 under "Rules that bite" says which variables count); exactly one version is live behind the stable URL at a time. Versions can be inspected, started, stopped, and deleted individually, and a version's logs can be read or followed; the `service` group covers all of it.
 
 Two movements between versions matter:
 
@@ -359,8 +342,17 @@ code written against it runs unchanged on the platform.
 
 ## Environment variables
 
-Services receive their environment variables when they deploy. You set two
-kinds:
+**To add a setting or a key to an app with a `module.ts`, declare it in the code and read it with `service.input()`, not with `process.env`.** Otherwise a value you add or change later can stay out of the live app, although the deploy says "Deployed". Most apps without a `module.ts` do read `process.env`; rule 2 under "Rules that bite" says how a changed value reaches them.
+
+1. Read "Two channels" in the `prisma-composer-core-concepts` skill before you write the code. It has the exact syntax.
+2. Declare the variable in the app root, the `appRoot()` in `module.ts`: `provision(variable({ name: "NAME" }))`, or `provision(variable.secret({ name: "NAME" }))` for a secret.
+3. Add a field for it to the `input` schema of each service that needs it, and pass the variable to that field where `module.ts` provisions the service.
+4. Set its value: `prisma project variable add 'NAME=value' --project <project> --group production` (for a secret, see below). `<project>` is the project's name or ID; a deploy doesn't link the folder to it. The project must exist: before the first deploy, create it with `prisma project create <name> --region <region>`, with the app's name from `module.ts`. Do the same for every other group whose branches deploy the app, such as `preview`, because a deploy stops when a required variable has no value.
+5. Build the app, then deploy. To change the value later, run `prisma project variable update` in the same way and deploy again.
+
+**A secret:** don't write its value in a command, because it ends up in the shell history. Give only `NAME`, and `variable add` and `variable update` read the value from the environment variable of that name. If the user has the secret, give them the example from `prisma project variable add --help`, with the name, project and group filled in, to run in their own terminal: it waits, without a prompt, until they type the value. Deploy when they have run it. If you generate the secret, do both in one command: `NAME="$(openssl rand -hex 32)" prisma project variable add NAME --project <project> --group production`.
+
+A service receives its environment variables when a deploy creates a new version of it. You set two kinds:
 
 1. **Variable groups** are stored on the project. Each branch receives
    exactly one group, and every service on that branch gets the group's
@@ -390,20 +382,16 @@ layer wins:
 2. the branch's overrides, if any exist;
 3. the service's own service variables.
 
-**Prefer variable groups.** They follow the branch: a new git branch that a
-group's rule matches gets that group's values on its first deploy, with no
-manual step. Each new branch also gets its own database, buckets, and
-services, so it gets a complete working environment with the right
-configuration. Use a service variable only for a value that belongs to one
-service, such as a key that only that service reads.
+**Prefer variable groups.** They follow the branch: a new git branch that a group's rule matches gets that group's values on its first deploy, with no manual step. Each new branch also gets its own database, buckets, and services, so it gets a complete working environment with the right configuration. Use a service variable only for a value that belongs to one service, such as a key that only that service reads. In an app in code (see rule 2 below), declare a variable for it instead, and pass it only to that service.
 
 Rules that bite:
 
 1. Values are write-only. Listing shows keys, never values, and no API
    returns them. To change a value you replace it.
-2. A change reaches a service on its next deploy. Change a group's variables at
-   any time, then deploy. Service variables change only together with a
-   deploy of that service.
+2. A running version keeps the values it was created with. Change a group's variables at any time, then deploy. Which services get the changed value depends on the app:
+   - **A folder without a `module.ts` or a `config()`:** its service gets it, and the code reads `process.env`.
+   - **An app whose `config()` in `prisma.config.ts` lists its services:** every service gets it, whether `config()` declares the variable or not, and the code reads `process.env`.
+   - **An app in code, with a `module.ts` or a `config()` that takes a function:** the services get it that the app passes the variable to, as the start of this section says; any other service can keep the old value until something else, such as changed code, gives it a new version.
 3. Manage the variables in groups with the `project variable` commands. Every write
    names a group with `--group <name>`, such as `--group production` or
    `--group preview`; no write picks a group by default. `--file` imports a
@@ -417,22 +405,11 @@ Rules that bite:
 5. `project variable list --branch <name>` shows which group a branch
    receives and where each key comes from. Add `--service <name>` to include
    that service's service variables.
-6. `project variable` cannot set service variables. Use `prisma deploy --help`
-   to see whether your version can send service variables with a deploy.
+6. `project variable` cannot set service variables. A person sets one on the service's Variables page in the Console. That gives the service a new version with the value at once, and later deploys keep it.
 7. Keys that start with `COMPOSER_` are written by Composer and shown as
    "Managed by Prisma". They are not overrides; do not move or delete them.
-8. Branch overrides (layer 2 above) are per-branch values set with
-   `project env add --branch <name>`. List a branch's overrides with
-   `project variable list --branch <name>`, which marks them `Override`, and
-   delete one with `project env delete KEY --branch <name> --confirm KEY`.
-   Overrides and the `project env`
-   commands will soon be deprecated, and every `project env` command warns
-   about it. Do not add new overrides: put the value in a custom group, or in
-   a service variable when only one service reads it.
-9. `DATABASE_URL` is managed for you when the module declares a database:
-   previews get their own fresh database's URL, production gets the
-   production database's. Only set it yourself for databases the platform
-   does not manage.
+8. Branch overrides (layer 2 above) are per-branch values set with `project env add --branch <name>`. List a branch's overrides with `project variable list --branch <name>`, which marks them `Override`, and delete one with `project env delete KEY --branch <name> --confirm KEY`. Overrides and the `project env` commands will soon be deprecated, and every `project env` command warns about it. Do not add new overrides: put the value in a custom group, or in a service variable when only one service reads it (see "Prefer variable groups").
+9. **Database URLs.** In an app with a `module.ts`, a declared database's URL comes from `service.load()`; Composer does not set `DATABASE_URL`. In an app whose `config()` lists its services, an entry `database: prismaPostgres()` gives every service `DATABASE_URL`. Each branch gets its own database either way. For a database that the app does not declare, set the URL yourself; in an app with a `module.ts`, declare it as a secret under another name, because `variable.secret()` refuses `DATABASE_URL`.
 
 ## Local development
 
@@ -480,13 +457,7 @@ Windows is not supported for the local stack yet.
    service.
 5. **A custom domain stays unverified.** The CNAME to the reported target
    must exist first. Fix DNS, then retry the verification.
-6. **A service shows a stale or missing value after a variable change.**
-   Services read variables only when they deploy, so deploy the branch again
-   to pick up the change. Promote only when you mean to release to
-   production. If the value is still wrong, run
-   `prisma project variable list --branch <name> --service <name>`: the
-   branch may receive a custom group that lacks the key, or an override or
-   service variable may win over the group's value.
+6. **A service shows a stale or missing value after a variable change.** Deploy the branch again to pick up the change. Promote only when you mean to release to production. If the value is still wrong in an app in code, the app may not pass the variable to this service: see rule 2 under "Rules that bite" in "Environment variables". A Next.js app in a folder without a `module.ts` or a `config()` can keep the old value too, if it has no production `start` script and sets `generateBuildId`: add the script `"start": "next start"` and deploy again. If that is not the cause, run `prisma project variable list --branch <name> --service <name>`: the branch may receive a custom group that lacks the key, or an override or service variable may win over the group's value.
 7. **An environment name is rejected.** Environment names must be valid git
    ref names; rename it.
 8. **A resource disappeared from the platform after a deploy.** It was
