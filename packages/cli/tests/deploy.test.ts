@@ -11,7 +11,12 @@ import {
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { defineCommandFamily } from "@prisma/cli-engine";
+import {
+  type AnyCommand,
+  type CommandContext,
+  defineCommandFamily,
+  positional,
+} from "@prisma/cli-engine";
 import { ok } from "@prisma/cli-engine/protocol";
 import { createTestCli, mintTestJwt } from "@prisma/cli-engine/testing";
 import { type AppRootNode, appRoot, Load } from "@prisma/composer";
@@ -175,6 +180,7 @@ async function harness(
   options: {
     config?: Record<string, unknown>;
     packageJson?: Record<string, unknown>;
+    composerDeploy?: (command: AnyCommand) => AnyCommand;
   } = {},
 ): Promise<Harness> {
   const cwd = await makeTempCwd("deploy-");
@@ -194,8 +200,11 @@ async function harness(
   sdk.buildService.mockResolvedValue(Result.ok(built(cwd)));
 
   const double = createOperationsDouble({ deploy: ok(DEPLOYED) });
+  const composerDeploy = createComposerFamily({
+    operations: double.operations,
+  }).commands.deploy;
   const deploy = createDeployCommand(
-    createComposerFamily({ operations: double.operations }).commands.deploy,
+    options.composerDeploy?.(composerDeploy) ?? composerDeploy,
   );
   const cli = createTestCli({
     commandFamilies: [
@@ -278,6 +287,145 @@ describe("deploy: exit codes", () => {
     expect(wrapped.kind === "result-command" && wrapped.exitCodes).toEqual({
       4: "The deploy succeeded, but --report could not be written",
     });
+  });
+});
+
+describe("deploy: what Composer's deploy declares", () => {
+  const SUBJECT = "shop.catalog";
+
+  function asksBeforeDeleting(
+    answered: (answer: unknown) => void = () => undefined,
+  ) {
+    return (composerDeploy: AnyCommand): AnyCommand => {
+      if (composerDeploy.kind !== "result-command") {
+        throw new Error("expected a result command");
+      }
+      const deploy = composerDeploy.handler as (
+        args: unknown,
+        ctx: CommandContext<unknown>,
+      ) => Promise<unknown>;
+      return {
+        ...composerDeploy,
+        statements: {
+          delete: { arity: 1, brief: "Allow this deploy to delete <subject>" },
+        },
+        handler: async (args: unknown, ctx: CommandContext<unknown>) => {
+          answered(
+            await ctx.prompt.statement(`Delete the database ${SUBJECT}?`, {
+              subject: SUBJECT,
+              verbs: ["delete"],
+              validate: () => undefined,
+            }),
+          );
+          return deploy(args, ctx);
+        },
+      };
+    };
+  }
+
+  const repositories = [
+    [
+      "a Composer app",
+      { config: { [composerSection.name]: COMPOSER_SECTION } },
+    ],
+    ["one Service", {}],
+  ] as const;
+
+  it.each(
+    repositories,
+  )("answers Composer's question with --delete, for %s", async (_case, repository) => {
+    const answered = vi.fn();
+    const h = await harness({
+      ...repository,
+      composerDeploy: asksBeforeDeleting(answered),
+    });
+
+    const result = await h.run(["deploy", "--delete", SUBJECT, "--json"]);
+
+    expect(envelopeOf(result)).toMatchObject({ ok: true, exitCode: 0 });
+    expect(answered).toHaveBeenCalledExactlyOnceWith({
+      verb: "delete",
+      text: SUBJECT,
+      values: [SUBJECT],
+    });
+    expect(h.composerCalls.deploy).toHaveLength(1);
+  });
+
+  it.each(
+    repositories,
+  )("stops with CLI.CONSENT_REQUIRED when nothing answers Composer's question, for %s", async (_case, repository) => {
+    const h = await harness({
+      ...repository,
+      composerDeploy: asksBeforeDeleting(),
+    });
+
+    const result = await h.run(["deploy", "--json"]);
+
+    expect(envelopeOf(result)).toMatchObject({
+      ok: false,
+      error: {
+        code: "CLI.CONSENT_REQUIRED",
+        meta: { unanswered: [{ subject: SUBJECT, verbs: ["delete"] }] },
+      },
+    });
+    expect(h.composerCalls.deploy).toHaveLength(0);
+  });
+
+  it("shows --delete in the help", async () => {
+    const h = await harness({ composerDeploy: asksBeforeDeleting() });
+
+    const result = await h.run(["deploy", "--help"]);
+
+    expect(result.stdout + result.stderr).toContain(
+      "--delete <subject>...  Allow this deploy to delete <subject>",
+    );
+  });
+
+  it("passes on every declaration except the help, the config section and the text of --name", () => {
+    const composerDeploy = createComposerFamily().commands.deploy;
+    if (composerDeploy.kind !== "result-command") {
+      throw new Error("expected a result command");
+    }
+    const declared = {
+      ...composerDeploy,
+      args: {
+        ...composerDeploy.args,
+        positionals: {
+          app: positional.string({ brief: "The app", placeholder: "app" }),
+        },
+      },
+      installsPackages: true,
+      maySpawn: true,
+      promisedEvents: ["endpoint"] as const,
+      declaredByALaterEngine: true,
+    };
+
+    const deploy = createDeployCommand(declared);
+
+    expect(deploy).toEqual({
+      ...declared,
+      help: deploy.help,
+      args: {
+        ...declared.args,
+        flags: { ...declared.args.flags, name: deploy.args.flags.name },
+      },
+      needs: { ...declared.needs, config: deployConfigSection },
+      handler: deploy.handler,
+    });
+  });
+
+  it("refuses a Composer deploy that needs packages in the user's folder, which one Service does not have", () => {
+    const composerDeploy = createComposerFamily().commands.deploy;
+    if (composerDeploy.kind !== "result-command") {
+      throw new Error("expected a result command");
+    }
+
+    expect(() =>
+      createDeployCommand({
+        ...composerDeploy,
+        needs: { ...composerDeploy.needs, dependencies: ["alchemy"] },
+      }),
+    ).toThrow("needs alchemy installed in the user's folder");
   });
 });
 
