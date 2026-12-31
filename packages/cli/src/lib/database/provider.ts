@@ -560,15 +560,15 @@ export function createManagementDatabaseProvider(
           redeploy: failedRedeploy(status, result.error),
         };
       }
-      if (detail.code === "variable-key-taken") {
-        return { status: "variable-taken", meta };
-      }
-      if (detail.code === "database-on-another-branch") {
-        return { status: "other-branch", meta };
+      switch (detail.code) {
+        case "variable-key-taken":
+          return { status: "variable-taken", meta };
+        case "database-on-another-branch":
+          return { status: "other-branch", meta };
       }
       // The Service and the database were both just read, so a 404 here is
       // the API refusing the change.
-      if (status === 404) {
+      if (status === 404 && !isPlanLimitApiError(result.error)) {
         return { status: "no-access", meta };
       }
       throw await toDatabaseApiError(

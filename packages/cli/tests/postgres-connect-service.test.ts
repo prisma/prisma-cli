@@ -441,6 +441,17 @@ describe("postgres connection create --service", () => {
     `);
   });
 
+  it("reports the plan limit when the API answers 404 with that code", async () => {
+    const result = await run([...CREATE, "--json"], {
+      "POST /v1/connections": () =>
+        apiError(404, { code: "planLimitReached", message: "Plan limit." }),
+    });
+
+    expect(result.envelope).toMatchObject({
+      error: { code: "POSTGRES.PLAN_LIMIT_REACHED" },
+    });
+  });
+
   it.each([
     ["VARIABLE.ALREADY_EXISTS", 409, "variable-key-taken"],
     ["POSTGRES.BRANCH_MISMATCH", 422, "database-on-another-branch"],
