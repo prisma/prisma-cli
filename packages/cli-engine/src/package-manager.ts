@@ -344,6 +344,11 @@ export function runCommand(
     readonly package: string;
     readonly args?: readonly string[];
   },
+  options: { readonly yarnBerry?: boolean } = {},
 ): PackageManagerCommand {
+  // Yarn 1 has no `dlx`; fall back to npx, which ships with npm.
+  if (manager === "yarn" && options.yarnBerry === false) {
+    return spell("npx", [request.package, ...(request.args ?? [])]);
+  }
   return SPELLINGS[manager].run(request.package, request.args ?? []);
 }
